@@ -14,23 +14,13 @@ use efr_sandbox::{JobPlan, JobStop, MaskKind, SpecLaunch};
 use rustix::process::Signal;
 
 use crate::support::{
-    Fixture, Run, alive, need, pty, q, require, sandbox_or_skip, say, wait_until, which, with_fd_7,
-    write,
+    Fixture, Run, alive, launcher, need, pty, q, require, sandbox_or_skip, say, wait_for_file,
+    wait_until, which, with_fd_7, write,
 };
 
 /// The plan of a test's job: ten minutes, nice 19.
 fn plan() -> JobPlan {
     JobPlan::new(600, 19)
-}
-
-/// The launcher inside the sandbox, which also runs the self-test.
-fn inside_launcher(fixture: &Fixture) -> String {
-    q(&fixture.spec.runtime.inside_launcher())
-}
-
-/// A shell loop that waits until `path` exists: the job's own wait for the test.
-fn wait_for(path: &Path) -> String {
-    format!("while [[ ! -e {} ]]; do sleep 0.02; done", q(path))
 }
 
 fn stopped_by(run: &Run) -> Option<JobStop> {
@@ -152,7 +142,7 @@ fn job_runs_at_nice_19_and_idle_io() {
     let wanted = parent.max(19);
     let contained = format!(
         "{} self-test --check job_priority --job-priority; cut -d' ' -f19 /proc/self/stat",
-        inside_launcher(&fixture)
+        launcher(&fixture)
     );
     let run = fixture.run_job(&contained, plan());
     run.expect_status(0);
@@ -345,7 +335,7 @@ fn escape_job_cannot_read_typed_input() {
          read -t 1 got && print -r -- stdin:$got; \
          for fd in /proc/self/fd/*; do print -r -- $fd:$(readlink $fd); done",
         q(&started),
-        wait_for(&typed),
+        wait_for_file(&typed),
     );
     let call_dir = fixture.prepare_job(&line, plan());
     let mut run = fixture.spawn_job_with(&call_dir, &with_fd_7(&slave), |_| {});
@@ -387,7 +377,7 @@ fn job_layers_do_not_block_foreground_call() {
         "print 'pub fn job() {{}}' > {}; print ok > {}; {}; cat {}",
         q(&source),
         q(&started),
-        wait_for(&done),
+        wait_for_file(&done),
         q(&source)
     );
     let call_dir = fixture.prepare_job(&line, plan());
@@ -600,7 +590,7 @@ fn job_that_plants_a_hook(fixture: &Fixture) -> (crate::support::JobRun, std::pa
         "mkdir -p sub/.git/hooks; print '[core]' > sub/.git/config; \
          print '#!/bin/sh' > sub/.git/hooks/pre-commit; print ok > {}; {}",
         q(&started),
-        wait_for(&fixture.project.join("done"))
+        wait_for_file(&fixture.project.join("done"))
     );
     let call_dir = fixture.prepare_job(&line, plan());
     let mut run = fixture.spawn_job(&call_dir);
@@ -686,7 +676,7 @@ fn netview_job_same_as_call() {
     let address = format!("127.0.0.1:{} ", listener.local_addr().unwrap().port());
     let line = format!(
         "ss -Htln; {} self-test --net-view --check packet --check listen",
-        inside_launcher(&fixture)
+        launcher(&fixture)
     );
     let call = fixture.run(&line);
     let job = fixture.run_job(&line, plan());

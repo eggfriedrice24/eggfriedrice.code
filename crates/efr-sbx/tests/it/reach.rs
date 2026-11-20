@@ -10,24 +10,21 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
 
 use efr_sandbox::{
     FRAME_LEN, Frame, FrameKind, Listen, NetworkPlan, ReachPlan, SPEC_FILE, SandboxSpec,
 };
 
 use crate::support::{
-    Fixture, Run, alive, q, run_with_timeout, sandbox_or_skip, say, wait_until, write,
+    Fixture, Run, WAIT, alive, bind_short, check_line, launcher, passed, q, run_with_timeout,
+    sandbox_or_skip, say, wait_for_file, wait_for_frame, wait_until, write,
 };
-
-/// How long a test waits for a frame.
-const WAIT: Duration = Duration::from_secs(10);
 
 /// A forwarded port of the start of a call.
 const PORT: u16 = 20101;
@@ -69,7 +66,7 @@ impl TestReach {
     /// it on a thread of its own; each data connection gets `answer`.
     pub(crate) fn serve(call_dir: &Path, answer: Answer) -> TestReach {
         let socket = call_dir.join(efr_sandbox::REACH_SOCKET_FILE);
-        let listener = bind_short(call_dir);
+        let listener = bind_short(call_dir, efr_sandbox::REACH_SOCKET_FILE);
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
         let (frames_to, frames) = channel();
         let (connects_to, connects) = channel();
@@ -97,7 +94,7 @@ impl TestReach {
     /// A socket at `$CALL/reach.sock` where nothing listens: the helper's connect fails
     /// after its setup.
     fn dead(call_dir: &Path) {
-        drop(bind_short(call_dir));
+        drop(bind_short(call_dir, efr_sandbox::REACH_SOCKET_FILE));
         let socket = call_dir.join(efr_sandbox::REACH_SOCKET_FILE);
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     }
@@ -105,18 +102,7 @@ impl TestReach {
     /// The control frames until one that `wanted` takes, at most [`WAIT`]; every frame
     /// on the way is kept in `seen`.
     fn wait_for(&self, seen: &mut Vec<Frame>, wanted: impl Fn(&Frame) -> bool) -> Frame {
-        let start = Instant::now();
-        loop {
-            let left = WAIT.saturating_sub(start.elapsed());
-            let frame = self
-                .frames
-                .recv_timeout(left)
-                .unwrap_or_else(|_| panic!("waited {WAIT:?} for a frame; got {seen:?}"));
-            seen.push(frame);
-            if wanted(&frame) {
-                return frame;
-            }
-        }
+        wait_for_frame(&self.frames, seen, wanted)
     }
 
     /// The `Bound` of `listen`, at most [`WAIT`].
@@ -164,15 +150,6 @@ impl Drop for TestReach {
     }
 }
 
-/// Binds `$CALL/reach.sock` through the call dir's descriptor.
-fn bind_short(call_dir: &Path) -> UnixListener {
-    let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
-    let dir = rustix::fs::open(call_dir, flags, rustix::fs::Mode::empty()).unwrap();
-    let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
-        .join(efr_sandbox::REACH_SOCKET_FILE);
-    UnixListener::bind(&short).unwrap()
-}
-
 /// Reads the first frame of one connection and serves the connection.
 fn accept_one(
     mut stream: UnixStream,
@@ -213,11 +190,6 @@ fn read_frame(stream: &mut UnixStream) -> Option<Frame> {
     let mut bytes = [0_u8; FRAME_LEN];
     stream.read_exact(&mut bytes).ok()?;
     Frame::decode(&bytes).ok()
-}
-
-/// The launcher inside the sandbox, which also runs the self-test, quoted for a line.
-fn launcher(fixture: &Fixture) -> String {
-    q(&fixture.spec.runtime.inside_launcher())
 }
 
 /// The call's reach socket inside, quoted for a line.
@@ -280,11 +252,6 @@ fn run_reach(fixture: &Fixture, line: &str, ports: &[u16], answer: Answer) -> (R
     (run, reach.unwrap())
 }
 
-/// A shell loop that waits until `path` exists: the call's own wait for the test.
-fn wait_for_file(path: &Path) -> String {
-    format!("while [[ ! -e {} ]]; do sleep 0.02; done", q(path))
-}
-
 /// The line of `self-test --dial` to `address` with `bytes` bytes.
 fn dial(fixture: &Fixture, address: &str, bytes: usize) -> String {
     format!("{} self-test --dial '{address}' --dial-bytes {bytes}", launcher(fixture))
@@ -294,24 +261,6 @@ fn dial(fixture: &Fixture, address: &str, bytes: usize) -> String {
 /// and prints its error with the rest of the output when it does not.
 fn try_bind(fixture: &Fixture, address: &str) -> String {
     format!("{} self-test --echo '{address}' --echo-ms 1 2>&1", launcher(fixture))
-}
-
-/// The lines of `check` that a self-test or a check printed: whether the first passed,
-/// and the line for the message.
-fn check_line(run: &Run, check: &str) -> (bool, String) {
-    let line = run
-        .stdout
-        .lines()
-        .find(|line| line.contains(&format!("\"name\":\"{check}\"")))
-        .unwrap_or_else(|| panic!("no {check} line: {run:#?}"))
-        .to_owned();
-    (line.contains("\"ok\":true"), line)
-}
-
-/// Fails unless `check` printed its line and passed.
-fn passed(run: &Run, check: &str) {
-    let (ok, line) = check_line(run, check);
-    assert!(ok, "{line}\n{run:#?}");
 }
 
 /// The listen of `port` on `addr`.

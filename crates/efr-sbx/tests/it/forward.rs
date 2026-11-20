@@ -10,12 +10,11 @@ use std::io::{Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::PermissionsExt;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
 
 use efr_sandbox::{
     FRAME_LEN, ForwardPlan, Frame, FrameKind, JobPlan, JobStop, Listen, NetworkPlan, SPEC_FILE,
@@ -24,11 +23,9 @@ use efr_sandbox::{
 use rustix::process::Signal;
 
 use crate::support::{
-    Fixture, JobRun, ProxyAnswer, Run, alive, q, sandbox_or_skip, wait_until, write,
+    Fixture, JobRun, ProxyAnswer, Run, WAIT, alive, bind_short, launcher, passed, q,
+    sandbox_or_skip, wait_for_file, wait_for_frame, wait_until, write,
 };
-
-/// How long a test waits for a frame.
-const WAIT: Duration = Duration::from_secs(10);
 
 /// The short timings of the tests (the plan's section 2.0).
 const POLL_MS: u32 = 20;
@@ -61,7 +58,7 @@ impl TestForward {
     /// call dir still fits a socket address, and serves it on a thread of its own.
     pub(crate) fn serve(call_dir: &Path) -> TestForward {
         let socket = call_dir.join(efr_sandbox::FORWARD_SOCKET_FILE);
-        let listener = bind_short(call_dir);
+        let listener = bind_short(call_dir, efr_sandbox::FORWARD_SOCKET_FILE);
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
         let (frames_to, frames) = channel();
         let (data_to, data) = channel();
@@ -88,7 +85,7 @@ impl TestForward {
     /// A socket at `$CALL/forward.sock` where nothing listens: the forwarder's connect
     /// fails after its setup.
     fn dead(call_dir: &Path) {
-        drop(bind_short(call_dir));
+        drop(bind_short(call_dir, efr_sandbox::FORWARD_SOCKET_FILE));
         let socket = call_dir.join(efr_sandbox::FORWARD_SOCKET_FILE);
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
     }
@@ -96,18 +93,7 @@ impl TestForward {
     /// The control frames until one that `wanted` takes, at most [`WAIT`]; every frame
     /// on the way is kept in `seen`.
     fn wait_for(&self, seen: &mut Vec<Frame>, wanted: impl Fn(&Frame) -> bool) -> Frame {
-        let start = Instant::now();
-        loop {
-            let left = WAIT.saturating_sub(start.elapsed());
-            let frame = self
-                .frames
-                .recv_timeout(left)
-                .unwrap_or_else(|_| panic!("waited {WAIT:?} for a frame; got {seen:?}"));
-            seen.push(frame);
-            if wanted(&frame) {
-                return frame;
-            }
-        }
+        wait_for_frame(&self.frames, seen, wanted)
     }
 
     /// The frames that came so far, without a wait.
@@ -148,15 +134,6 @@ impl Drop for TestForward {
     }
 }
 
-/// Binds `$CALL/forward.sock` through the call dir's descriptor.
-fn bind_short(call_dir: &Path) -> UnixListener {
-    let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
-    let dir = rustix::fs::open(call_dir, flags, rustix::fs::Mode::empty()).unwrap();
-    let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
-        .join(efr_sandbox::FORWARD_SOCKET_FILE);
-    UnixListener::bind(&short).unwrap()
-}
-
 /// Reads the first frame of one connection and hands the connection on.
 fn accept_one(
     mut stream: UnixStream,
@@ -187,11 +164,6 @@ fn read_frame(stream: &mut UnixStream) -> Option<Frame> {
     let mut bytes = [0_u8; FRAME_LEN];
     stream.read_exact(&mut bytes).ok()?;
     Frame::decode(&bytes).ok()
-}
-
-/// The launcher inside the sandbox, which also runs the self-test, quoted for a line.
-fn launcher(fixture: &Fixture) -> String {
-    q(&fixture.spec.runtime.inside_launcher())
 }
 
 /// The job's forward socket inside, quoted for a line.
@@ -247,11 +219,6 @@ fn start(fixture: &Fixture, call_dir: &Path) -> JobRun {
     run
 }
 
-/// A shell loop that waits until `path` exists: the job's own wait for the test.
-fn wait_for_file(path: &Path) -> String {
-    format!("while [[ ! -e {} ]]; do sleep 0.02; done", q(path))
-}
-
 /// The addresses that the echo servers of a job printed (`echo <address>`).
 fn echoes(run: &Run) -> Vec<SocketAddr> {
     run.stdout
@@ -259,24 +226,6 @@ fn echoes(run: &Run) -> Vec<SocketAddr> {
         .filter_map(|line| line.strip_prefix("echo "))
         .filter_map(|address| address.parse().ok())
         .collect()
-}
-
-/// The one line of `check` that a self-test or a check printed: whether it passed, and
-/// the line for the message.
-fn check_line(run: &Run, check: &str) -> (bool, String) {
-    let line = run
-        .stdout
-        .lines()
-        .find(|line| line.contains(&format!("\"name\":\"{check}\"")))
-        .unwrap_or_else(|| panic!("no {check} line: {run:#?}"))
-        .to_owned();
-    (line.contains("\"ok\":true"), line)
-}
-
-/// Fails unless `check` printed its line and passed.
-fn passed(run: &Run, check: &str) {
-    let (ok, line) = check_line(run, check);
-    assert!(ok, "{line}\n{run:#?}");
 }
 
 /// True while a forwarder of `fixture` runs: its command line names the fixture's own

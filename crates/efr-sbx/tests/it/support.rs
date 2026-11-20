@@ -863,6 +863,67 @@ pub(crate) fn q(path: &Path) -> String {
     format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
 }
 
+/// The launcher inside the sandbox, which also runs the self-test, quoted for a line.
+pub(crate) fn launcher(fixture: &Fixture) -> String {
+    q(&fixture.spec.runtime.inside_launcher())
+}
+
+/// A shell loop that waits until `path` exists: the call's or the job's own wait for
+/// the test.
+pub(crate) fn wait_for_file(path: &Path) -> String {
+    format!("while [[ ! -e {} ]]; do sleep 0.02; done", q(path))
+}
+
+/// The one line of `check` that a self-test or a check printed: whether it passed, and
+/// the line for the message.
+pub(crate) fn check_line(run: &Run, check: &str) -> (bool, String) {
+    let line = run
+        .stdout
+        .lines()
+        .find(|line| line.contains(&format!("\"name\":\"{check}\"")))
+        .unwrap_or_else(|| panic!("no {check} line: {run:#?}"))
+        .to_owned();
+    (line.contains("\"ok\":true"), line)
+}
+
+/// Fails unless `check` printed its line and passed.
+pub(crate) fn passed(run: &Run, check: &str) {
+    let (ok, line) = check_line(run, check);
+    assert!(ok, "{line}\n{run:#?}");
+}
+
+/// Binds `$CALL/<file>` through the call dir's descriptor.
+pub(crate) fn bind_short(call_dir: &Path, file: &str) -> std::os::unix::net::UnixListener {
+    use std::os::fd::AsRawFd;
+    let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
+    let dir = rustix::fs::open(call_dir, flags, rustix::fs::Mode::empty()).unwrap();
+    let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd())).join(file);
+    std::os::unix::net::UnixListener::bind(&short).unwrap()
+}
+
+/// How long a test waits for a frame.
+pub(crate) const WAIT: Duration = Duration::from_secs(10);
+
+/// The control frames of `frames` until one that `wanted` takes, at most [`WAIT`];
+/// every frame on the way is kept in `seen`.
+pub(crate) fn wait_for_frame(
+    frames: &std::sync::mpsc::Receiver<efr_sandbox::Frame>,
+    seen: &mut Vec<efr_sandbox::Frame>,
+    wanted: impl Fn(&efr_sandbox::Frame) -> bool,
+) -> efr_sandbox::Frame {
+    let start = std::time::Instant::now();
+    loop {
+        let left = WAIT.saturating_sub(start.elapsed());
+        let frame = frames
+            .recv_timeout(left)
+            .unwrap_or_else(|_| panic!("waited {WAIT:?} for a frame; got {seen:?}"));
+        seen.push(frame);
+        if wanted(&frame) {
+            return frame;
+        }
+    }
+}
+
 /// What the test proxy answers to the head of each connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProxyAnswer {
@@ -899,14 +960,8 @@ impl TestProxy {
     /// Binds `$CALL/proxy.sock` for `call_dir` through the dir's descriptor, so a deep
     /// call dir still fits a socket address, and serves it on a thread of its own.
     fn serve(&self, call_dir: &Path) -> PathBuf {
-        use std::os::fd::AsRawFd;
         let socket = call_dir.join(efr_sandbox::PROXY_SOCKET_FILE);
-        let flags = rustix::fs::OFlags::PATH | rustix::fs::OFlags::DIRECTORY;
-        let dir = rustix::fs::open(call_dir, flags, rustix::fs::Mode::empty()).unwrap();
-        let short = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()))
-            .join(efr_sandbox::PROXY_SOCKET_FILE);
-        let listener = std::os::unix::net::UnixListener::bind(&short).unwrap();
-        drop(dir);
+        let listener = bind_short(call_dir, efr_sandbox::PROXY_SOCKET_FILE);
         fs::set_permissions(&socket, fs::Permissions::from_mode(0o600)).unwrap();
         let stop = std::sync::Arc::new(AtomicBool::new(false));
         self.serving.lock().unwrap().push((call_dir.to_path_buf(), stop.clone()));

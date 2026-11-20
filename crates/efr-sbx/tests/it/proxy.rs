@@ -13,8 +13,8 @@ use efr_protocol::Grant;
 use efr_sandbox::{NO_PROXY, PROXY_SOCKET_FILE, PROXY_URL, PROXY_VARIABLES, STARTED_FILE};
 
 use crate::support::{
-    Fixture, ProxyAnswer, REFUSE_LINE, Run, TUNNEL_LINE, alive, q, run_with_timeout,
-    sandbox_or_skip, target_tmp,
+    Fixture, ProxyAnswer, REFUSE_LINE, TUNNEL_LINE, alive, check_line, launcher, passed, q,
+    run_with_timeout, sandbox_or_skip, target_tmp,
 };
 
 /// A line that connects to the bridge, asks for a tunnel to `probe.test:443`, prints
@@ -28,11 +28,6 @@ pub(crate) const TUNNEL: &str = "zmodload zsh/net/tcp; ztcp 127.0.0.1 3128 || ex
 pub(crate) const TUNNEL_BYTES: &[u8] =
     b"CONNECT probe.test:443 HTTP/1.1\r\nHost: probe.test:443\r\n\r\nping";
 
-/// The launcher inside the sandbox, quoted for a line.
-fn launcher(fixture: &Fixture) -> String {
-    q(&fixture.spec.runtime.inside_launcher())
-}
-
 /// The bridge's socket inside the call, quoted for a line.
 fn inside_socket(fixture: &Fixture) -> String {
     q(&fixture.spec.runtime.inside_proxy_socket())
@@ -45,24 +40,6 @@ fn proxy_self_test(fixture: &Fixture, check: &str, args: &str) -> String {
         launcher(fixture),
         inside_socket(fixture)
     )
-}
-
-/// The one line of `check` that a self-test printed: whether it passed, and the whole
-/// line for the message.
-fn check_line(run: &Run, check: &str) -> (bool, String) {
-    let line = run
-        .stdout
-        .lines()
-        .find(|line| line.contains(&format!("\"name\":\"{check}\"")))
-        .unwrap_or_else(|| panic!("no {check} line: {run:#?}"))
-        .to_owned();
-    (line.contains("\"ok\":true"), line)
-}
-
-/// Fails unless `check` printed its line and passed.
-fn passed(run: &Run, check: &str) {
-    let (ok, line) = check_line(run, check);
-    assert!(ok, "{line}\n{run:#?}");
 }
 
 /// True while a bridge of `fixture` runs: its command line names the fixture's own
