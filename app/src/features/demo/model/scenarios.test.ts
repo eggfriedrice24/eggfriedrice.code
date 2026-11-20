@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { decodeSubscribeItem } from "@/lib/protocol/envelope";
-import { demoScript, scenarios } from "./scenarios";
+import { scenarios } from "./scenarios";
 
 /** The kinds of the items of `items` that the decoder skips or refuses. */
 function unread(items: readonly { readonly item: unknown }[]): string[] {
@@ -27,6 +27,5 @@ describe("the scripted streams of the replay tests", () => {
         unread: [],
       });
     }
-    expect(unread(demoScript().build("demo").items)).toEqual([]);
   });
 });

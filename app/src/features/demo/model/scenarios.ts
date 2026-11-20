@@ -1,6 +1,5 @@
-// Scripted subscribe streams, as efrd sends them, for the replay tests and the demo
-// machine of dev builds. A script writes the wire JSON of each item with the time it
-// arrives:
+// Scripted subscribe streams, as efrd sends them, for the replay tests. A script writes
+// the wire JSON of each item with the time it arrives:
 //
 // - drafts of a message's text every 16 ms (`conversation.draft_interval_ms`), with the
 //   UTF-8 byte offset of each delta;
@@ -15,6 +14,7 @@
 // approval in the middle of a turn.
 
 import { utf8Length } from "@/lib/stream/utf8";
+import { pieces } from "./demo-script";
 
 /** One item of a stream with the time it arrives, in ms from the start. */
 export interface TimedItem {
@@ -220,16 +220,6 @@ export interface SayOptions {
   readonly burst?: number;
 }
 
-/** `text` in pieces of about `size` code points, cut at code point boundaries. */
-function pieces(text: string, size: number): string[] {
-  const points = Array.from(text);
-  const out: string[] = [];
-  for (let i = 0; i < points.length; i += size) {
-    out.push(points.slice(i, i + size).join(""));
-  }
-  return out;
-}
-
 const CONVERSATION = "019a9b1c-3d00-7a10-8b20-0000000000c1";
 
 const turn = (n: number) => `019a9b1c-3d00-7a10-8b20-0000000001${n.toString().padStart(2, "0")}`;
@@ -415,36 +405,4 @@ export function finishApproval(
   return script
     .say(t, 2, decision === "allow" ? "Done. The journal now takes 500 MB." : "I did not clean it.")
     .done(t, 101_200);
-}
-
-/** The conversation of the demo. */
-export const DEMO_CONVERSATION = "019a9b1c-3d00-7a10-8b20-0000000000d1";
-
-/** The turn of the demo that asks a question. */
-export const DEMO_APPROVAL_TURN = turn(16);
-
-/**
- * The script of the demo: the scenarios as one turn after the other in one conversation,
- * up to the question of the last turn, which waits for the user's answer.
- */
-export function demoScript(): Script {
-  const script = new Script(DEMO_CONVERSATION)
-    .prompt(turn(11), "think first, then name the file")
-    .reason(turn(11), "**Checking the logs**\n\nThe journal holds most of it.", "Checking the logs")
-    .say(turn(11), 0, MULTIBYTE_REPLY, { piece: 3 })
-    .done(turn(11), 41_000)
-    .wait(1200)
-    .prompt(turn(12), "what uses the disk")
-    .say(turn(12), 0, TABLE_REPLY, { piece: 5, burst: 4 })
-    .done(turn(12), 52_000)
-    .wait(1200)
-    .prompt(turn(13), "fix the sum function")
-    .say(turn(13), 0, CODE_REPLY, { piece: 7 })
-    .done(turn(13), 74_000)
-    .wait(1200)
-    .prompt(turn(14), "explain each step")
-    .say(turn(14), 0, longReply(), { piece: 18, burst: 3 })
-    .done(turn(14), 98_000)
-    .wait(1200);
-  return askApproval(script, DEMO_APPROVAL_TURN);
 }
