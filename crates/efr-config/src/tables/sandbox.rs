@@ -193,7 +193,8 @@ pub struct SandboxSettings {
     /// write root, with `*`. The end of an `auto` turn lists the ones it changed.
     pub surface_files: Vec<String>,
     /// Tell package managers to work offline while the sandbox has no network
-    /// (`CARGO_NET_OFFLINE`, `npm_config_offline`, `UV_OFFLINE`, `GOPROXY=off`).
+    /// (`CARGO_NET_OFFLINE`, `npm_config_offline`, `UV_OFFLINE`, `GOPROXY=off`), and
+    /// turn off npm's update notifier (`npm_config_update_notifier=false`).
     pub offline_hints: bool,
     /// Directory names whose deletion is not destructive, because builds make them
     /// again.

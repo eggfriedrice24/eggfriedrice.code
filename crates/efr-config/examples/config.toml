@@ -319,7 +319,8 @@
 # surface_files = ["Makefile", "build.rs", "package.json", ".envrc", "rust-toolchain.toml", "justfile", "*.mk", "CMakeLists.txt", "setup.py", "pyproject.toml", "conftest.py", ".vscode/tasks.json", ".nvim.lua", ".exrc", ".mise.toml", ".tool-versions", "flake.nix", ".pre-commit-config.yaml", ".cargo/config.toml", ".cargo/config", ".npmrc", ".yarnrc.yml", ".pnpmfile.cjs"]
 
 # Tell package managers to work offline while the sandbox has no network
-# (CARGO_NET_OFFLINE, npm_config_offline, UV_OFFLINE, GOPROXY=off).
+# (CARGO_NET_OFFLINE, npm_config_offline, UV_OFFLINE, GOPROXY=off), and
+# turn off npm's update notifier (npm_config_update_notifier=false).
 # offline_hints = true
 
 # Directory names whose deletion is not destructive, because builds make them again.

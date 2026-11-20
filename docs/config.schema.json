@@ -1609,7 +1609,7 @@
         },
         "offline_hints": {
           "default": true,
-          "description": "Tell package managers to work offline while the sandbox has no network\n(`CARGO_NET_OFFLINE`, `npm_config_offline`, `UV_OFFLINE`, `GOPROXY=off`).",
+          "description": "Tell package managers to work offline while the sandbox has no network\n(`CARGO_NET_OFFLINE`, `npm_config_offline`, `UV_OFFLINE`, `GOPROXY=off`), and\nturn off npm's update notifier (`npm_config_update_notifier=false`).",
           "type": "boolean"
         },
         "promote_env": {

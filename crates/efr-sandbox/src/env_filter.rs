@@ -44,10 +44,13 @@ pub const HIDDEN_SHELL_SCRUB: &[&str] = &[
 ];
 
 /// The offline hints of phase 1 and of a network view call: a build with a warm cache
-/// works with no network.
+/// works with no network. npm's update notifier ignores `npm_config_offline`, and its
+/// lookup would count as a refused send (the no-route fact) in a job that needs no
+/// network, so it goes off too.
 pub const OFFLINE_HINTS: &[(&str, &str)] = &[
     ("CARGO_NET_OFFLINE", "true"),
     ("npm_config_offline", "true"),
+    ("npm_config_update_notifier", "false"),
     ("UV_OFFLINE", "1"),
     ("GOPROXY", "off"),
 ];

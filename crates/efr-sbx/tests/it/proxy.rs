@@ -253,7 +253,7 @@ fn proxy_env_points_at_bridge() {
     }
     assert_eq!(value("NODE_USE_ENV_PROXY"), Some("1"));
     // A call with a network gets no offline hint.
-    for name in ["CARGO_NET_OFFLINE", "npm_config_offline", "UV_OFFLINE", "GOPROXY"] {
+    for (name, _) in efr_sandbox::OFFLINE_HINTS {
         assert_eq!(value(name), None, "{name}");
     }
     let removed = &run.result().env_removed;
