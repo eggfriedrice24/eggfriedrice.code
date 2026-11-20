@@ -9,22 +9,18 @@
 
 import {
   DRAFT_PART_KINDS,
-  ERROR_CODES,
   EVENT_KINDS,
   type ConversationSummary,
-  type ErrorCode,
   type Event as KnownEvent,
   type DraftPart as KnownDraftPart,
 } from "./generated";
 import type {
   Draft,
   DraftPart,
-  ErrorBody,
   Event,
   EventEnvelope,
   EventKind,
   LiveTurn,
-  ServerFrame,
   Snapshot,
   SubscribeItem,
 } from "./wire";
@@ -34,22 +30,8 @@ type Json = Readonly<Record<string, unknown>>;
 
 class Invalid extends Error {}
 
-const SERVER_SHAPES = ["item", "end", "error", "ack"] as const;
-
 const EVENT_KIND_SET: ReadonlySet<string> = new Set<string>(EVENT_KINDS);
 const DRAFT_PART_KIND_SET: ReadonlySet<string> = new Set<string>(DRAFT_PART_KINDS);
-const ERROR_CODE_SET: ReadonlySet<string> = new Set<string>(ERROR_CODES);
-
-/** Decodes one text message from efrd into a server frame. */
-export function decodeServerFrame(text: string): Decoded<ServerFrame> {
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { ok: false, reason: "the frame is not JSON" };
-  }
-  return guard(() => serverFrame(value));
-}
 
 /** Decodes the `item` of a `conversation.subscribe` item frame. */
 export function decodeSubscribeItem(item: unknown): Decoded<SubscribeItem> {
@@ -87,58 +69,6 @@ function trustedDraftPart(object: unknown): KnownDraftPart {
 function trustedConversation(object: unknown): ConversationSummary {
   // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- checked by conversation.
   return object as ConversationSummary;
-}
-
-function serverFrame(value: unknown): ServerFrame {
-  const object = record(value, "frame");
-  const shapes = SERVER_SHAPES.filter((key) => key in object);
-  if (shapes.length !== 1) {
-    throw new Invalid("a server frame has exactly one of `item`, `end`, `error` and `ack`");
-  }
-  switch (shapes[0]) {
-    case "item":
-      return { type: "item", id: u64(object["id"], "id"), item: object["item"] ?? null };
-    case "end":
-      if (object["end"] !== true) {
-        throw new Invalid("the `end` member must be `true`");
-      }
-      return { type: "end", id: u64(object["id"], "id") };
-    case "error": {
-      const id =
-        object["id"] === undefined || object["id"] === null ? null : u64(object["id"], "id");
-      return { type: "error", id, error: errorBody(object["error"]) };
-    }
-    case "ack":
-      return { type: "ack", id: u64(object["ack"], "ack") };
-    default:
-      throw new Invalid("a server frame has exactly one of `item`, `end`, `error` and `ack`");
-  }
-}
-
-function errorBody(value: unknown): ErrorBody {
-  const object = record(value, "error");
-  const body: ErrorBody = {
-    code: errorCode(object["code"]),
-    message: string(object["message"], "error.message"),
-  };
-  // The data of every code is an object. Other data says nothing that the app reads.
-  const data = object["data"];
-  if (isJsonObject(data)) {
-    body.data = { ...data };
-  }
-  return body;
-}
-
-function errorCode(value: unknown): ErrorCode {
-  const code = string(value, "error.code");
-  if (!isErrorCode(code)) {
-    throw new Invalid(`error.code ${code} is not a code of this protocol`);
-  }
-  return code;
-}
-
-function isErrorCode(code: string): code is ErrorCode {
-  return ERROR_CODE_SET.has(code);
 }
 
 function subscribeItem(value: unknown): SubscribeItem {
