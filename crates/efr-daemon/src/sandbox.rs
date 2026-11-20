@@ -23,7 +23,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::Write as _;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -1683,10 +1682,7 @@ fn write_call_dir(
     files: &[(Cow<'static, str>, Vec<u8>)],
 ) -> Result<(), DaemonError> {
     for dir in dirs {
-        std::fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
+        efr_stdx::fs::create_private_dir_all(dir)
             .map_err(|source| DaemonError::Io { path: dir.clone(), source })?;
     }
     for (name, bytes) in files {

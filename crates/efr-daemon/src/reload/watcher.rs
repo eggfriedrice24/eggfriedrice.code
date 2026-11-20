@@ -257,14 +257,10 @@ pub(crate) async fn follow(state: Arc<State>, watching: Watching, stop: Cancella
 
 /// Creates `dir` and its parents, the last with mode 0700, when it is missing.
 fn create_private_dir(dir: &Path) -> Result<(), DaemonError> {
-    use std::os::unix::fs::DirBuilderExt as _;
     if dir.is_dir() {
         return Ok(());
     }
-    std::fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    efr_stdx::fs::create_private_dir_all(dir)
         .map_err(|source| DaemonError::Io { path: dir.to_path_buf(), source })
 }
 

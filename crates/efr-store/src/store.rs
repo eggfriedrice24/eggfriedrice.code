@@ -1,8 +1,6 @@
 //! Opening the whole store in one call: the file, the backup, the migrations, the
 //! writer and the readers, in the order the daemon's startup needs.
 
-use std::fs::DirBuilder;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -18,9 +16,6 @@ pub const DATABASE_FILE: &str = efr_stdx::paths::DATABASE_FILE;
 
 /// The directory, in the data directory, of the copies taken before migrations.
 pub const BACKUP_DIR: &str = "backups";
-
-/// The data directory holds every conversation, so only its owner may enter it.
-const DATA_DIR_MODE: u32 = 0o700;
 
 /// Where the store lives and how it runs. The daemon builds it from its config and
 /// passes it by value.
@@ -146,10 +141,8 @@ fn create_parent(path: &Path) -> Result<(), StoreError> {
     let Some(parent) = path.parent().filter(|parent| !parent.as_os_str().is_empty()) else {
         return Ok(());
     };
-    DirBuilder::new()
-        .recursive(true)
-        .mode(DATA_DIR_MODE)
-        .create(parent)
+    // The data directory holds every conversation, so only its owner may enter it.
+    efr_stdx::fs::create_private_dir_all(parent)
         .map_err(|source| StoreError::CreateDir { path: parent.to_path_buf(), source })
 }
 

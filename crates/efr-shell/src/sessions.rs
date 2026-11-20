@@ -1622,11 +1622,8 @@ async fn make_shell_dir(config: &ShellConfig, conversation: ConversationId, inte
     }
     let dir = sandbox::conversation_dir(root, conversation);
     let made = dir.clone();
-    let done = tokio::task::spawn_blocking(move || {
-        use std::os::unix::fs::DirBuilderExt as _;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&made)
-    })
-    .await;
+    let done =
+        tokio::task::spawn_blocking(move || efr_stdx::fs::create_private_dir_all(&made)).await;
     match done {
         Ok(Ok(())) => {}
         Ok(Err(error)) => {

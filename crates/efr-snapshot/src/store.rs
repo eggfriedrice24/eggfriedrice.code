@@ -7,7 +7,7 @@
 use std::fs;
 use std::io::Read as _;
 use std::os::unix::ffi::OsStrExt as _;
-use std::os::unix::fs::{DirBuilderExt as _, MetadataExt as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -110,10 +110,7 @@ impl Store {
 
     /// Makes the store directory (0700) before `git init` runs in it.
     pub(crate) fn make_dir(&self) -> Result<(), SnapshotError> {
-        fs::DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(&self.dir)
+        efr_stdx::fs::create_private_dir_all(&self.dir)
             .map_err(|source| SnapshotError::Io { path: self.dir.clone(), source })
     }
 

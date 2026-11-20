@@ -6,9 +6,7 @@
 //! conversation with the same bytes share it. The dirs are 0700 and the files 0600;
 //! the conversation's delete removes its dir.
 
-use std::fs::DirBuilder;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use efr_protocol::ConversationId;
@@ -51,7 +49,7 @@ impl Blobs {
         if path.is_file() {
             return Ok(());
         }
-        DirBuilder::new().recursive(true).mode(0o700).create(self.dir(conversation_id))?;
+        efr_stdx::fs::create_private_dir_all(self.dir(conversation_id))?;
         efr_stdx::fs::write_atomic(&path, bytes).map_err(io::Error::other)
     }
 

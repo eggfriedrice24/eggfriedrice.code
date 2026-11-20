@@ -1,8 +1,6 @@
 //! Temporary efr roots for one test.
 
 use std::ffi::OsString;
-use std::fs::DirBuilder;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use efr_stdx::env::{Env, Var};
@@ -10,9 +8,6 @@ use efr_stdx::paths::Dirs;
 use tempfile::TempDir;
 
 use crate::{Redactor, TestSupportError};
-
-/// The mode of every directory in the tree, the mode the daemon gives its own.
-const DIR_MODE: u32 = 0o700;
 
 /// A throwaway tree that holds the four efr roots and a home directory, removed when
 /// the value is dropped.
@@ -129,11 +124,9 @@ impl TestDirs {
     }
 }
 
+/// Creates `path` with mode 0700, the mode the daemon gives its own directories.
 fn create_dir(path: &Path) -> Result<(), TestSupportError> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(path)
+    efr_stdx::fs::create_private_dir_all(path)
         .map_err(|source| TestSupportError::CreateDir { path: path.to_path_buf(), source })
 }
 

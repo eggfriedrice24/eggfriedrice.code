@@ -6,7 +6,7 @@
 
 use std::fs;
 use std::io::{self, Read as _};
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use sha2::{Digest as _, Sha256};
@@ -36,7 +36,7 @@ pub(crate) fn find_source(exe: &Path) -> Option<PathBuf> {
 /// run half a file. It blocks.
 pub(crate) fn install(source: &Path, copy: &Path) -> io::Result<()> {
     let dir = copy.parent().ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
-    fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    efr_stdx::fs::create_private_dir_all(dir)?;
     let partial = dir.join(format!(".{LAUNCHER}.partial"));
     match fs::remove_file(&partial) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),

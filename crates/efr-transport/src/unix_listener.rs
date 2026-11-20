@@ -88,10 +88,7 @@ impl UnixListener {
         check_length(&path)?;
         let dir = parent_dir(&path);
         if !dir.exists() {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(dir)
+            efr_stdx::fs::create_private_dir_all(dir)
                 .map_err(|source| TransportError::CreateDir { path: dir.to_path_buf(), source })?;
         }
         check_existing(&path).await?;

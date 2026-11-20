@@ -171,10 +171,10 @@ pub(crate) fn with_own_checks(mut report: ProbeReport, input: &ProbeInput) -> Pr
 }
 
 async fn make_private_dir(dir: &Path) -> std::io::Result<()> {
-    use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+    use std::os::unix::fs::PermissionsExt as _;
     let dir = dir.to_path_buf();
     tokio::task::spawn_blocking(move || {
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        efr_stdx::fs::create_private_dir_all(&dir)?;
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))
     })
     .await

@@ -9,7 +9,6 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use efr_sandbox::{WorktreeCheck, WorktreeRecord, check_worktree, read_worktree, record_file_name};
@@ -44,7 +43,7 @@ pub(crate) fn register(state: &Path, root: &Path) -> io::Result<Option<WorktreeR
     match &record {
         Some(record) => {
             let dir = state.join(PROJECTS_DIR);
-            fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+            efr_stdx::fs::create_private_dir_all(&dir)?;
             let bytes = record.to_json().map_err(io::Error::other)?;
             efr_stdx::fs::write_atomic(&path, &bytes).map_err(io::Error::other)?;
         }

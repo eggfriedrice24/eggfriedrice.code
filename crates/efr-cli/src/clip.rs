@@ -18,7 +18,7 @@
 
 use std::io::Write as _;
 use std::os::fd::OwnedFd;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -769,7 +769,7 @@ fn write_clip(
     bytes: &[u8],
     now: SystemTime,
 ) -> std::io::Result<PathBuf> {
-    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)?;
+    efr_stdx::fs::create_private_dir_all(dir)?;
     let dir = std::fs::canonicalize(dir)?;
     let mut mine: Vec<(u64, PathBuf)> = Vec::new();
     for entry in std::fs::read_dir(&dir)? {

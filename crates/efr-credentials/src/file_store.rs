@@ -1,8 +1,8 @@
 //! The default store: one 0600 JSON file per record in a 0700 directory.
 
-use std::fs::{self, DirBuilder, File, Metadata};
+use std::fs::{self, File, Metadata};
 use std::io::{self, Read as _};
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use efr_stdx::paths::Dirs;
@@ -11,7 +11,6 @@ use zeroize::Zeroizing;
 use crate::{CredentialId, CredentialRecord, CredentialsError, SecretStore};
 
 const SUFFIX: &str = ".json";
-const DIR_MODE: u32 = 0o700;
 /// Permission bits that let a user other than the owner reach a path.
 const GROUP_OTHER_BITS: u32 = 0o077;
 /// No record this crate writes comes near this size, so a larger file is not a record
@@ -82,12 +81,9 @@ impl FileStore {
 
     /// Creates the directory when it is missing and checks it.
     fn ensure_dir(&self) -> Result<(), CredentialsError> {
-        // `recursive` gives every directory it creates mode 0700, the data root
-        // included, which is right for a directory that only efr reads.
-        DirBuilder::new()
-            .recursive(true)
-            .mode(DIR_MODE)
-            .create(&self.dir)
+        // Every directory it creates gets mode 0700, the data root included, which is
+        // right for a directory that only efr reads.
+        efr_stdx::fs::create_private_dir_all(&self.dir)
             .map_err(|source| CredentialsError::CreateDir { path: self.dir.clone(), source })?;
         if self.private_dir_exists()? {
             Ok(())

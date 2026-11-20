@@ -24,7 +24,7 @@ use std::fmt;
 use std::fs::{DirBuilder, OpenOptions};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1216,10 +1216,7 @@ fn store_credential(path: &Path, record: &serde_json::Value) -> Result<(), TestD
     let Some(dir) = path.parent() else {
         return Ok(());
     };
-    DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(dir)
+    efr_stdx::fs::create_private_dir_all(dir)
         .map_err(|source| TestDaemonError::Write { path: dir.to_path_buf(), source })?;
     let write = |path: &Path| -> std::io::Result<()> {
         let mut file =

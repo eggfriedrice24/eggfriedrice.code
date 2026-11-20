@@ -4,6 +4,8 @@
 //!   and the new content survives a crash once the call returns.
 //! - [`create_private`]: a new file that only its owner can read (mode 0600).
 //! - [`claim_dir`]: a directory that exactly one of many callers creates.
+//! - [`create_private_dir_all`]: a directory and its missing parents that only their
+//!   owner can enter (mode 0700).
 //! - [`LinkedFile`]: a file read for a change and written back, through a symbolic link,
 //!   only when nobody changed it meanwhile.
 //!
@@ -93,6 +95,13 @@ pub fn claim_dir(path: &Path) -> Result<Claim, StdxError> {
         Err(source) if source.kind() == io::ErrorKind::AlreadyExists => Ok(Claim::Taken),
         Err(source) => Err(StdxError::CreateDir { path: path.to_path_buf(), source }),
     }
+}
+
+/// Creates the directory `path` and every missing parent with mode 0700, as
+/// `mkdir -p -m 700`. A directory that is already there is no error, and its mode stays
+/// as it is.
+pub fn create_private_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
+    DirBuilder::new().recursive(true).mode(PRIVATE_DIR_MODE).create(path)
 }
 
 /// The directory that holds `path`; a bare file name lives in the current directory.

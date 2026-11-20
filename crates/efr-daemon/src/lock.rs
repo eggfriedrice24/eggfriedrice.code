@@ -4,8 +4,8 @@
 //! drops it when the process dies, so a crashed daemon never blocks the next one, and
 //! two daemons can never both hold it.
 
-use std::fs::{DirBuilder, File, OpenOptions};
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::fs::{File, OpenOptions};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 
 use nix::errno::Errno;
@@ -13,8 +13,6 @@ use nix::fcntl::{Flock, FlockArg};
 
 use crate::DaemonError;
 
-/// The data directory holds every conversation, so only its owner may enter it.
-const DIR_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 
 /// The held lock. Dropping it releases the lock.
@@ -30,10 +28,7 @@ impl DaemonLock {
     /// Fails with [`DaemonError::AlreadyRunning`] when another process holds it.
     pub(crate) fn acquire(path: &Path) -> Result<Self, DaemonError> {
         if let Some(dir) = path.parent().filter(|dir| !dir.as_os_str().is_empty()) {
-            DirBuilder::new()
-                .recursive(true)
-                .mode(DIR_MODE)
-                .create(dir)
+            efr_stdx::fs::create_private_dir_all(dir)
                 .map_err(|source| DaemonError::Io { path: dir.to_path_buf(), source })?;
         }
         let file = OpenOptions::new()

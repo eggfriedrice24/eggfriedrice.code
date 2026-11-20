@@ -6,9 +6,7 @@
 //! entries in the backend's own form. A file of another version or of another backend
 //! is not used. The functions block; the daemon calls them off its async workers.
 
-use std::fs::DirBuilder;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::Path;
 
 use jiff::Timestamp;
@@ -97,10 +95,7 @@ pub fn write_cache(path: &Path, catalog: &Catalog) -> Result<(), OpenAiError> {
     let text = serde_json::to_vec_pretty(&file)
         .map_err(|source| OpenAiError::CacheEncode { path: path.to_path_buf(), source })?;
     if let Some(dir) = path.parent() {
-        DirBuilder::new()
-            .recursive(true)
-            .mode(0o700)
-            .create(dir)
+        efr_stdx::fs::create_private_dir_all(dir)
             .map_err(|source| OpenAiError::CacheDir { path: dir.to_path_buf(), source })?;
     }
     efr_stdx::fs::write_atomic(path, &text)

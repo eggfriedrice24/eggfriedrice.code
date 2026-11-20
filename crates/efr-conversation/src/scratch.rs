@@ -13,9 +13,7 @@
 //! same name, when it goes missing. Everything here blocks on the file system; the turn
 //! runs it in `spawn_blocking`.
 
-use std::fs::DirBuilder;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use efr_protocol::{ConversationId, ConversationSummary};
@@ -41,9 +39,6 @@ const TAILS: [usize; 3] = [8, 12, 32];
 
 /// The counters tried after the whole id, for a name that something else holds.
 const COUNTERS: std::ops::RangeInclusive<u32> = 2..=9;
-
-/// The mode of the scratch root and of every scratch directory.
-const DIR_MODE: u32 = 0o700;
 
 /// The scratch directory of one conversation.
 #[derive(Debug, Clone)]
@@ -93,7 +88,7 @@ impl Scratch {
     }
 
     fn create_root(&self) -> Result<(), ConversationError> {
-        DirBuilder::new().recursive(true).mode(DIR_MODE).create(&self.root).map_err(|source| {
+        efr_stdx::fs::create_private_dir_all(&self.root).map_err(|source| {
             ConversationError::CreateScratchRoot { path: self.root.clone(), source }
         })
     }

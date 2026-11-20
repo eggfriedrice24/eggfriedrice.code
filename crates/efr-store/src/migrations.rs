@@ -6,9 +6,8 @@
 //! that succeeded. A shipped file is never edited or renumbered; a change is a new
 //! file, and a new column uses `ALTER TABLE ... ADD COLUMN` with a default.
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
@@ -46,9 +45,6 @@ pub(crate) const REBUILDS: &[bool] = &[
 ];
 
 const _: () = assert!(REBUILDS.len() == STEPS.len(), "each step needs its rebuild flag");
-
-/// The backups hold every conversation, like the database itself.
-const BACKUP_DIR_MODE: u32 = 0o700;
 
 /// How many copies `backups/` keeps: the newest by schema version. The copy of the last
 /// migration and the one before it let the user go back two schema versions; an older
@@ -294,10 +290,8 @@ fn backup(conn: &Connection, dir: &Path, version: u32) -> Result<Option<PathBuf>
     let Some(name) = database_file_name(conn) else {
         return Ok(None);
     };
-    DirBuilder::new()
-        .recursive(true)
-        .mode(BACKUP_DIR_MODE)
-        .create(dir)
+    // The backups hold every conversation, like the database itself.
+    efr_stdx::fs::create_private_dir_all(dir)
         .map_err(|source| StoreError::CreateDir { path: dir.to_path_buf(), source })?;
     let target = dir.join(format!("{name}.{version}"));
     // `VACUUM INTO` refuses a file with content, so the copy goes to a fresh, empty,

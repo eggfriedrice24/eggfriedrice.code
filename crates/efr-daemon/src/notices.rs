@@ -52,9 +52,9 @@
 //! `<place>`; a notice that a client shows reads nothing more.
 
 use std::collections::HashMap;
-use std::fs::{DirBuilder, OpenOptions};
+use std::fs::OpenOptions;
 use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -80,7 +80,6 @@ pub(crate) const NOTICES_DIR: &str = "notices";
 /// The longest notice, in characters; a terminal line is not the place for more.
 const MAX_CHARS: usize = 200;
 
-const DIR_MODE: u32 = 0o700;
 const FILE_MODE: u32 = 0o600;
 
 /// The notice file name for `tty`, or `None` for a name that is empty, `.`, `..` or
@@ -639,10 +638,7 @@ pub(crate) async fn place_of(state: &State, scope: Option<&Scope>, cwd: Option<&
 
 /// Makes `dir`, the notices directory, mode 0700, when it is missing.
 fn make_dir(dir: &Path) -> Result<(), DaemonError> {
-    DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(dir)
+    efr_stdx::fs::create_private_dir_all(dir)
         .map_err(|source| DaemonError::Io { path: dir.to_path_buf(), source })
 }
 

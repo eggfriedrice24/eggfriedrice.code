@@ -287,10 +287,7 @@ impl BusService {
         }
         let made = {
             let dir = dir.to_path_buf();
-            tokio::task::spawn_blocking(move || {
-                std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir)
-            })
-            .await
+            tokio::task::spawn_blocking(move || efr_stdx::fs::create_private_dir_all(dir)).await
         };
         if !matches!(made, Ok(Ok(()))) {
             return Err(failed(BusProxyProblem::StartFailed));

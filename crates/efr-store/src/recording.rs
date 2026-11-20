@@ -23,9 +23,8 @@
 //! tail of stream bytes. A read of a PTY whose first bytes went reports a later
 //! [`RecordedRange::start`].
 
-use std::fs::{self, DirBuilder};
+use std::fs;
 use std::io;
-use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -47,9 +46,6 @@ const TABLE: &str = "recording_segments";
 
 /// The size a segment file stays within, headers included: 8 MiB.
 pub const SEGMENT_LIMIT: u64 = 8 * 1024 * 1024;
-
-/// Recordings hold command output, so only their owner may read them.
-const DIR_MODE: u32 = 0o700;
 
 /// The recordings of every PTY under one directory: where writers start and ranges
 /// are read. Cloning is cheap.
@@ -254,10 +250,8 @@ pub(crate) fn relative_path(pty_id: PtyId, start_seq: u64) -> PathBuf {
 /// Creates the directory of `pty_id`'s segments, and the recordings directory.
 pub(crate) fn create_dir(root: &Path, pty_id: PtyId) -> Result<(), StoreError> {
     let dir = root.join(pty_id.to_string());
-    DirBuilder::new()
-        .recursive(true)
-        .mode(DIR_MODE)
-        .create(&dir)
+    // Recordings hold command output, so only their owner may read them.
+    efr_stdx::fs::create_private_dir_all(&dir)
         .map_err(|source| StoreError::RecordingIo { path: dir, source })
 }
 

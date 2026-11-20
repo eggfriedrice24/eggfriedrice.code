@@ -13,9 +13,9 @@
 //! [`UPLOAD_TTL`] goes at the next put or the next look of the collector.
 
 use std::collections::HashMap;
-use std::fs::{DirBuilder, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _};
-use std::os::unix::fs::{DirBuilderExt as _, FileExt as _, OpenOptionsExt as _};
+use std::os::unix::fs::{FileExt as _, OpenOptionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
@@ -372,7 +372,7 @@ impl Uploads {
         let dir = self.inner.dir.clone();
         tokio::task::spawn_blocking(move || {
             if offset == 0 {
-                DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+                efr_stdx::fs::create_private_dir_all(&dir)?;
             }
             private_file(&part_path(&dir, id))?.write_all_at(&data, offset)
         })
