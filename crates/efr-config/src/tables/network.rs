@@ -12,9 +12,10 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct NetworkSettings {
-    /// `true`: in `auto`, `ss`, the read forms of `ip`, `nstat` and reads of `/proc/net`
-    /// run in the sandbox with your machine's network view and no network socket, with
-    /// no question. `false`: they go to the reviewer, as a look at the host's network.
+    /// `true`: in `auto`, a call that names `needs.view` `network` runs in the sandbox
+    /// with your machine's network view and no network socket, with no review, so
+    /// `ss`, `ip`, `nstat` and `/proc/net` show your machine. `false`: that view is an
+    /// error, and the model needs `needs.network`.
     pub netview: bool,
     /// `"proxy"` (the default): contained commands reach the hosts of `allow` through
     /// efr's proxy, and a network need is no review. `"none"`: no network; every network

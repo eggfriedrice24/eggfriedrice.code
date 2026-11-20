@@ -152,7 +152,7 @@ The kernel sandbox of the `auto` mode.
 |---|---|---|---|
 | `enabled` | `true` | live | `false` makes the `auto` mode unavailable: its turns run as `cautious`. |
 | `bwrap` | unset | live | The bubblewrap program, an absolute path. Unset: the first `bwrap` on the daemon's `PATH`. A change runs the probe again. |
-| `write_projects` | `"named"` | live | Which registered projects a call may write: `turn` (the turn's project), `named` (also the registered projects that the command names) or `all`. |
+| `write_projects` | `"named"` | live | Which registered projects a call may write: `turn` (the turn's project), `named` (also the registered project of the hidden shell's directory at the start of the call, and a registered project that `needs.write` names) or `all`. |
 | `write_roots` | `[]` | live | More write roots for every call: absolute, or below the home directory as `~/...`. Floors still apply inside them. The home directory itself is refused. |
 | `caches` | `["~/.cargo", "~/.rustup", "~/.cache", "~/go/pkg/mod", "~/.npm", "~/.bun/install/cache", "~/.local/share/pnpm/store", "~/.m2/repository", "~/.gradle/caches"]` | live | The tool caches that a call reads and writes through a private overlay: absolute, or `~/...`. A cache that does not exist is skipped. |
 | `cache_mode` | `"tmp"` | live | How the caches are mounted: `overlay` (a private upper layer per conversation), `tmp` (writes vanish after each call) or `readonly`. |
@@ -170,7 +170,7 @@ The kernel sandbox of the `auto` mode.
 | `surface_files` | `["Makefile", "build.rs", "package.json", ".envrc", "rust-toolchain.toml", "justfile", "*.mk", "CMakeLists.txt", "setup.py", "pyproject.toml", "conftest.py", ".vscode/tasks.json", ".nvim.lua", ".exrc", ".mise.toml", ".tool-versions", "flake.nix", ".pre-commit-config.yaml", ".cargo/config.toml", ".cargo/config", ".npmrc", ".yarnrc.yml", ".pnpmfile.cjs"]` | live | The files that run code later outside the sandbox: names or paths relative to a write root, with `*`. The end of an `auto` turn lists the ones it changed. |
 | `offline_hints` | `true` | live | Tell package managers to work offline while the sandbox has no network (`CARGO_NET_OFFLINE`, `npm_config_offline`, `UV_OFFLINE`, `GOPROXY=off`), and turn off npm's update notifier (`npm_config_update_notifier=false`). |
 | `rebuildable` | `["target", "node_modules", "dist", "build", ".venv"]` | live | Directory names whose deletion is not destructive, because builds make them again. |
-| `ask_destructive` | `"unless_undoable"` | live | When a line that deletes or overwrites files asks first: `always`, or `unless_undoable` (a line whose files efr's snapshot holds runs at once, because `efr undo` can bring them back). |
+| `ask_destructive` | `"unless_undoable"` | live | No effect since 0.0.15: `auto` does not review a delete inside the write roots, and `efr undo` brings the files back. efrd reads the key, logs one warning at start, and `efr status` shows it. A later release removes the key. |
 | `allow` | `[]` | live | Always-allow rules, each a table with a `kind`: `host` (`host`, and `port`, default 443), `write` (`under`, a directory, and an optional `project`) or `socket` (`path`). In `auto`, a later exit of that kind and resource runs with no review and no question, with the same widening that a "yes" gives. The floors still hold: efrd checks them when it loads a rule, and turns off a rule that crosses one. Only an editor and the `a` answer of an exit question change them. |
 
 ## [network]
@@ -179,7 +179,7 @@ What network a contained call of the `auto` mode sees.
 
 | Key | Default | Applies | Description |
 |---|---|---|---|
-| `netview` | `true` | live | `true`: in `auto`, `ss`, the read forms of `ip`, `nstat` and reads of `/proc/net` run in the sandbox with your machine's network view and no network socket, with no question. `false`: they go to the reviewer, as a look at the host's network. |
+| `netview` | `true` | live | `true`: in `auto`, a call that names `needs.view` `network` runs in the sandbox with your machine's network view and no network socket, with no review, so `ss`, `ip`, `nstat` and `/proc/net` show your machine. `false`: that view is an error, and the model needs `needs.network`. |
 | `mode` | `"proxy"` | live | `"proxy"` (the default): contained commands reach the hosts of `allow` through efr's proxy, and a network need is no review. `"none"`: no network; every network need is a review that opens the whole network for one call. A change applies to new calls; a running background job keeps its network until it ends. |
 | `allow` | `["@crates", "@npm", "@pypi", "@go", "@github-read", "@pacman-mirrors"]` | live | The hosts that contained commands reach through the proxy on port 443: presets (`@crates`, `@npm`, `@pypi`, `@go`, `@github-read`, `@pacman-mirrors`), host names, and `*.suffix` for the names below a suffix of at least two labels. Write a name in its ASCII (xn--) form. An IP address goes in `[[network.hosts]]`. |
 | `deny` | `[]` | live | Presets, hosts and `*.suffix` entries that no contained command reaches. The deny list wins over `allow`, `[[network.hosts]]` and every host grant. |
@@ -213,7 +213,7 @@ The reviewer model that decides each action that leaves the `auto` sandbox.
 
 | Key | Default | Applies | Description |
 |---|---|---|---|
-| `enabled` | `true` | live | `false` turns undo off: `efr undo` refuses, the end of a turn shows no undo hint, and in `auto` a line that deletes or overwrites files goes to the reviewer or to you, as with `sandbox.ask_destructive = "always"`. |
+| `enabled` | `true` | live | `false` turns undo off: `efr undo` refuses, and the end of a turn shows no undo hint. `auto` still does not review a delete inside the write roots, so nothing brings such files back: efrd logs one warning at start, and `efr status` shows it. |
 
 ## [snapshot]
 

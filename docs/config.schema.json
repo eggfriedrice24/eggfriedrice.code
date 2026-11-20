@@ -166,16 +166,16 @@
       "type": "object"
     },
     "AskDestructive": {
-      "description": "When a line of the `auto` mode that deletes or overwrites files asks first.",
+      "description": "When a line of the `auto` mode that deletes or overwrites files asked first, before\n0.0.15. It has no effect now: `auto` does not review a delete inside the write roots.",
       "oneOf": [
         {
           "const": "always",
-          "description": "Every such line goes to the reviewer or to you.",
+          "description": "Before 0.0.15: every such line went to the reviewer or to you.",
           "type": "string"
         },
         {
           "const": "unless_undoable",
-          "description": "A line whose files efr's snapshot holds, so `efr undo` can bring them back, runs\nat once; the other ones go to the reviewer or to you.",
+          "description": "Before 0.0.15: a line whose files efr's snapshot held ran at once; the other\nones went to the reviewer or to you.",
           "type": "string"
         }
       ]
@@ -952,7 +952,7 @@
         },
         "netview": {
           "default": true,
-          "description": "`true`: in `auto`, `ss`, the read forms of `ip`, `nstat` and reads of `/proc/net`\nrun in the sandbox with your machine's network view and no network socket, with\nno question. `false`: they go to the reviewer, as a look at the host's network.",
+          "description": "`true`: in `auto`, a call that names `needs.view` `network` runs in the sandbox\nwith your machine's network view and no network socket, with no review, so\n`ss`, `ip`, `nstat` and `/proc/net` show your machine. `false`: that view is an\nerror, and the model needs `needs.network`.",
           "type": "boolean"
         }
       },
@@ -1505,7 +1505,7 @@
         "ask_destructive": {
           "$ref": "#/$defs/AskDestructive",
           "default": "unless_undoable",
-          "description": "When a line that deletes or overwrites files asks first: `always`, or\n`unless_undoable` (a line whose files efr's snapshot holds runs at once, because\n`efr undo` can bring them back)."
+          "description": "No effect since 0.0.15: `auto` does not review a delete inside the write roots,\nand `efr undo` brings the files back. efrd reads the key, logs one warning at\nstart, and `efr status` shows it. A later release removes the key."
         },
         "bwrap": {
           "description": "The bubblewrap program, an absolute path. Unset: the first `bwrap` on the\ndaemon's `PATH`. A change runs the probe again.",
@@ -1702,7 +1702,7 @@
         "write_projects": {
           "$ref": "#/$defs/WriteProjects",
           "default": "named",
-          "description": "Which registered projects a call may write: `turn` (the turn's project), `named`\n(also the registered projects that the command names) or `all`."
+          "description": "Which registered projects a call may write: `turn` (the turn's project), `named`\n(also the registered project of the hidden shell's directory at the start of the\ncall, and a registered project that `needs.write` names) or `all`."
         },
         "write_roots": {
           "default": [],
@@ -1864,7 +1864,7 @@
       "properties": {
         "enabled": {
           "default": true,
-          "description": "`false` turns undo off: `efr undo` refuses, the end of a turn shows no undo\nhint, and in `auto` a line that deletes or overwrites files goes to the reviewer\nor to you, as with `sandbox.ask_destructive = \"always\"`.",
+          "description": "`false` turns undo off: `efr undo` refuses, and the end of a turn shows no undo\nhint. `auto` still does not review a delete inside the write roots, so nothing\nbrings such files back: efrd logs one warning at start, and `efr status` shows\nit.",
           "type": "boolean"
         }
       },
@@ -1944,7 +1944,7 @@
         },
         {
           "const": "named",
-          "description": "The turn's project and the registered projects that the command names.",
+          "description": "The turn's project, the registered project of the hidden shell's directory and\na registered project that `needs.write` names.",
           "type": "string"
         },
         {

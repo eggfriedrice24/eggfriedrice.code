@@ -254,7 +254,8 @@
 # bwrap = "/usr/bin/bwrap"
 
 # Which registered projects a call may write: turn (the turn's project), named (also
-# the registered projects that the command names) or all.
+# the registered project of the hidden shell's directory, and a registered project
+# that needs.write names) or all.
 # write_projects = "named"
 
 # More write roots for every call: absolute, or below the home directory as ~/... The
@@ -326,9 +327,8 @@
 # Directory names whose deletion is not destructive, because builds make them again.
 # rebuildable = ["target", "node_modules", "dist", "build", ".venv"]
 
-# When a line that deletes or overwrites files asks first: always, or unless_undoable
-# (a line whose files efr's snapshot holds runs at once, because efr undo can bring
-# them back).
+# No effect since 0.0.15: auto does not review a delete inside the write roots, and
+# efr undo brings the files back. efrd warns when the file sets it.
 # ask_destructive = "unless_undoable"
 
 # Always-allow rules, also as [[sandbox.allow]] tables. Each has a kind: host (host,
@@ -339,9 +339,9 @@
 # allow = [{ kind = "write", under = "~/notes" }, { kind = "host", host = "download.example.org" }]
 
 [network]
-# true runs ss, the read forms of ip, nstat and reads of /proc/net in auto with your
-# machine's network view and no network socket, with no question. false sends them to
-# the reviewer.
+# true: in auto, a call that names needs.view network runs with your machine's
+# network view and no network socket, with no review. false makes that view an error,
+# and the model needs needs.network.
 # netview = true
 
 # How contained commands in auto reach the network: proxy (the default; they reach
@@ -405,8 +405,9 @@
 # timeout_secs = 20
 
 [undo]
-# false turns efr undo off: efr undo refuses, the end of a turn shows no undo hint,
-# and in auto a line that deletes or overwrites files goes to the reviewer or to you.
+# false turns efr undo off: efr undo refuses, and the end of a turn shows no undo
+# hint. auto still does not review a delete inside the write roots, so nothing brings
+# such files back, and efrd warns.
 # enabled = true
 
 [snapshot]

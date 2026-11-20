@@ -10,9 +10,10 @@ use serde::{Deserialize, Serialize};
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
 pub struct UndoSettings {
-    /// `false` turns undo off: `efr undo` refuses, the end of a turn shows no undo
-    /// hint, and in `auto` a line that deletes or overwrites files goes to the reviewer
-    /// or to you, as with `sandbox.ask_destructive = "always"`.
+    /// `false` turns undo off: `efr undo` refuses, and the end of a turn shows no undo
+    /// hint. `auto` still does not review a delete inside the write roots, so nothing
+    /// brings such files back: efrd logs one warning at start, and `efr status` shows
+    /// it.
     pub enabled: bool,
 }
 

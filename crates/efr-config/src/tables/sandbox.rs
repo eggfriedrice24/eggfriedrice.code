@@ -88,7 +88,8 @@ pub const DEFAULT_REBUILDABLE: &[&str] = &["target", "node_modules", "dist", "bu
 pub enum WriteProjects {
     /// The turn's project only.
     Turn,
-    /// The turn's project and the registered projects that the command names.
+    /// The turn's project, the registered project of the hidden shell's directory and
+    /// a registered project that `needs.write` names.
     #[default]
     Named,
     /// Every registered project.
@@ -106,15 +107,16 @@ impl WriteProjects {
     }
 }
 
-/// When a line of the `auto` mode that deletes or overwrites files asks first.
+/// When a line of the `auto` mode that deletes or overwrites files asked first, before
+/// 0.0.15. It has no effect now: `auto` does not review a delete inside the write roots.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 #[non_exhaustive]
 pub enum AskDestructive {
-    /// Every such line goes to the reviewer or to you.
+    /// Before 0.0.15: every such line went to the reviewer or to you.
     Always,
-    /// A line whose files efr's snapshot holds, so `efr undo` can bring them back, runs
-    /// at once; the other ones go to the reviewer or to you.
+    /// Before 0.0.15: a line whose files efr's snapshot held ran at once; the other
+    /// ones went to the reviewer or to you.
     #[default]
     UnlessUndoable,
 }
@@ -142,7 +144,8 @@ pub struct SandboxSettings {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub bwrap: Option<PathBuf>,
     /// Which registered projects a call may write: `turn` (the turn's project), `named`
-    /// (also the registered projects that the command names) or `all`.
+    /// (also the registered project of the hidden shell's directory at the start of the
+    /// call, and a registered project that `needs.write` names) or `all`.
     pub write_projects: WriteProjects,
     /// More write roots for every call: absolute, or below the home directory as
     /// `~/...`. Floors still apply inside them. The home directory itself is refused.
@@ -199,9 +202,9 @@ pub struct SandboxSettings {
     /// Directory names whose deletion is not destructive, because builds make them
     /// again.
     pub rebuildable: Vec<String>,
-    /// When a line that deletes or overwrites files asks first: `always`, or
-    /// `unless_undoable` (a line whose files efr's snapshot holds runs at once, because
-    /// `efr undo` can bring them back).
+    /// No effect since 0.0.15: `auto` does not review a delete inside the write roots,
+    /// and `efr undo` brings the files back. efrd reads the key, logs one warning at
+    /// start, and `efr status` shows it. A later release removes the key.
     pub ask_destructive: AskDestructive,
     /// Always-allow rules, each a table with a `kind`: `host` (`host`, and `port`,
     /// default 443), `write` (`under`, a directory, and an optional `project`) or
