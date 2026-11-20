@@ -444,11 +444,21 @@ impl<'a> Envelope<'a> {
     /// efrd and bound. The model's word decides what efrd makes (`dir`), so efr guesses
     /// nothing from the line. When a directory on the way is missing too, efrd makes the
     /// first missing one and binds it ([`WriteBind::MakeFirstDir`]).
+    ///
+    /// A directory that holds two or more projects is never bound for a path below it,
+    /// as no declared path may be such a directory: an existing target is bound alone,
+    /// and a new one is made first, as in a shared directory.
     fn declared_bind(&self, path: &Path, facts: Option<&Facts<'_>>, dir: bool) -> WriteBind {
-        if let Some(bind) = self.bind(path, facts) {
+        let parent = nearest_existing_parent(path, facts);
+        if self.holds(&parent) == Some(CriticalWhy::HoldsProjects) {
+            match existing_kind(facts, path) {
+                Some(Some(TargetKind::Dir)) => return WriteBind::Target,
+                Some(Some(_)) | None => return WriteBind::TargetOnly,
+                Some(None) => {}
+            }
+        } else if let Some(bind) = self.bind(path, facts) {
             return bind;
         }
-        let parent = nearest_existing_parent(path, facts);
         let first = path
             .ancestors()
             .find(|ancestor| ancestor.parent() == Some(parent.as_path()))

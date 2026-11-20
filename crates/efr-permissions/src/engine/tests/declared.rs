@@ -176,6 +176,30 @@ fn a_user_rule_sees_the_paths_of_a_declared_need(
     assert!(decide(call()).deciding().all(|reason| !matches!(reason.cause, Cause::Rule { .. })));
 }
 
+/// A path of `needs.write` below a directory that holds two or more projects never
+/// binds that directory, which would open every project in it (r015 review, S7): the
+/// file alone is bound, or efrd makes it first. The turn runs at home scope, so the
+/// projects are no write roots and `~/p` is no shared directory.
+#[rstest]
+#[case::existing_file("~/p/todo.txt", &[("/home/u/p/todo.txt", FILE), ("/home/u/p", DIR)], WriteBind::TargetOnly, "/home/u/p/todo.txt")]
+#[case::new_file("~/p/notes.txt", &[("/home/u/p/notes.txt", None), ("/home/u/p", DIR)], WriteBind::MakeFile, "/home/u/p/notes.txt")]
+#[case::new_dir("~/p/new/", &[("/home/u/p/new", None), ("/home/u/p", DIR)], WriteBind::MakeDir, "/home/u/p/new")]
+#[case::existing_dir("~/p/notes", &[("/home/u/p/notes", DIR), ("/home/u/p", DIR)], WriteBind::Target, "/home/u/p/notes")]
+fn a_declared_write_never_binds_a_dir_of_two_projects(
+    #[case] word: &str,
+    #[case] facts: &[(&str, Option<TargetKind>)],
+    #[case] bind: WriteBind,
+    #[case] granted: &str,
+) {
+    let locations = super::locations().with_project(super::id(6), "/home/u/p/web").unwrap();
+    let engine = Engine::with_defaults(locations);
+    let call = shell("./tidy.sh").with_needs(write(&[word])).with_facts(targets(facts));
+    let input = DecisionInput { mode: Mode::Auto, ..input(call, Scope::Machine, Origin::Shell) };
+    let need = only_exit(&engine.decide(&input));
+    assert_eq!(need.bind, Some(bind), "{word}");
+    assert_eq!(need.grants, [Grant::Write { path: granted.into() }], "{word}");
+}
+
 #[test]
 fn a_declared_write_in_a_write_root_needs_nothing() {
     for word in ["src/x", "/tmp/x", "~/p/lib/x", "~/.cache/x"] {
