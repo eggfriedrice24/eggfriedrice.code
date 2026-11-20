@@ -10,6 +10,17 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ## [Unreleased]
 
+### Added
+
+- `efr project rename NAME [PATH]` gives a project a new name, and the prompt corner
+  shows it at once. Without PATH, it renames the project that you are in.
+
+### Fixed
+
+- A change of `projects.toml` by hand now shows in the prompt corner when efrd
+  reloads: soon after you save the file, or at once with `efr config reload`. Before,
+  the corner showed it only after your next prompt or a restart of efrd.
+
 ## [0.0.14] - 2026-11-20
 
 ### Changed

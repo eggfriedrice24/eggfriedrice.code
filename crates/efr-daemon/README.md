@@ -94,10 +94,12 @@ closed, `daemon.json` is removed, the database is closed, and the lock is releas
 ### Live reload
 
 `reload.rs` reads `config.toml` again while the daemon runs. These triggers ask its one
-task for a reload: `admin.config_reload` (`efr config reload`), `admin.project_add` and
-`admin.project_remove` after their write, SIGHUP
+task for a reload: `admin.config_reload` (`efr config reload`), `admin.project_add`,
+`admin.project_rename` and `admin.project_remove` after their write, SIGHUP
 (`systemctl --user reload efrd`, through `ExecReload` in the unit), the file watcher,
-and the settings tool after it wrote the file. The watcher (`reload/watcher.rs`) is the daemon's own, on inotify through
+and the settings tool after it wrote the file. Each reload first writes
+`<runtime root>/projects.tsv` again from `projects.toml` alone, so a hand edit of the
+registry shows in the prompt corner even when `config.toml` has an error. The watcher (`reload/watcher.rs`) is the daemon's own, on inotify through
 rustix's safe API and tokio's `AsyncFd` (non-blocking, close-on-exec; efrd runs on
 Linux only). It watches the config root and, when `config.toml` is a symbolic link,
 the directory of its resolved target, and asks only for creates, closes after a write,
@@ -166,9 +168,9 @@ keys in `ConfigStatus::held`. The text: `config.toml changed while a full turn r
 and the change loosens permissions.rules. If you did not make this change, take it out
 of the file. Then run efr config reload.` The hold is sticky: after the full work
 ended, every reload holds again while the file still loosens against the running
-settings: the file watcher, SIGHUP, `admin.project_add` and `admin.project_remove`, and
-also the settings tool and the writer of an always rule, whose reload reads the whole
-file. Only `admin.config_reload` (the user's `efr config reload`) applies a held change,
+settings: the file watcher, SIGHUP, `admin.project_add`, `admin.project_rename` and
+`admin.project_remove`, and also the settings tool and the writer of an always rule,
+whose reload reads the whole file. Only `admin.config_reload` (the user's `efr config reload`) applies a held change,
 and only when no full work runs; while it runs, it is refused with `efr does not load a
 change that loosens permissions while a full turn or its job runs; run efr config
 reload again after it ends`. A reload that loosens nothing applies as before and ends
@@ -716,21 +718,26 @@ after the proof it holds its device's scopes, at most `read`, `operate` and `app
   characters.
 - `admin.config_reload` reloads at once and answers with the outcome: applied, or the
   file's error with the old settings kept, and the keys that wait for a restart.
-- `projects.list`, `admin.project_add` and `admin.project_remove` (`projects.rs`) read
-  and change the project registry for `efr project`, because the CLI may not depend on
-  `efr-scope`. A change runs one at a time, through `efr_scope::RegistryEdit`: it keeps
-  the file's comments and its link, changes no file with an error, and plans again when
-  the file changed under it. `admin.project_add` registers a directory with links
-  resolved; with `git_root`, the root of the git work tree that holds it (guarded
-  discovery, so a dotfiles `~/.git` never counts), else the directory, and then it
-  refuses the home directory, `/` and the directories above the home directory, which
-  only an explicit path registers. `admin.project_remove` matches the root as given and
-  with links resolved. After the write, both write the registered projects again to
+- `projects.list`, `admin.project_add`, `admin.project_rename` and
+  `admin.project_remove` (`projects.rs`) read and change the project registry for
+  `efr project`, because the CLI may not depend on `efr-scope`. A change runs one at a
+  time, through `efr_scope::RegistryEdit`: it keeps the file's comments and its link,
+  changes no file with an error, and plans again when the file changed under it.
+  `admin.project_add` registers a directory with links resolved; with `git_root`, the
+  root of the git work tree that holds it (guarded discovery, so a dotfiles `~/.git`
+  never counts), else the directory, and then it refuses the home directory, `/` and
+  the directories above the home directory, which only an explicit path registers.
+  `admin.project_remove` matches the root as given and with links resolved.
+  `admin.project_rename` finds the root as `admin.project_remove` does, or with
+  `git_root` as `admin.project_add` does (without the refusal of the home directory),
+  refuses an empty name, and changes only the name: the id and the place stay, and a
+  project that has the name already leaves the file as it was. After the write, the
+  reload that follows writes the registered projects again to
   `<runtime root>/projects.tsv` for the zsh plugin's scope marker (`projects_file.rs`:
   one `<root>\t<name>` line per project, the deepest root first, 0600, by a rename,
-  without a root that holds a tab or a line break). efrd also writes it at start, and
-  at a prompt whose registry read differs from it, after a hand edit of
-  `projects.toml`. Next to it efrd writes `<runtime root>/prompt.tsv` for the plugin's
+  without a root that holds a tab or a line break). efrd also writes it at start, at
+  every other reload, and at a prompt whose registry read differs from it, after a
+  hand edit of `projects.toml`. Next to it efrd writes `<runtime root>/prompt.tsv` for the plugin's
   prompt corner (`prompt_file.rs`): the default mode of a prompt that names none (`auto`
   in place of a `full` that efrd refuses) and the colours of the roles that the corner
   paints, from `[render.colors]` over the theme file, in the same form, and from

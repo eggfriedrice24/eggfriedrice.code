@@ -37,8 +37,13 @@ project: `cautious` writes freely below the root, and in `auto` the sandbox can 
 the project, so its build, test and git commands run there. `efr project add` registers the git work tree
 that holds the current directory (or the directory itself), `efr project add PATH`
 registers PATH, `efr project list` shows the projects and `efr project remove PATH`
-takes one out. The daemon makes the change: it keeps the comments of the file and a
-link to it, and the next tool call uses the new set of projects. The home directory
+takes one out. `efr project rename NAME [PATH]` gives a project a new name. Without
+PATH, it finds the project as `efr project add` does. The project keeps its id, and the
+prompt corner shows the new name at once. The daemon makes the change: it keeps the
+comments of the file and a link to it, and the next tool call uses the new set of
+projects. A change of `projects.toml` by hand shows in the prompt corner after the
+next reload: efrd reloads soon after the file changes, and `efr config reload`
+reloads at once. The home directory
 and `/` are a project only when you name them. No tool may write `projects.toml`; see
 "Config protection".
 
@@ -804,8 +809,8 @@ permissions.rules. If you did not make this change, take it out of the file. The
 efr config reload.`
 
 - The hold counts every reload: the file watcher, `systemctl --user reload efrd`,
-  `efr project add` and `remove`, and also a change of the settings tool and the save
-  of an always rule, because their reload reads the whole file.
+  `efr project add`, `rename` and `remove`, and also a change of the settings tool and
+  the save of an always rule, because their reload reads the whole file.
 - The hold stays after the full work ends: each later automatic reload holds again
   while the file still loosens the running settings. A change that does not loosen
   applies as usual and clears the hold.

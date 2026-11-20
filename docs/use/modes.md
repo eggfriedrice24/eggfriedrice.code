@@ -90,9 +90,10 @@ corner reads `permissions.mode` from `config.toml` itself.
 directory that you list with `efr project add`:
 
 ```sh
-efr project add             # the git work tree of the current directory
-efr project add ~/dotfiles  # a directory that you name
+efr project add                     # the git work tree of the current directory
+efr project add ~/dotfiles          # a directory that you name
 efr project list
+efr project rename dots ~/dotfiles  # a new name, which the prompt corner shows
 efr project remove ~/dotfiles
 ```
 

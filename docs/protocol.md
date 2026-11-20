@@ -1291,3 +1291,12 @@ No protocol version has shipped yet.
   job of the second wake turn of a chain. A job of the first wake turn wakes the
   conversation once more, so its `job_notice` says `woke`. Records of older builds
   keep the old meaning. A reader needs no change.
+- Version 1, additive (unreleased): new method `admin.project_rename` (scope `admin`,
+  unary, no command id) for `efr project rename`. Params: `path`, the new `name` (a
+  string) and a `git_root` flag, false when absent, as `admin.project_add` takes them.
+  The result carries the `project` with its new name, the `file` and the `reload`, as
+  the result of `admin.project_add`. The project keeps its `id`. An empty name or a
+  relative path is `invalid`, a root that no project has is `not_found`, and a file
+  that changed during the write is `conflict`. A project that has the name already is
+  no error. New fixtures `admin_project_rename_params.json` and
+  `admin_project_rename_result.json`.
