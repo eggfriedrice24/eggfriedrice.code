@@ -472,6 +472,7 @@ impl Engine {
                     if !declared.errors.is_empty() {
                         reasons.extend(declared.errors.into_iter().map(need_error));
                     }
+                    reasons.extend(judge.need_rules(&declared.exits, scratch.as_deref()));
                     (declared.exits, declared.views)
                 }
                 None => (
@@ -857,6 +858,52 @@ impl Judge<'_> {
     /// The mode the turn runs with, after the cap of its origin.
     fn mode(&self) -> Mode {
         effective_mode(self.input.mode, self.input.origin)
+    }
+
+    /// The `deny` and `ask` rules of the user and of the conversation that name a path
+    /// of a declared need (efr's r014 plan, 2.3): the target and each bound path of a
+    /// write, an unmask or a socket, so a `Parent` bind is checked at the directory that
+    /// it opens too. A write and a socket are writes, an unmask a read. Built-in rules
+    /// and floors are left out: the exits hold those. A rule can only refuse here.
+    fn need_rules(&self, found: &[ExitNeed], scratch: Option<&Path>) -> Vec<Reason> {
+        let mut paths: Vec<(&Path, Access)> = Vec::new();
+        for need in found {
+            let access = match need.kind {
+                ExitKind::MaskedRead => Access::Read,
+                ExitKind::Write
+                | ExitKind::SyncedWrite
+                | ExitKind::Socket
+                | ExitKind::Privilege
+                | ExitKind::AboveRoot => Access::Write,
+                _ => continue,
+            };
+            paths.extend(need.target.as_deref().map(|path| (path, access)));
+            for grant in &need.grants {
+                match grant {
+                    Grant::Write { path } | Grant::Socket { path } => {
+                        paths.push((path, Access::Write));
+                    }
+                    Grant::Unmask { path } => paths.push((path, Access::Read)),
+                    _ => {}
+                }
+            }
+        }
+        let mut reasons = Vec::new();
+        for (index, &(path, access)) in paths.iter().enumerate() {
+            if paths[..index].contains(&(path, access)) {
+                continue;
+            }
+            let class = self.engine.locations.classify_normal(path, scratch);
+            let target = Target::Path { path, access, class };
+            let (effect, cause) = self.by_rules(&target, Some(class));
+            let rule = matches!(cause, Cause::Rule { .. }) && !self.built_in(&cause);
+            if rule && matches!(effect, Effect::Deny | Effect::Ask) {
+                let subject =
+                    Subject::Path { path: path.to_path_buf(), access, class: Some(class) };
+                reasons.push(Reason { subject, effect, cause });
+            }
+        }
+        reasons
     }
 
     /// One path with its class: the rules, then what lies below it, then the origin. In

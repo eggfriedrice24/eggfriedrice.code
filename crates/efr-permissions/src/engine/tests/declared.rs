@@ -15,8 +15,9 @@ use super::auto::auto_locations;
 use super::{app, input};
 use crate::exits::{Ecosystem, ONE_COMMAND};
 use crate::{
-    Approver, AutoSupport, CallFacts, Cause, Decision, DecisionInput, Effect, Egress, Engine,
-    ExitNeed, Requirements, Subject, TargetKind, WriteBind, job_refusal,
+    Action, Approver, AutoSupport, CallFacts, Cause, Decision, DecisionInput, Effect, Egress,
+    Engine, ExitNeed, Policy, Requirements, Resource, Rule, Subject, TargetKind, WriteBind,
+    job_refusal,
 };
 
 const APP: &str = "/home/u/p/app";
@@ -124,6 +125,55 @@ fn a_declared_write_is_a_contained_bind(
     assert_eq!(need.approver, Approver::Classifier, "{word}");
     assert_eq!(need.source, ExitSource::Needs, "{word}");
     assert!(!need.runs_unsandboxed(), "{word}");
+}
+
+/// A `deny` or `ask` rule of the user sees each path of a declared need, also when no
+/// path of the line names it (efr's r014 plan, 2.3): the target, and the directory that
+/// a `Parent` bind opens. A built-in rule is no such rule.
+#[rstest]
+#[case::deny_the_dir_of_a_file(
+    Rule::new(Action::Write, Resource::Under("~/Documents/tax".into()), Effect::Deny),
+    write(&["~/Documents/tax/2025.ods"]),
+    Effect::Deny
+)]
+#[case::ask_the_file(
+    Rule::new(Action::Write, Resource::Under("~/Documents/tax/2025.ods".into()), Effect::Ask),
+    write(&["~/Documents/tax/2025.ods"]),
+    Effect::Ask
+)]
+#[case::deny_an_unmask(
+    Rule::new(Action::Read, Resource::Under("~/.ssh".into()), Effect::Deny),
+    Needs { unmask: vec!["~/.ssh".to_owned()], ..Needs::default() },
+    Effect::Deny
+)]
+#[case::deny_a_socket(
+    Rule::new(Action::Write, Resource::Under("~/run".into()), Effect::Deny),
+    Needs { sockets: vec!["~/run/app.sock".to_owned()], ..Needs::default() },
+    Effect::Deny
+)]
+fn a_user_rule_sees_the_paths_of_a_declared_need(
+    #[case] rule: Rule,
+    #[case] needs: Needs,
+    #[case] effect: Effect,
+) {
+    let facts = targets(&[
+        ("/home/u/Documents/tax/2025.ods", FILE),
+        ("/home/u/Documents/tax", DIR),
+        ("/home/u/.ssh", DIR),
+    ]);
+    let call =
+        || shell("bash $SCRATCH/tidy.sh").with_needs(needs.clone()).with_facts(facts.clone());
+    let engine = Engine::with_rules(auto_locations(), Policy::new(vec![rule]).unwrap());
+    let decision = engine.decide(&in_auto(call()));
+    assert_eq!(decision.effect(), effect, "{needs:?}");
+    assert!(
+        decision.deciding().any(|reason| matches!(reason.cause, Cause::Rule { .. })
+            && matches!(reason.subject, Subject::Path { .. })),
+        "{decision:#?}"
+    );
+    // With no rule of the user the same need goes to the reviewer.
+    assert_eq!(decide(call()).effect(), Effect::Ask, "{needs:?}");
+    assert!(decide(call()).deciding().all(|reason| !matches!(reason.cause, Cause::Rule { .. })));
 }
 
 #[test]
