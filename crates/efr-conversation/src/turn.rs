@@ -1751,26 +1751,16 @@ impl Turn {
                 source: exit::source(&ruling.decision),
                 record: Box::new(record),
             },
-            Event::ExitJudged {
+            // NOTE: the floor's own text, as the call's refusal: the `!` row of a
+            // client names the line with it (errata 9).
+            judged(
                 turn_id,
                 call_id,
-                judge: JudgeKind::Floor,
-                verdict: Verdict::Deny,
-                model: None,
-                latency_ms: None,
-                risk: None,
-                user_authorization: None,
-                category: Some(first.as_str().to_owned()),
-                // NOTE: the floor's own text, as the call's refusal: the `!` row of a
-                // client names the line with it (errata 9).
-                rationale: Some(approvals::refusal(&ruling.decision)),
-                record_sha256: None,
-                cached: false,
-                chain_step: None,
-                skipped: Vec::new(),
-                reasked: false,
-                refused: Vec::new(),
-            },
+                JudgeKind::Floor,
+                Verdict::Deny,
+                Some(first.as_str().to_owned()),
+                Some(approvals::refusal(&ruling.decision)),
+            ),
         ];
         self.record(events).await?;
         self.exits.judged(&floors, Verdict::Deny);
@@ -1854,14 +1844,7 @@ impl Turn {
                 Reviewed::Decided(authorization) => return Ok(authorization),
                 Reviewed::Ask => {}
             }
-            events.push(Event::ExitRequested {
-                turn_id,
-                call_id,
-                kinds: kinds.clone(),
-                grants: ruling.launch.grants().to_vec(),
-                source: exit::source(decision),
-                record: Box::new(record),
-            });
+            events.push(requested(turn_id, call_id, kinds.clone(), ruling, record));
             let home = ruling.engine.locations().home();
             // NOTE: full mode has no reviewer: only the user answers what it asks.
             let approver = match ruling.approver {
@@ -1995,25 +1978,8 @@ impl Turn {
                 _ => Verdict::Deny,
             };
             self.exits.judged(&kinds, verdict);
-            self.record(vec![Event::ExitJudged {
-                turn_id,
-                call_id,
-                judge: JudgeKind::User,
-                verdict,
-                model: None,
-                latency_ms: None,
-                risk: None,
-                user_authorization: None,
-                category: None,
-                rationale: None,
-                record_sha256: None,
-                cached: false,
-                chain_step: None,
-                skipped: Vec::new(),
-                reasked: false,
-                refused: Vec::new(),
-            }])
-            .await?;
+            self.record(vec![judged(turn_id, call_id, JudgeKind::User, verdict, None, None)])
+                .await?;
         }
         // NOTE: the call runs as a "yes" whatever the writer says; the rule counts from
         // the next call on (DE26).
@@ -2044,24 +2010,8 @@ impl Turn {
                 away.then_some(JudgeKind::PresenceExpired)
             };
             if let Some(judge) = judge.filter(|_| !kinds.is_empty()) {
-                events.push(Event::ExitJudged {
-                    turn_id,
-                    call_id,
-                    judge,
-                    verdict: Verdict::Deny,
-                    model: None,
-                    latency_ms: None,
-                    risk: None,
-                    user_authorization: None,
-                    category: full.then(|| "expired".to_owned()),
-                    rationale: None,
-                    record_sha256: None,
-                    cached: false,
-                    chain_step: None,
-                    skipped: Vec::new(),
-                    reasked: false,
-                    refused: Vec::new(),
-                });
+                let category = full.then(|| "expired".to_owned());
+                events.push(judged(turn_id, call_id, judge, Verdict::Deny, category, None));
             }
             self.record(events).await?;
             return Ok(true);
@@ -2370,6 +2320,55 @@ fn home_file_changed(turn_id: TurnId, call_id: CallId, backup: FileBackup) -> Ev
         covered: !phase_a && backup.reason.is_none(),
         backup: phase_a.then_some(backup.backup),
         real: backup.real,
+    }
+}
+
+/// The `exit_requested` event of the exits `kinds` of `ruling` for the call `call_id`,
+/// with the grants of the ruling's launch.
+fn requested(
+    turn_id: TurnId,
+    call_id: CallId,
+    kinds: Vec<ExitKind>,
+    ruling: &Ruling,
+    record: efr_protocol::ExitRecord,
+) -> Event {
+    Event::ExitRequested {
+        turn_id,
+        call_id,
+        kinds,
+        grants: ruling.launch.grants().to_vec(),
+        source: exit::source(&ruling.decision),
+        record: Box::new(record),
+    }
+}
+
+/// The `exit_judged` event of a judge that is no classifier: it has no model, no
+/// risk and no steps of a chain.
+fn judged(
+    turn_id: TurnId,
+    call_id: CallId,
+    judge: JudgeKind,
+    verdict: Verdict,
+    category: Option<String>,
+    rationale: Option<String>,
+) -> Event {
+    Event::ExitJudged {
+        turn_id,
+        call_id,
+        judge,
+        verdict,
+        model: None,
+        latency_ms: None,
+        risk: None,
+        user_authorization: None,
+        category,
+        rationale,
+        record_sha256: None,
+        cached: false,
+        chain_step: None,
+        skipped: Vec::new(),
+        reasked: false,
+        refused: Vec::new(),
     }
 }
 

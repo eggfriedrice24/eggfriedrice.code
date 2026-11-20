@@ -18,7 +18,7 @@
 use efr_permissions::{AllowRule, AlwaysVerdict};
 use efr_protocol::{AlwaysSaved, ApprovedBy, Event, ExitRecord, JudgeKind, Scope, Verdict};
 
-use super::{Authorization, Ruling, Turn};
+use super::{Authorization, Ruling, Turn, judged, requested};
 use crate::exit;
 use crate::{ConversationError, ToolCall};
 
@@ -50,33 +50,10 @@ impl Turn {
         let call_id = call.context.call_id;
         let kinds = exit::kinds(&ruling.decision);
         let rule = ruling.engine.allow_rules().get(index).map(|(rule, _)| rule.describe());
+        let category = Some(format!("sandbox.allow[{index}]"));
         self.record(vec![
-            Event::ExitRequested {
-                turn_id,
-                call_id,
-                kinds: kinds.clone(),
-                grants: ruling.launch.grants().to_vec(),
-                source: exit::source(&ruling.decision),
-                record: Box::new(record),
-            },
-            Event::ExitJudged {
-                turn_id,
-                call_id,
-                judge: JudgeKind::Always,
-                verdict: Verdict::Allow,
-                model: None,
-                latency_ms: None,
-                risk: None,
-                user_authorization: None,
-                category: Some(format!("sandbox.allow[{index}]")),
-                rationale: rule,
-                record_sha256: None,
-                cached: false,
-                chain_step: None,
-                skipped: Vec::new(),
-                reasked: false,
-                refused: Vec::new(),
-            },
+            requested(turn_id, call_id, kinds.clone(), ruling, record),
+            judged(turn_id, call_id, JudgeKind::Always, Verdict::Allow, category, rule),
         ])
         .await?;
         // NOTE: a judged allow for the record of the next exits, but no reset of the

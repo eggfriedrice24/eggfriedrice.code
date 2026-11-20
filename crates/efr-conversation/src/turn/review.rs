@@ -45,7 +45,7 @@ use efr_protocol::{
     ApprovedBy, ErrorBody, ErrorCode, Event, ExitKind, ExitRecord, JudgeKind, Judgement, Verdict,
 };
 
-use super::{Authorization, Ruling, Turn};
+use super::{Authorization, Ruling, Turn, judged, requested};
 use crate::exit::{self, Refusal, Unreviewed};
 use crate::{ConversationError, JudgeInput, ToolCall};
 
@@ -100,33 +100,17 @@ impl Turn {
             let kinds = exit::kinds(decision);
             let rationale = format!("only you give up {trees}; the model has the command for you");
             let record = self.exit_record(call, ruling);
+            let category = kinds.first().map(|kind| kind.as_str().to_owned());
             self.record(vec![
-                Event::ExitRequested {
+                requested(turn_id, call_id, kinds, ruling, record),
+                judged(
                     turn_id,
                     call_id,
-                    kinds: kinds.clone(),
-                    grants: ruling.launch.grants().to_vec(),
-                    source: exit::source(decision),
-                    record: Box::new(record),
-                },
-                Event::ExitJudged {
-                    turn_id,
-                    call_id,
-                    judge: JudgeKind::Floor,
-                    verdict: Verdict::Deny,
-                    model: None,
-                    latency_ms: None,
-                    risk: None,
-                    user_authorization: None,
-                    category: kinds.first().map(|kind| kind.as_str().to_owned()),
-                    rationale: Some(rationale.clone()),
-                    record_sha256: None,
-                    cached: false,
-                    chain_step: None,
-                    skipped: Vec::new(),
-                    reasked: false,
-                    refused: Vec::new(),
-                },
+                    JudgeKind::Floor,
+                    Verdict::Deny,
+                    category,
+                    Some(rationale.clone()),
+                ),
             ])
             .await?;
             let message = format!(
@@ -190,14 +174,7 @@ impl Turn {
         let call_id = call.context.call_id;
         let decision = &ruling.decision;
         let kinds = exit::kinds(decision);
-        let requested = Event::ExitRequested {
-            turn_id,
-            call_id,
-            kinds: kinds.clone(),
-            grants: ruling.launch.grants().to_vec(),
-            source: exit::source(decision),
-            record: Box::new(record.clone()),
-        };
+        let requested = requested(turn_id, call_id, kinds.clone(), ruling, record.clone());
         // NOTE: the exit that stops the turn keeps its record, so the history shows
         // what nobody could decide.
         if let Some((reason, denials)) = self.exits.paused {
@@ -224,24 +201,14 @@ impl Turn {
             // as a denial, with the reviewer's own: an allow starts the count in a row
             // again, and the pause that follows stops the turn at its next exit.
             let mut events = vec![requested];
-            events.push(Event::ExitJudged {
+            events.push(judged(
                 turn_id,
                 call_id,
-                judge: JudgeKind::Floor,
-                verdict: Verdict::Deny,
-                model: None,
-                latency_ms: None,
-                risk: None,
-                user_authorization: None,
-                category: kinds.first().map(|kind| kind.as_str().to_owned()),
-                rationale: Some(refusal.for_user()),
-                record_sha256: None,
-                cached: false,
-                chain_step: None,
-                skipped: Vec::new(),
-                reasked: false,
-                refused: Vec::new(),
-            });
+                JudgeKind::Floor,
+                Verdict::Deny,
+                kinds.first().map(|kind| kind.as_str().to_owned()),
+                Some(refusal.for_user()),
+            ));
             self.exits.judged(&kinds, Verdict::Deny);
             let mut message = refusal.for_model();
             // NOTE: the model reads that the pause came, so that it writes its answer

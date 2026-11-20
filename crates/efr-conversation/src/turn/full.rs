@@ -26,9 +26,9 @@
 
 use std::time::Duration;
 
-use efr_protocol::{ErrorBody, ErrorCode, Event, JudgeKind, Verdict};
+use efr_protocol::{ErrorBody, ErrorCode, JudgeKind, Verdict};
 
-use super::{Authorization, Ruling, Turn};
+use super::{Authorization, Ruling, Turn, judged, requested};
 use crate::approvals;
 use crate::exit;
 use crate::{CallContext, ConversationError, ToolCall};
@@ -77,32 +77,8 @@ impl Turn {
         let kinds = exit::kinds(&ruling.decision);
         let record = self.exit_record(call, ruling);
         self.record(vec![
-            Event::ExitRequested {
-                turn_id,
-                call_id,
-                kinds: kinds.clone(),
-                grants: ruling.launch.grants().to_vec(),
-                source: exit::source(&ruling.decision),
-                record: Box::new(record),
-            },
-            Event::ExitJudged {
-                turn_id,
-                call_id,
-                judge: JudgeKind::Full,
-                verdict: Verdict::Allow,
-                model: None,
-                latency_ms: None,
-                risk: None,
-                user_authorization: None,
-                category: None,
-                rationale: None,
-                record_sha256: None,
-                cached: false,
-                chain_step: None,
-                skipped: Vec::new(),
-                reasked: false,
-                refused: Vec::new(),
-            },
+            requested(turn_id, call_id, kinds.clone(), ruling, record),
+            judged(turn_id, call_id, JudgeKind::Full, Verdict::Allow, None, None),
         ])
         .await?;
         self.exits.judged(&kinds, Verdict::Allow);
