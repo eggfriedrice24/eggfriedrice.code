@@ -128,6 +128,15 @@ fn the_job_start_answer_has_three_forms() {
         "[efr: after 2 s the job still runs, in the auto sandbox with no grants. Its scripts and \
          programs get nothing more.]"
     );
+    // With no proxy, refused sends name no host.
+    let sends = JobStartFacts::new(2, Vec::new());
+    let note = job_start_note(running, Some(""), false, &sends);
+    assert!(
+        note.ends_with(
+            "start it again with needs.network (for ping, DNS, UDP) or needs.hosts (for a host).]"
+        ),
+        "{note}"
+    );
     let ended = JobStartState::Ended { millis: 400, exit_code: Some(1), state: "exited" };
     assert_eq!(
         job_start_note(ended, Some(""), true, &none),

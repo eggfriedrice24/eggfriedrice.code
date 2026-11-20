@@ -233,8 +233,11 @@ pub fn job_start_note(
     if facts.no_route > 0 {
         needs.push("needs.network (for ping, DNS, UDP)");
     }
-    if !facts.blocked.is_empty() || (facts.no_route > 0 && !proxied) {
+    // NOTE: with no proxy no host is known, so the text names none (r015 review, N6).
+    if !facts.blocked.is_empty() {
         needs.push("needs.hosts (for that host)");
+    } else if facts.no_route > 0 && !proxied {
+        needs.push("needs.hosts (for a host)");
     }
     text.push_str(&format!(
         " In that time the sandbox refused it: {}. Its output can be wrong. If the job needs \
