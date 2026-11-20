@@ -38,7 +38,7 @@ shipped binary.
 | `efr-protocol` | lib | 0 | everything on the wire: frames, `Method`, params and results, `Event`, ids, `Scope`, `ShellContext`, framing, `PROTOCOL_VERSION`; no tokio, no IO | `efr-stdx` |
 | `efr-store` | lib | 1 | the only SQLite owner: migrations, the single writer, readers, events, projections, receipts, outbox, recording index, turn messages, the search index (FTS5) with its reads, its search lanes and the indexer's read connection, the tombstones and steps of conversation deletes, the enrolled devices with the feed of their revokes, the push tokens of the devices, the attachments projection | `efr-protocol`, `efr-stdx` |
 | `efr-credentials` | lib | 1 | `SecretStore` and the 0600 file store; optional keyring | `efr-stdx` |
-| `efr-permissions` | lib | 1 | pure policy: path classes, the built-in policy of each permission mode (`manual`, `cautious`, `auto`, `full`), config protection, the exits of the `auto` sandbox, the settle pass of full mode and its delete guard, the views of the host that a line gets with no exit, the rules of the bus filter (the built-in read methods, the checks of `[[dbus.allow]]` and the proxy's arguments), the always-allow rules with their floor checks and their match, and the Allow / Contain / Ask / Deny decision | `efr-protocol` |
+| `efr-permissions` | lib | 1 | pure policy: path classes, the built-in policy of each permission mode (`manual`, `cautious`, `auto`, `full`), config protection, the exits of the `auto` sandbox from the needs that the model declares (never from the line), their checks and binds, the delete guard and the refusal of `sudo` with no need, the exits, policy rows and settle pass of full mode, the views of the host that `needs.view` gives with no exit, the rules of the bus filter (the built-in read methods, the checks of `[[dbus.allow]]` and the proxy's arguments), the always-allow rules with their floor checks and their match, and the Allow / Contain / Ask / Deny decision | `efr-protocol` |
 | `efr-scope` | lib | 1 | cwd to `Scope`: git discovery, dotfiles layouts, the project registry and its changes that keep comments | `efr-protocol`, `efr-stdx` |
 | `efr-holder` | lib | 1 | the `PtyHolder` trait and holder wire types; no IO, no unsafe | `efr-protocol`, `efr-stdx` |
 | `efr-http` | lib | 1 | the reqwest client, SSE parser, WebSocket client, Unix-socket HTTP client, the newline-delimited JSON reader, the typed client of tailscaled's LocalAPI (status, whois, the IPN bus watch), the typed client of the Expo push service (`expo_push`), header redaction | `efr-stdx` |
@@ -60,7 +60,7 @@ shipped binary.
 | `efr-proxy` | lib | 2 | the network proxy of the `auto` sandbox, as tokio tasks in efrd: one listener per contained call, the request head and ClientHello parsers, the allow and deny lists before any lookup, the call's host grants, the address guard, the SNI check, plain `GET` and `HEAD` for http hosts, the upload budget and the refusal records; the resolver, the connector and the host's addresses are seams | `efr-protocol`, `efr-stdx`, `efr-permissions` |
 | `efr-conversation` | lib | 3 | one actor per conversation: queue, turn loop, the single permission check point, approvals, interrupt, steer, withdraw; the model's question (the tool `ask_user`, which it owns, and the one wait loop of every question, `turn/wait.rs`); in `auto` the launch of each shell call, exit questions and their records (in full mode too, with the judge `full`, the timed question of a guarded delete and the gate before each call), the review of an exit by the `ExitJudge` before the user with the allow rule and the naming rule, the denial pause, the away wait through `PresenceReader`, the cache delete questions, the quarantine question and the fallback to `cautious`; the undo of a turn between turns; the gate of web search (`web.rs`: which hosted tools a turn's requests carry, by the mode and `[web]`, because a hosted search never reaches the check point); the index redaction of search (`redact_for_index`, `REDACTION_VERSION`); the attachments of a turn (`attachments.rs`: the bytes of its request copy, the withheld set, the budget of a request and the recovery after a provider refused one) through its `Attachments` trait; drives tools through its own `Toolbox` trait; `efr-daemon` implements both traits | `efr-provider`, `efr-permissions`, `efr-scope`, `efr-store`, `efr-sandbox`, `efr-protocol`, `efr-stdx` |
 | `efr-transport` | lib | 3 | the protocol edge: codec, Unix listener, the WebSocket entry of the phone (handshake, frames, pings; efrd owns its TCP listener and peer check), connection table, subscriptions, the `Dispatcher` trait; `client`: the client side of the protocol for `efr`, tests and the proxy | `efr-protocol`, `efr-stdx` |
-| `efr-daemon` | bin `efrd` | 4 | the composition root; one file per protocol method; the settings tool, which needs `efr-config` and so cannot live in `efr-tools`; the `auto` sandbox service: the launcher's copy, the probe, the spec of each call, the plan lock, the facts of a line (with the git remotes), the turn-end report, the read-only scope of model-side socket peers, the gate of full mode (`full.rs`: whether efrd allows or refuses it, the count of running full work) and the config hold (`loosens.rs`, `reload.rs`), and the network proxy's socket for each call with its lifetime, its host list and the hosts that a token in a project file denies; the bus filter: an `xdg-dbus-proxy` for each filtered bus of a call or a job, with its self-test and the refusals of its log; the writer of always-allow rules, which checks a rule and appends it to `config.toml`; the judge of `auto` exits (the reviewer's request and its chain of models), the presence of each conversation, the table of background jobs (the launch, the output file, the time limit, the stops, the sweep of a job's session and the port forwards of a contained job on `127.0.0.1`), the home copies of the files that an approved exit, or an exit that full mode let through, writes outside the roots, the apply of an undo or a redo with the undo trash, and the deletes in the real tool caches; the search indexer (a background task with its text rules and its duty cycle) and the search methods with their time caps; the open pairings of new devices, in memory (`pairing.rs`), and the device methods; the attachments (`attachments.rs`: the uploads, the intake, the blob dir and its cache) and the dirs that efrd owns in `$SCRATCH` (`owned_dir.rs`); the pushes to the paired phones (`push.rs`); the heap trim (`heap_trim.rs`: one `malloc_trim` after the actors' idle trims), and its one `unsafe` module `malloc.rs` (ADR 0020); the recorder of model streams (`stream_record.rs`, `EFR_RECORD_STREAMS`) | every library crate above except the test crates |
+| `efr-daemon` | bin `efrd` | 4 | the composition root; one file per protocol method; the settings tool, which needs `efr-config` and so cannot live in `efr-tools`; the `auto` sandbox service: the launcher's copy, the probe, the spec of each call, the plan lock, the facts of the declared needs (with the remotes of the turn's project for a host need), the counts of sends with no route of a call and a job, the turn-end report, the read-only scope of model-side socket peers, the gate of full mode (`full.rs`: whether efrd allows or refuses it, the count of running full work) and the config hold (`loosens.rs`, `reload.rs`), and the network proxy's socket for each call with its lifetime, its host list and the hosts that a token in a project file denies; the bus filter: an `xdg-dbus-proxy` for each filtered bus of a call or a job, with its self-test and the refusals of its log; the writer of always-allow rules, which checks a rule and appends it to `config.toml`; the judge of `auto` exits (the reviewer's request and its chain of models), the presence of each conversation, the table of background jobs (the launch, the output file, the time limit, the stops, the sweep of a job's session and the port forwards of a contained job on `127.0.0.1`), the home copies of the files that an approved exit, or an exit that full mode let through, writes outside the roots, the apply of an undo or a redo with the undo trash, and the deletes in the real tool caches; the search indexer (a background task with its text rules and its duty cycle) and the search methods with their time caps; the open pairings of new devices, in memory (`pairing.rs`), and the device methods; the attachments (`attachments.rs`: the uploads, the intake, the blob dir and its cache) and the dirs that efrd owns in `$SCRATCH` (`owned_dir.rs`); the pushes to the paired phones (`push.rs`); the heap trim (`heap_trim.rs`: one `malloc_trim` after the actors' idle trims), and its one `unsafe` module `malloc.rs` (ADR 0020); the recorder of model streams (`stream_record.rs`, `EFR_RECORD_STREAMS`) | every library crate above except the test crates |
 | `efr-cli` | bin `efr` | 4 | `efr send`, `new`, `status`, `history`, `resume`, `conversation delete`, `diff`, `compact`, `context`, `jobs` (list, stop), `shell`, `settings`, `models`, `login` (openai, openai-api, anthropic), `logout`, `config` (show, check, edit, set, unset, schema, reload), `project` (list, add, rename, icon, remove, through the daemon), `paths`, `sandbox` (check, explain, allow), `undo`, `search`, `device` (add with its QR code, list, revoke), `push test`; the `@path` words of a prompt and their uploads; the read of a pasted image (`efr clip`); the fzf picker of `resume`, inline below the command line; renders replies through `efr-render` | `efr-transport`, `efr-config`, `efr-render`, `efr-protocol`, `efr-stdx` |
 | `efr-test-daemon` | dev | T | `TestDaemon` and scenario replay; used only from `tests/` of `efr-daemon` and `efr-cli` | `efr-daemon`, `efr-test-support`, `efr-transport`, `efr-protocol`, `efr-stdx` |
 
@@ -273,8 +273,7 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   (`cover.rs`), the plan of an undo or a redo (`undo.rs`) and the home store
   (`home.rs`) in `crates/efr-snapshot/src/`. What a destructive line or a file tool
   asks to be covered (`CoverAsk`) in `crates/efr-permissions/src/request.rs`; which
-  exits get a home copy (`ExitNeed::copies`, `ExitNeed::backup_before_write`) and the
-  rule that a covered destructive part is routine (`destructive`) in
+  exits get a home copy (`ExitNeed::copies`, `ExitNeed::backup_before_write`) in
   `crates/efr-permissions/src/exits.rs`. efrd's answer to the asks before the decision
   in `crates/efr-daemon/src/tools/snapshot.rs` (`CallSnapshots::covers`) and
   `crates/efr-daemon/src/home.rs` (`coverage`), from the facts of a call
@@ -289,11 +288,11 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-conversation/src/turn.rs`; `efr undo` in
   `crates/efr-cli/src/commands/undo.rs`; the lines at the end of a turn in
   `crates/efr-cli/src/format/changes.rs` and `crates/efr-cli/src/format/sandbox.rs`.
-  Named persistence that is no file edit: the routes of a named unit, cron or linger
-  change in `crates/efr-permissions/src/exits/persist.rs`; the links that a unit
-  change makes in `crates/efr-daemon/src/sandbox/units.rs`; the copies of the crontab
-  and the linger setting in `crates/efr-daemon/src/home/state.rs`; the `crontab` and
-  `loginctl` that efrd runs itself in `crates/efr-daemon/src/trusted_programs.rs`.
+  The undo of a unit link, a crontab or a linger change from before 0.0.15 (ADR 0029
+  ends the named route; the undo side stays for one release): the links in
+  `crates/efr-daemon/src/sandbox/units.rs`; the copies of the crontab and the linger
+  setting in `crates/efr-daemon/src/home/state.rs`; the `crontab` and `loginctl` that
+  efrd runs itself in `crates/efr-daemon/src/trusted_programs.rs`.
   The collector of the phase A backups, which efrd no longer writes, is in
   `crates/efr-daemon/src/backups.rs`. The tests from the prompt to the files are in
   `crates/efr-daemon/tests/it/undo.rs` and `crates/efr-daemon/tests/it/sandbox/undo.rs`.
@@ -401,8 +400,8 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-daemon/src/jobs/forward/reach.rs`, the routes and the watch of the ports
   in `jobs/forward.rs`, the copy into the job (`Ctx::reach`) in
   `jobs/forward/serve.rs`. The fact `CallFacts::reach_ports` in
-  `crates/efr-permissions/src/request.rs`, and its use in `exits/programs.rs`,
-  `exits.rs` and `exits/needs.rs`. The tests of the helper alone are in
+  `crates/efr-permissions/src/request.rs`, and its use in `exits.rs` and
+  `exits/needs.rs`. The tests of the helper alone are in
   `crates/efr-sbx/tests/it/reach.rs`, of efrd alone with the fake helper of
   `crates/efr-test-daemon/src/fake_reach.rs` in
   `crates/efr-daemon/tests/it/reach.rs`, and of both on the real launcher in
@@ -608,10 +607,11 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   runs the real provider against it), and a whole Claude conversation over it in
   `crates/efr-daemon/tests/it/anthropic.rs`; the canonical token counts
   of every provider in `crates/efr-provider/README.md`, section "Token counts".
-- The views of the host (ADR 0011, phase D1). The network view: `Grant::NetView` and
+- The views of the host (ADR 0011, phase D1; declared with `needs.view` since ADR
+  0029). The network view: `Grant::NetView` and
   `SandboxStatus::netview` in `crates/efr-protocol/src/sandbox.rs` and
   `sandbox/status.rs`; `[network]` in `crates/efr-config/src/tables/network.rs`; the
-  line rule in `crates/efr-permissions/src/exits/view.rs`, the view reason
+  view of `needs.view` in `crates/efr-permissions/src/exits/needs.rs`, the view reason
   (`Subject::View`) in `crates/efr-permissions/src/decision.rs` and its place in the
   engine in `crates/efr-permissions/src/engine.rs`; the union of view and exit grants
   (`exit::grant`) in `crates/efr-conversation/src/exit.rs`; the host namespace and
@@ -649,24 +649,23 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-daemon/src/sandbox/proxy.rs` (with `proxy/bind.rs`, `proxy/mirrors.rs`
   and `proxy/tokens.rs`), the network plan of a call in
   `crates/efr-daemon/src/sandbox/plan.rs`, the egress of the engine in
-  `crates/efr-daemon/src/engine.rs`, the git remote facts in
-  `crates/efr-daemon/src/sandbox/facts/remotes.rs`, and the test seams of the proxy in
+  `crates/efr-daemon/src/engine.rs`, the remotes of the turn's project for a host need
+  in `crates/efr-daemon/src/sandbox/facts/remotes.rs`, and the test seams of the proxy in
   `crates/efr-daemon/src/sandbox/seams.rs`. In the launcher: the read-only bind of the
   socket and the proxy variables in `crates/efr-sandbox/src/plan/build.rs` and
   `crates/efr-sandbox/src/plan.rs`, the bridge's Landlock domain and seccomp profile in
   `crates/efr-sandbox/src/landlock.rs` and `crates/efr-sandbox/src/seccomp.rs`, the
   bridge in `crates/efr-sbx/src/bridge.rs`, its start in `crates/efr-sbx/src/inner.rs`
   and its self-test in `crates/efr-sbx/src/self_test.rs`. The engine's rules under the
-  proxy are in `crates/efr-permissions/src/exits/programs.rs` and
-  `crates/efr-permissions/src/exits/needs.rs`, and the naming rule with the allow
+  proxy are in `crates/efr-permissions/src/exits/needs.rs`, and the naming rule with the allow
   list, `project_remote` and `refused_by_proxy` in
   `crates/efr-conversation/src/exit.rs`. The tests on the real launcher are in
   `crates/efr-sbx/tests/it/proxy.rs` and `crates/efr-daemon/tests/it/sandbox/proxy.rs`.
 - The bus filter and always-allow rules (ADR 0013, phase E). The bus filter: the
   built-in read methods, the checks of `[[dbus.allow]]` and the proxy's arguments in
   `crates/efr-permissions/src/bus.rs`, with the recorded calls in
-  `crates/efr-permissions/tests/fixtures/bus-recording.toml`; the read forms and the
-  view in `crates/efr-permissions/src/exits/programs.rs` and `exits/view.rs`; the keys
+  `crates/efr-permissions/tests/fixtures/bus-recording.toml`; the bus view of
+  `needs.view` in `crates/efr-permissions/src/exits/needs.rs`; the keys
   in `crates/efr-config/src/tables/dbus.rs`; the plan step with the `/run/dbus` tmpfs
   and `RESOLVE_UNIX` in `crates/efr-sandbox/src/plan/build.rs`, the wrapper's Landlock
   domain and seccomp profile in `crates/efr-sandbox/src/landlock.rs` and `seccomp.rs`;
