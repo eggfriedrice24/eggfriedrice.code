@@ -315,6 +315,37 @@ fn a_pipe_gets_the_same_rows_without_colour() {
     ");
 }
 
+/// efrd's warnings about deletes in `auto` (efr's r014 plan, 5.5) each get a row in
+/// `warning`; the other warnings of the sandbox stay for `efr sandbox check`.
+#[test]
+fn the_warnings_about_deletes_show_in_the_status() {
+    let mut result = status_result();
+    let mut sandbox = sandbox();
+    sandbox.warnings = vec![
+        "sandbox.ask_destructive has no effect since 0.0.15: auto does not review deletes in \
+         the write roots; efr undo brings the files back"
+            .to_owned(),
+        "undo is off: auto does not review deletes in the write roots, and nothing brings the \
+         files back"
+            .to_owned(),
+        "a warning of the probe".to_owned(),
+    ];
+    result.sandbox = Some(sandbox);
+    let options = RenderOptions::new(200).with_terminal(false);
+    let out = shown(&result, &catalogs(), &options);
+    assert!(
+        out.contains(
+            "deletes     sandbox.ask_destructive has no effect since 0.0.15: auto does not \
+             review deletes in the write roots; efr undo brings the files back\n"
+        ),
+        "{out}"
+    );
+    assert!(out.contains("deletes     undo is off: auto does not review deletes"), "{out}");
+    assert!(!out.contains("a warning of the probe"), "{out}");
+    let terminal = shown(&result, &catalogs(), &design_options(Depth::Ansi16, 200));
+    assert!(terminal.contains("\x1b["), "{terminal}");
+}
+
 #[test]
 fn an_ascii_locale_gets_the_ascii_marks() {
     let options = RenderOptions::new(100).with_terminal(false).with_glyphs(&Glyphs::ASCII);

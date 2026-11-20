@@ -860,6 +860,7 @@ impl<'a> Transcript<'a> {
             event @ (Event::JobEnded { .. }
             | Event::JobWatchMatched { .. }
             | Event::JobNoticeHeld { .. }
+            | Event::JobRefused { .. }
             | Event::JobPortForwarded { .. }) => {
                 let url = jobs::link_of(event);
                 // NOTE: a row of matched lines takes the room after the indent.

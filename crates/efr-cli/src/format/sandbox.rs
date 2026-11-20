@@ -169,6 +169,21 @@ pub(crate) fn network_words(status: &SandboxStatus) -> String {
     }
 }
 
+/// The starts of efrd's warnings about deletes in `auto` (efr's r014 plan, 5.5): while
+/// `sandbox.ask_destructive = "always"`, which has no effect since 0.0.15, and while
+/// undo is off.
+const DELETE_WARNINGS: [&str; 2] = ["sandbox.ask_destructive has no effect", "undo is off:"];
+
+/// efrd's warnings about deletes in `auto` among the sandbox warnings of `status`, for
+/// `efr status`.
+pub(crate) fn delete_warnings(status: &SandboxStatus) -> impl Iterator<Item = &str> {
+    status
+        .warnings
+        .iter()
+        .map(String::as_str)
+        .filter(|warning| DELETE_WARNINGS.iter().any(|start| warning.starts_with(start)))
+}
+
 /// The start of the probe's warning when the network view's self-test failed.
 const NETVIEW_WARNING: &str = "the network view's self-test failed";
 

@@ -176,6 +176,9 @@ pub(crate) struct Ended<'a> {
     /// the rest (phase D2).
     pub(crate) blocked: &'a [Blocked],
     pub(crate) blocked_more: u32,
+    /// How often the kernel found no route for a send of the job: the sandbox refused
+    /// it the network outside the proxy (v0.0.15).
+    pub(crate) no_route: u32,
 }
 
 impl<'a> Ended<'a> {
@@ -195,6 +198,7 @@ impl<'a> Ended<'a> {
             output_truncated,
             blocked,
             blocked_more,
+            no_route,
             ..
         } = event
         else {
@@ -213,6 +217,7 @@ impl<'a> Ended<'a> {
             output_truncated: *output_truncated,
             blocked,
             blocked_more: *blocked_more,
+            no_route: *no_route,
         };
         Some((job_id, ended))
     }
@@ -297,7 +302,27 @@ pub(crate) fn ended(job_id: &JobId, end: &Ended<'_>) -> String {
     if let Some(refused) = sandbox::blocked_joined(end.blocked, end.blocked_more) {
         let _ = write!(line, "; {refused}");
     }
+    if end.no_route > 0 {
+        let _ = write!(line, "; {}", no_route_words(end.no_route));
+    }
     line
+}
+
+/// What the sandbox refused a job's sends that found no route, in the words of a row:
+/// `the sandbox refused 5 tries to reach the network`.
+fn no_route_words(no_route: u32) -> String {
+    let tries = if no_route == 1 { "1 try".to_owned() } else { format!("{no_route} tries") };
+    format!("the sandbox refused {tries} to reach the network")
+}
+
+/// The row of a `job_refused` event (efr's r014 plan, 3.4 and 5.2): the row of a job
+/// notice with the words of the refused network, such as `job j3: 40 s after its start,
+/// the sandbox refused 5 tries to reach the network; it still runs`.
+pub(crate) fn refused(job_id: &JobId, after_secs: u64, no_route: u32) -> String {
+    format!(
+        "job {job_id}: {after_secs} s after its start, {}; it still runs",
+        no_route_words(no_route)
+    )
 }
 
 /// The line of a batch of output lines that matched a job's `watch` pattern within one
@@ -458,8 +483,9 @@ impl JobRow {
 
 /// The rows of a job event of the conversation, which belongs to no turn: the end of a
 /// job (after the row of the matched lines that waited at the end, when there are
-/// some), a batch of matched lines, a notice that did not start a turn, a port that efr
-/// forwards or not. Empty for any other event.
+/// some), a batch of matched lines, a notice that did not start a turn, the network that
+/// the sandbox refused a running job, a port that efr forwards or not. Empty for any
+/// other event.
 pub(crate) fn conversation_rows(event: &Event) -> Vec<JobRow> {
     let wraps = |text: String| JobRow { text, one_row: false };
     match event {
@@ -477,6 +503,9 @@ pub(crate) fn conversation_rows(event: &Event) -> Vec<JobRow> {
             vec![JobRow { text: matched(job_id, line, more.len(), *dropped), one_row: true }]
         }
         Event::JobNoticeHeld { job_id, reason, .. } => vec![wraps(held(job_id, *reason))],
+        Event::JobRefused { job_id, after_secs, no_route } => {
+            vec![wraps(refused(job_id, *after_secs, *no_route))]
+        }
         Event::JobPortForwarded { job_id, listen, port, outcome, by_job, reason } => {
             let text = forward(job_id, listen, *port, *outcome, by_job.as_ref(), reason.as_deref());
             vec![wraps(text)]

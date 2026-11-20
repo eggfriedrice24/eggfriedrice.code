@@ -247,6 +247,27 @@ fn job_end_lists_blocked() {
     );
 }
 
+/// The sends of a job that found no route (efr's r014 plan, 3.4): in its end row, and as
+/// the row of the `job_refused` notice, which reuses the row of a job notice.
+#[test]
+fn the_network_that_the_sandbox_refused_a_job_shows_in_its_rows() {
+    let mut event = job_ended(JobState::Exited, Some(1), None);
+    if let Event::JobEnded { no_route, .. } = &mut event {
+        *no_route = 3;
+    }
+    assert_eq!(
+        conversation_line(&event).unwrap(),
+        "job j3 ended with exit 1 after 92 minutes; 1.2 MB output; the sandbox refused 3 tries \
+         to reach the network"
+    );
+    let refused = Event::JobRefused { job_id: j3(), after_secs: 40, no_route: 1 };
+    assert_eq!(
+        conversation_line(&refused).unwrap(),
+        "job j3: 40 s after its start, the sandbox refused 1 try to reach the network; it still \
+         runs"
+    );
+}
+
 #[test]
 fn watch_line_goes_through_one_line() {
     let line = "ready\u{1b}[2J on \u{202e}port 3000\n\tnext";

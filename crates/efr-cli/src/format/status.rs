@@ -425,6 +425,11 @@ fn sandbox_rows(rows: &mut Labelled<'_>, sandbox: &SandboxStatus, dot: &str) {
         rows.row("sandbox", vec![("ready".to_owned(), Tone::Success), (rest, Tone::Text)]);
         rows.text("netview", sandbox::netview_words(sandbox));
         rows.text("bus filter", sandbox::bus_filter_words(sandbox));
+        // NOTE: efrd's warnings about deletes in auto (efr's r014 plan, 5.5) need the
+        // user's care, so they stand in `warning`.
+        for warning in sandbox::delete_warnings(sandbox) {
+            rows.row("deletes", vec![(one_line(warning), Tone::Attention)]);
+        }
         return;
     }
     let reason = sandbox.reason.as_deref().unwrap_or("the probe gave no reason");
