@@ -1504,16 +1504,9 @@ fn env_masks(projects: &[PathBuf], paths: &[PathBuf], globs: &[String]) -> Vec<P
 }
 
 /// True for an ask that the home store answers, not a root's snapshot: a home file or
-/// dir, the links of a unit, the crontab or linger.
+/// dir.
 fn home_side(ask: &CoverAsk) -> bool {
-    matches!(
-        ask,
-        CoverAsk::Home(_)
-            | CoverAsk::HomeDir(_)
-            | CoverAsk::UnitLinks(_)
-            | CoverAsk::CronTable
-            | CoverAsk::Linger(_)
-    )
+    matches!(ask, CoverAsk::Home(_) | CoverAsk::HomeDir(_))
 }
 
 /// What the model reads for a call of the edit tool `name` that its request did not

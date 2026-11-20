@@ -201,34 +201,28 @@ impl Requirements {
     }
 }
 
-/// Facts about the files and programs of a command line, which the daemon collects
-/// before the engine decides, because the engine reads no file.
+/// Facts about the declared paths, the needs and the programs of a call, which the
+/// daemon collects before the engine decides, because the engine reads no file.
 ///
-/// The engine assumes the stricter case for a fact that is missing: a target exists,
-/// and a directory holds tracked files. So a lost fact asks, and never runs more.
+/// The engine assumes the stricter case for a fact that is missing: a target exists.
+/// So a lost fact asks, and never runs more.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CallFacts {
-    /// Paths that the line names, each with what it is now, or `None` when it does not
+    /// The paths of the request, each with what it is now, or `None` when it does not
     /// exist. The parents of a write target belong here too, so the engine can find the
     /// nearest one that exists.
     pub targets: Vec<(PathBuf, Option<TargetKind>)>,
-    /// How many files git tracks below a directory, from the hardened `git status`.
-    pub tracked_counts: Vec<(PathBuf, u32)>,
-    /// Each program word of the line: the word, the path it resolves to, and whether
-    /// that file changed in this turn.
+    /// Each program word of [`FactRequest::programs`](crate::FactRequest): the word, the
+    /// path it resolves to, and whether that file changed in this turn.
     pub programs: Vec<(String, Option<PathBuf>, bool)>,
     /// Each declared path that reaches another declared path through a symbolic link,
     /// with that path: `(~/.zshrc, ~/dotfiles/zsh/.zshrc)`. A write of the real file
     /// takes the names of its link, so "my zshrc" names both.
     pub links: Vec<(PathBuf, PathBuf)>,
     /// The answer to each [`CoverAsk`] of [`FactRequest::covers`](crate::FactRequest):
-    /// whether efr's snapshot or its home store holds what the line can destroy (phase
+    /// whether efr's snapshot or its home store holds what the call can change (phase
     /// B). An ask with no answer here is [`Coverage::Unknown`], never covered.
     pub covered: Vec<(CoverAsk, Coverage)>,
-    /// What each file of [`FactRequest::sources`](crate::FactRequest) holds: the file
-    /// whose bytes a persistence form installs, such as the source of a link into a
-    /// unit dir (phase B). A source with no fact here never goes to the classifier.
-    pub sources: Vec<SourceFact>,
     /// The git remotes of each directory of
     /// [`FactRequest::remotes`](crate::FactRequest), from one hardened git run per
     /// repository (phase D2, DP22). A directory with no fact here has no remote hosts.
@@ -308,49 +302,13 @@ impl CallFacts {
     pub fn target(&self, path: &std::path::Path) -> Option<Option<TargetKind>> {
         self.targets.iter().find(|(known, _)| known == path).map(|(_, kind)| *kind)
     }
-
-    /// How many tracked files lie below `dir`, when a fact says.
-    pub fn tracked(&self, dir: &std::path::Path) -> Option<u32> {
-        self.tracked_counts.iter().find(|(known, _)| known == dir).map(|(_, count)| *count)
-    }
-
-    /// What the daemon found for `source`, when a fact says.
-    pub fn source(&self, source: &Source) -> Option<&SourceFact> {
-        self.sources.iter().find(|fact| fact.source == *source)
-    }
 }
 
-/// A file whose bytes a persistence form installs, which the classifier must read
-/// before it may allow the form (efr's auto spec 9.1, plan PB19a): the source of
-/// `ln -s <src>` into a unit dir or of `cp <src>` into a floor, the file of
-/// `crontab <file>`, the unit file of `systemctl --user enable <unit>`.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Source {
-    /// A file that the line names, resolved as the line resolves it.
-    File(PathBuf),
-    /// The unit file of this unit name, in the user's unit dirs.
-    Unit(String),
-}
-
-/// What the daemon found for one [`Source`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SourceFact {
-    /// The source.
-    pub source: Source,
-    /// The real file, with every link followed; `None` when it is no regular file or
-    /// the daemon found none.
-    pub path: Option<PathBuf>,
-    /// True when the file changed in this turn, or when the daemon could not tell.
-    pub changed: bool,
-    /// Its text, when it is UTF-8 and at most
-    /// [`ActionFacts::MAX_EDIT_BYTES`](efr_protocol::ActionFacts::MAX_EDIT_BYTES), and no
-    /// mask or secret holds it.
-    pub text: Option<String>,
-}
-
-/// What a destructive line or file tool can destroy, which efr must hold before the
-/// call so that `efr undo` can bring it back (efr's auto spec, section 10.7, phase B).
-/// The engine asks; the daemon answers each ask in [`CallFacts::covered`].
+/// What a call can destroy or change, which efr must hold before the call so that
+/// `efr undo` can bring it back (efr's auto spec, sections 10.7 and 10.8, phase B).
+/// The engine asks; the daemon answers each ask in [`CallFacts::covered`]. The git
+/// asks (`Tracked`, `Untracked`, `Refs`, `Stash`) came from the read of a line, which
+/// efr no longer does; efrd still answers them.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CoverAsk {
     /// Each file at or below the path, inside a snapshot root.
@@ -371,14 +329,6 @@ pub enum CoverAsk {
     /// A directory outside the snapshot roots that the call can change as a whole,
     /// within `snapshot.home_max_files` and `snapshot.home_max_mib`.
     HomeDir(PathBuf),
-    /// The links that enabling this unit makes in the user's unit directories.
-    UnitLinks(String),
-    /// The user's crontab.
-    CronTable,
-    /// The linger setting of the user. A `loginctl` form that names a user carries
-    /// that word here: efrd covers it only when the word is its own user, by name or
-    /// by uid, so a form for another user stays with the user.
-    Linger(Option<String>),
 }
 
 /// The daemon's answer to one [`CoverAsk`].

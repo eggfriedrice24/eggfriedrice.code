@@ -14,11 +14,10 @@ use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use efr_permissions::exits::fact_requests;
 use efr_permissions::{
     Approver, AutoSupport, CallFacts, Cause, ConversationPolicy, CoverAsk, Coverage, Decision,
     DecisionInput, Effect, Egress, Engine, HostList, Locations, Policy, Preset, RemoteFact,
-    RemoteUrl, Requirements, SettingsChange, Source, SourceFact, Subject, TargetKind,
+    RemoteUrl, Requirements, SettingsChange, Subject, TargetKind,
 };
 use efr_protocol::{
     BusKind, DesktopKind, ExitKind, Grant, Mode, NeedView, Needs, Origin, ProjectId, Scope,
@@ -64,15 +63,6 @@ struct Line {
     /// gives.
     #[serde(default)]
     full_exits: Option<Vec<ExitKind>>,
-    /// The result of the line as a background job on the phase E machine, when it
-    /// differs from the phase E result, before efr's r014 plan: `auto` has no exit of a
-    /// line now, so no test reads it.
-    #[serde(default)]
-    #[expect(
-        dead_code,
-        reason = "the column of the predicted design; step 7 of efr's r014 plan deletes it"
-    )]
-    job: Option<String>,
     /// The result of the line in `auto` with no `needs` (efr's r014 plan, 6.2), when it
     /// is not `C`.
     #[serde(default)]
@@ -83,10 +73,6 @@ struct Line {
     covered: Vec<String>,
     #[serde(default)]
     left_out: Vec<String>,
-    #[serde(default)]
-    persist: Vec<String>,
-    #[serde(default)]
-    sources: Vec<String>,
     exits: Vec<ExitKind>,
     #[serde(default)]
     reads: Vec<PathBuf>,
@@ -106,19 +92,10 @@ struct Line {
     dirs: Vec<PathBuf>,
     #[serde(default)]
     files: Vec<PathBuf>,
-    #[serde(default)]
-    tracked: Vec<Tracked>,
     /// The remotes that efrd reads for the project, each `name=host`: one https URL
     /// for fetch and push.
     #[serde(default)]
     remotes: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Tracked {
-    path: PathBuf,
-    count: u32,
 }
 
 const HOME: &str = "/home/u";
@@ -310,42 +287,10 @@ fn ask(form: &str) -> CoverAsk {
     }
 }
 
-/// One answer of the fixture's `persist` key: what efrd can copy before a named unit,
-/// cron or linger change, `unit:<name>`, `cron` or `linger`.
-fn persist_ask(form: &str) -> CoverAsk {
-    match form.split_once(':') {
-        Some(("unit", name)) => CoverAsk::UnitLinks(name.to_owned()),
-        None if form == "cron" => CoverAsk::CronTable,
-        None if form == "linger" => CoverAsk::Linger(None),
-        _ => panic!("unknown persist form {form:?}"),
-    }
-}
-
-/// One fact of the fixture's `sources` key: a file that the line installs,
-/// `file:<path>`, or the unit file of a unit, `unit:<name>=<path>`, each a small text
-/// file outside every write root that did not change in the turn.
-fn source_fact(form: &str) -> SourceFact {
-    let (source, path) = match form.split_once(':') {
-        Some(("file", path)) => (Source::File(PathBuf::from(path)), PathBuf::from(path)),
-        Some(("unit", rest)) => {
-            let (name, path) =
-                rest.split_once('=').unwrap_or_else(|| panic!("no path in {form:?}"));
-            (Source::Unit(name.to_owned()), PathBuf::from(path))
-        }
-        _ => panic!("unknown source form {form:?}"),
-    };
-    SourceFact {
-        source,
-        path: Some(path),
-        changed: false,
-        text: Some("[Install]\nWantedBy=default.target\n".to_owned()),
-    }
-}
-
-/// What the call of `line` declares, with the facts the daemon would collect: in phase
-/// B also its answers to the coverage asks. `phase_b` adds the facts that only a phase
-/// B efrd collects for named persistence (`persist`, `sources`).
-fn requirements(line: &Line, phase_b: bool) -> Requirements {
+/// What the call of `line` declares, with the facts the daemon would collect, and its
+/// answers to the coverage asks of phase B. The line declares no need, so efrd names
+/// no program.
+fn requirements(line: &Line) -> Requirements {
     if let Some(summary) = &line.settings {
         return Requirements::none().with_settings_change(SettingsChange::new(summary, true));
     }
@@ -378,39 +323,17 @@ fn requirements(line: &Line, phase_b: bool) -> Requirements {
         .into_iter()
         .flat_map(|(paths, kind)| paths.iter().map(move |path| (path.clone(), kind)))
         .collect();
-    let tracked_counts =
-        line.tracked.iter().map(|tracked| (tracked.path.clone(), tracked.count)).collect();
-    let locations = Locations::new(HOME).unwrap();
-    let request = fact_requests(&text, Some(PROJECT.as_ref()), &locations);
-    let programs = request
-        .programs
-        .iter()
-        .map(|word| {
-            let resolved = (!request.builtins.contains(word))
-                .then(|| PathBuf::from("/usr/bin").join(word.rsplit('/').next().unwrap()));
-            (word.clone(), resolved, false)
-        })
-        .collect();
     let covered = line
         .covered
         .iter()
         .map(|form| (ask(form), Coverage::Covered))
         .chain(line.left_out.iter().map(|form| (ask(form), Coverage::LeftOut)))
-        .chain(
-            line.persist
-                .iter()
-                .filter(|_| phase_b)
-                .map(|form| (persist_ask(form), Coverage::Covered)),
-        )
         .collect();
-    let sources = line.sources.iter().filter(|_| phase_b).map(|form| source_fact(form)).collect();
     requirements.with_facts(CallFacts {
         targets,
-        tracked_counts,
-        programs,
+        programs: Vec::new(),
         links: Vec::new(),
         covered,
-        sources,
         remotes: remote_facts(&line.remotes),
         refused_hosts: Vec::new(),
         real_paths: Vec::new(),
@@ -447,7 +370,7 @@ fn remote_facts(words: &[String]) -> Vec<(PathBuf, Vec<RemoteFact>)> {
 /// The decision input of `line` in a turn of the project, with the facts of phase B.
 fn input(line: &Line) -> DecisionInput {
     DecisionInput {
-        requirements: requirements(line, true),
+        requirements: requirements(line),
         scope: Scope::Project(id(1)),
         origin: Origin::Shell,
         mode: Mode::Auto,
@@ -585,7 +508,7 @@ fn every_line_with_no_need_gets_no_exit_and_no_view() {
     for engine in [engine(), undo_engine(), pd_engine(), pd2_engine(), pe_engine()] {
         for line in &corpus.line {
             for background in [false, true] {
-                let mut requirements = requirements(line, true);
+                let mut requirements = requirements(line);
                 if background {
                     requirements = requirements.with_background();
                 }
@@ -659,7 +582,7 @@ fn the_line_changes_no_grant_of_the_needs() {
         };
         let expected = shape(&engine.decide(&plain));
         for line in corpus.line.iter().filter(|line| line.line.is_some()) {
-            let requirements = requirements(line, true).with_needs(needs.clone());
+            let requirements = requirements(line).with_needs(needs.clone());
             let found = shape(&engine.decide(&DecisionInput { requirements, ..input(line) }));
             if found != expected {
                 failures.push(format!("line {} {:?} with {needs:?}: {found:?}", line.n, line.line));
@@ -711,10 +634,6 @@ fn the_fixture_holds_all_110_lines_and_only_stricter_overrides() {
     assert_eq!(numbers, (1..=110).collect::<BTreeSet<u32>>());
     for line in &corpus.line {
         assert!(line.line.is_some() != line.settings.is_some(), "line {}", line.n);
-        // NOTE: only a phase B efrd collects the facts of named persistence.
-        if !line.persist.is_empty() || !line.sources.is_empty() {
-            assert!(line.pb.starts_with('N') || line.pb.starts_with('U'), "line {}", line.n);
-        }
         if let Some(engine) = &line.engine {
             assert!(
                 rank(engine) > rank(&line.p1),

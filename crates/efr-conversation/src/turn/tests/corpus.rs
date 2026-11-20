@@ -56,14 +56,6 @@ struct Line {
     dirs: Vec<PathBuf>,
     #[serde(default)]
     files: Vec<PathBuf>,
-    #[serde(default)]
-    tracked: Vec<Tracked>,
-}
-
-#[derive(Debug, Deserialize)]
-struct Tracked {
-    path: PathBuf,
-    count: u32,
 }
 
 fn id(n: u8) -> ProjectId {
@@ -150,19 +142,15 @@ fn requirements(line: &Line, text: &str) -> Requirements {
         .into_iter()
         .flat_map(|(paths, kind)| paths.iter().map(move |path| (path.clone(), kind)))
         .collect();
-    let tracked_counts =
-        line.tracked.iter().map(|tracked| (tracked.path.clone(), tracked.count)).collect();
     // NOTE: efrd names programs only for a line with `needs.outside` or a login (efr's
     // r014 plan, 3.5); a corpus line declares no need.
     let programs = Vec::new();
     let covered = line.covered.iter().map(|form| (ask(form), Coverage::Covered)).collect();
     requirements.with_facts(CallFacts {
         targets,
-        tracked_counts,
         programs,
         links: Vec::new(),
         covered,
-        sources: Vec::new(),
         remotes: Vec::new(),
         refused_hosts: Vec::new(),
         real_paths: Vec::new(),

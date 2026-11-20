@@ -30,10 +30,6 @@ fn ask() -> impl Strategy<Value = CoverAsk> {
         path().prop_map(CoverAsk::HomeDir),
         path().prop_map(CoverAsk::Tracked),
         path().prop_map(CoverAsk::Refs),
-        Just(CoverAsk::CronTable),
-        Just(CoverAsk::Linger(None)),
-        Just(CoverAsk::Linger(Some("u".to_owned()))),
-        Just(CoverAsk::UnitLinks("a.service".to_owned())),
     ]
 }
 
@@ -59,15 +55,13 @@ proptest! {
     #[test]
     fn the_index_finds_what_the_scan_of_the_lists_finds(
         targets in prop::collection::vec((path(), kind()), 0..40),
-        tracked_counts in prop::collection::vec((path(), 0_u32..3), 0..40),
         covered in prop::collection::vec((ask(), coverage()), 0..40),
         asks in prop::collection::vec(ask(), 0..20),
     ) {
-        let facts = CallFacts { targets, tracked_counts, covered, ..CallFacts::default() };
+        let facts = CallFacts { targets, covered, ..CallFacts::default() };
         let indexed = Facts::new(&facts);
         for path in PATHS.iter().map(PathBuf::from) {
             prop_assert_eq!(indexed.target(&path), facts.target(&path), "{:?}", path);
-            prop_assert_eq!(indexed.tracked(&path), facts.tracked(&path), "{:?}", path);
         }
         for ask in &asks {
             prop_assert_eq!(indexed.coverage(ask), facts.coverage(ask), "{:?}", ask);

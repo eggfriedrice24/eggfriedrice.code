@@ -19,7 +19,7 @@
 use std::ops::Deref;
 use std::sync::Arc;
 
-use super::programs::KEYWORDS;
+use super::placed::KEYWORDS;
 
 /// Stands in a word for text that only the shell knows: a substitution or a parameter
 /// expansion. A word that holds it names no path the engine can resolve.

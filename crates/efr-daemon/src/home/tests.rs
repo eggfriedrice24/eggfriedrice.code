@@ -315,7 +315,7 @@ fn a_masked_path_inside_a_snapshot_root_needs_no_home_copy() {
     assert!(root_holds(&home("/home/u/p/app/.env"), &roots, &masks));
     assert!(!root_holds(&home("/home/u/p/app/.envrc"), &roots, &masks), "a floor keeps its copy");
     assert!(!root_holds(&home("/home/u/.aws/config"), &roots, &masks), "outside the roots");
-    assert!(!root_holds(&CoverAsk::CronTable, &roots, &masks));
+    assert!(!root_holds(&CoverAsk::HomeDir(PathBuf::from("/home/u/x")), &roots, &masks));
 }
 
 /// The target dir's `tmp` dir, from the path of this test binary

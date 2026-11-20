@@ -598,14 +598,12 @@ fn the_record_holds_the_line_the_facts_and_no_model_reason() {
     };
     let facts = CallFacts {
         targets: vec![("/home/u/notes".into(), None)],
-        tracked_counts: Vec::new(),
         programs: vec![
             ("make".to_owned(), Some("/usr/bin/make".into()), false),
             ("./build.sh".to_owned(), Some(format!("{APP}/build.sh").into()), true),
         ],
         links: Vec::new(),
         covered: Vec::new(),
-        sources: Vec::new(),
         remotes: Vec::new(),
         refused_hosts: Vec::new(),
         real_paths: Vec::new(),

@@ -23,5 +23,5 @@ fn an_ask_without_a_fact_is_unknown_and_never_covered() {
         facts.coverage(&CoverAsk::Tracked(PathBuf::from("/home/u/p/app"))),
         Coverage::NoSnapshot
     );
-    assert_eq!(facts.coverage(&CoverAsk::CronTable), Coverage::Unknown);
+    assert_eq!(facts.coverage(&CoverAsk::Home(PathBuf::from("/home/u/x"))), Coverage::Unknown);
 }

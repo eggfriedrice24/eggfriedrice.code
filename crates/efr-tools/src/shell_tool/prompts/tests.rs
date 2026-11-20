@@ -119,8 +119,6 @@ fn a_job_of_git_clone_still_starts() {
 }
 
 /// The operands of `rsync` that are on another host, and those that are not.
-// NOTE: the same rows as in `efr-permissions/src/exits/tests.rs`, whose `is_remote` this
-// one copies; a change here changes both.
 const REMOTE_ROWS: &[(&str, bool)] = &[
     ("host:path", true),
     ("user@host:path", true),
@@ -139,7 +137,7 @@ const REMOTE_ROWS: &[(&str, bool)] = &[
 ];
 
 #[test]
-fn remote_rows_match_the_classifier() {
+fn remote_operands_are_read_by_their_form() {
     for (operand, remote) in REMOTE_ROWS {
         assert_eq!(is_remote(operand), *remote, "{operand:?}");
     }

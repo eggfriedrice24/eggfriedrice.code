@@ -12,7 +12,6 @@ use rstest::rstest;
 
 use super::auto::auto_locations;
 use super::{app, input};
-use crate::exits::fact_requests;
 use crate::{
     Approver, AutoSupport, CallFacts, Cause, Decision, DecisionInput, Effect, Egress, Engine,
     ExitNeed, HostList, HostTable, Preset, RemoteFact, RemoteUrl, Requirements,
@@ -241,21 +240,6 @@ pub(super) fn remote_facts(remotes: Vec<RemoteFact>) -> CallFacts {
         remotes: vec![(PathBuf::from(APP), remotes)],
         programs: vec![("git".to_owned(), Some(PathBuf::from("/usr/bin/git")), false)],
         ..CallFacts::default()
-    }
-}
-
-#[test]
-fn fact_requests_name_the_dirs_of_remote_commands() {
-    let locations = auto_locations();
-    let request = fact_requests(
-        "git fetch && git -C ../lib push && git status && cd x && git pull",
-        Some(APP.as_ref()),
-        &locations,
-    );
-    assert_eq!(request.remotes, [PathBuf::from(APP), PathBuf::from("/home/u/p/lib")]);
-    for line in ["git -c remote.origin.url=https://x.test/r fetch", "GIT_DIR=/x git fetch"] {
-        let request = fact_requests(line, Some(APP.as_ref()), &locations);
-        assert!(request.remotes.is_empty(), "{line:?}");
     }
 }
 

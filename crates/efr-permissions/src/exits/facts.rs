@@ -15,24 +15,18 @@ use crate::{CallFacts, CoverAsk, Coverage, TargetKind};
 /// The longest list that a look-up scans. A longer one gets a map.
 const SCANNED: usize = 8;
 
-/// [`CallFacts`] with maps of its targets, its tracked counts and its coverage. It
-/// derefs to the facts, so the facts that need no map read as before.
+/// [`CallFacts`] with maps of its targets and its coverage. It derefs to the facts, so
+/// the facts that need no map read as before.
 #[derive(Debug)]
 pub(crate) struct Facts<'a> {
     facts: &'a CallFacts,
     targets: OnceCell<HashMap<&'a Path, Option<TargetKind>>>,
-    tracked: OnceCell<HashMap<&'a Path, u32>>,
     covered: OnceCell<HashMap<&'a CoverAsk, Coverage>>,
 }
 
 impl<'a> Facts<'a> {
     pub(crate) fn new(facts: &'a CallFacts) -> Self {
-        Facts {
-            facts,
-            targets: OnceCell::new(),
-            tracked: OnceCell::new(),
-            covered: OnceCell::new(),
-        }
+        Facts { facts, targets: OnceCell::new(), covered: OnceCell::new() }
     }
 
     /// The value of the variable `name` in the hidden shell, when efrd gave one
@@ -53,18 +47,6 @@ impl<'a> Facts<'a> {
             .targets
             .get_or_init(|| first_wins(targets.iter().map(|(path, kind)| (path.as_path(), *kind))));
         map.get(path).copied()
-    }
-
-    /// [`CallFacts::tracked`]: how many tracked files lie below `dir`, when a fact says.
-    pub(crate) fn tracked(&self, dir: &Path) -> Option<u32> {
-        let counts = &self.facts.tracked_counts;
-        if counts.len() <= SCANNED {
-            return self.facts.tracked(dir);
-        }
-        let map = self
-            .tracked
-            .get_or_init(|| first_wins(counts.iter().map(|(dir, count)| (dir.as_path(), *count))));
-        map.get(dir).copied()
     }
 
     /// [`CallFacts::coverage`]: whether efr's snapshot or its home store covers `ask`,

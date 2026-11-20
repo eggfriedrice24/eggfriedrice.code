@@ -7,11 +7,11 @@ use efr_protocol::{
     BusKind, DesktopKind, EFR_KEY_NAMES, ExitKind, ExitSource, Grant, NeedView, Needs,
 };
 
+use super::devices::{is_host_device, is_sandbox_device};
 use super::envelope::{Envelope, resolve};
-use super::programs::{ProxyRoute, is_host_device, is_sandbox_device, proxy_route, reaches_job};
 use super::{Approver, ExitNeed, Facts, WriteFacts, write_need};
 use crate::jobs::service_socket;
-use crate::network::{HostList, host_and_port};
+use crate::network::{HostList, HostVerdict, host_and_port, is_ip_literal};
 use crate::path_class::normalize;
 use crate::{AutoSupport, Egress};
 
@@ -80,7 +80,7 @@ pub(super) fn exits(
     let source = ExitSource::Needs;
     let locations = envelope.locations();
     let mut out = Outcome::default();
-    let cx = WriteFacts { facts, support, linked: &[], installs: &[] };
+    let cx = WriteFacts { facts, support };
     // NOTE: a word that names no path is an error, as is a variable that efr cannot
     // fill in; each word gets one error.
     let path_of = |member: &str, word: &str, errors: &mut Vec<String>| {
@@ -579,4 +579,45 @@ pub(super) fn host_notes(needs: &Needs, machine: &NeedsContext<'_>) -> Vec<Strin
         }
     }
     notes
+}
+
+/// True when `host` and `port` name a forwarded port of the conversation's running jobs
+/// on loopback: `localhost`, `127.0.0.1` or `::1` (as [`host_and_port`] gives `[::1]`)
+/// with a port of `reach`. A contained call reaches it through its reach helper, so it
+/// needs no grant (DS43).
+fn reaches_job(reach: &[u16], host: &str, port: u16) -> bool {
+    reach.contains(&port) && matches!(host, "localhost" | "127.0.0.1" | "::1")
+}
+
+/// How a host and a port reach the network under efr's proxy (DP20, DP21).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ProxyRoute {
+    /// The list allows the host on this port: the proxy lets it through.
+    Listed,
+    /// The list denies the host: the proxy refuses it, and no grant opens it.
+    Denied,
+    /// The proxy cannot serve it: `localhost`, an IP address (the proxy refuses an IP
+    /// address that no `[[network.hosts]]` entry lists, and a local or private one in
+    /// every case) or a port other than 443 and 80. Such a host needs the whole network
+    /// for the call: a dev server that the user's browser must reach, a service on the
+    /// host or the LAN, a client that does not use `HTTPS_PROXY`.
+    Open,
+    /// A grant of this one host and port for the call.
+    Grant,
+}
+
+/// The route of `host:port` under the proxy's list `hosts`. `host` is in lower case
+/// with no trailing dot, as [`host_and_port`] gives it.
+fn proxy_route(hosts: &HostList, host: &str, port: u16) -> ProxyRoute {
+    match hosts.decide(host, port) {
+        HostVerdict::Allowed { .. } => return ProxyRoute::Listed,
+        HostVerdict::Denied => return ProxyRoute::Denied,
+        HostVerdict::NotListed => {}
+    }
+    let local = host == "localhost" || host.ends_with(".localhost");
+    if local || is_ip_literal(host) || !matches!(port, 443 | 80) {
+        ProxyRoute::Open
+    } else {
+        ProxyRoute::Grant
+    }
 }

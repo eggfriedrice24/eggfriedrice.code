@@ -447,22 +447,18 @@ impl Engine {
                 cause: Cause::Destructive,
             });
         }
-        // NOTE: a background job (phase C). Its start call answers at once, and an undo
-        // of its turn needs `--force` while the job may still write, so no delete of it
-        // counts as covered: a destructive part stays an exit for the classifier.
+        // NOTE: a background job (phase C).
         let job = requirements.background && shell;
-        let support = if job { AutoSupport { undo: false, ..base_support } } else { base_support };
         let exit_input = requirements.command.as_deref().map(|line| ExitInput {
             line,
             command_dir: requirements.command_dir.as_deref(),
             paths: &requirements.paths,
-            network: requirements.network,
             needs: requirements.needs.as_ref(),
             facts: requirements.facts.as_ref(),
             locations: &self.locations,
             project_root,
             scratch: scratch.as_deref(),
-            support: &support,
+            support: &base_support,
             hosts: &self.hosts,
         });
         if predicts {

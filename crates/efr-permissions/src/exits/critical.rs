@@ -2,8 +2,8 @@
 //! recursive change of modes or owners, or an `rsync --delete` of a tree that only the
 //! user may risk.
 //!
-//! The guard reads the line through the same lenient split as [`predict`](super::predict)
-//! and looks through the same wrappers (`sudo`, `env`, `nice`, `xargs`, `timeout`,
+//! The guard reads the line through the lenient split (`scan.rs`) and looks through
+//! the wrappers of `placed.rs` (`sudo`, `env`, `nice`, `xargs`, `timeout`,
 //! `setsid`, `nohup` and the rest), into the text of each substitution, into each
 //! branch that may never run (`false && rm -rf ~`), and one level into the literal
 //! string of `sh -c`, `bash -c`, `zsh -c` and `eval`. It reads only the line: a
@@ -23,7 +23,7 @@ use std::ptr;
 
 use super::ExitInput;
 use super::envelope::{Envelope, resolve};
-use super::programs::{base_name, placed_commands};
+use super::placed::{base_name, placed_commands};
 use super::scan::{self, CdTarget, OPAQUE, Segment, is_assignment};
 use crate::command::git;
 use crate::path_class::normalize;

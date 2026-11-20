@@ -171,7 +171,7 @@ fn assert_sound(engine: &Engine, decision: &Decision, verdict: &AlwaysVerdict) {
         );
         assert_eq!(need.approver, Approver::Classifier, "{need:?}");
         assert!(!need.runs_unsandboxed(), "{need:?}");
-        assert_ne!(need.bind, Some(WriteBind::ExitChild), "{need:?}");
+        assert!(need.kind != ExitKind::Write || need.bind.is_some(), "{need:?}");
         assert_ne!(need.source, efr_protocol::ExitSource::CacheDelete, "{need:?}");
         for grant in &need.grants {
             assert!(
@@ -592,19 +592,16 @@ fn always_needs_real_path_facts() {
     let path = "/run/user/1000/mpd/socket";
     let needs = Needs { sockets: vec![path.to_owned()], ..Needs::default() };
     assert_eq!(judge(&engine, shell("mpc").with_needs(needs)).1, AlwaysVerdict::None);
-    // The request names the paths: each written path and its parents below `~`, and
-    // the sockets of `needs`.
-    let request =
-        crate::exits::fact_requests("echo x > ~/notes/sub/a.txt", Some(APP.as_ref()), &machine())
-            .with_needs(
-                Some(&Needs { sockets: vec![path.to_owned()], ..Needs::default() }),
-                Some(APP.as_ref()),
-                &machine(),
-            )
-            .with_writes(
-                &[PathBuf::from("/home/u/docs/b.txt"), PathBuf::from("/etc/x")],
-                &machine(),
-            );
+    // The request names the paths: each written path of `needs` and its parents below
+    // `~`, the sockets of `needs`, and each declared write path of full mode.
+    let needs = Needs {
+        write: vec!["~/notes/sub/a.txt".to_owned()],
+        sockets: vec![path.to_owned()],
+        ..Needs::default()
+    };
+    let request = crate::FactRequest::default()
+        .with_needs(Some(&needs), Some(APP.as_ref()), &machine())
+        .with_writes(&[PathBuf::from("/home/u/docs/b.txt"), PathBuf::from("/etc/x")], &machine());
     let wanted: Vec<PathBuf> = [
         "/home/u/notes/sub/a.txt",
         "/home/u/notes/sub",

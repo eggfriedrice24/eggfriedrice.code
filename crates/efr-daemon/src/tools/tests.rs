@@ -1351,16 +1351,13 @@ pub(super) fn home_write(target: &Path) -> efr_permissions::ExitNeed {
         names: Vec::new(),
         hosts: Vec::new(),
         backup_before_write: true,
-        package_fetch: None,
         source: efr_protocol::ExitSource::Predicted,
         target: Some(target.to_path_buf()),
         bind: None,
         link: None,
         copies: vec![efr_permissions::CoverAsk::Home(target.to_path_buf())],
         covered: Some(true),
-        installs: Vec::new(),
         notes: Vec::new(),
-        contained: false,
     }
 }
 

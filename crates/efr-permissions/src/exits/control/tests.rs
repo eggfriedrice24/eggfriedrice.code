@@ -1,49 +1,8 @@
-//! The line rule of ssh control sockets and the match of a `ControlPath` pattern.
+//! The match of a `ControlPath` pattern.
 
 use rstest::rstest;
 
-use super::{makes_or_uses, matches_pattern};
-
-fn words(line: &str) -> Vec<String> {
-    line.split(' ').map(str::to_owned).collect()
-}
-
-#[rstest]
-#[case::control_path_flag("ssh -S /tmp/cm host true", true)]
-#[case::control_path_inline("ssh -S/tmp/cm host", true)]
-#[case::scratch("ssh -S $SCRATCH/cm host true", true)]
-#[case::master("ssh -M -S /tmp/cm -fN host", true)]
-#[case::master_in_a_cluster("ssh -fNM host", true)]
-#[case::control_command("ssh -O exit host", true)]
-#[case::option_separate("ssh -o ControlPath=~/.ssh/cm host", true)]
-#[case::option_inline("ssh -oControlPath=/tmp/cm host", true)]
-#[case::option_with_space("ssh -o ControlMaster auto host", true)]
-#[case::option_case("ssh -o controlmaster=yes host", true)]
-#[case::persist("ssh -o ControlPersist=10m host", true)]
-#[case::after_the_destination("ssh host -S /tmp/cm", true)]
-#[case::autossh("autossh -M 0 -S /tmp/cm host", true)]
-#[case::path_none("ssh -S none host", false)]
-#[case::option_none("ssh -o ControlPath=none host", false)]
-#[case::master_no("ssh -o ControlMaster=no host", false)]
-#[case::autossh_monitor_port("autossh -M 20000 host", false)]
-#[case::plain("ssh host true", false)]
-#[case::remote_command("ssh host ssh -S /tmp/cm other", false)]
-#[case::other_option("ssh -o StrictHostKeyChecking=no host", false)]
-#[case::port_letter_is_a_value("ssh -p 2222 host", false)]
-#[case::scp("scp -o ControlPath=/tmp/cm a host:b", true)]
-#[case::scp_plain("scp a host:b", false)]
-#[case::sftp("sftp -oControlMaster=auto host", true)]
-#[case::sshfs_list("sshfs -o reconnect,ControlPath=/tmp/cm host:/ m", true)]
-#[case::sshfs_plain("sshfs -o reconnect host:/ m", false)]
-#[case::rsync("rsync -a -e ssh_-S_/tmp/cm src host:dst", true)]
-#[case::rsync_long("rsync -a --rsh=ssh_-o_ControlPath=/tmp/cm src host:dst", true)]
-#[case::rsync_plain("rsync -a -e ssh src host:dst", false)]
-#[case::other_program("echo -S /tmp/cm", false)]
-fn line_rule(#[case] line: &str, #[case] expected: bool) {
-    // NOTE: an `_` stands for a space inside one word of `rsync -e`.
-    let words: Vec<String> = words(line).into_iter().map(|word| word.replace('_', " ")).collect();
-    assert_eq!(makes_or_uses(&words), expected, "{line:?}");
-}
+use super::matches_pattern;
 
 #[rstest]
 #[case::exact("/tmp/cm", "/tmp/cm", true)]

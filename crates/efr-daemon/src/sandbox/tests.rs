@@ -231,16 +231,13 @@ async fn a_prepared_call_has_a_private_call_dir_with_its_spec_and_nonce() {
         names: Vec::new(),
         hosts: Vec::new(),
         backup_before_write: false,
-        package_fetch: None,
         source: ExitSource::Predicted,
         target: Some(target.clone()),
         bind: Some(WriteBind::MakeFile),
         link: None,
         copies: Vec::new(),
         covered: None,
-        installs: Vec::new(),
         notes: Vec::new(),
-        contained: false,
     };
     let launch = Launch::Contained { grants: vec![Grant::Write { path: target.clone() }] };
     let prepared = service.prepare(&call(&fixture, launch, vec![need]), &input).await.unwrap();

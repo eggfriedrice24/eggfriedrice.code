@@ -165,9 +165,6 @@ fn short_option(word: &str, letter: char) -> bool {
 
 /// True for an operand on another host: `host:path`, `user@host:path`, `host::module` or
 /// `rsync://`.
-// NOTE: a copy of `is_remote` in `efr-permissions/src/exits/programs.rs`, which this
-// crate cannot name; `remote_rows_match_the_classifier` in both crates holds the same
-// rows.
 fn is_remote(arg: &str) -> bool {
     if arg.starts_with('-') {
         return false;

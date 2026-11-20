@@ -61,7 +61,6 @@ fn found_in(line: &str, dir: Option<&str>) -> Vec<CriticalDelete> {
         line,
         command_dir: dir.map(Path::new),
         paths: &[],
-        network: false,
         needs: None,
         facts: None,
         locations: &locations,

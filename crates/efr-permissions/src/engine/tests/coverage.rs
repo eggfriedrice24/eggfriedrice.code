@@ -11,7 +11,7 @@ use rstest::rstest;
 
 use super::auto::auto_locations;
 use super::{app, input};
-use crate::exits::{FactRequest, fact_requests, tool_fact_requests};
+use crate::exits::{FactRequest, tool_fact_requests};
 use crate::{
     Approver, AutoSupport, CallFacts, CoverAsk, Coverage, Decision, DecisionInput, Effect, Engine,
     Requirements, TargetKind,
@@ -40,18 +40,17 @@ fn kinds(decision: &Decision) -> Vec<ExitKind> {
     decision.exits().map(|need| need.kind).collect()
 }
 
-/// A shell call of `line` in the project root, with the facts that a daemon gives when
-/// it answers every ask of the line with `answer`. `targets` are the other facts of the
-/// line.
+/// A shell call of `line` in the project root, with the facts of a daemon that answers
+/// `answer` for the snapshot of the project. efr reads no line for an ask, so the
+/// answer is all that the daemon gives. `targets` are the other facts of the call.
 fn shell_with(
     line: &str,
     answer: Coverage,
     targets: &[(&str, Option<TargetKind>)],
 ) -> Requirements {
-    let request = fact_requests(line, Some(APP.as_ref()), &auto_locations());
     let facts = CallFacts {
         targets: targets.iter().map(|(path, kind)| (PathBuf::from(path), *kind)).collect(),
-        covered: request.covers.iter().map(|ask| (ask.clone(), answer)).collect(),
+        covered: vec![(CoverAsk::Path(PathBuf::from(APP).join("src")), answer)],
         ..CallFacts::default()
     };
     Requirements::none().with_command(line).with_command_dir(APP).with_facts(facts)
@@ -106,15 +105,8 @@ fn a_delete_in_the_write_roots_runs_with_no_exit(#[case] answer: Coverage) {
 
 #[test]
 fn the_daemon_is_asked_what_the_engine_reads() {
-    // Every ask that a decision reads comes from the request, so a daemon that answers
-    // the request answers the decision.
-    for requirements in coverable() {
-        let line = requirements.command.as_deref().unwrap();
-        let request = fact_requests(line, Some(APP.as_ref()), &auto_locations());
-        assert!(!request.covers.is_empty(), "{line:?}");
-    }
-    let request = fact_requests("git -C sub reset --hard", Some(APP.as_ref()), &auto_locations());
-    assert!(request.covers.contains(&CoverAsk::Tracked(PathBuf::from(APP).join("sub"))));
+    // A line asks for nothing: efr reads no line for a fact.
+    assert!(FactRequest::default().covers.is_empty());
     // A path of `needs.write` asks for the home store.
     let needs = Needs { write: vec!["~/Documents/a.txt".to_owned()], ..Needs::default() };
     let request =

@@ -186,7 +186,7 @@ fn over_a_floor(item: &Item, locations: &Locations) -> bool {
 }
 
 /// True when a user rule with the effect `deny` or `ask` names a path of `item`, or
-/// what lies at or above it (DE20 (c)): `exits::predict` reads no user rule, so the
+/// what lies at or above it (DE20 (c)): `exits::exits` reads no user rule, so the
 /// matcher must. A rule for every path (`any`) names every write and socket, and a rule
 /// for the network of every call names every host.
 fn user_rule_names(

@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
@@ -478,8 +478,6 @@ fn engine_keeps_the_host_list_and_decides_as_before() {
     };
     for line in ["git fetch", "git push", "curl -sSf https://index.crates.io/config.json"] {
         let requirements = Requirements::none().with_command(line).with_command_dir("/home/u/p");
-        let request = crate::exits::fact_requests(line, Some(Path::new("/home/u/p")), &locations);
-        assert_eq!(request.remotes.is_empty(), !line.starts_with("git"), "{line}");
         // NOTE: both with facts: a git push with facts that name no host is for the user.
         let before = plain.decide(&input(requirements.clone().with_facts(CallFacts::default())));
         let after = engine.decide(&input(requirements.clone().with_facts(refused.clone())));

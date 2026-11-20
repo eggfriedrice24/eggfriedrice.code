@@ -1,23 +1,20 @@
 //! The envelope of one call: its write roots, and what a path outside them is (spec
 //! 5.1, 5.3, 5.4, 7.2, 7.5).
 
-use std::collections::HashMap;
 use std::path::{Component, Path, PathBuf};
 
 use efr_protocol::{ExitKind, ExitSource, Grant};
 
 use super::cover::set_copies;
+use super::devices::is_sandbox_device;
 use super::names::floor_names;
-use super::programs::is_sandbox_device;
 use super::scan::OPAQUE;
 use super::{Approver, ExitNeed, Facts, WriteBind, existing_kind};
 use crate::path_class::normalize;
 use crate::tables::{
     GIT_SURFACE, PROTECTED_NAMES, floor_group, is_env_file, persistence_floors, sandbox_masks,
 };
-use crate::{
-    Access, AutoSupport, CoverAsk, CriticalWhy, FloorGroup, Locations, Source, TargetKind,
-};
+use crate::{Access, AutoSupport, CoverAsk, CriticalWhy, FloorGroup, Locations, TargetKind};
 
 /// The write roots of one call and the locations that classify the rest.
 #[derive(Debug)]
@@ -62,17 +59,18 @@ enum InRootFloor {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct WriteExit {
     pub(super) kind: ExitKind,
-    /// How a contained call may write the path; [`WriteBind::ExitChild`] for a kind
-    /// other than `write`.
-    pub(super) bind: WriteBind,
+    /// How a contained call may write the path; `None` for a kind other than `write`
+    /// and `synced_write`, and for a write that no contained bind serves, which only
+    /// full mode, with no sandbox, records.
+    pub(super) bind: Option<WriteBind>,
 }
 
 impl WriteExit {
     fn of(kind: ExitKind) -> Option<Self> {
-        Some(WriteExit { kind, bind: WriteBind::ExitChild })
+        Some(WriteExit { kind, bind: None })
     }
 
-    fn write(bind: WriteBind) -> Option<Self> {
+    fn write(bind: Option<WriteBind>) -> Option<Self> {
         Some(WriteExit { kind: ExitKind::Write, bind })
     }
 }
@@ -144,16 +142,6 @@ impl<'a> Envelope<'a> {
     /// True when `path` is a write root of the call or lies below one.
     pub(crate) fn in_root(&self, path: &Path) -> bool {
         self.roots.iter().any(|root| path.starts_with(root))
-    }
-
-    /// True when `path`, in normal form, is a real write root of the call or lies below
-    /// one: the turn's project, `$SCRATCH`, a registered project or a
-    /// `sandbox.write_roots` entry, never the private tmp or a cache overlay. A program
-    /// there may have been written in the sandbox, and a write there reaches the user's
-    /// files.
-    pub(crate) fn in_real_root(&self, path: &Path) -> bool {
-        let path = self.locations.rehome(path);
-        self.real_roots.iter().any(|root| path.starts_with(root))
     }
 
     /// True when an answer of [`Coverage::Covered`](crate::Coverage) to `ask` may make a
@@ -314,22 +302,18 @@ impl<'a> Envelope<'a> {
     /// when a user message names the file, only when all of these hold: efrd keeps its
     /// home store ([`AutoSupport::floor_backup`]); the floor has a group; a fact says
     /// that the target is a file, or that it is missing and its parent is a directory;
-    /// the line does not make a symbolic link there; and the target is not in a
-    /// `*.wants` or `*.requires` directory, where a file enables a unit. Else only the
-    /// user approves it. What efrd copies first, whoever approves it, is
-    /// [`cover::set_copies`](super::cover::set_copies).
+    /// and the target is not in a `*.wants` or `*.requires` directory, where a file
+    /// enables a unit. Else only the user approves it. What efrd copies first, whoever
+    /// approves it, is [`cover::set_copies`](super::cover::set_copies).
     pub(super) fn floor_edit(
         &self,
         need: &mut ExitNeed,
         facts: Option<&Facts<'_>>,
         support: &AutoSupport,
-        linked: bool,
-        from: Option<&[Source]>,
     ) {
         let Some(path) = need.target.clone() else { return };
         let Some(floor) = self.floor_of(&path) else { return };
-        let kind = existing_kind(facts, &path);
-        let file = match kind {
+        let file = match existing_kind(facts, &path) {
             Some(Some(TargetKind::File)) => true,
             Some(None) => path
                 .parent()
@@ -341,25 +325,7 @@ impl<'a> Envelope<'a> {
                 .and_then(|name| name.to_str())
                 .is_some_and(|name| name.ends_with(".wants") || name.ends_with(".requires"))
         });
-        // NOTE: what a `cp` or `ln` installs is another file, which the classifier must
-        // read whole (plan PB19a): then a copy into a floor dir and a link into a unit
-        // dir go to it too. A link elsewhere in a floor makes a new name, such as a new
-        // unit, so only the user approves it.
-        let installed = from.map(|sources| super::persist::readable(self, facts, sources));
-        let named = match &installed {
-            None => support.floor_backup && file && !linked && !enables && floor.group.is_some(),
-            Some(None) => false,
-            Some(Some(_)) => {
-                let dir = kind == Some(Some(TargetKind::Dir));
-                support.floor_backup
-                    && (file || dir)
-                    && (!linked || enables)
-                    && floor.group.is_some()
-            }
-        };
-        if let (true, Some(Some(read))) = (named, installed) {
-            need.installs = read;
-        }
+        let named = support.floor_backup && file && !enables && floor.group.is_some();
         need.approver = if named { Approver::ClassifierWhenNamed } else { Approver::User };
         let home = self.locations.home();
         let mut names = floor_names(&path, home, floor.group);
@@ -395,16 +361,10 @@ impl<'a> Envelope<'a> {
         shared_home_dir(dir, self.locations.home()) || self.at_or_above_root(dir)
     }
 
-    /// The exit of a write of `path`, a path in normal form under the home directory,
-    /// or `None` when the sandbox lets the call write it. `made` are the paths that the
-    /// line's programs make as exactly what they name, each with `true` for a
-    /// directory.
-    pub(super) fn write_exit(
-        &self,
-        path: &Path,
-        facts: Option<&Facts<'_>>,
-        made: &HashMap<PathBuf, bool>,
-    ) -> Option<WriteExit> {
+    /// The exit of a declared write of `path`, a path in normal form, in full mode
+    /// (efr's r014 plan, 4.3), or `None` when the path lies in a write root. A write
+    /// that no contained bind serves is a `write` exit with no bind.
+    pub(super) fn write_exit(&self, path: &Path, facts: Option<&Facts<'_>>) -> Option<WriteExit> {
         let locations = self.locations;
         if locations.is_sealed(path) || locations.is_secret(path) {
             return WriteExit::of(ExitKind::Secret);
@@ -419,9 +379,9 @@ impl<'a> Envelope<'a> {
             return WriteExit::of(ExitKind::Persistence);
         }
         // NOTE: a mask never opens for writing, and a grant cannot help a write that
-        // needs root, so both run in the exit child.
+        // needs root, so neither has a bind.
         if self.mask_of(path).is_some() {
-            return WriteExit::write(WriteBind::ExitChild);
+            return WriteExit::write(None);
         }
         // NOTE: every contained call has its own `/dev` with these nodes, so a write
         // such as `2>/dev/null` stays in the sandbox.
@@ -432,9 +392,9 @@ impl<'a> Envelope<'a> {
             return WriteExit::of(ExitKind::SyncedWrite);
         }
         if !path.starts_with(locations.home()) {
-            return WriteExit::write(WriteBind::ExitChild);
+            return WriteExit::write(None);
         }
-        WriteExit::write(self.bind(path, facts, made))
+        WriteExit::write(self.bind(path, facts))
     }
 
     /// The exit of a path of `needs.write` (efr's r014 plan, 3.2), or `None` when the
@@ -472,7 +432,7 @@ impl<'a> Envelope<'a> {
         if !path.starts_with(locations.home()) {
             return Err("it is outside the home directory");
         }
-        let bind = self.declared_bind(path, facts, dir);
+        let bind = Some(self.declared_bind(path, facts, dir));
         if locations.synced_roots().iter().any(|synced| path.starts_with(synced)) {
             return Ok(Some(WriteExit { kind: ExitKind::SyncedWrite, bind }));
         }
@@ -485,10 +445,10 @@ impl<'a> Envelope<'a> {
     /// nothing from the line. When a directory on the way is missing too, efrd makes the
     /// first missing one and binds it ([`WriteBind::MakeFirstDir`]).
     fn declared_bind(&self, path: &Path, facts: Option<&Facts<'_>>, dir: bool) -> WriteBind {
-        let parent = nearest_existing_parent(path, facts);
-        if existing_kind(facts, path) != Some(None) || !self.is_shared(&parent) {
-            return self.bind(path, facts, &HashMap::new());
+        if let Some(bind) = self.bind(path, facts) {
+            return bind;
         }
+        let parent = nearest_existing_parent(path, facts);
         let first = path
             .ancestors()
             .find(|ancestor| ancestor.parent() == Some(parent.as_path()))
@@ -501,26 +461,19 @@ impl<'a> Envelope<'a> {
     }
 
     /// How a contained call may write `path`, a user path outside every root (spec
-    /// 7.5). A missing fact counts as an existing target.
-    fn bind(
-        &self,
-        path: &Path,
-        facts: Option<&Facts<'_>>,
-        made: &HashMap<PathBuf, bool>,
-    ) -> WriteBind {
+    /// 7.5), or `None` for a new path in a shared directory, which only a bind of a path
+    /// that efrd makes first serves ([`Envelope::declared_bind`]). A missing fact counts
+    /// as an existing target.
+    fn bind(&self, path: &Path, facts: Option<&Facts<'_>>) -> Option<WriteBind> {
         let parent = nearest_existing_parent(path, facts);
         let shared = self.is_shared(&parent);
-        match existing_kind(facts, path) {
+        Some(match existing_kind(facts, path) {
             Some(Some(TargetKind::Dir)) => WriteBind::Target,
-            Some(None) => match made.get(path) {
-                Some(true) => WriteBind::MakeDir,
-                Some(false) => WriteBind::MakeFile,
-                None if shared => WriteBind::ExitChild,
-                None => WriteBind::Parent(parent),
-            },
+            Some(None) if shared => return None,
+            Some(None) => WriteBind::Parent(parent),
             Some(Some(_)) | None if shared => WriteBind::TargetOnly,
             Some(Some(_)) | None => WriteBind::Parent(parent),
-        }
+        })
     }
 
     /// The exit of a `read_file`, `write_file` or edit of `path` in `auto`, which the
@@ -547,7 +500,7 @@ impl<'a> Envelope<'a> {
                     ExitSource::Predicted,
                 );
                 need.target = Some(path.to_path_buf());
-                self.floor_edit(&mut need, facts, support, false, None);
+                self.floor_edit(&mut need, facts, support);
                 set_copies(&mut need, facts, support);
                 Some(need)
             }
@@ -587,7 +540,7 @@ impl<'a> Envelope<'a> {
         match kind {
             ExitKind::Write => need.approver = Approver::Classifier,
             ExitKind::AboveRoot => need.approver = self.above_root_approver(path),
-            ExitKind::Persistence => self.floor_edit(&mut need, facts, support, false, None),
+            ExitKind::Persistence => self.floor_edit(&mut need, facts, support),
             _ => {}
         }
         set_copies(&mut need, facts, support);
@@ -648,23 +601,6 @@ const ABOVE_ROOT: &str = "it is at or above a write root";
 /// The note on the question about a credential grant.
 pub(crate) const CREDENTIAL_NOTE: &str =
     "a login of a tool: the call can read it and act as you with it, for this one call";
-
-/// The exit of a declared read of `path` in a shell call: efr's own secret is a floor,
-/// a tool's credential and a masked path a `masked_read`. A read of a directory that
-/// holds masks needs nothing, because they read as empty.
-pub(super) fn read_exit(
-    envelope: &Envelope<'_>,
-    path: &Path,
-    _access: Access,
-    source: ExitSource,
-) -> Option<ExitNeed> {
-    if envelope.is_floor_secret(path) {
-        let mut need = ExitNeed::new(ExitKind::Secret, path.display().to_string(), source);
-        need.target = Some(path.to_path_buf());
-        return Some(need);
-    }
-    envelope.credential_read(path, source).or_else(|| envelope.masked_read(path, source))
-}
 
 /// True for the home directory and the dirs below it that many programs keep config
 /// in (`~/.config`, `~/.local`, `~/.local/share`, `~/.local/state`).

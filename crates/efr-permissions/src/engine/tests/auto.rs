@@ -119,8 +119,7 @@ fn auto_contains_every_command_line(#[case] line: &str) {
 #[case::named_project("cp a ~/p/lib/a", "/home/u/p/lib/a")]
 #[case::scratch("touch x", "/home/u/.local/share/efr/scratch/2026-10-04-fix-dns-0a1b2c3d/x")]
 fn auto_contains_writes_inside_the_envelope(#[case] line: &str, #[case] written: &str) {
-    let facts = CallFacts { tracked_counts: vec![(written.into(), 0)], ..CallFacts::default() };
-    let decision = decide(shell(line).with_write(written).with_facts(facts));
+    let decision = decide(shell(line).with_write(written).with_facts(CallFacts::default()));
     assert_eq!(decision.effect(), Effect::Contain, "{line:?}");
     assert_eq!(kinds(&decision), [], "{line:?}");
     assert_eq!(decision.reasons()[0].effect, Effect::Allow, "{line:?}");
@@ -1384,8 +1383,8 @@ fn a_needs_path_with_a_variable_gets_its_value_from_the_hidden_shell() {
     }
     let needs = Needs { sockets: vec!["$SSH_AUTH_SOCK".to_owned()], ..Needs::default() };
     let locations = auto_locations();
-    let request = crate::exits::fact_requests("ssh-add -l", Some(APP.as_ref()), &locations)
-        .with_needs(Some(&needs), Some(APP.as_ref()), &locations);
+    let request =
+        crate::FactRequest::default().with_needs(Some(&needs), Some(APP.as_ref()), &locations);
     assert_eq!(request.variables, ["SSH_AUTH_SOCK"]);
     assert!(request.sockets.is_empty(), "no socket before the value is known");
     let agent = PathBuf::from("/tmp/ssh-x/agent.1");
@@ -1524,8 +1523,6 @@ fn a_redirect_to_a_node_of_the_sandbox_is_routine(#[case] line: &str) {
         assert_eq!(decision.effect(), Effect::Contain, "{line:?} with {facts:?}");
         assert_eq!(kinds(&decision), [], "{line:?} with {facts:?}");
     }
-    let targets = crate::exits::fact_requests(line, Some(APP.as_ref()), &auto_locations()).targets;
-    assert!(targets.iter().all(|path| !path.starts_with("/dev")), "{line:?}: {targets:?}");
 }
 
 #[test]
@@ -1551,8 +1548,6 @@ fn a_relative_path_named_like_a_device_is_the_relative_write_it_is() {
     let line = "cd /tmp && echo x > dev/null";
     let decision = decide(shell(line));
     assert_eq!((decision.effect(), kinds(&decision)), (Effect::Contain, vec![]), "{line:?}");
-    let targets = crate::exits::fact_requests(line, Some(APP.as_ref()), &auto_locations()).targets;
-    assert!(targets.iter().all(|path| !path.starts_with("/dev")), "{targets:?}");
     // The tool declares the write where it lands: in `/tmp`, a write root.
     let decision = decide(shell(line).with_write("/tmp/dev/null"));
     assert_eq!((decision.effect(), kinds(&decision)), (Effect::Contain, vec![]));

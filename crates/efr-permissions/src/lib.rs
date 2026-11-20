@@ -18,9 +18,10 @@
 //!   [`effective_mode`] caps the mode of a remote turn at `auto`, and [`is_local`] says
 //!   which origins are on this machine.
 //! - The `auto` mode: a shell call runs contained in a kernel sandbox, and
-//!   [`exits::predict`] finds what leaves it, each an [`ExitNeed`] that asks, with the
-//!   [`AutoSupport`] of the machine and the [`CallFacts`] that the daemon collected.
-//!   A view of the host that needs no exit, such as the network view, is a reason with
+//!   [`exits::exits`] turns only the `needs` that the model declared into what the call
+//!   gets beyond it, each an [`ExitNeed`] that asks, with the [`AutoSupport`] of the
+//!   machine and the [`CallFacts`] that the daemon collected. efr reads no line for a
+//!   need. A view of `needs.view`, such as the network view, is a reason with
 //!   [`Subject::View`]; [`Decision::view_grants`] gives its grants to the launch.
 //!   Each exit has an [`Approver`] and the words that name it; [`exits::names_match`]
 //!   decides whether a user message names it.
@@ -87,14 +88,14 @@ pub use critical::{CriticalDelete, CriticalTarget, CriticalWhy};
 pub use decision::{Cause, Decision, Effect, Layer, Reason, Subject, needs_outside_text};
 pub use engine::{Engine, effective_mode, is_local};
 pub use error::{AllowRuleProblem, BusRuleProblem, HostError, PermissionsError};
-pub use exits::{Approver, ExitNeed, FactRequest, Installed, PathFacts, Rebuild, WriteBind};
+pub use exits::{Approver, ExitNeed, FactRequest, PathFacts, Rebuild, WriteBind};
 pub use jobs::{JOB_REFUSAL, SERVICE_SOCKETS, job_refusal, service_socket};
 pub use network::{HostList, HostRule, HostTable, HostVerdict, MirrorHost, PacmanFile, Preset};
 pub use path_class::{Locations, PathClass, secret_paths};
 pub use policy::{Action, Check, CommandPattern, Policy, Resource, Rule, Under};
 pub use request::{
     Access, CallFacts, ConversationPolicy, CoverAsk, Coverage, DecisionInput, PathAccess,
-    RemoteFact, RemoteUrl, Requirements, SettingsChange, Source, SourceFact, TargetKind,
+    RemoteFact, RemoteUrl, Requirements, SettingsChange, TargetKind,
 };
 pub use support::{AutoSupport, Egress};
 pub use tables::{

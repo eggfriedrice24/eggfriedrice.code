@@ -1,13 +1,11 @@
 //! The benches of the engine (`just bench-perf`, section 2.3 of the perf plan): the
-//! decision of long lines under the user's ask rules and with many declared paths, the
-//! fact requests of long lines, and the base cost of one decision. A cost that grows
-//! with the line has a budget on its slope: [`MAX_SLOPE`]. Each bench writes its
-//! report first, then checks its budget.
+//! decision of long lines under the user's ask rules and with many declared paths, and
+//! the base cost of one decision. A cost that grows with the line has a budget on its
+//! slope: [`MAX_SLOPE`]. Each bench writes its report first, then checks its budget.
 
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use efr_permissions::exits::fact_requests;
 use efr_permissions::{
     Action, AutoSupport, CallFacts, CommandPattern, ConversationPolicy, DecisionInput, Effect,
     Engine, Locations, Policy, Requirements, Resource, Rule, TargetKind,
@@ -89,25 +87,14 @@ fn engine() -> Engine {
     })
 }
 
-/// The decision input of `line` in an `auto` turn of the project, with the facts the
-/// daemon collects for its programs.
+/// The decision input of `line` in an `auto` turn of the project, with the facts that
+/// the daemon collects for a line with no need: none.
 fn input(line: &str) -> DecisionInput {
-    let request = fact_requests(line, Some(PROJECT.as_ref()), &locations());
-    let programs = request
-        .programs
-        .iter()
-        .map(|word| {
-            let resolved = (!request.builtins.contains(word))
-                .then(|| PathBuf::from("/usr/bin").join(word.rsplit('/').next().unwrap()));
-            (word.clone(), resolved, false)
-        })
-        .collect();
-    let facts = CallFacts { programs, ..CallFacts::default() };
     DecisionInput {
         requirements: Requirements::none()
             .with_command(line)
             .with_command_dir(PROJECT)
-            .with_facts(facts),
+            .with_facts(CallFacts::default()),
         scope: Scope::Project(project()),
         origin: Origin::Shell,
         mode: Mode::Auto,
@@ -304,47 +291,17 @@ fn bench_perf_rule_readings() {
     }
 }
 
-#[test]
-#[ignore = "bench: run by just bench-perf"]
-fn bench_perf_fact_requests() {
-    let locations = locations();
-    let mut report = Report::new("bench_perf_fact_requests");
-    let (mut slopes, mut stopped) = (Vec::new(), Vec::new());
-    for program in ["rm -rf", "touch"] {
-        let mut points = Vec::new();
-        for n in [100_u64, 1_000, 5_000] {
-            let line = operands(program, n as usize);
-            let mut targets = 0;
-            let runs = samples(|| {
-                targets = fact_requests(&line, Some(PROJECT.as_ref()), &locations).targets.len();
-            });
-            assert!(targets >= n as usize, "{targets} targets for {n} operands");
-            let stats = report.time(&format!("{program} f1..f{n}"), &runs);
-            report.count(&format!("{program} f1..f{n}: targets"), targets as u64);
-            points.push((n, stats.p50));
-            if stats.p50 > LIMIT {
-                report.count(&format!("{program} stopped_at_n"), n);
-                stopped.push(program.to_owned());
-                break;
-            }
-        }
-        let label = format!("{program} slope over operands");
-        slopes.push((label.clone(), report.slope(&label, &points)));
-    }
-    report.finish();
-    check_budget(&slopes, &stopped);
-}
-
 /// The decision input of `rm -f` of `n` files that do not exist in `dir`, which the
-/// line names as `{prefix}1` to `{prefix}N`, as efrd gives it: the line, each file as a
-/// declared write, and the facts that efrd collects for them (each file is missing,
-/// `dir` is a dir).
+/// line names as `{prefix}1` to `{prefix}N`, in full mode, as efrd gives it: the line,
+/// each file as a declared write, and the facts that efrd collects for them (each file
+/// is missing, `dir` is a dir).
 fn rm_input(n: usize, dir: &str, prefix: &str) -> DecisionInput {
     let mut line = String::from("rm -f");
     for at in 1..=n {
         line.push_str(&format!(" {prefix}{at}"));
     }
     let mut input = input(&line);
+    input.mode = Mode::Full;
     let files: Vec<PathBuf> = (1..=n).map(|at| PathBuf::from(dir).join(format!("f{at}"))).collect();
     let mut requirements = input.requirements.clone();
     let mut facts = requirements.facts.take().unwrap_or_default();
@@ -364,8 +321,8 @@ fn bench_perf_decide_paths() {
     let mut report = Report::new("bench_perf_decide_paths");
     let (mut slopes, mut stopped) = (Vec::new(), Vec::new());
     let mut over: Vec<String> = Vec::new();
-    // NOTE: in the project the sandbox writes each file; outside it each file is an
-    // exit of its own.
+    // NOTE: in the project each file is in a write root; outside it each file is an exit
+    // of its own in full mode, which reads the declared writes (efr's r014 plan, 4.3).
     for (place, dir, prefix) in
         [("in the project", PROJECT, "f"), ("outside the project", "/home/u/notes", "~/notes/f")]
     {
@@ -394,8 +351,8 @@ fn bench_perf_decide_paths() {
             }
         }
         let label = format!("{place} slope over files");
-        // NOTE: outside the project each file is an exit, which looks up the facts of
-        // its path. v0.0.4 scanned every fact for each one: 6,400 files took 2.8 s, a
+        // NOTE: outside the project each file is an exit of full mode, which looks up
+        // the facts of its path. v0.0.4 scanned every fact for each one: 6,400 files took 2.8 s, a
         // slope of 1.8. Then each exit copied the text of the whole `rm`: 6,400 files
         // took about 100 ms, a slope of 0.93 to 1.22.
         let slope = report.slope(&label, &points);
@@ -440,7 +397,6 @@ fn bench_perf_decide_line() {
     while long.len() < 100 * 1024 {
         long.push_str(" word");
     }
-    let locations = locations();
     for (name, line, runs) in [("typical line", typical, 2_000), ("100 KB line", long.as_str(), 0)]
     {
         let input = input(line);
@@ -449,10 +405,6 @@ fn bench_perf_decide_line() {
             std::hint::black_box(engine.decide(&input));
         });
         report.time(&format!("{name}: decide"), &decide);
-        let facts = measure(runs, &mut || {
-            std::hint::black_box(fact_requests(line, Some(PROJECT.as_ref()), &locations));
-        });
-        report.time(&format!("{name}: fact_requests"), &facts);
     }
     report.finish();
 }
