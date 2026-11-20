@@ -918,6 +918,28 @@ fn the_record_lists_each_need_with_an_id() {
     assert!(record.action.contained);
     assert!(record.facts.outside_commands.is_empty() && record.facts.upload_patterns.is_empty());
     assert!(!record.facts.desktop_read);
+    // An unmask of a tool's login and of another mask names its member too, so the
+    // refusal text shows it with `~`.
+    let login = Needs {
+        unmask: vec!["~/.config/gh/hosts.yml".to_owned(), "~/p/app/.env".to_owned()],
+        network: true,
+        reason: Some("open a PR".to_owned()),
+        ..Needs::default()
+    };
+    let record = record_of(&shell("gh pr create").with_needs(login));
+    let names: Vec<&str> = record.action.needs.iter().map(|need| need.name.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "needs.network",
+            "needs.unmask /home/u/.config/gh/hosts.yml",
+            "needs.unmask /home/u/p/app/.env"
+        ]
+    );
+    assert_eq!(
+        super::tilde_name(names[1], Path::new("/home/u")),
+        "needs.unmask ~/.config/gh/hosts.yml"
+    );
     // The privilege label names the kind; the need keeps the name that the model chose.
     let sudo = Needs { outside: true, reason: Some("install".to_owned()), ..Needs::default() };
     let record = record_of(&shell("sudo pacman -S ripgrep").with_needs(sudo));

@@ -200,21 +200,24 @@ pub(super) fn exits(
     for word in needs.unmask.iter().take(Needs::MAX_UNMASK) {
         let Some(path) = path_of("unmask", word, &mut out.errors) else { continue };
         let part = format!("needs.unmask {}", path.display());
+        // NOTE: the envelope's reads also serve the file tools, whose part is the bare
+        // path; the part of a need names its member (efr's r014 plan, 3.5).
         let need = if envelope.is_floor_secret(&path) {
             let mut need = ExitNeed::new(ExitKind::Secret, part, source);
             need.target = Some(path);
             need
-        } else if let Some(need) = envelope.credential_read(&path, source) {
+        } else if let Some(mut need) =
+            envelope.credential_read(&path, source).or_else(|| envelope.masked_read(&path, source))
+        {
+            need.part = part.into();
             need
         } else {
             // NOTE: a path that no built-in mask hides may still be one of the user's
             // mask globs, which only the daemon knows, so it asks all the same.
-            envelope.masked_read(&path, source).unwrap_or_else(|| {
-                let mut need = ExitNeed::new(ExitKind::MaskedRead, part, source);
-                need.grants = vec![Grant::Unmask { path: path.clone() }];
-                need.target = Some(path);
-                need
-            })
+            let mut need = ExitNeed::new(ExitKind::MaskedRead, part, source);
+            need.grants = vec![Grant::Unmask { path: path.clone() }];
+            need.target = Some(path);
+            need
         };
         out.exits.push(need);
     }
