@@ -27,6 +27,7 @@ fn a_full_stream_reads_back() {
         removed_aliases: vec!["la".to_owned()],
         setup_error: None,
         status: Some(3),
+        mounts_hidden: true,
     };
     let parsed = parse_records(&encode_records(&records), &RecordLimits::default()).unwrap();
     assert_eq!(parsed, records);

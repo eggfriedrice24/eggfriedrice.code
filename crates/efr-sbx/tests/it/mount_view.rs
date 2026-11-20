@@ -330,4 +330,22 @@ fn mount_view_missing_snapshot_runs_real_df() {
     run.expect_status(0);
     let base = fixture.base.to_string_lossy().into_owned();
     assert!(run.stdout.lines().any(|target| target.starts_with(&base)), "{run:#?}");
+    // efr's df function ran with no mount view, and the summary says so (F5).
+    assert!(run.result().summary.mounts_hidden, "{run:#?}");
+}
+
+#[test]
+fn only_efrs_own_df_with_no_view_sets_the_flag() {
+    let ready = sandbox_or_skip!();
+    require!("df");
+    require!("findmnt");
+    let fixture = Fixture::new(&ready);
+    let run = fixture.run("findmnt >/dev/null");
+    run.expect_status(0);
+    assert!(run.result().summary.mounts_hidden, "{run:#?}");
+    // A line with no df, a script's df and findmnt with a table of its own: no flag.
+    for line in ["true", "zsh -fc 'df >/dev/null'", "findmnt --fstab >/dev/null; true"] {
+        let run = fixture.run(line);
+        assert!(!run.result().summary.mounts_hidden, "{line}: {run:#?}");
+    }
 }

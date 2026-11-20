@@ -14,6 +14,7 @@
 //! unfunc\0<name>\0
 //! alias\0<name>\0<value>\0
 //! unalias\0<name>\0
+//! mounts-hidden\0            (efr's df or findmnt ran with no mount view)
 //! setup-error\0<text>\0      (the inner stage only, before exec)
 //! end\0<status>\0
 //! ```
@@ -51,6 +52,10 @@ pub struct Records {
     pub setup_error: Option<String>,
     /// The child shell's exit status from the `end` record.
     pub status: Option<i32>,
+    /// True when efr's own `df` or `findmnt` function of the child shell ran with no
+    /// snapshot of the host's mounts, so it showed the sandbox's mounts. The call's code
+    /// can write the record too, so it is a hint for the model and never a decision.
+    pub mounts_hidden: bool,
 }
 
 impl fmt::Debug for Records {
@@ -68,6 +73,7 @@ impl fmt::Debug for Records {
             .field("removed_aliases", &self.removed_aliases)
             .field("setup_error", &self.setup_error)
             .field("status", &self.status)
+            .field("mounts_hidden", &self.mounts_hidden)
             .finish()
     }
 }
@@ -116,6 +122,7 @@ pub fn parse_records(bytes: &[u8], limits: &RecordLimits) -> Result<Records, San
                 records.aliases.push((name, value));
             }
             b"unalias" => records.removed_aliases.push(text(take()?).ok_or_else(bad)?),
+            b"mounts-hidden" => records.mounts_hidden = true,
             b"setup-error" if first => {
                 let message = String::from_utf8_lossy(take()?).into_owned();
                 return Ok(Records { setup_error: Some(message), ..Records::default() });
@@ -200,6 +207,9 @@ pub fn encode_records(records: &Records) -> Vec<u8> {
             field(kind);
             field(name.as_bytes());
         }
+    }
+    if records.mounts_hidden {
+        field(b"mounts-hidden");
     }
     field(b"end");
     field(records.status.unwrap_or(0).to_string().as_bytes());

@@ -315,6 +315,7 @@ fn contained(call: &CallDir, job: Option<&Job>) -> Result<SandboxResult, SbxErro
     if records.is_none() && code > 128 {
         result.signal = Some(code - 128);
     }
+    result.summary.mounts_hidden = records.as_ref().is_some_and(|records| records.mounts_hidden);
     // NOTE: read after the command ended, never at the start: efrd makes the file while
     // the call runs, when the user moves it.
     let moved = moved(call);

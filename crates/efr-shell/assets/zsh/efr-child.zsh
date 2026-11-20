@@ -19,6 +19,7 @@
 #   export NUL <name> NUL <value> NUL      unset NUL <name> NUL
 #   func NUL <name> NUL <body> NUL         unfunc NUL <name> NUL
 #   alias NUL <name> NUL <value> NUL       unalias NUL <name> NUL
+#   mounts-hidden NUL                      efr's df or findmnt ran with no mount view
 #   end NUL <status> NUL
 #
 # The line runs in this shell and can change everything here, these records included.
@@ -140,6 +141,22 @@ _efr_child_findmnt() {
   command findmnt --tab-file "$_efr_child_dir/mounts" "$@"
 }
 
+# 1 once efr's df or findmnt ran in a contained call with no snapshot of the host's
+# mounts: they showed the sandbox's mounts, and the records say so (mounts-hidden).
+builtin typeset -gi _efr_child_mounts_hidden=0
+
+# df or findmnt (the name in $1) with no mount view: notes it and runs the real program.
+# A findmnt with a table of its own shows what it was asked, so it notes nothing.
+_efr_child_unviewed() {
+  builtin emulate -L zsh
+  builtin local name=$1
+  builtin shift
+  if [[ $name == df ]] || ! _efr_child_findmnt_own_table "$@"; then
+    _efr_child_mounts_hidden=1
+  fi
+  command $name "$@"
+}
+
 # systemctl --user on the session bus. While XDG_RUNTIME_DIR is set, systemd 262 looks
 # only for the user manager's private socket there, which a contained call never has;
 # with the variable unset it uses DBUS_SESSION_BUS_ADDRESS, the call's filtered or
@@ -178,6 +195,10 @@ _efr_child_note_signals
 # the bodies above were read before the snapshot's aliases. The start lists below hold
 # their bodies, so the records report one only when the line defines it again, and
 # never its removal.
+#
+# A contained call with no snapshot gets functions of these names too: they run the
+# real program and note that it showed the sandbox's mounts, so efr can tell the model.
+# A script that runs df itself does not get them, and the exit child never does.
 builtin typeset -ga _efr_child_own_fns
 if [[ -n $_efr_child_dir && -r $_efr_child_dir/mounts ]]; then
   if (( ! $+functions[df] )); then
@@ -186,6 +207,15 @@ if [[ -n $_efr_child_dir && -r $_efr_child_dir/mounts ]]; then
   fi
   if (( ! $+functions[findmnt] )); then
     function findmnt { _efr_child_findmnt "$@" }
+    _efr_child_own_fns+=(findmnt)
+  fi
+elif [[ ${EFR_SANDBOX-} == 1 ]]; then
+  if (( ! $+functions[df] )); then
+    function df { _efr_child_unviewed df "$@" }
+    _efr_child_own_fns+=(df)
+  fi
+  if (( ! $+functions[findmnt] )); then
+    function findmnt { _efr_child_unviewed findmnt "$@" }
     _efr_child_own_fns+=(findmnt)
   fi
 fi
@@ -275,6 +305,7 @@ _efr_child_records() {
       (( ${+now[$name]} )) || out+=(unalias "$name")
     done
   fi
+  (( _efr_child_mounts_hidden )) && out+=(mounts-hidden)
   out+=(end "$st")
   { builtin print -rN -- "${(@)out}" } 2>/dev/null >&3
   return 0

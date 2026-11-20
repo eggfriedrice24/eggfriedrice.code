@@ -645,6 +645,13 @@ nonce and whether the call is contained or the exit child of an approved exit) o
   `-N`, `-k`, `-s`, `-p`, `-x`, `-m` and their long forms) run the real `findmnt`.
   The records report one of these two functions only when the line defines it again,
   and never its removal.
+- With no snapshot, a contained call (`EFR_SANDBOX=1`) also gets `df` and `findmnt`
+  functions (under the same rule of a function of that name): they run the real
+  program and, for `df` and for `findmnt` with no table of its own, add the record
+  `mounts-hidden` before `end`. The launcher reports it as `summary.mounts_hidden`, so
+  efr can tell the model that `df` showed the sandbox's mounts (the fact F5 of r015).
+  A script that runs `df` itself does not get the function, and the exit child never
+  does.
 - `systemctl --user` on the session bus: in a contained call (`EFR_SANDBOX=1`) whose
   runtime dir holds a session bus socket (`$XDG_RUNTIME_DIR/bus`: the filtered bus of
   phase E, or an approved grant of the whole bus), the child defines `systemctl`, unless
