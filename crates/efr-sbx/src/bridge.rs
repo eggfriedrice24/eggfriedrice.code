@@ -30,9 +30,8 @@
 //! inner stage never passes it, and a failed setup only ends the bridge.
 
 use std::ffi::OsString;
-use std::io::{self, Write};
+use std::io;
 use std::net::TcpListener;
-use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -47,9 +46,6 @@ use crate::error::SbxError;
 use crate::helper::{self, Confinement, Helper, Slot, Step, Take};
 use crate::os;
 use crate::self_test::socket_path;
-
-/// The name of the server's process, which a job's stop spares (`job.rs`).
-pub(crate) const BRIDGE_NAME: &str = "efr-bridge";
 
 /// The most connections that the bridge copies at once; it closes one more at once.
 pub(crate) const MAX_CONNECTIONS: usize = 64;
@@ -95,15 +91,7 @@ pub(crate) fn main(args: &BridgeArgs) -> ExitCode {
     } else {
         start(args)
     };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            // NOTE: the inner stage gives the starter /dev/null as stderr; the text is
-            // for a person who runs it by hand.
-            let _ = writeln!(io::stderr(), "efr-sbx bridge: {}", error.chain());
-            ExitCode::FAILURE
-        }
-    }
+    helper::exit_code("bridge", done)
 }
 
 /// The error of a bridge with no listener on fd 0.
@@ -113,7 +101,7 @@ fn no_listener() -> SbxError {
 
 /// The starter: runs the server and waits for its ready byte.
 fn start(args: &BridgeArgs) -> Result<(), SbxError> {
-    let mut argv: Vec<OsString> = vec![
+    let argv: Vec<OsString> = vec![
         "bridge".into(),
         "--serve".into(),
         "--listen-fd".into(),
@@ -123,11 +111,8 @@ fn start(args: &BridgeArgs) -> Result<(), SbxError> {
         "--socket".into(),
         args.socket.clone().into_os_string(),
     ];
-    if let Some(step) = args.fail_setup {
-        argv.extend(["--fail-setup".into(), step.word().into()]);
-    }
     let Some(listen_fd) = args.listen_fd else { return Err(no_listener()) };
-    helper::start(Helper::Bridge, argv, Some(listen_fd))
+    helper::start(Helper::Bridge, argv, Some(listen_fd), args.fail_setup)
 }
 
 /// The bridge's confinement.
@@ -140,18 +125,12 @@ fn confinement(args: &BridgeArgs) -> Confinement {
     }
 }
 
-/// The path to connect to, with the descriptor of its dir when the path is too long
-/// for a socket address. The bridge opens it before its own domain.
-fn open_socket(socket: &Path) -> Result<(Option<OwnedFd>, PathBuf), SbxError> {
-    socket_path(socket).map_err(|error| SbxError::io("find", socket, error))
-}
-
 /// The server: the setup, the ready byte, then the copies.
 fn serve_main(args: &BridgeArgs) -> Result<(), SbxError> {
     let Some(listen_fd) = args.listen_fd else { return Err(no_listener()) };
     let take = Take { listen_fd: Some(listen_fd), ready_fd: args.ready_fd };
     let (streams, (_dir, socket)) =
-        helper::setup(&confinement(args), Some(take), || open_socket(&args.socket))?;
+        helper::setup(&confinement(args), Some(take), || helper::open_socket(&args.socket))?;
     let Some(listener) = streams.listener else { return Err(no_listener()) };
     let Some(ready) = streams.ready else {
         return Err(SbxError::os("take the ready pipe", io::ErrorKind::InvalidInput.into()));

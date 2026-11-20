@@ -3,8 +3,8 @@
 
 use clap::Parser;
 
-use super::{BRIDGE_NAME, BridgeArgs, MAX_CONNECTIONS};
-use crate::helper::{Helper, READY_WAIT, Step};
+use super::{BridgeArgs, MAX_CONNECTIONS};
+use crate::helper::{READY_WAIT, Step};
 use crate::{Cli, Command};
 
 fn parse(args: &[&str]) -> Result<BridgeArgs, clap::Error> {
@@ -52,7 +52,6 @@ fn bridge_arguments_of_the_starter_and_the_server() {
 
 #[test]
 fn bridge_limits() {
-    assert_eq!(Helper::Bridge.name().to_bytes(), BRIDGE_NAME.as_bytes());
     assert_eq!(MAX_CONNECTIONS, 64);
     assert!(READY_WAIT < crate::inner::BRIDGE_WAIT);
 }

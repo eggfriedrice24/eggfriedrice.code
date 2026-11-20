@@ -11,10 +11,10 @@ use clap::Parser;
 use efr_sandbox::{ForwardPlan, LandlockPolicy};
 
 use super::{
-    DEFAULT_EPHEMERAL, ForwardArgs, STATUS_BUSY, STATUS_FAILED, STATUS_REFUSED, TCP, argv,
-    open_optional, parse_range, read_table, rows, status_before_connect, status_of,
+    DEFAULT_EPHEMERAL, ForwardArgs, STATUS_BUSY, STATUS_REFUSED, TCP, argv, open_optional,
+    parse_range, read_table, rows, status_before_connect,
 };
-use crate::helper::Step;
+use crate::helper::{STATUS_FAILED, Step, status_of};
 use crate::{Cli, Command};
 
 fn parse(args: &[&str]) -> Result<ForwardArgs, clap::Error> {

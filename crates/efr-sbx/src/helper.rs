@@ -26,8 +26,8 @@ use std::io::{self, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::fd::{AsFd, OwnedFd};
 use std::os::unix::net::UnixStream;
-use std::path::Path;
-use std::process::Stdio;
+use std::path::{Path, PathBuf};
+use std::process::{ExitCode, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
@@ -37,11 +37,14 @@ use rustix::io::Errno;
 use rustix::process::DumpableBehavior;
 
 use crate::error::SbxError;
-use crate::self_test::CheckLine;
+use crate::self_test::{CheckLine, socket_path};
 use crate::{fds, landlock, os, seccomp};
 
 /// How long the starter waits for the server's ready byte.
 pub(crate) const READY_WAIT: Duration = Duration::from_secs(1);
+
+/// The status of a frame for a connect or a bind that failed with no errno: `EIO`.
+pub(crate) const STATUS_FAILED: u8 = 5;
 
 /// The byte that the server writes once its own sandbox is in place.
 pub(crate) const READY: u8 = b'R';
@@ -145,14 +148,49 @@ fn take_stdio(fd: Option<i32>, expected: i32, what: &'static str) -> Result<Owne
     copy.map_err(|error| SbxError::os(what, error))
 }
 
+/// The exit of `efr-sbx <word>` after the starter, the server or the check: 0, or 1
+/// with the error on stderr.
+pub(crate) fn exit_code(word: &str, done: Result<(), SbxError>) -> ExitCode {
+    match done {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            // NOTE: the inner stage gives the starter /dev/null as stderr; the text is
+            // for a person who runs it by hand.
+            let _ = writeln!(io::stderr(), "efr-sbx {word}: {}", error.chain());
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// The path to connect to, with the descriptor of its dir when the path is too long
+/// for a socket address. The helper finds it before its own domain.
+pub(crate) fn open_socket(socket: &Path) -> Result<(Option<OwnedFd>, PathBuf), SbxError> {
+    socket_path(socket).map_err(|error| SbxError::io("find", socket, error))
+}
+
+/// The status of a frame for a connect or a bind that failed with `error`: its errno,
+/// else [`STATUS_FAILED`].
+pub(crate) fn status_of(error: &io::Error) -> u8 {
+    error
+        .raw_os_error()
+        .and_then(|errno| u8::try_from(errno).ok())
+        .filter(|errno| *errno != 0)
+        .unwrap_or(STATUS_FAILED)
+}
+
 /// The starter: closes every descriptor from 3 up, runs the server with `argv` (which
-/// names `--ready-fd 1`), with the listener on fd `listen_fd` (0) as its stdin when one
-/// is named, else `/dev/null`, and waits for its ready byte.
+/// names `--ready-fd 1`) and `--fail-setup` when `fail_setup` names a step, with the
+/// listener on fd `listen_fd` (0) as its stdin when one is named, else `/dev/null`, and
+/// waits for its ready byte.
 pub(crate) fn start(
     helper: Helper,
-    argv: Vec<OsString>,
+    mut argv: Vec<OsString>,
     listen_fd: Option<i32>,
+    fail_setup: Option<Step>,
 ) -> Result<(), SbxError> {
+    if let Some(step) = fail_setup {
+        argv.extend(["--fail-setup".into(), step.word().into()]);
+    }
     // NOTE: the inner stage's records pipe has no close-on-exec flag; a helper must
     // never hold it, or the launcher would wait for its end.
     fds::close_from(3).map_err(|error| SbxError::os("close the inherited descriptors", error))?;

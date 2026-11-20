@@ -50,6 +50,7 @@ use rustix::process::{Pid, Resource, Rlimit, Signal};
 use crate::call_dir::CallDir;
 use crate::error::SbxError;
 use crate::exit_child::{self, Ending, Processes};
+use crate::helper::Helper;
 use crate::{fds, os, signals};
 
 /// How often a stop that did not end the job runs again: a process that the job
@@ -403,7 +404,9 @@ impl<P: Processes> JobProcesses<P> {
 /// job with port forwards: the name `efr-bridge` or `efr-forward` and the namespace's
 /// init as its parent. A process of the job with that name and another parent is not.
 pub(crate) fn is_helper(name: &str, parent: Option<i32>, inits: &BTreeSet<i32>) -> bool {
-    let helper = name == crate::bridge::BRIDGE_NAME || name == crate::forward::FORWARD_NAME;
+    let helper = [Helper::Bridge, Helper::Forwarder]
+        .iter()
+        .any(|helper| name.as_bytes() == helper.name().to_bytes());
     helper && parent.is_some_and(|parent| inits.contains(&parent))
 }
 

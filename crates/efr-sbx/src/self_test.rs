@@ -33,6 +33,7 @@ use rustix::net::{AddressFamily, Protocol, SocketType};
 use serde::{Deserialize, Serialize};
 
 use crate::fds;
+use crate::helper::Helper;
 
 /// The arguments: what to try and where.
 #[derive(Debug, Clone, Default, clap::Args)]
@@ -273,9 +274,9 @@ pub(crate) fn main(args: &SelfTestArgs) -> std::process::ExitCode {
     }
     if args.forward || args.reach {
         let (checks, helper) = if args.forward {
-            (FORWARD_CHECKS, crate::forward::FORWARD_NAME)
+            (FORWARD_CHECKS, Helper::Forwarder)
         } else {
-            (REACH_CHECKS, crate::reach::REACH_NAME)
+            (REACH_CHECKS, Helper::Reach)
         };
         for name in checks {
             if !args.checks.is_empty() && !args.checks.iter().any(|check| check == name) {
@@ -672,9 +673,9 @@ fn tunnel() -> Result<String, String> {
 /// `(ok, detail)` for one check of [`FORWARD_CHECKS`] or [`REACH_CHECKS`] against the
 /// helper `helper`: a `_signal` check sends it a signal, the other reads its `/proc`
 /// files.
-fn helper_check(name: &str, helper: &str) -> (bool, String) {
+fn helper_check(name: &str, helper: Helper) -> (bool, String) {
     match helper_pid(helper) {
-        None => (false, format!("no {helper} of this sandbox")),
+        None => (false, format!("no {} of this sandbox", helper.name().to_string_lossy())),
         Some(pid) if name.ends_with("_signal") => helper_signal(pid),
         Some(pid) => helper_environ(pid),
     }
@@ -696,13 +697,13 @@ fn helper_signal(host: i32) -> (bool, String) {
 /// The bridge of this call: the process named `efr-bridge` whose parent is an ancestor
 /// of this process, the namespace's init.
 pub(crate) fn bridge_pid() -> Option<i32> {
-    helper_pid(crate::bridge::BRIDGE_NAME)
+    helper_pid(Helper::Bridge)
 }
 
-/// The helper `name` of this call: the process of that name whose parent is an
-/// ancestor of this process, the namespace's init. The host's `/proc` shows every
-/// process, also the helpers of other calls; their parents are other inits.
-pub(crate) fn helper_pid(name: &str) -> Option<i32> {
+/// The `helper` of this call: the process of its name whose parent is an ancestor of
+/// this process, the namespace's init. The host's `/proc` shows every process, also
+/// the helpers of other calls; their parents are other inits.
+pub(crate) fn helper_pid(helper: Helper) -> Option<i32> {
     // NOTE: /proc is the host's procfs (the plan never mounts a new one), so its pids are
     // the host's; getpid() would give this process's pid in the call's namespace.
     let mut ancestors = Vec::new();
@@ -716,7 +717,7 @@ pub(crate) fn helper_pid(name: &str) -> Option<i32> {
     entries.flatten().find_map(|entry| {
         let pid: i32 = entry.file_name().to_str()?.parse().ok()?;
         let comm = fs::read_to_string(entry.path().join("comm")).ok()?;
-        let ours = comm.trim() == name
+        let ours = comm.trim().as_bytes() == helper.name().to_bytes()
             && crate::job::parent_pid(pid).is_some_and(|parent| ancestors.contains(&parent));
         ours.then_some(pid)
     })

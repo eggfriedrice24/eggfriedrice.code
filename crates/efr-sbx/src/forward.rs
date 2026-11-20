@@ -66,9 +66,6 @@ use crate::helper::{self, Confinement, Helper, Slot, Step, Take};
 use crate::os;
 use crate::self_test::socket_path;
 
-/// The name of the server's process, which a job's stop spares (`job.rs`).
-pub(crate) const FORWARD_NAME: &str = "efr-forward";
-
 /// The job's IPv4 table.
 const TCP: &str = "/proc/self/net/tcp";
 
@@ -93,9 +90,6 @@ const STATUS_REFUSED: u8 = 1;
 
 /// The status of a `Data` when every place is taken: `EBUSY`.
 const STATUS_BUSY: u8 = 16;
-
-/// The status of a `Data` for a connect that failed with no errno: `EIO`.
-const STATUS_FAILED: u8 = 5;
 
 /// The arguments of `efr-sbx forward`.
 #[derive(Debug, Clone, clap::Args)]
@@ -181,25 +175,14 @@ pub(crate) fn main(args: &ForwardArgs) -> ExitCode {
     } else {
         start(args)
     };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            // NOTE: the inner stage gives the starter /dev/null as stderr; the text is
-            // for a person who runs it by hand.
-            let _ = writeln!(io::stderr(), "efr-sbx forward: {}", error.chain());
-            ExitCode::FAILURE
-        }
-    }
+    helper::exit_code("forward", done)
 }
 
 /// The starter: runs the server and waits for its ready byte.
 fn start(args: &ForwardArgs) -> Result<(), SbxError> {
     let mut argv = argv(&args.plan());
     argv.extend(["--serve".into(), "--ready-fd".into(), "1".into()]);
-    if let Some(step) = args.fail_setup {
-        argv.extend(["--fail-setup".into(), step.word().into()]);
-    }
-    helper::start(Helper::Forwarder, argv, None)
+    helper::start(Helper::Forwarder, argv, None, args.fail_setup)
 }
 
 /// The forwarder's confinement.
@@ -373,15 +356,6 @@ fn status_before_connect(port: u16, proxy: bool, place: bool) -> Option<u8> {
     }
 }
 
-/// The status of a `Data` for a connect that failed with `error`.
-fn status_of(error: &io::Error) -> u8 {
-    error
-        .raw_os_error()
-        .and_then(|errno| u8::try_from(errno).ok())
-        .filter(|errno| *errno != 0)
-        .unwrap_or(STATUS_FAILED)
-}
-
 /// Answers one `Open` on a thread of its own: the connect inside, a new connection to
 /// the socket with its `Data`, then the copies.
 fn answer(frame: Frame, socket: &Path, open: &Arc<AtomicUsize>, proxy: bool) {
@@ -396,7 +370,7 @@ fn answer(frame: Frame, socket: &Path, open: &Arc<AtomicUsize>, proxy: bool) {
                 let address = SocketAddr::new(target.addr, target.port);
                 match TcpStream::connect_timeout(&address, CONNECT_WAIT) {
                     Ok(tcp) => (Some(tcp), 0),
-                    Err(error) => (None, status_of(&error)),
+                    Err(error) => (None, helper::status_of(&error)),
                 }
             }
         };

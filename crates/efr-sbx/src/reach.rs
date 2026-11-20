@@ -53,7 +53,6 @@ use std::ffi::OsString;
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, SocketAddr, TcpListener, TcpStream};
-use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -71,10 +70,6 @@ use rustix::io::Errno;
 use crate::error::SbxError;
 use crate::helper::{self, Confinement, HalfClose, Helper, Slot, Step, Take};
 use crate::os;
-use crate::self_test::socket_path;
-
-/// The name of the server's process.
-pub(crate) const REACH_NAME: &str = "efr-reach";
 
 /// The addresses of the call's loopback where the helper listens.
 const ADDRESSES: [IpAddr; 2] = [IpAddr::V4(Ipv4Addr::LOCALHOST), IpAddr::V6(Ipv6Addr::LOCALHOST)];
@@ -85,9 +80,6 @@ pub(crate) const STATUS_REFUSED: u8 = 1;
 
 /// The status of a `Bound` when the helper holds [`MAX_DAEMON_FORWARDS`] ports: `EBUSY`.
 pub(crate) const STATUS_BUSY: u8 = 16;
-
-/// The status of a `Bound` for a bind that failed with no errno: `EIO`.
-const STATUS_FAILED: u8 = 5;
 
 /// The most bytes of the first read of efrd's answer.
 const FIRST_READ: usize = 16 * 1024;
@@ -145,15 +137,7 @@ pub(crate) fn main(args: &ReachArgs) -> ExitCode {
     } else {
         start(args)
     };
-    match done {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(error) => {
-            // NOTE: the inner stage gives the starter /dev/null as stderr; the text is
-            // for a person who runs it by hand.
-            let _ = writeln!(io::stderr(), "efr-sbx reach: {}", error.chain());
-            ExitCode::FAILURE
-        }
-    }
+    helper::exit_code("reach", done)
 }
 
 /// The starter: checks the ports, runs the server and waits for its ready byte.
@@ -162,10 +146,7 @@ fn start(args: &ReachArgs) -> Result<(), SbxError> {
     let reach = ReachPlan { socket: args.socket.clone(), ports: args.ports.clone(), proxy: false };
     let mut argv = argv(&reach);
     argv.extend(["--serve".into(), "--ready-fd".into(), "1".into()]);
-    if let Some(step) = args.fail_setup {
-        argv.extend(["--fail-setup".into(), step.word().into()]);
-    }
-    helper::start(Helper::Reach, argv, None)
+    helper::start(Helper::Reach, argv, None, args.fail_setup)
 }
 
 /// True for a port that the helper never binds: below [`MIN_PORT`], or the bridge's
@@ -209,19 +190,13 @@ fn confinement(args: &ReachArgs) -> Confinement {
     }
 }
 
-/// The path to connect to, with the descriptor of its dir when the path is too long
-/// for a socket address. The helper finds it before its own domain.
-fn open_socket(socket: &Path) -> Result<(Option<OwnedFd>, PathBuf), SbxError> {
-    socket_path(socket).map_err(|error| SbxError::io("find", socket, error))
-}
-
 /// The server: the setup, the ports of the start, the ready byte, then the control
 /// connection.
 fn serve_main(args: &ReachArgs) -> Result<(), SbxError> {
     check_ports(&args.ports)?;
     let take = Take { listen_fd: None, ready_fd: args.ready_fd };
     let (streams, (_dir, socket)) =
-        helper::setup(&confinement(args), Some(take), || open_socket(&args.socket))?;
+        helper::setup(&confinement(args), Some(take), || helper::open_socket(&args.socket))?;
     let Some(ready) = streams.ready else {
         return Err(SbxError::os("take the ready pipe", io::ErrorKind::InvalidInput.into()));
     };
@@ -275,15 +250,6 @@ fn serve(socket: &Path, listeners: &mut Listeners, bound: &[Frame]) -> Result<()
     }
 }
 
-/// The status of a `Bound` for a bind that failed with `error`.
-fn status_of(error: &io::Error) -> u8 {
-    error
-        .raw_os_error()
-        .and_then(|errno| u8::try_from(errno).ok())
-        .filter(|errno| *errno != 0)
-        .unwrap_or(STATUS_FAILED)
-}
-
 /// One listen of the helper and the thread that accepts its connections.
 #[derive(Debug)]
 struct Held {
@@ -331,7 +297,7 @@ impl Listeners {
         // EADDRINUSE, and the port stays the call's.
         let listener = match TcpListener::bind(SocketAddr::new(listen.addr, listen.port)) {
             Ok(listener) => Arc::new(listener),
-            Err(error) => return status_of(&error),
+            Err(error) => return helper::status_of(&error),
         };
         let accepting = Arc::clone(&listener);
         let socket = self.socket.clone();
@@ -345,7 +311,7 @@ impl Listeners {
                 self.held.insert(listen, Held { listener, accept: Some(accept) });
                 0
             }
-            Err(error) => status_of(&error),
+            Err(error) => helper::status_of(&error),
         }
     }
 
@@ -462,7 +428,7 @@ impl HalfClose for ClientReads {
 /// `--check`: the server's setup, then the checks of its domain. Prints one JSON line
 /// per check, as the self-test does.
 fn check(args: &ReachArgs) -> Result<(), SbxError> {
-    let setup = helper::setup(&confinement(args), None, || open_socket(&args.socket))?;
+    let setup = helper::setup(&confinement(args), None, || helper::open_socket(&args.socket))?;
     let mut lines = vec![helper::dumpable_line()];
     if let Some(dir) = &args.write {
         lines.push(helper::write_line(dir, ".efr-reach-write"));
