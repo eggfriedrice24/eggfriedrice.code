@@ -897,20 +897,8 @@ async fn waiting(
     can_answer: bool,
     output: &[u8],
 ) -> (FakeTerminal, JoinHandle<Result<CommandResult, ShellError>>, Heard) {
-    let (mut listener, heard) = listener(can_answer);
-    let sessions = harness.sessions.clone();
     let request = request(command).with_call(call()).with_timeout(Duration::from_secs(600));
-    let run =
-        tokio::spawn(
-            async move { sessions.run_command(conversation(1), request, &mut listener).await },
-        );
-    let mut terminal = harness.holder.terminal(0).await;
-    terminal.prompt().await;
-    terminal.typed_line().await;
-    let mut started = b"\r\n\x1b]133;C\x07".to_vec();
-    started.extend_from_slice(output);
-    terminal.print(&started).await;
-    (terminal, run, heard)
+    started(harness, request, can_answer, output).await
 }
 
 /// Lets one look pass: waits until the run sleeps until its next look (with its
@@ -1570,21 +1558,34 @@ async fn a_question_behind_a_relay_or_a_password_prompt_in_line_mode_does_not_lo
     assert_eq!(secrets, [false, false]);
 }
 
-/// Starts a run of `command` for [`call`] with a timeout of five seconds and an
-/// interactive `limit`, whose listener says `can_answer`, and starts the command with
-/// `output`.
+/// Starts a run of `sudo pacman -Syu` for [`call`] with a timeout of five seconds and
+/// an interactive `limit`, whose listener says `can_answer`, and starts the command
+/// with `output`.
 async fn approved_interactive(
     harness: &Harness,
     limit: Option<Duration>,
     can_answer: bool,
     output: &[u8],
 ) -> (FakeTerminal, JoinHandle<Result<CommandResult, ShellError>>, Heard) {
+    let request = timed(request("sudo pacman -Syu")).with_interactive_limit(limit);
+    started(harness, request, can_answer, output).await
+}
+
+/// `request` for [`call`] with a timeout of five seconds.
+fn timed(request: RunRequest) -> RunRequest {
+    request.with_call(call()).with_timeout(Duration::from_secs(5))
+}
+
+/// Starts `request` with a listener that says `can_answer`, and starts its command
+/// with `output`.
+async fn started(
+    harness: &Harness,
+    request: RunRequest,
+    can_answer: bool,
+    output: &[u8],
+) -> (FakeTerminal, JoinHandle<Result<CommandResult, ShellError>>, Heard) {
     let (mut listener, heard) = listener(can_answer);
     let sessions = harness.sessions.clone();
-    let request = request("sudo pacman -Syu")
-        .with_call(call())
-        .with_timeout(Duration::from_secs(5))
-        .with_interactive_limit(limit);
     let run =
         tokio::spawn(
             async move { sessions.run_command(conversation(1), request, &mut listener).await },
@@ -1694,23 +1695,8 @@ async fn with_input_limit(
     can_answer: bool,
     output: &[u8],
 ) -> (FakeTerminal, JoinHandle<Result<CommandResult, ShellError>>, Heard) {
-    let (mut listener, heard) = listener(can_answer);
-    let sessions = harness.sessions.clone();
-    let request = request(command)
-        .with_call(call())
-        .with_timeout(Duration::from_secs(5))
-        .with_input_limit(limit);
-    let run =
-        tokio::spawn(
-            async move { sessions.run_command(conversation(1), request, &mut listener).await },
-        );
-    let mut terminal = harness.holder.terminal(0).await;
-    terminal.prompt().await;
-    terminal.typed_line().await;
-    let mut started = b"\r\n\x1b]133;C\x07".to_vec();
-    started.extend_from_slice(output);
-    terminal.print(&started).await;
-    (terminal, run, heard)
+    let request = timed(request(command)).with_input_limit(limit);
+    started(harness, request, can_answer, output).await
 }
 
 const QUESTION: &[u8] = b"Overwrite config.toml? [y/N] ";
