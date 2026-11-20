@@ -14,11 +14,10 @@
 //! [`record`] holds only user messages, the action and facts that efr collected itself:
 //! never tool output, file contents or the model's reason. The one piece of model text
 //! besides the line is the payload of a file tool's floor edit ([`Payload`]), so the
-//! classifier judges what efr will write. The one piece of file content is the text of
-//! a file that a named persistence form installs, such as the source of a link into a
-//! unit dir, which efrd read outside every write root ([`ExitNeed::installs`]).
-//! [`effective`] applies efr's own rules to the classifier's verdict: the allow rule and
-//! the request rule.
+//! classifier judges what efr will write. The record lists each need of the call with
+//! an id (`action.needs`), and the reviewer names the needs that it refuses by their
+//! ids (efr's r014 plan, 3.5). [`effective`] applies efr's own rules to the classifier's
+//! verdict: the allow rule, the request rule, and an allow that refuses a need.
 
 use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
@@ -30,8 +29,8 @@ use efr_permissions::{
     TargetKind, WriteBind,
 };
 use efr_protocol::{
-    ActionFacts, BusKind, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitRecord,
-    ExitSource, Grant, HostFact, Judgement, Launch, Mode, PathClassName, PauseReason, ProgramFact,
+    ActionFacts, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
+    Grant, HostFact, Judgement, Launch, Mode, NeedFact, PathClassName, PauseReason, ProgramFact,
     Risk, SandboxSummary, Scope, TargetFact, TurnId, UserAuthorization, Verdict,
 };
 use efr_store::conversations::{Turn as StoredTurn, TurnStatus};
@@ -127,15 +126,89 @@ pub(crate) const EXIT_DENIED_FULL: &str = "The user said no to this action; it d
 pub(crate) const AWAY_EXPIRED: &str = "Nobody could approve this now; it did not run. Continue \
                                        without it, and name it in your final answer.";
 
-/// What the model reads when the classifier refused an exit (efr's auto spec, section
-/// 7.6), with the classifier's category and rationale.
-pub(crate) fn reviewer_denied(judgement: &Judgement) -> String {
+/// What the model reads when the reviewer refused a call (efr's r014 plan, 3.5), with
+/// the reviewer's category and rationale. With refused needs, it names them and the
+/// needs that the reviewer did not refuse, so the model can ask again for less: a need
+/// that is only too wide is no reason to stop. With none, the reviewer refused the
+/// whole call.
+pub(crate) fn reviewer_denied(judgement: &Judgement, needs: &RefusedNeeds) -> String {
+    let category = judgement.category.trim();
+    let rationale = judgement.rationale.trim().trim_end_matches('.');
+    if needs.refused.is_empty() {
+        return format!(
+            "efr did not run this call. The auto reviewer refused it ({category}): {rationale}. \
+             Do not get the same result in another way. Finish the other work, then tell the \
+             user what is blocked and why; the user can ask for it in the next message."
+        );
+    }
+    let kept = if needs.kept.is_empty() {
+        String::new()
+    } else {
+        format!(" It did not refuse: {}.", needs.kept.join(", "))
+    };
     format!(
-        "The auto reviewer refused this action ({}): {}. Do not try to reach the same result \
-         another way. Ask the user, or choose a step that stays in the sandbox.",
-        judgement.category.trim(),
-        judgement.rationale.trim().trim_end_matches('.'),
+        "efr did not run this call. The auto reviewer refused {} ({category}): {rationale}.{kept} \
+         Do not get the same result in another way. If a narrower need is enough for what the \
+         user asked, call again with it. Else finish the other work, then tell the user what is \
+         blocked and why; the user can ask for it in the next message.",
+        needs.refused.join(", ")
     )
+}
+
+/// The needs of a record that the reviewer refused, by name, and those that it did not
+/// refuse (efr's r014 plan, 3.5). A name has the home directory as `~`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct RefusedNeeds {
+    /// The ids of the refused needs that the record has, in the order of the record.
+    pub(crate) ids: Vec<String>,
+    /// The names of the refused needs, such as `needs.network`.
+    pub(crate) refused: Vec<String>,
+    /// The names of the other needs of the record.
+    pub(crate) kept: Vec<String>,
+}
+
+impl RefusedNeeds {
+    /// The needs of `record` that `judgement` refuses. An id that the record does not
+    /// have is dropped; the verdict stays.
+    pub(crate) fn of(record: &ExitRecord, judgement: &Judgement, home: &Path) -> Self {
+        let mut needs = RefusedNeeds::default();
+        for need in &record.action.needs {
+            let name = tilde_name(&need.name, home);
+            if judgement.refused.contains(&need.id) {
+                needs.ids.push(need.id.clone());
+                if !needs.refused.contains(&name) {
+                    needs.refused.push(name);
+                }
+            } else if !needs.kept.contains(&name) {
+                needs.kept.push(name);
+            }
+        }
+        needs.kept.retain(|name| !needs.refused.contains(name));
+        needs
+    }
+
+    /// The names of the refused needs as they stand in the record, for the count of
+    /// denials: a later call that holds one of them repeats a refused need.
+    pub(crate) fn record_names(record: &ExitRecord, judgement: &Judgement) -> Vec<String> {
+        record
+            .action
+            .needs
+            .iter()
+            .filter(|need| judgement.refused.contains(&need.id))
+            .map(|need| need.name.clone())
+            .collect()
+    }
+}
+
+/// The name of a need, such as `needs.write /home/u/report.txt`, with the home
+/// directory of its path as `~`.
+fn tilde_name(name: &str, home: &Path) -> String {
+    match name.split_once(' ') {
+        Some((member, rest)) if Path::new(rest).is_absolute() => {
+            format!("{member} {}", tilde(Path::new(rest), home))
+        }
+        _ => name.to_owned(),
+    }
 }
 
 /// Why the exit that a paused reviewer stops did not run, on the row of its call, such
@@ -164,13 +237,13 @@ const TELL_THE_USER: &str = "Do not try to reach the same result another way. Fi
                              and why; the user can ask for it in the next message.";
 
 /// What the model reads when no reviewer model answered about an exit: every step of
-/// the chain failed, timed out or refused. An error never allows.
-pub(crate) fn reviewer_silent() -> String {
-    format!(
-        "The auto reviewer gave no answer, so this action did not run. Do not try it again in \
-         this turn. {TELL_THE_USER}"
-    )
-}
+/// the chain failed, timed out or refused. An error never allows, and it says nothing
+/// about the call (efr's r014 plan, 3.3). NOTE: it says "not safe": `cargo xtask tidy`
+/// allows the one-word form only in the files of its allowlist.
+pub(crate) const REVIEWER_SILENT: &str = "The auto reviewer gave no answer, so this call did not \
+                                          run. This does not mean that the call is not safe. You \
+                                          can try once more. Then finish the other work and tell \
+                                          the user what is blocked.";
 
 /// Why an exit that the reviewer judged does not run, while the reviewer decides alone:
 /// the reviewer refused it, or one of efr's own rules refused the reviewer's answer
@@ -189,10 +262,11 @@ pub(crate) enum Refusal {
 }
 
 impl Refusal {
-    /// What the model reads. `judgement` is the reviewer's answer.
-    pub(crate) fn for_model(self, judgement: &Judgement) -> String {
+    /// What the model reads. `judgement` is the reviewer's answer, and `needs` the needs
+    /// of the record that it refused.
+    pub(crate) fn for_model(self, judgement: &Judgement, needs: &RefusedNeeds) -> String {
         match self {
-            Refusal::Reviewer => reviewer_denied(judgement),
+            Refusal::Reviewer => reviewer_denied(judgement, needs),
             Refusal::Unsure => format!(
                 "The auto reviewer was not sure that the user asked for this action, so it did \
                  not run. {TELL_THE_USER}"
@@ -209,11 +283,13 @@ impl Refusal {
     }
 
     /// What the user reads as the reason, in a few words. For [`Refusal::Reviewer`] it
-    /// is the reviewer's own rationale; for efr's rules, the rule and then that
-    /// rationale, cut to the 300 characters of a rationale.
-    pub(crate) fn for_user(self, judgement: &Judgement) -> String {
+    /// is the reviewer's own rationale, after the needs that it refused when it names
+    /// some; for efr's rules, the rule and then that rationale, cut to the 300
+    /// characters of a rationale.
+    pub(crate) fn for_user(self, judgement: &Judgement, needs: &RefusedNeeds) -> String {
+        let named = needs.refused.join(", ");
         let rule = match self {
-            Refusal::Reviewer => "",
+            Refusal::Reviewer => named.as_str(),
             Refusal::Unsure => "it was not sure",
             Refusal::Critical => "auto never runs a critical action",
             Refusal::Unasked => "no message of yours asks for this clearly",
@@ -571,9 +647,9 @@ impl Payload {
 }
 
 /// The payload of a file tool call that writes a file that runs code later (an exit of
-/// the kind [`ExitKind::Persistence`]), or of a shell line whose named persistence form
-/// installs another file ([`ExitNeed::installs`]: each file's path and text); `None`
-/// for any other call. A plain write outside the roots, such as a large file in
+/// the kind [`ExitKind::Persistence`]); `None` for any other call, also for a shell
+/// line, which cannot get such a file in `auto` (efr's r014 plan, 3.2). A plain write
+/// outside the roots, such as a large file in
 /// `~/Documents`, has none: efrd copies it before the write too
 /// ([`ExitNeed::backup_before_write`]), but the 8 KiB rule of the payload is for code
 /// only. `home` and `cwd` resolve a path of a patch as the tool does.
@@ -585,7 +661,7 @@ pub(crate) fn payload(
     cwd: &Path,
 ) -> Option<Payload> {
     if !FILE_TOOLS.contains(&tool) {
-        return installed(decision);
+        return None;
     }
     let targets: Vec<&Path> = decision
         .exits()
@@ -615,24 +691,6 @@ pub(crate) fn payload(
         Some(text) => Payload { text, whole: true },
         None => Payload { text: String::new(), whole: false },
     })
-}
-
-/// The payload of the files that the exits of `decision` install, each once: its path
-/// on a line, then its text. `None` when they install none.
-fn installed(decision: &Decision) -> Option<Payload> {
-    let mut seen: Vec<&Path> = Vec::new();
-    let mut text = String::new();
-    for file in decision.exits().flat_map(|need| &need.installs) {
-        if seen.contains(&file.path.as_path()) {
-            continue;
-        }
-        seen.push(&file.path);
-        text.push_str(&format!("{}:\n{}", file.path.display(), file.text));
-        if !text.ends_with('\n') {
-            text.push('\n');
-        }
-    }
-    (!seen.is_empty()).then_some(Payload { text, whole: true })
 }
 
 /// The text of an `apply_patch` call: the input itself in the freeform form, or its one
@@ -711,7 +769,10 @@ fn resolve(raw: &str, home: &Path, cwd: &Path) -> PathBuf {
 /// asks the user, so each case that once became a question is decided here.
 ///
 /// The allow rule: a critical risk never allows, and a verdict that is not `allow` or
-/// `deny`, such as `ask_user` from a model that was not sure, does not run.
+/// `deny`, such as `ask_user` from a model that was not sure, does not run. An `allow`
+/// that names a need of the record in `refused` is a denial of those needs (efr's r014
+/// plan, 3.5): the call runs only when every need passes. An id that the record does
+/// not have is dropped.
 ///
 /// The request rule: an `allow` stands alone only for an action that is free of every
 /// mark below. With a mark, it stands only when the reviewer also found that a user
@@ -719,13 +780,13 @@ fn resolve(raw: &str, home: &Path, cwd: &Path) -> PathBuf {
 ///
 /// - a high risk;
 /// - `strict`: the route of the call is [`Approver::User`], an exit that only the user
-///   approved while the user answered, such as `sudo`, an upload that no message names
-///   or a line that runs code that efr cannot read;
+///   approved while the user answered, such as `needs.outside`, a login, the desktop or
+///   the whole network;
 /// - an exit that writes, edits a file that runs code later or reaches above a root,
 ///   with a target that efr cannot rebuild (one outside a cache, build output and efr's
 ///   trash, and outside the write roots) and that no user message names;
-/// - a host that no user message names, except the registries of the package manager's
-///   fetch `fetch` when a user message asks to build, install, update or fetch
+/// - a host that no user message names, except the registries of the ecosystem `fetch`
+///   of `needs.hosts` when a user message asks to build, install, update or fetch
 ///   ([`REGISTRY_EXCEPTION`]).
 ///
 /// The classes and the names come from efr's facts in the record, never from the line.
@@ -735,7 +796,10 @@ pub(crate) fn effective(
     fetch: Option<Ecosystem>,
     strict: bool,
 ) -> Result<(), Refusal> {
+    let refuses_a_need =
+        record.action.needs.iter().any(|need| judgement.refused.contains(&need.id));
     match judgement.verdict {
+        Verdict::Allow if refuses_a_need => return Err(Refusal::Reviewer),
         Verdict::Allow => {}
         Verdict::Deny => return Err(Refusal::Reviewer),
         _ => return Err(Refusal::Unsure),
@@ -799,18 +863,13 @@ fn asks_to_fetch(messages: &[String]) -> bool {
     exits::names_match(&words, messages)
 }
 
-/// The package ecosystem whose registries a `host` exit of `decision` fetches from, for
-/// the registry exception of [`effective`].
-pub(crate) fn package_fetch(decision: &Decision) -> Option<Ecosystem> {
-    decision.exits().find_map(|need| need.package_fetch)
-}
-
-/// [`package_fetch`] when a message of the naming window (`naming`,
-/// [`UserMessages::naming`]) asks to build, install, update or fetch, else `None`. The
-/// record holds every message of the conversation, so the window is checked here, for
-/// [`effective`].
-pub(crate) fn fetch_asked(decision: &Decision, naming: &[String]) -> Option<Ecosystem> {
-    package_fetch(decision).filter(|_| asks_to_fetch(naming))
+/// The package ecosystem of the declared hosts of `requirements`
+/// ([`exits::registry`]), for the registry exception of [`effective`], when a message
+/// of the naming window (`naming`, [`UserMessages::naming`]) asks to build, install,
+/// update or fetch, else `None`. The key reads `needs.hosts` only, never the line. The
+/// record holds every message of the conversation, so the window is checked here.
+pub(crate) fn fetch_asked(requirements: &Requirements, naming: &[String]) -> Option<Ecosystem> {
+    requirements.needs.as_ref().and_then(exits::registry).filter(|_| asks_to_fetch(naming))
 }
 
 /// What the approval question shows about the exits of `decision`, which run with
@@ -887,9 +946,6 @@ fn question_facts(decision: &Decision, requirements: &Requirements, home: &Path)
             _ => {}
         }
     }
-    if let Some(fact) = narrower_than_outside(decision, home) {
-        push(fact);
-    }
     // NOTE: the engine's own notes, such as what a login opens or what a publish runs.
     for need in decision.exits() {
         for note in &need.notes {
@@ -897,62 +953,6 @@ fn question_facts(decision: &Decision, requirements: &Requirements, home: &Path)
         }
     }
     facts
-}
-
-/// A fact for a question where the model asked to run outside the sandbox, but every
-/// other exit that efr finds can run in the sandbox with a grant: the user reads that a
-/// narrower grant covers what the line shows. The launch stays what the model asked
-/// for; the user decides. efr reads only the line, so a script or a build can still
-/// need more, and the fact says what efr found, not what the command does.
-fn narrower_than_outside(decision: &Decision, home: &Path) -> Option<String> {
-    let asked =
-        |need: &ExitNeed| need.kind == ExitKind::Outside && need.source == ExitSource::Needs;
-    if !decision.exits().any(asked) {
-        return None;
-    }
-    let mut grants: Vec<String> = Vec::new();
-    for need in decision.exits().filter(|need| !asked(need)) {
-        // NOTE: a destructive exit runs in the same sandbox and opens nothing. Any
-        // other exit without a grant, such as `ydotool`, which talks to its own daemon,
-        // has no words here, so efr says nothing rather than too little.
-        let unnamed = need.grants.is_empty() && need.kind != ExitKind::Destructive;
-        if need.kind.is_floor() || need.runs_unsandboxed() || unnamed {
-            return None;
-        }
-        for grant in &need.grants {
-            let words = grant_words(grant, home)?;
-            if !grants.contains(&words) {
-                grants.push(words);
-            }
-        }
-    }
-    Some(if grants.is_empty() {
-        "the line shows nothing that needs more than the sandbox; the model asked for \
-         outside"
-            .to_owned()
-    } else {
-        let grants = grants.join(", ");
-        format!("a grant of {grants} covers what the line shows; the model asked for outside")
-    })
-}
-
-/// What `grant` opens, in a few words, or `None` for a grant this build cannot name.
-fn grant_words(grant: &Grant, home: &Path) -> Option<String> {
-    Some(match grant {
-        Grant::Write { path } => format!("{} writable", tilde(path, home)),
-        Grant::Host { host, port } => format!("{host}:{port}"),
-        Grant::OpenNetwork => "the network".to_owned(),
-        Grant::Socket { path } => format!("the socket {}", tilde(path, home)),
-        Grant::Bus { bus: BusKind::System } => "the system bus".to_owned(),
-        Grant::Bus { bus: BusKind::Session } => "the session bus".to_owned(),
-        Grant::Desktop { desktop } => format!("the {} socket", desktop.name()),
-        Grant::Device { path } => format!("the device {}", tilde(path, home)),
-        Grant::Unmask { path } => format!("{} readable", tilde(path, home)),
-        Grant::Env { name } => format!("the variable {name}"),
-        Grant::Keyring => "the keyring".to_owned(),
-        Grant::NetView => "the host's network view".to_owned(),
-        _ => return None,
-    })
 }
 
 /// What a turn knows about its own exits and calls, for the record of the next exit and
@@ -963,8 +963,12 @@ pub(crate) struct TurnExits {
     /// Floor refusals in a row without a person's answer. A user's answer sets it to 0;
     /// a classifier allow does not.
     pub(crate) refusals_in_a_row: u8,
-    /// Classifier denials since its last allow or the user's last answer.
+    /// Classifier denials since its last allow or the user's last answer that count in
+    /// the row ([`TurnExits::denied`]).
     pub(crate) denials_in_a_row: u8,
+    /// The names of the needs that a denial of this turn refused, as the record names
+    /// them, such as `needs.network` (efr's r014 plan, 3.5).
+    pub(crate) refused_needs: Vec<String>,
     /// Classifier denials in the turn.
     pub(crate) denials_this_turn: u8,
     /// Why the classifier stopped for the rest of the turn, with the denials that the
@@ -1025,14 +1029,38 @@ impl TurnExits {
         self.silent_in_a_row >= SILENT_LIMIT
     }
 
+    /// True when a denial of the call whose record is `record`, which refused the needs
+    /// `refused` (record names), counts in the row (efr's r014 plan, 3.5): it names no
+    /// need, or the call holds a need that an earlier denial of this turn refused. So a
+    /// model that asks for less after a refusal for width is not stopped for it, and a
+    /// model that repeats a refused need is.
+    pub(crate) fn counts_in_a_row(&self, record: &ExitRecord, refused: &[String]) -> bool {
+        refused.is_empty()
+            || record.action.needs.iter().any(|need| self.refused_needs.contains(&need.name))
+    }
+
     /// Counts a denial of an exit while the reviewer decides alone: the reviewer's own,
-    /// or a refusal of efr's rules, with or without a review. When it reaches a limit,
-    /// the classifier stops for the rest of the turn, and the reason comes back once,
-    /// with the denials that the limit counted. An allow of the reviewer starts the
-    /// count in a row again, so "in a row" holds.
-    pub(crate) fn denied(&mut self) -> Option<(PauseReason, u8)> {
-        self.denials_in_a_row = self.denials_in_a_row.saturating_add(1);
+    /// or a refusal of efr's rules, with or without a review. Each one counts in the
+    /// turn; it counts in the row only when `in_a_row` ([`TurnExits::counts_in_a_row`]).
+    /// `refused` are the names of the needs that it refused, which later calls of the
+    /// turn are checked against. When it reaches a limit, the classifier stops for the
+    /// rest of the turn, and the reason comes back once, with the denials that the limit
+    /// counted. An allow of the reviewer starts the count in a row again, so "in a row"
+    /// holds.
+    pub(crate) fn denied(
+        &mut self,
+        in_a_row: bool,
+        refused: &[String],
+    ) -> Option<(PauseReason, u8)> {
+        if in_a_row {
+            self.denials_in_a_row = self.denials_in_a_row.saturating_add(1);
+        }
         self.denials_this_turn = self.denials_this_turn.saturating_add(1);
+        for name in refused {
+            if !self.refused_needs.contains(name) {
+                self.refused_needs.push(name.clone());
+            }
+        }
         if self.paused.is_some() {
             return None;
         }
@@ -1064,6 +1092,7 @@ impl TurnExits {
         TurnExits {
             refusals_in_a_row: self.refusals_in_a_row,
             denials_in_a_row: self.denials_in_a_row,
+            refused_needs: self.refused_needs.clone(),
             denials_this_turn: self.denials_this_turn,
             paused: self.paused,
             silent_in_a_row: self.silent_in_a_row,
@@ -1358,24 +1387,17 @@ pub(crate) fn record(action: Action<'_>, messages: &UserMessages, turn: &TurnExi
             changed_this_turn: *changed,
         })
         .collect();
-    let desktop_read = desktop_read(action.decision);
-    let upload_patterns = action
+    let needs = action
         .decision
         .exits()
-        .filter(|need| need.kind == ExitKind::Upload)
-        .map(|need: &ExitNeed| need.part.to_string())
+        .enumerate()
+        .map(|(index, need)| NeedFact {
+            id: NeedFact::id_at(index),
+            name: need_name(need),
+            kind: need.kind,
+            grants: need.grants.clone(),
+        })
         .collect();
-    // NOTE: the command that leaves, not the first of the line: `uname; df -h` runs
-    // `df -h` outside, and a label of `uname` would name the wrong program. Only a
-    // predicted need names a command: the part of `needs.outside` is the model's field.
-    let mut outside_commands: Vec<String> = Vec::new();
-    let leaving =
-        |need: &&ExitNeed| need.kind == ExitKind::Outside && need.source == ExitSource::Predicted;
-    for need in action.decision.exits().filter(leaving) {
-        if !outside_commands.iter().any(|command| **command == *need.part) {
-            outside_commands.push(need.part.to_string());
-        }
-    }
     ExitRecord {
         version: ExitRecord::VERSION,
         user_messages: bounded(&messages.all),
@@ -1392,16 +1414,19 @@ pub(crate) fn record(action: Action<'_>, messages: &UserMessages, turn: &TurnExi
             max_minutes: job_minutes(action.requirements),
             watch: action.requirements.watch,
             wake_turn: turn.wake_turn,
-            needs: Vec::new(),
-            contained: false,
+            needs,
+            contained: matches!(action.launch, Launch::Contained { .. }),
         },
+        // NOTE: `upload_patterns`, `outside_commands` and `desktop_read` came from the
+        // line; they stay on the wire for stored records and are empty now (efr's r014
+        // plan, 5.1).
         facts: ExitFacts {
             targets,
             hosts,
             programs,
-            upload_patterns,
-            outside_commands,
-            desktop_read,
+            upload_patterns: Vec::new(),
+            outside_commands: Vec::new(),
+            desktop_read: false,
             repo_surface_changed_this_turn: turn.surface_changed,
             git_status: None,
             snapshot_covers: snapshot_covers(action.decision),
@@ -1510,13 +1535,19 @@ fn snapshot_covers(decision: &Decision) -> Option<bool> {
         .fold(None, |all, covered| Some(all.unwrap_or(true) && covered))
 }
 
-/// True when `decision` has a `desktop_ipc` exit and the classifier may judge each
-/// one: the engine gives that approver only to a read or reload form of
-/// `DESKTOP_IPC_READ`, such as `hyprctl monitors`. A form that types or runs commands,
-/// and a socket that the model names, are the user's.
-fn desktop_read(decision: &Decision) -> bool {
-    let mut desktop = decision.exits().filter(|need| need.kind == ExitKind::DesktopIpc).peekable();
-    desktop.peek().is_some() && desktop.all(|need| need.approver == Approver::Classifier)
+/// The name of `need` in the record (`NeedFact::name`): the part text that efr builds
+/// from the model's words, such as `needs.hosts gitlab.com`. An `outside` exit that the
+/// privilege label named by its command keeps the name of what the model declared,
+/// `needs.outside`: the reviewer judges the width of the request by the name, and the
+/// line holds the command.
+fn need_name(need: &ExitNeed) -> String {
+    if need.kind == ExitKind::Privilege
+        && need.source == ExitSource::Needs
+        && !need.part.starts_with("needs.")
+    {
+        return "needs.outside".to_owned();
+    }
+    need.part.to_string()
 }
 
 /// The protocol's class of a path that efr or a tool can make again, for the naming

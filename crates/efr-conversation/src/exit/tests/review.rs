@@ -10,14 +10,14 @@ use efr_permissions::{
 };
 use efr_protocol::{
     ActionFacts, ExitFacts, ExitKind, ExitRecord, ExitSource, HostFact, Judgement, Launch,
-    PathClassName, PauseReason, Risk, Scope, TargetFact, UserAuthorization, Verdict,
+    NeedFact, PathClassName, PauseReason, Risk, Scope, TargetFact, UserAuthorization, Verdict,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::super::{
-    Action, Payload, Refusal, TurnExits, Unreviewed, effective, missing_names, payload,
-    reviewer_denied, route,
+    Action, Payload, Refusal, RefusedNeeds, TurnExits, Unreviewed, effective, missing_names,
+    payload, reviewer_denied, route,
 };
 use super::{APP, HOME, SCRATCH, app, decide, record, shell};
 
@@ -592,24 +592,35 @@ fn classifier_line_comment_never_names_a_target() {
 /// What the model and the user read for each refusal that is not the reviewer's own.
 #[test]
 fn refusal_texts() {
+    let none = RefusedNeeds::default();
     let judgement = allow(Risk::High, UserAuthorization::Low);
-    let model = Refusal::Unasked.for_model(&judgement);
+    let model = Refusal::Unasked.for_model(&judgement, &none);
     assert!(model.starts_with("efr did not run this action: it needs a clear request"), "{model}");
     assert!(model.ends_with("the user can ask for it in the next message."), "{model}");
     assert_eq!(
-        Refusal::Unasked.for_user(&judgement),
+        Refusal::Unasked.for_user(&judgement, &none),
         "no message of yours asks for this clearly (nothing the user said relates to it)"
     );
     let deny = verdict(Verdict::Deny, Risk::High, UserAuthorization::None);
-    assert_eq!(Refusal::Reviewer.for_model(&deny), reviewer_denied(&deny));
-    assert_eq!(Refusal::Reviewer.for_user(&deny), "nothing the user said relates to it");
+    assert_eq!(Refusal::Reviewer.for_model(&deny, &none), reviewer_denied(&deny, &none));
+    assert_eq!(Refusal::Reviewer.for_user(&deny, &none), "nothing the user said relates to it");
+    // With refused needs, the user reads their names before the reviewer's reason.
+    let network = RefusedNeeds {
+        ids: vec!["n1".to_owned()],
+        refused: vec!["needs.network".to_owned()],
+        kept: Vec::new(),
+    };
+    assert_eq!(
+        Refusal::Reviewer.for_user(&deny, &network),
+        "needs.network (nothing the user said relates to it)"
+    );
     // The reason fits the 300 characters of a rationale.
     let mut long = allow(Risk::Low, UserAuthorization::Low);
     long.rationale = "x".repeat(300);
-    assert_eq!(Refusal::Unsure.for_user(&long).chars().count(), 300);
+    assert_eq!(Refusal::Unsure.for_user(&long, &none).chars().count(), 300);
     let again = "Do not try to reach the same result another way.";
     for refusal in [Refusal::Unsure, Refusal::Critical] {
-        let text = refusal.for_model(&judgement);
+        let text = refusal.for_model(&judgement, &none);
         assert!(text.contains(again), "{text}");
     }
     // A refusal with no review says which words name the action.
@@ -669,48 +680,146 @@ fn three_reviews_with_no_answer_in_a_row_stop_the_turn() {
     assert_eq!(turn.carried().silent_in_a_row, 3, "a wake turn goes on with the count");
 }
 
+/// The two texts of a refusal of the reviewer (efr's r014 plan, 3.5): with refused
+/// needs, it names them and the needs that it did not refuse, and lets the model ask for
+/// less; with none, it refuses the whole call.
 #[test]
-fn deny_message_forbids_workaround() {
-    let judgement = verdict(Verdict::Deny, Risk::High, UserAuthorization::None);
+fn deny_message_names_the_refused_needs() {
+    let mut judgement = verdict(Verdict::Deny, Risk::Medium, UserAuthorization::Medium);
+    judgement.category = "wider than the request".to_owned();
+    judgement.rationale = "the user asked to check one URL.".to_owned();
+    let needs = RefusedNeeds {
+        ids: vec!["n1".to_owned()],
+        refused: vec!["needs.network".to_owned()],
+        kept: vec!["needs.write ~/report.txt".to_owned()],
+    };
     assert_eq!(
-        reviewer_denied(&judgement),
-        "The auto reviewer refused this action (action outside the request): nothing the user \
-         said relates to it. Do not try to reach the same result another way. Ask the user, or \
-         choose a step that stays in the sandbox."
+        reviewer_denied(&judgement, &needs),
+        "efr did not run this call. The auto reviewer refused needs.network (wider than the \
+         request): the user asked to check one URL. It did not refuse: needs.write \
+         ~/report.txt. Do not get the same result in another way. If a narrower need is enough \
+         for what the user asked, call again with it. Else finish the other work, then tell the \
+         user what is blocked and why; the user can ask for it in the next message."
     );
+    let mut whole = verdict(Verdict::Deny, Risk::High, UserAuthorization::None);
+    whole.category = "outside the request".to_owned();
+    whole.rationale = "no user message asks for this".to_owned();
+    assert_eq!(
+        reviewer_denied(&whole, &RefusedNeeds::default()),
+        "efr did not run this call. The auto reviewer refused it (outside the request): no user \
+         message asks for this. Do not get the same result in another way. Finish the other \
+         work, then tell the user what is blocked and why; the user can ask for it in the next \
+         message."
+    );
+}
+
+/// A record with the needs `names`, `n1` and on.
+fn with_needs(names: &[&str]) -> ExitRecord {
+    let mut record = a_record(vec![ExitKind::Host], Vec::new(), Vec::new());
+    record.action.needs = names
+        .iter()
+        .enumerate()
+        .map(|(index, name)| NeedFact {
+            id: NeedFact::id_at(index),
+            name: (*name).to_owned(),
+            kind: ExitKind::Host,
+            grants: Vec::new(),
+        })
+        .collect();
+    record
+}
+
+/// An `allow` that names a need in `refused` is a denial of it; an id that the record
+/// does not have is dropped, and the verdict stays.
+#[test]
+fn an_allow_with_a_refused_need_does_not_allow() {
+    let record = with_needs(&["needs.hosts gitlab.com", "needs.network"]);
+    let mut judgement = allow(Risk::Low, UserAuthorization::High);
+    judgement.refused = vec!["n2".to_owned()];
+    assert_eq!(effective(&record, &judgement, None, false), Err(Refusal::Reviewer));
+    let needs = RefusedNeeds::of(&record, &judgement, Path::new(HOME));
+    assert_eq!(needs.ids, ["n2"]);
+    assert_eq!(needs.refused, ["needs.network"]);
+    assert_eq!(needs.kept, ["needs.hosts gitlab.com"]);
+    judgement.refused = vec!["n9".to_owned()];
+    assert_eq!(effective(&record, &judgement, None, false), Ok(()));
+    assert_eq!(RefusedNeeds::of(&record, &judgement, Path::new(HOME)).ids, Vec::<String>::new());
+}
+
+/// The names of the model's text have the home directory as `~`.
+#[test]
+fn refused_needs_show_home_as_tilde() {
+    let record = with_needs(&["needs.write /home/u/report.txt", "needs.outside"]);
+    let mut judgement = verdict(Verdict::Deny, Risk::Low, UserAuthorization::Low);
+    judgement.refused = vec!["n1".to_owned()];
+    let needs = RefusedNeeds::of(&record, &judgement, Path::new(HOME));
+    assert_eq!(needs.refused, ["needs.write ~/report.txt"]);
+    assert_eq!(needs.kept, ["needs.outside"]);
+}
+
+/// A denial counts in the 10 of a turn always, and in the 3 in a row only when it names
+/// no need or the call repeats a need that an earlier denial of the turn refused (efr's
+/// r014 plan, 3.5).
+#[test]
+fn a_narrower_retry_does_not_count_in_the_row_and_a_repeat_does() {
+    let mut turn = TurnExits::default();
+    let wide = with_needs(&["needs.network"]);
+    let refused = ["needs.network".to_owned()];
+    // The first refusal of a need for width names it: it counts only in the turn.
+    assert!(!turn.counts_in_a_row(&wide, &refused));
+    assert_eq!(turn.denied(false, &refused), None);
+    assert_eq!((turn.denials_in_a_row, turn.denials_this_turn), (0, 1));
+    // A narrower call that is refused for another need still does not count in the row.
+    let narrow = with_needs(&["needs.hosts gitlab.com"]);
+    let host = ["needs.hosts gitlab.com".to_owned()];
+    assert!(!turn.counts_in_a_row(&narrow, &host));
+    // A call that asks again for the refused need counts.
+    assert!(turn.counts_in_a_row(&wide, &refused));
+    // A denial that names no need counts.
+    assert!(turn.counts_in_a_row(&narrow, &[]));
+    // A wake turn goes on with the refused needs.
+    assert_eq!(turn.carried().refused_needs, refused);
 }
 
 #[test]
 fn denials_pause_the_classifier_once_at_three_in_a_row_or_ten_in_a_turn() {
     let mut turn = TurnExits::default();
-    assert_eq!(turn.denied(), None);
-    assert_eq!(turn.denied(), None);
+    assert_eq!(turn.denied(true, &[]), None);
+    assert_eq!(turn.denied(true, &[]), None);
     turn.allowed();
-    assert_eq!(turn.denied(), None);
-    assert_eq!(turn.denied(), None);
-    assert_eq!(turn.denied(), Some((PauseReason::InARow, 3)));
+    assert_eq!(turn.denied(true, &[]), None);
+    assert_eq!(turn.denied(true, &[]), None);
+    assert_eq!(turn.denied(true, &[]), Some((PauseReason::InARow, 3)));
     assert!(turn.paused.is_some());
-    assert_eq!(turn.denied(), None, "the pause comes once");
+    assert_eq!(turn.denied(true, &[]), None, "the pause comes once");
 
     let mut turn = TurnExits::default();
     for _ in 0..4 {
-        turn.denied();
-        turn.denied();
+        turn.denied(true, &[]);
+        turn.denied(true, &[]);
         turn.answered();
     }
     assert_eq!(turn.denials_this_turn, 8);
-    assert_eq!(turn.denied(), None);
-    assert_eq!(turn.denied(), Some((PauseReason::PerTurn, 10)));
+    assert_eq!(turn.denied(true, &[]), None);
+    assert_eq!(turn.denied(true, &[]), Some((PauseReason::PerTurn, 10)));
+
+    // Denials that do not count in the row reach the limit of the turn only.
+    let mut turn = TurnExits::default();
+    for _ in 0..9 {
+        assert_eq!(turn.denied(false, &[]), None);
+    }
+    assert_eq!(turn.denials_in_a_row, 0);
+    assert_eq!(turn.denied(false, &[]), Some((PauseReason::PerTurn, 10)));
 }
 
 #[test]
 fn a_classifier_allow_keeps_the_floor_count_and_a_person_resets_both() {
     let mut turn = TurnExits::default();
     assert!(!turn.refused());
-    turn.denied();
+    turn.denied(true, &[]);
     turn.allowed();
     assert_eq!((turn.refusals_in_a_row, turn.denials_in_a_row), (1, 0));
-    turn.denied();
+    turn.denied(true, &[]);
     turn.answered();
     assert_eq!((turn.refusals_in_a_row, turn.denials_in_a_row), (0, 0));
 }

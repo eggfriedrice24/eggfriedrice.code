@@ -18,7 +18,9 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::JudgeOutcome;
-use crate::exit::{EXIT_DENIED, Refusal, Unreviewed, reviewer_denied, reviewer_silent};
+use crate::exit::{
+    EXIT_DENIED, REVIEWER_SILENT, Refusal, RefusedNeeds, Unreviewed, reviewer_denied,
+};
 use crate::testing::{DONE, FakeJudge, Harness, Script, Setup, allows, denies, judged, unanswered};
 
 /// An allow at a low risk for which the reviewer found no clear request of the user.
@@ -392,7 +394,7 @@ async fn judge_outcome_without_verdict_does_not_run() {
         "the reason names the steps that failed"
     );
     assert!(h.toolbox.invoked().is_empty());
-    assert_eq!(script.results(), vec![(reviewer_silent(), true)]);
+    assert_eq!(script.results(), vec![(REVIEWER_SILENT.to_owned(), true)]);
     // It is no denial of the reviewer, so it does not count toward the pause.
     assert_eq!(count(&h, "classifier_paused").await, 0);
 }
@@ -408,7 +410,8 @@ async fn an_unsure_classifier_does_not_run_the_call() {
     assert_eq!(h.toolbox.invoked(), Vec::new());
     assert_eq!(count(&h, "approval_requested").await, 0);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Deny)]);
-    let read = Refusal::Unsure.for_model(unsure.judgement.as_ref().unwrap());
+    let read =
+        Refusal::Unsure.for_model(unsure.judgement.as_ref().unwrap(), &RefusedNeeds::default());
     assert_eq!(script.results(), vec![(read, true)]);
 }
 
@@ -421,7 +424,66 @@ async fn a_classifier_deny_never_runs_and_the_model_reads_why() {
     assert_eq!(count(&h, "approval_requested").await, 0);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Deny)]);
     let judgement = denies().judgement.unwrap();
-    assert_eq!(script.results(), vec![(reviewer_denied(&judgement), true)]);
+    let whole = RefusedNeeds::default();
+    assert_eq!(script.results(), vec![(reviewer_denied(&judgement, &whole), true)]);
+}
+
+/// The record lists each need with its id, the reviewer names the needs that it
+/// refuses, and the model reads them with the needs that it did not refuse (efr's r014
+/// plan, 3.5). An allow that names a need does not run. A narrower retry after a refusal
+/// for width does not count in the row.
+#[tokio::test]
+async fn the_reviewer_refuses_one_need_and_the_model_reads_which() {
+    let mut wide = judged(Verdict::Allow, Risk::Low, UserAuthorization::High);
+    if let Some(judgement) = wide.judgement.as_mut() {
+        judgement.category = "wider than the request".to_owned();
+        judgement.rationale = "the user asked to push to github.com only".to_owned();
+        judgement.refused = vec!["n1".to_owned(), "n7".to_owned()];
+    }
+    let narrow = judged(Verdict::Allow, Risk::Low, UserAuthorization::High);
+    let judge = FakeJudge::answering(vec![wide, narrow]);
+    let both = declared(
+        "git push origin main",
+        json!({ "hosts": ["github.com"], "write": ["~/notes.txt"] }),
+    );
+    let (h, script) = run(reviewed(Some(judge)), vec![both, push()], "push it").await;
+
+    let events = h.events().await;
+    let records: Vec<&efr_protocol::ExitRecord> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ExitRequested { record, .. } => Some(&**record),
+            _ => None,
+        })
+        .collect();
+    let names: Vec<(&str, &str)> =
+        records[0].action.needs.iter().map(|need| (need.id.as_str(), need.name.as_str())).collect();
+    assert_eq!(names[1], ("n2", "needs.hosts github.com"));
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert!(records[0].action.contained, "the call stays in the sandbox");
+    let refused: Vec<&Vec<String>> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ExitJudged { refused, .. } => Some(refused),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(refused[0], &["n1".to_owned()], "an id that the record lacks is dropped");
+    let results = script.results();
+    assert!(results[0].1, "{results:?}");
+    let text = &results[0].0;
+    assert!(text.starts_with("efr did not run this call. The auto reviewer refused needs.write"));
+    assert!(
+        text.contains(
+            "(wider than the request): the user asked to push to github.com only. It did not \
+             refuse: needs.hosts github.com."
+        ),
+        "{text}"
+    );
+    // The narrower call runs; the refusal did not count in the row.
+    assert_eq!(h.toolbox.invoked().len(), 1);
+    assert_eq!(records[1].facts.denials_in_a_row, 0);
+    assert_eq!(records[1].facts.denials_this_turn, 1);
 }
 
 #[tokio::test]
@@ -455,7 +517,7 @@ async fn an_allow_with_no_name_and_no_clear_request_does_not_run() {
     );
     let results = script.results();
     let loose = allows_loosely().judgement.unwrap();
-    assert_eq!(results[0], (Refusal::Unasked.for_model(&loose), true));
+    assert_eq!(results[0], (Refusal::Unasked.for_model(&loose, &RefusedNeeds::default()), true));
     assert!(!results[1].1, "{results:?}");
     assert_eq!(h.toolbox.invoked().len(), 1);
 }

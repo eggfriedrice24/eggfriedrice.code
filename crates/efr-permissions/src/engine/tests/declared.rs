@@ -494,10 +494,10 @@ fn the_registry_key_reads_the_declared_hosts(
         network,
         ..Needs::default()
     };
+    assert_eq!(crate::exits::registry(&needs), expected, "{hosts:?}");
+    // NOTE: the key reads the needs only; the exits of the call carry no ecosystem.
     let decision = decide(shell("cargo fetch").with_needs(needs));
-    for need in decision.exits() {
-        assert_eq!(need.package_fetch, expected, "{hosts:?}");
-    }
+    assert!(decision.exits().all(|need| need.package_fetch.is_none()));
 }
 
 /// The invariant of the rule, part 2 (efr's r014 plan, 6.2): the exits, the views and

@@ -807,10 +807,8 @@ pub struct Declared {
 ///
 /// Each exit runs in the sandbox with its grants, except the one of `needs.outside`.
 /// A need that efr cannot use or cannot serve in the sandbox is an error in
-/// [`Declared::errors`]. A `host` exit of `needs.hosts` whose every host is a registry
-/// of one package ecosystem ([`REGISTRY_HOSTS`]) names that ecosystem, for the
-/// exception of the request rule. A `bus` exit of the whole session bus is guarded.
-/// A missing fact counts as the stricter case: a target exists.
+/// [`Declared::errors`]. A `bus` exit of the whole session bus is guarded. A missing
+/// fact counts as the stricter case: a target exists.
 pub fn exits(input: &ExitInput<'_>) -> Declared {
     let Some(asked) = input.needs else { return Declared::default() };
     let envelope = Envelope::new(input.locations, input.project_root, input.scratch);
@@ -824,12 +822,9 @@ pub fn exits(input: &ExitInput<'_>) -> Declared {
         found.push(need);
     }
     let mut found = found.needs;
-    let fetch = (!asked.network).then(|| registry(&asked.hosts)).flatten();
     for need in &mut found {
-        match need.kind {
-            ExitKind::Host => need.package_fetch = fetch,
-            ExitKind::Bus if need.grants.contains(&WHOLE_SESSION_BUS) => whole_session_bus(need),
-            _ => {}
+        if need.kind == ExitKind::Bus && need.grants.contains(&WHOLE_SESSION_BUS) {
+            whole_session_bus(need);
         }
     }
     labels::apply(input.line, &mut found);
@@ -840,11 +835,17 @@ pub fn exits(input: &ExitInput<'_>) -> Declared {
     }
 }
 
-/// The package ecosystem whose registries are every host of `hosts`, words of
-/// `needs.hosts` (efr's r014 plan, 3.7), or `None` when there is no host, a word is no
-/// host, or the hosts are not all of one ecosystem.
-fn registry(hosts: &[String]) -> Option<Ecosystem> {
-    let mut hosts = hosts
+/// The package ecosystem whose registries are every host of `needs.hosts`, for the
+/// exception of the request rule (efr's r014 plan, 3.7): a call may fetch from them with
+/// no user message that names them, when a message asks to build, install, update or
+/// fetch. `None` when there is no host, a word is no host, the hosts are not all of one
+/// ecosystem, or the call asks for the whole network.
+pub fn registry(needs: &Needs) -> Option<Ecosystem> {
+    if needs.network {
+        return None;
+    }
+    let mut hosts = needs
+        .hosts
         .iter()
         .take(Needs::MAX_HOSTS)
         .map(|word| crate::network::host_and_port(word).map(|(host, _)| host));

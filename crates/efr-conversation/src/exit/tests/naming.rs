@@ -22,7 +22,7 @@ use pretty_assertions::assert_eq;
 
 use super::super::{
     Action, Refusal, TurnExits, UserMessages, effective, fetch_asked, grant, naming_messages,
-    package_fetch, route, user_messages, wake_naming_messages,
+    route, user_messages, wake_naming_messages,
 };
 use super::{APP, HOME, SCRATCH, app, decide, envelope, record, record_with, shell};
 
@@ -88,8 +88,9 @@ fn allow(user_authorization: UserAuthorization) -> Judgement {
 
 /// What efr does with a low-risk allow of the classifier for `record`, when the
 /// classifier found no clear request: only the names of the request rule let it stand.
-fn verdict(decision: &Decision, record: &ExitRecord) -> Result<(), Refusal> {
-    effective(record, &allow(UserAuthorization::Low), package_fetch(decision), false)
+/// No host of these tests is a registry, so no fetch is asked.
+fn verdict(record: &ExitRecord) -> Result<(), Refusal> {
+    effective(record, &allow(UserAuthorization::Low), None, false)
 }
 
 /// A shell call of `line` that declares `hosts` in `needs.hosts`.
@@ -102,9 +103,10 @@ fn hosts(line: &str, hosts: &[&str]) -> Requirements {
 fn a_clear_request_stands_in_for_a_name() {
     let engine = engine(Egress::Proxy);
     let requirements = hosts("curl https://extra.test/x", &["extra.test"]);
-    let (decision, record) = record_on(&engine, &requirements, &["get the release notes"]);
+    let (_, record) = record_on(&engine, &requirements, &["get the release notes"]);
     assert!(!host_fact(&record, "extra.test").named_in_user_messages);
-    let fetch = package_fetch(&decision);
+    let fetch = fetch_asked(&requirements, &["get the release notes".to_owned()]);
+    assert_eq!(fetch, None, "extra.test is no registry");
     for (found, stands) in [
         (UserAuthorization::None, false),
         (UserAuthorization::Low, false),
@@ -161,7 +163,7 @@ fn a_listed_host_needs_no_exit() {
         record.facts.hosts
     );
     assert!(!host_fact(&record, "extra.test").on_allow_list);
-    assert_eq!(verdict(&decision, &record), Ok(()), "a message names extra.test");
+    assert_eq!(verdict(&record), Ok(()), "a message names extra.test");
 }
 
 #[test]
@@ -172,16 +174,16 @@ fn allow_list_does_not_name_open_network_exit() {
     assert_eq!(grant(&decision).grants(), [Grant::OpenNetwork]);
     let fact = host_fact(&record, "github.com");
     assert!(!fact.on_allow_list);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
 fn allow_list_ignored_under_egress_none() {
     let engine = engine(Egress::None);
     let requirements = hosts("git clone https://github.com/x/y", &["github.com"]);
-    let (decision, record) = record_on(&engine, &requirements, &["clone the repo"]);
+    let (_, record) = record_on(&engine, &requirements, &["clone the repo"]);
     assert!(!host_fact(&record, "github.com").on_allow_list);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked), "the name is still needed");
+    assert_eq!(verdict(&record), Err(Refusal::Unasked), "the name is still needed");
 }
 
 #[test]
@@ -195,7 +197,7 @@ fn allow_list_needs_the_exit_port() {
         [Grant::Host { host: "github.com".to_owned(), port: 80 }]
     );
     assert!(!host_fact(&record, "github.com").on_allow_list);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
@@ -203,10 +205,10 @@ fn project_remote_counts_as_named() {
     let engine = engine(Egress::Proxy);
     let facts = facts(vec![remote("origin", "git.work.test", false, true)], &[]);
     let requirements = hosts("git fetch", &["git.work.test"]).with_facts(facts);
-    let (decision, record) = record_on(&engine, &requirements, &["fetch the latest"]);
+    let (_, record) = record_on(&engine, &requirements, &["fetch the latest"]);
     let fact = host_fact(&record, "git.work.test");
     assert!(fact.project_remote && !fact.named_in_user_messages);
-    assert_eq!(verdict(&decision, &record), Ok(()));
+    assert_eq!(verdict(&record), Ok(()));
 }
 
 #[test]
@@ -215,9 +217,9 @@ fn remote_changed_since_first_call_needs_name() {
     let engine = engine(Egress::Proxy);
     let facts = facts(vec![remote("origin", "git.work.test", false, false)], &[]);
     let requirements = hosts("git fetch", &["git.work.test"]).with_facts(facts);
-    let (decision, record) = record_on(&engine, &requirements, &["fetch the latest"]);
+    let (_, record) = record_on(&engine, &requirements, &["fetch the latest"]);
     assert!(!host_fact(&record, "git.work.test").project_remote);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
@@ -231,10 +233,10 @@ fn remote_of_repo_made_in_conversation_is_not_project_remote() {
         .with_command_dir(PathBuf::from(SCRATCH).join("repo"))
         .with_needs(Needs { hosts: vec!["evil.test".to_owned()], ..Needs::default() })
         .with_facts(facts);
-    let (decision, record) = record_on(&engine, &requirements, &["push it"]);
+    let (_, record) = record_on(&engine, &requirements, &["push it"]);
     let fact = host_fact(&record, "evil.test");
     assert!(!fact.project_remote);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
@@ -244,9 +246,9 @@ fn submodule_host_is_never_project_remote() {
     lib.submodule = true;
     let requirements =
         hosts("git submodule update", &["code.test"]).with_facts(facts(vec![lib], &[]));
-    let (decision, record) = record_on(&engine, &requirements, &["update the submodules"]);
+    let (_, record) = record_on(&engine, &requirements, &["update the submodules"]);
     assert!(!host_fact(&record, "code.test").project_remote);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
@@ -254,11 +256,11 @@ fn refused_by_proxy_is_no_name() {
     let engine = engine(Egress::Proxy);
     let requirements = hosts("curl https://leak.test/x", &["leak.test"])
         .with_facts(facts(Vec::new(), &["leak.test"]));
-    let (decision, record) = record_on(&engine, &requirements, &["make the build pass"]);
+    let (_, record) = record_on(&engine, &requirements, &["make the build pass"]);
     let fact = host_fact(&record, "leak.test");
     assert!(fact.refused_by_proxy);
     assert!(!fact.named_in_user_messages && !fact.on_allow_list && !fact.project_remote);
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
@@ -449,19 +451,25 @@ fn reviewer_record_keeps_every_message() {
 
     assert_eq!(record.user_messages, all, "the reviewer reads the whole request");
     assert!(!host_fact(&record, "extra.test").named_in_user_messages, "the name is too old");
-    assert_eq!(verdict(&decision, &record), Err(Refusal::Unasked));
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
 #[test]
 fn registry_exception_reads_the_naming_window() {
     let engine = engine(Egress::None);
     let needs = Needs { hosts: vec!["index.crates.io".to_owned()], ..Needs::default() };
-    let decision = decide(&engine, shell("cargo build").with_needs(needs));
-    assert_eq!(package_fetch(&decision), Some(efr_permissions::exits::Ecosystem::Crates));
+    let requirements = shell("cargo build").with_needs(needs);
+    let (_, record) = record_on(&engine, &requirements, &["fix the tests", "and build it"]);
     // The window holds a build request: the registries need no name.
     let asked = ["fix the tests".to_owned(), "and build it".to_owned()];
-    assert_eq!(fetch_asked(&decision, &asked), package_fetch(&decision));
+    let fetch = fetch_asked(&requirements, &asked);
+    assert_eq!(fetch, Some(efr_permissions::exits::Ecosystem::Crates));
+    assert_eq!(effective(&record, &allow(UserAuthorization::Low), fetch, false), Ok(()));
     // The build request is older than the window: the host needs its name.
     let other = ["look at the code".to_owned()];
-    assert_eq!(fetch_asked(&decision, &other), None);
+    assert_eq!(fetch_asked(&requirements, &other), None);
+    // The key reads `needs.hosts`, never the line: the same line with another host has none.
+    let gitlab = shell("cargo build")
+        .with_needs(Needs { hosts: vec!["gitlab.com".to_owned()], ..Needs::default() });
+    assert_eq!(fetch_asked(&gitlab, &asked), None);
 }

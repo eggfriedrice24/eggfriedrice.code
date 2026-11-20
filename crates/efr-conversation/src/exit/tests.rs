@@ -852,19 +852,13 @@ fn outside_question(line: &str, facts: CallFacts) -> ExitInfo {
 /// The note on every question of a line that the model asks to run outside.
 const OUTSIDE: &str = "runs outside the sandbox with all your rights, with the code that it starts";
 
+/// An `outside` question says what the run opens, and nothing that efr read in the line
+/// (efr's r014 plan, 4.2: the fact "a grant of X covers what the line shows" is gone).
 #[test]
-fn outside_for_a_line_without_exits_says_that_the_line_shows_none() {
+fn outside_question_names_no_fact_from_the_line() {
     let info = outside_question("journalctl -b -n 20 --no-pager", CallFacts::default());
     assert_eq!(info.kinds, vec![ExitKind::Outside]);
-    assert_eq!(
-        info.facts,
-        vec![
-            "the line shows nothing that needs more than the sandbox; the model asked for \
-             outside"
-                .to_owned(),
-            OUTSIDE.to_owned(),
-        ]
-    );
+    assert_eq!(info.facts, vec![OUTSIDE.to_owned()]);
 }
 
 #[test]
@@ -876,6 +870,61 @@ fn outside_with_a_privilege_label_gets_no_narrower_fact() {
         "{:?}",
         info.facts
     );
+}
+
+/// The record of a declared call (efr's r014 plan, 3.5): one entry for each exit with
+/// its id, its name and what it opens, and whether the call stays in the sandbox. The
+/// facts that came from the line stay empty.
+#[test]
+fn the_record_lists_each_need_with_an_id() {
+    let engine = engine();
+    let record_of = |requirements: &Requirements| {
+        let decision = decide(&engine, requirements.clone());
+        let launch = grant(&decision);
+        let action = Action {
+            tool: "shell",
+            decision: &decision,
+            requirements,
+            launch: &launch,
+            cwd: Path::new(APP),
+            scope: &Scope::Project(app()),
+            scratch: Path::new(SCRATCH),
+            engine: &engine,
+            payload: None,
+        };
+        record(action, &[], &TurnExits::default())
+    };
+    let needs = Needs {
+        write: vec!["~/notes.txt".to_owned()],
+        bus: Some(BusKind::System),
+        reason: Some("the task".to_owned()),
+        ..Needs::default()
+    };
+    let record = record_of(&shell("./setup.sh").with_needs(needs));
+    let entries: Vec<(&str, &str, ExitKind)> = record
+        .action
+        .needs
+        .iter()
+        .map(|need| (need.id.as_str(), need.name.as_str(), need.kind))
+        .collect();
+    assert_eq!(
+        entries,
+        [
+            ("n1", "needs.write /home/u/notes.txt", ExitKind::Write),
+            ("n2", "needs.bus", ExitKind::Bus),
+        ]
+    );
+    assert_eq!(record.action.needs[1].grants, [Grant::Bus { bus: BusKind::System }]);
+    assert!(record.action.contained);
+    assert!(record.facts.outside_commands.is_empty() && record.facts.upload_patterns.is_empty());
+    assert!(!record.facts.desktop_read);
+    // The privilege label names the kind; the need keeps the name that the model chose.
+    let sudo = Needs { outside: true, reason: Some("install".to_owned()), ..Needs::default() };
+    let record = record_of(&shell("sudo pacman -S ripgrep").with_needs(sudo));
+    assert_eq!(record.action.needs.len(), 1);
+    assert_eq!(record.action.needs[0].name, "needs.outside");
+    assert_eq!(record.action.needs[0].kind, ExitKind::Privilege);
+    assert!(!record.action.contained, "an outside line leaves the sandbox");
 }
 
 #[test]

@@ -28,6 +28,10 @@
 //!    `exit_review_started`, so no client shows a review that never ran. efr applies
 //!    the allow rule and the request rule ([`exit::effective`]): an allow runs the
 //!    call, and anything else gives the model the reason and counts toward the pause.
+//!    The reviewer names each need that it refuses by its id, and an allow that names
+//!    one is a denial of it (efr's r014 plan, 3.5). Each denial counts in the turn; it
+//!    counts in the row only when it names no need, or when the call holds a need that
+//!    an earlier denial of the turn refused.
 //!    When no model of the chain answers, the call does not run; that counts as no
 //!    denial, and the third such review in a row stops the turn, because the
 //!    reviewer's model or the provider is down.
@@ -241,8 +245,9 @@ impl Turn {
             self.exits.judged(&kinds, Verdict::Deny);
             let mut message = refusal.for_model();
             // NOTE: the model reads that the pause came, so that it writes its answer
-            // before another exit ends the turn.
-            if let Some((reason, denials)) = self.exits.denied() {
+            // before another exit ends the turn. A refusal of efr's rules names no need,
+            // so it counts in the row.
+            if let Some((reason, denials)) = self.exits.denied(true, &[]) {
                 events.push(Event::ClassifierPaused { turn_id, reason, denials });
                 message.push_str(exit::PAUSED);
             }
@@ -296,7 +301,7 @@ impl Turn {
         // NOTE: `None` when no model of the chain answered: an error never allows, and
         // it is no denial of the reviewer.
         let applied: Option<(&Judgement, Result<(), Refusal>)> = judgement.map(|judgement| {
-            let fetch = exit::fetch_asked(decision, &self.user_messages.naming);
+            let fetch = exit::fetch_asked(&ruling.requirements, &self.user_messages.naming);
             let strict = ruling.approver != Some(Approver::Classifier);
             (judgement, exit::effective(record, judgement, fetch, strict))
         });
@@ -304,11 +309,16 @@ impl Turn {
             Some((_, Ok(()))) => Verdict::Allow,
             _ => Verdict::Deny,
         };
+        let home = ruling.engine.locations().home();
+        // NOTE: an id that the record does not have is dropped; the verdict stays.
+        let needs = judgement
+            .map(|judgement| exit::RefusedNeeds::of(record, judgement, home))
+            .unwrap_or_default();
         // NOTE: the event holds the verdict and the reason that efr applied: an allow
         // that broke a rule reads as refused, with the rule, never as allowed. With no
         // answer, it names the steps that failed, so the user reads why.
         let rationale = match applied {
-            Some((judgement, Err(refusal))) => refusal.for_user(judgement),
+            Some((judgement, Err(refusal))) => refusal.for_user(judgement, &needs),
             Some((judgement, Ok(()))) => judgement.rationale.clone(),
             None => silent_reason(&outcome.skipped),
         };
@@ -328,7 +338,7 @@ impl Turn {
             chain_step: Some(outcome.chain_step),
             skipped: outcome.skipped.clone(),
             reasked: outcome.reasked,
-            refused: judgement.map(|judgement| judgement.refused.clone()).unwrap_or_default(),
+            refused: needs.ids.clone(),
         }];
         let authorization = match applied {
             Some((_, Ok(()))) => {
@@ -343,8 +353,12 @@ impl Turn {
             Some((judgement, Err(refusal))) => {
                 self.exits.answered_by_reviewer();
                 self.exits.judged(&kinds, Verdict::Deny);
-                let mut message = refusal.for_model(judgement);
-                if let Some((reason, denials)) = self.exits.denied() {
+                let mut message = refusal.for_model(judgement, &needs);
+                // NOTE: a denial that refuses some needs counts in the row only when the
+                // call repeats a need that an earlier denial of the turn refused.
+                let refused = exit::RefusedNeeds::record_names(record, judgement);
+                let in_a_row = self.exits.counts_in_a_row(record, &refused);
+                if let Some((reason, denials)) = self.exits.denied(in_a_row, &refused) {
                     events.push(Event::ClassifierPaused { turn_id, reason, denials });
                     message.push_str(exit::PAUSED);
                 }
@@ -359,7 +373,7 @@ impl Turn {
                     let message = exit::reviewer_down();
                     self.stop = Some(ErrorBody::new(ErrorCode::Forbidden, message));
                 }
-                Authorization::Denied { message: exit::reviewer_silent(), refusal: None }
+                Authorization::Denied { message: exit::REVIEWER_SILENT.to_owned(), refusal: None }
             }
         };
         self.record(events).await?;
