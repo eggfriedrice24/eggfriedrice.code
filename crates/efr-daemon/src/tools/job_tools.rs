@@ -29,7 +29,9 @@ use efr_provider::ToolDefinition;
 use efr_sandbox::JobPlan;
 use efr_scope::Home;
 use efr_shell::{NoProgress, RunRequest};
-use efr_tools::{JobRequest, WatchInput, job_request, job_started_text};
+use efr_tools::{
+    JobRequest, JobStartState, WatchInput, job_request, job_start_note, job_started_text,
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -276,6 +278,17 @@ async fn shown_output(path: &Path, offset: Option<u64>, lines: usize) -> String 
     }
 }
 
+/// The most lines of a job's output that its start answer quotes when the job ended
+/// within the wait.
+const START_LINES: usize = 20;
+
+/// The first [`START_LINES`] lines of the output file `path`, at most
+/// [`MAX_SHOWN_BYTES`].
+async fn first_lines(path: &Path) -> String {
+    let shown = shown_output(path, Some(0), START_LINES).await;
+    shown.lines().take(START_LINES).collect::<Vec<_>>().join("\n")
+}
+
 /// The time limit in minutes of a job that asked for `asked`, and whether efr cut it:
 /// the default when it asked for none, at most `jobs.max_minutes`.
 pub(crate) fn job_minutes(asked: Option<u32>, settings: &JobsSettings) -> (u32, bool) {
@@ -448,6 +461,7 @@ impl DaemonToolbox {
             guard_roots: prepared.guard_roots.clone(),
             write_roots: prepared.write_roots.clone(),
             contained: prepared.contained,
+            own_network: prepared.own_network,
             proxy: None,
             bus: None,
             forward,
@@ -456,6 +470,10 @@ impl DaemonToolbox {
         let new =
             NewJob { wakes: new.info.watch.as_ref().map_or(0, |watch| watch.max_wakes), ..new };
         let notes = prepared.notes.clone();
+        // NOTE: the grants of the launch, for the start answer; none outside the sandbox.
+        let grants = prepared
+            .contained
+            .then(|| efr_tools::grants_list(&prepared.run.grants, self.home.path()));
         // NOTE: before the launch moves the proxy into the job's entry: the turn's trace
         // names the network of a turn that only starts a job (v0.0.4, DV21).
         let summary = prepared.contained.then(|| SandboxSummary {
@@ -503,9 +521,32 @@ impl DaemonToolbox {
         if !notes.is_empty() {
             text = format!("{text}\n{}", notes.join("\n"));
         }
+        text = format!("{text}\n{}", self.start_answer(jobs, &info, grants.as_deref()).await);
         let mut outcome = ToolOutcome::ok(text).with_job(info).with_sandbox(summary);
         outcome.changes = changes;
         outcome
+    }
+
+    /// The last line of the start answer of the job `info` (r015, plan 3.4): after a
+    /// wait of up to [`START_WAIT`](crate::jobs::refusals::START_WAIT), how the job
+    /// stands, the `grants` of a contained job, and what the sandbox refused it in that
+    /// time; for a job that ended, the first lines of its output follow.
+    async fn start_answer(&self, jobs: &JobTable, info: &JobInfo, grants: Option<&str>) -> String {
+        let Some(key) = JobKey::of(info.conversation_id, &info.id) else { return String::new() };
+        let answer = jobs.start_answer(key, self.job_answer_wait).await;
+        let Some(ended) = &answer.ended else {
+            let state = JobStartState::Running { secs: self.job_answer_wait.as_secs() };
+            return job_start_note(state, grants, answer.proxied, &answer.facts);
+        };
+        let ran = ended.ended_at.map_or(0, |at| at.duration_since(ended.started_at).as_millis());
+        let state = JobStartState::Ended {
+            millis: u64::try_from(ran).unwrap_or(0),
+            exit_code: ended.exit_code,
+            state: ended.state.as_str(),
+        };
+        let note = job_start_note(state, grants, answer.proxied, &answer.facts);
+        let first = first_lines(&ended.output).await;
+        format!("{note}\n{first}")
     }
 
     /// The hidden shell's environment for a job of `conversation`, as the bytes of an

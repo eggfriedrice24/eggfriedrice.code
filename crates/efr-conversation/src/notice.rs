@@ -83,6 +83,12 @@ pub enum NoticeBody<'a> {
         /// How many more notices of the watch may wake the model.
         wakes_left: u8,
     },
+    /// The sandbox refused the running job a send to the network for the first time
+    /// after its start answer (r015, plan 3.4): the kernel found no route for it.
+    Refused {
+        /// efr's own line about it, which holds no word of the job.
+        note: &'a str,
+    },
 }
 
 /// One notice, as the daemon hands it to the conversation's actor.
@@ -171,6 +177,7 @@ pub fn notice_text_refused(
             }
         }
         NoticeBody::Watch { .. } => text.push_str(" state=\"running\" watch=\"matched\""),
+        NoticeBody::Refused { .. } => text.push_str(" state=\"running\" sandbox=\"refused\""),
     }
     let _ = writeln!(text, " command=\"{}\">", escape(&one_line(&job.command, COMMAND_CHARS)));
     let _ = writeln!(text, "{NOT_USER_INPUT}");
@@ -197,6 +204,9 @@ pub fn notice_text_refused(
                 text.push_str(WATCH_OVER);
                 text.push('\n');
             }
+        }
+        NoticeBody::Refused { note } => {
+            let _ = writeln!(text, "{}", escape(&clean(note)));
         }
     }
     for line in refused.into_iter().flat_map(str::lines) {

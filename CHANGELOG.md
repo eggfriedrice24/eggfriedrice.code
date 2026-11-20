@@ -26,6 +26,16 @@ into the GitHub release notes, and it stops when the section is missing.
   with the others (`outside` with another need, the network view with a need that
   sends), is an error that tells the agent what to change. Before, efr took it as it
   was.
+- When a contained command tries to reach the network outside the proxy, efr tells
+  the agent, also when the command hides the error: the kernel counts each send that
+  finds no route, and efr reads that count. A name lookup and `ping` count too, also
+  with a stub resolver on loopback. A failed command now names the grants that it
+  really had, and a `df` or `findmnt` that showed the mounts of the sandbox says so.
+- A background job answers after at most 2 seconds: with what the sandbox refused it
+  in that time, or with its first lines when it ended. Each watch notice and the end
+  notice say how often the job tried to reach the network outside the proxy, and the
+  agent gets one notice when that happens later. npm's update notifier goes off with
+  `sandbox.offline_hints`.
 
 ### Fixed
 

@@ -113,6 +113,11 @@ pub(crate) fn apply(
             notice_source(conn, &id, key.1, envelope)?;
             update(conn, &key, |info| info.wakes = info.wakes.saturating_add(1))?;
         }
+        // NOTE: the one notice of a refused send of a running job (v0.0.15) is a notice
+        // source too; it changes nothing of the job.
+        Event::JobRefused { job_id, .. } => {
+            notice_source(conn, &id, job_number(job_id), envelope)?;
+        }
         Event::JobPortForwarded { job_id, listen, port, outcome, .. } => {
             let key = (id.clone(), job_number(job_id));
             match outcome {

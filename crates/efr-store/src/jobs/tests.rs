@@ -505,3 +505,26 @@ async fn wake_starts_since_counts_wake_rows() {
     let late = on_writer(&writer, move |conn| wake_starts_since(conn, None, second)).await.unwrap();
     assert_eq!(late, [second], "the window starts at since");
 }
+
+#[tokio::test]
+async fn a_refused_send_of_a_job_waits_as_a_notice() {
+    let (writer, _thread, _clock) = with_turn().await;
+    let id = testing::conversation(1);
+    let refused = Event::JobRefused { job_id: JobId::nth(1), after_secs: 40, no_route: 5 };
+    let committed = writer
+        .append(Batch::new().event(id, job_started(job(id, 1), 10)).event(id, refused.clone()))
+        .await
+        .unwrap();
+    let refused_seq = committed.events()[1].seq.get();
+
+    let since = testing::start();
+    let waiting = on_writer(&writer, move |conn| undelivered_notices(conn, since)).await.unwrap();
+
+    assert_eq!(
+        waiting.iter().map(|notice| notice.source_seq.get()).collect::<Vec<_>>(),
+        [refused_seq]
+    );
+    assert_eq!(waiting[0].event, refused);
+    // It changes nothing of the job.
+    assert_eq!(waiting[0].job.state, JobState::Running);
+}

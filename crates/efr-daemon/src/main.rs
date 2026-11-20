@@ -71,7 +71,7 @@ fn daemon(args: Args) -> anyhow::Result<()> {
     let runtime = efr_daemon::build_runtime()?;
     runtime.block_on(async {
         let shutdown = efr_daemon::shutdown_on_signals()?;
-        efr_daemon::run(config, deps, shutdown).await
+        Box::pin(efr_daemon::run(config, deps, shutdown)).await
     })?;
     Ok(())
 }

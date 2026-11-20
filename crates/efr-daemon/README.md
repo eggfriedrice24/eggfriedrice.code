@@ -1197,6 +1197,23 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   it, so the batch of the last second still goes into `job_ended`. No path loses a
   batch. Memory: at most 20 lines of 4 KiB per job with a watch (80 KiB), one follower
   task, one store write per batch; a burst wakes the follower once.
+- What the sandbox refused a running job (r015, plan 3.4; `jobs/refusals.rs`,
+  `jobs/no_route.rs`). A contained job in a network namespace of its own
+  (`Prepared::own_network`) has `Refusals` in its entry. The start answer
+  (`JobTable::start_answer`, called by `tools/job_tools.rs`) waits up to
+  `refusals::START_WAIT` (2 s) on efrd's clock, less when the job ends; meanwhile it
+  finds the first process below the launcher in another network namespace (bwrap's
+  init, at most 4 levels down) and opens its `net/snmp` and `net/snmp6`, which keep the
+  namespace's counters. The answer's last line (`efr_tools::job_start_note`) says
+  whether the job runs, the grants of a contained job, the sends that found no route
+  and the hosts that the proxy refused so far, or how the job ended with its first 20
+  lines. Each watch notice holds what the proxy refused so far and the count
+  (`JobTable::watch_facts`, `job_watch_matched.no_route`); the end notice holds the
+  launcher's count (`job_ended.no_route`). When the job runs on with a counter, a task
+  reads it every `REFUSAL_POLL` (5 s) and, at the first count above what the model was
+  told, records `job_refused` and hands one notice of the kind `refused`, which wakes
+  the model as a watch notice does. efr never stops the job for it. A test daemon
+  answers at once unless it sets `Deps::with_job_answer_wait`.
 - Job cgroups (`jobs/cgroup.rs`, ADR 0021): with `Delegate=yes` in its unit, efrd
   finds out at start whether its own cgroup is delegated (`Cgroups::setup` and
   `cgroup::delegation`, only when `Deps::from_process` built the deps under the unit):

@@ -341,3 +341,16 @@ fn job_notice_names_the_proxy_refusals() {
         notice_text(&job("x"), OUTPUT, ended(""))
     );
 }
+
+#[test]
+fn a_refused_send_notice_holds_efrs_line_only() {
+    let note = "[efr: job j3 hit the sandbox 40 s after its start: it tried 5 times.]";
+    let text = notice_text(&job("./netmon.sh"), OUTPUT, NoticeBody::Refused { note });
+    assert_eq!(
+        text,
+        format!(
+            "<job id=\"j3\" state=\"running\" sandbox=\"refused\" command=\"./netmon.sh\">\n\
+             {NOT_USER_INPUT}\n{note}\noutput: {OUTPUT}\n</job>"
+        )
+    );
+}

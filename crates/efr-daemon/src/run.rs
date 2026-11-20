@@ -795,6 +795,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     ])
     .with_programs(programs)
     .with_jobs(jobs.clone(), job_seams.job_env())
+    .with_job_answer_wait(job_seams.job_answer_wait())
     .with_full_turns(full.clone())
     .with_wake_starts(wake_starts(&readers, clock.now()).await);
     let resolver = GitScopeResolver::new(home.clone(), git.clone()).with_registry(registry_path);

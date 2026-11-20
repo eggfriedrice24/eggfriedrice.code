@@ -139,6 +139,7 @@ impl Scene {
             guard_roots: Vec::new(),
             write_roots: Vec::new(),
             contained: true,
+            own_network: false,
             proxy: None,
             bus: None,
             forward: None,
@@ -953,4 +954,42 @@ async fn restart_recovers_a_moved_job_as_daemon_restart() {
     assert!(launcher_lost, "the launcher of a moved call in the exit child was lost");
     let rows = scene.store.readers().with(efr_store::jobs::running).await.unwrap();
     assert!(rows.is_empty());
+}
+
+/// The start answer waits on efrd's clock, up to its limit, and tells a job that runs
+/// on (r015, plan 3.4).
+#[tokio::test]
+async fn the_start_answer_waits_for_a_running_job() {
+    let scene = Arc::new(Scene::new().await);
+    scene.start(1).await;
+    let answering = {
+        let scene = Arc::clone(&scene);
+        tokio::spawn(
+            async move { scene.table.start_answer(scene.key(1), Duration::from_secs(9)).await },
+        )
+    };
+    // The job's time limit and the answer's first look wait.
+    scene.clock.wait_for_sleeps(2).await;
+    assert!(!answering.is_finished());
+    // The wait ends at its limit of 2 s, not at the 9 s that the caller asked for.
+    scene.clock.advance(super::refusals::START_WAIT);
+    let answer = answering.await.unwrap();
+    assert!(answer.ended.is_none());
+    assert_eq!(answer.facts, efr_tools::JobStartFacts::default());
+    scene.table.drop_lifeline(scene.key(1));
+    scene.ended(1).await;
+}
+
+/// A job that ended before its start answer looked is told as it ended.
+#[tokio::test]
+async fn the_start_answer_tells_a_job_that_ended() {
+    let scene = Scene::new().await;
+    scene.start(1).await;
+    scene.table.drop_lifeline(scene.key(1));
+    scene.ended(1).await;
+    let answer = scene.table.start_answer(scene.key(1), Duration::from_secs(2)).await;
+    // The end of its lifeline stopped it; the record has the end.
+    let ended = answer.ended.unwrap();
+    assert_eq!(ended.state, JobState::Stopped);
+    assert!(ended.ended_at.is_some());
 }

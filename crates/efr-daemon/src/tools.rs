@@ -202,6 +202,10 @@ pub(crate) struct DaemonToolbox {
     jobs: Option<JobTable>,
     /// The environment that a test gives every job in place of the hidden shell's.
     job_env: Option<BTreeMap<String, String>>,
+    /// How long the start answer of a job waits for what the job does first, on
+    /// efrd's clock (r015, plan 3.4): [`START_WAIT`](crate::jobs::refusals::START_WAIT),
+    /// or what a test set.
+    job_answer_wait: Duration,
     /// The wake turns of every conversation in the last hour, for
     /// `jobs.max_wakes_per_hour_daemon`.
     wakes: Arc<crate::jobs::wakes::DaemonWakes>,
@@ -333,6 +337,7 @@ impl DaemonToolbox {
             programs: TrustedPrograms::none(),
             jobs: None,
             job_env: None,
+            job_answer_wait: Duration::ZERO,
             wakes: Arc::default(),
             full: FullTurns::default(),
             judged: Arc::default(),
@@ -361,6 +366,12 @@ impl DaemonToolbox {
     ) -> Self {
         self.jobs = Some(jobs);
         self.job_env = job_env;
+        self
+    }
+
+    /// Lets the start answer of a job wait up to `wait` for what the job does first.
+    pub(crate) fn with_job_answer_wait(mut self, wait: Duration) -> Self {
+        self.job_answer_wait = wait;
         self
     }
 

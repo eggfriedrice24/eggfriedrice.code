@@ -72,7 +72,8 @@ across a restart:
   job from its `job_started`, `job_ended` and `job_watch_matched` events, with the
   launcher's process id and start time from `job_started` (never from a file that a
   job can write), and one row per end or watch match with the turn whose `job_notice`
-  took it. The forwarded ports of a job (`JobInfo::forwards`) come from its
+  took it; from v0.0.15 a `job_refused` (the one notice of a refused send of a
+  running job) is such a row too, and changes nothing of the job. The forwarded ports of a job (`JobInfo::forwards`) come from its
   `job_port_forwarded` events: `forwarded` adds a port, `stopped` removes it, and the
   job's end removes all of them; the other outcomes change nothing, and no such event
   is a notice. `next_number` seeds the ids of new jobs, `running` finds the jobs that ran

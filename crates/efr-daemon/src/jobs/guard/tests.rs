@@ -144,6 +144,7 @@ impl Scene {
             guard_roots: roots.iter().map(PathBuf::from).collect(),
             write_roots: roots.iter().map(PathBuf::from).collect(),
             contained: true,
+            own_network: false,
             proxy: None,
             bus: None,
             forward: None,

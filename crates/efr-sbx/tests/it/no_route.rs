@@ -78,3 +78,12 @@ fn a_call_in_the_host_namespace_is_not_counted() {
     assert!(!run.stdout.contains("192.0.2.53"), "{run:#?}");
     assert_eq!(no_route(&run), 0, "{run:#?}");
 }
+
+#[test]
+fn a_job_reports_its_count_at_its_end() {
+    let ready = sandbox_or_skip!();
+    let fixture = Fixture::new(&ready);
+    let line = format!("{} >/dev/null 2>&1; true", dial(&fixture, "192.0.2.1:80"));
+    let run = fixture.run_job(&line, efr_sandbox::JobPlan::new(600, 19));
+    assert!(no_route(&run) >= 1, "{run:#?}");
+}

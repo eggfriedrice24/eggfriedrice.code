@@ -69,7 +69,9 @@ pub(crate) mod forward;
 pub(crate) mod guard;
 pub(crate) mod launch;
 pub(crate) mod moves;
+pub(crate) mod no_route;
 pub(crate) mod output;
+pub(crate) mod refusals;
 pub(crate) mod retention;
 pub(crate) mod since;
 pub(crate) mod sweep;
@@ -98,6 +100,11 @@ const MAX_LIST: u32 = efr_protocol::JobsListResult::MAX_JOBS as u32;
 
 /// How far back efrd looks at start for notices that no turn took.
 const UNDELIVERED_WINDOW: Duration = Duration::from_secs(24 * 3600);
+
+/// The network mode that the note of a refused send assumes in a notice that a turn
+/// takes after efrd's restart: the record holds the count, not the mode, and the proxy
+/// is the default.
+const UNDELIVERED_PROXIED: bool = true;
 
 /// A job, named by its conversation and its number.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -181,6 +188,9 @@ pub(crate) struct NewJob {
     pub(crate) guard_roots: Vec<PathBuf>,
     pub(crate) write_roots: Vec<PathBuf>,
     pub(crate) contained: bool,
+    /// True for a contained job in a network namespace of its own: efrd reads the
+    /// kernel's count of its sends that found no route (`jobs/refusals.rs`).
+    pub(crate) own_network: bool,
     /// The job's proxy socket, served for its whole life (DP14); `None` without a proxy
     /// plan.
     pub(crate) proxy: Option<ProxyCall>,
@@ -343,6 +353,9 @@ struct Entry {
     forward: Option<forward::JobForward>,
     /// The job's cgroup, for its memory and CPU while it runs.
     cgroup: Option<cgroup::JobGroup>,
+    /// What the sandbox refused a contained job in a network namespace of its own, and
+    /// what efr told the model of it; `None` for any other job.
+    refusals: Option<refusals::Refusals>,
 }
 
 impl JobTable {
@@ -651,6 +664,7 @@ impl JobTable {
             moved: false,
         };
         let launch::Spawned { child, pid, pidfd, lifeline, .. } = process;
+        let refusals = job.own_network.then(|| refusals::Refusals::new(pid, proxy.is_some()));
         let entry = Entry {
             info: info.clone(),
             meta,
@@ -666,6 +680,7 @@ impl JobTable {
             bus,
             forward: None,
             cgroup: cgroup.clone(),
+            refusals,
         };
         // NOTE: counted before the job is in the table, so no reload between the two
         // finds the job running and not counted.
@@ -836,6 +851,9 @@ impl JobTable {
             bus: job.bus,
             forward: None,
             cgroup: cgroup.clone(),
+            // NOTE: a moved call answered already; its launcher reports the count at its
+            // end.
+            refusals: None,
         };
         if job.full {
             self.inner.full.begin_job(key);
@@ -956,15 +974,18 @@ impl JobTable {
             wakes -= 1;
             info.wakes = info.wakes.saturating_add(1);
             self.update(key, |live| live.wakes = live.wakes.saturating_add(1));
+            // NOTE: an alert of a watch and its cause reach the model together: what the
+            // proxy refused so far and the sends that found no route (r015, plan 3.4).
+            let (no_route, facts) = self.watch_facts(key).await;
             let body = NoticeBody::Watch { line: &line, more: &more, dropped, wakes_left: wakes };
-            let text = notice_text(&info, &shown, body);
+            let text = notice_text_refused(&info, &shown, body, facts.as_deref());
             let event = Event::JobWatchMatched {
                 job_id: info.id.clone(),
                 line,
                 more,
                 dropped,
                 wakes_left: wakes,
-                no_route: 0,
+                no_route,
             };
             let committed =
                 self.inner.writer.append(Batch::new().event(key.conversation, event)).await;
@@ -1339,6 +1360,7 @@ impl JobTable {
                         blocked_more,
                         bus_refused,
                         bus_refused_more,
+                        no_route,
                         ..
                     } => {
                         let body = NoticeBody::Ended {
@@ -1352,20 +1374,39 @@ impl JobTable {
                         // NOTE: the limit of a job of an earlier efrd is not known here;
                         // the note names the key without the number.
                         let refused = joined_notes(
-                            blocked_note(blocked, *blocked_more, 0),
-                            bus_note(bus_refused, *bus_refused_more, false),
+                            joined_notes(
+                                blocked_note(blocked, *blocked_more, 0),
+                                bus_note(bus_refused, *bus_refused_more, false),
+                            ),
+                            efr_tools::job_no_route_note(*no_route, UNDELIVERED_PROXIED),
                         );
                         let text = notice_text_refused(&job, &shown, body, refused.as_deref());
                         (NoticeKind::Exited, text)
                     }
-                    Event::JobWatchMatched { line, more, dropped, wakes_left, .. } => {
+                    Event::JobWatchMatched {
+                        line, more, dropped, wakes_left, no_route, ..
+                    } => {
                         let body = NoticeBody::Watch {
                             line,
                             more,
                             dropped: *dropped,
                             wakes_left: *wakes_left,
                         };
-                        (NoticeKind::Watch, notice_text(&job, &shown, body))
+                        let facts = efr_tools::job_no_route_note(*no_route, UNDELIVERED_PROXIED);
+                        (
+                            NoticeKind::Watch,
+                            notice_text_refused(&job, &shown, body, facts.as_deref()),
+                        )
+                    }
+                    Event::JobRefused { after_secs, no_route, .. } => {
+                        let note = efr_tools::job_refused_text(
+                            job.id.as_str(),
+                            *after_secs,
+                            *no_route,
+                            UNDELIVERED_PROXIED,
+                        );
+                        let body = NoticeBody::Refused { note: &note };
+                        (NoticeKind::Refused, notice_text(&job, &shown, body))
                     }
                     _ => return None,
                 };
@@ -1653,6 +1694,7 @@ impl JobTask {
             None => (Vec::new(), 0),
         };
         let info = table.lock().running.get(&self.key).map_or(info, |entry| entry.info.clone());
+        let proxied = proxy.is_some();
         // NOTE: the launcher ended, and the bridge with it; the socket closes before the
         // job's dirs go (DP14), and its refusals reach the record and the notice (DP12).
         let (blocked, blocked_more, refused) = match proxy {
@@ -1731,6 +1773,10 @@ impl JobTask {
             }
         };
         let summary = result.map(|result| result.summary).unwrap_or_default();
+        // NOTE: the launcher's count of the sends that found no route, read after every
+        // process of the job was gone (r015, plan 3.4).
+        let no_route = summary.no_route;
+        let refused = joined_notes(refused, efr_tools::job_no_route_note(no_route, proxied));
         let mut survivors = summary.survivors;
         survivors.extend(swept.iter().cloned());
         survivors.sort();
@@ -1771,7 +1817,7 @@ impl JobTask {
             blocked_more,
             bus_refused: bus.refused,
             bus_refused_more: bus.more,
-            no_route: 0,
+            no_route,
         };
         // NOTE: the launcher ended, so its pid leaves the model-side list before the
         // record: a reader that sees `JobEnded` sees the list without it. A session that

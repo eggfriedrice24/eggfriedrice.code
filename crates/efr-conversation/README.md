@@ -422,7 +422,9 @@ turns.
   after row 10 when lines were dropped, then `notices left: N`, and at 0 the row
   `[efr: the watch is over. ...]`. `NoticeBody::Ended` carries `matched` and
   `matched_dropped`, which the end notice shows under `matched before the end:`,
-  before the tail.
+  before the tail. From v0.0.15 `NoticeBody::Refused` carries efr's own line about
+  a send of a running job that the sandbox refused (`state="running"
+  sandbox="refused"`); it holds no word of the job.
 - efr's own notes (v0.0.4 L2, `Toolbox::take_notes`), such as the outcome of a port
   forward of a background job. Unlike a job notice, a note does not wait for a turn:
   before each model call, also in the middle of a turn, the turn takes the notes that

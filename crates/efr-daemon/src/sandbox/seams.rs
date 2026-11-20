@@ -94,6 +94,9 @@ pub(crate) struct Seams {
     /// Where the remote listener binds in place of the tailnet address.
     #[cfg(feature = "test-sandbox-fake")]
     remote_listen: Option<std::net::SocketAddrV4>,
+    /// How long the start answer of a job waits; none in a test that does not set it.
+    #[cfg(feature = "test-sandbox-fake")]
+    job_answer_wait: Option<std::time::Duration>,
 }
 
 /// The host ports of a test build.
@@ -270,6 +273,12 @@ impl Seams {
     /// The environment that a test gives every job.
     pub(crate) fn job_env(&self) -> Option<BTreeMap<String, String>> {
         self.job_env.clone()
+    }
+
+    /// The wait of a job's start answer that a test set; none else, so a test's clock
+    /// needs no step for each job.
+    pub(crate) fn job_answer_wait(&self) -> std::time::Duration {
+        self.job_answer_wait.unwrap_or_default()
     }
 
     /// Lets a test's probe ask for the side of a peer through `side`.
@@ -468,6 +477,11 @@ impl Seams {
         None
     }
 
+    /// Without the feature the start answer of a job waits its full time.
+    pub(crate) fn job_answer_wait(&self) -> std::time::Duration {
+        crate::jobs::refusals::START_WAIT
+    }
+
     /// Without the feature no test asks for the side of a peer.
     pub(crate) fn fill_peer_probe(&self, _side: Arc<PeerSideFn>) {}
 
@@ -548,6 +562,15 @@ impl Deps {
     #[must_use]
     pub fn with_trusted_program_dir(mut self, dir: impl Into<PathBuf>) -> Self {
         self.seams.trusted_programs = Some(dir.into());
+        self
+    }
+
+    /// Lets the start answer of each job wait up to `wait` on the test's clock; a test
+    /// that does not call this gets the answer at once. Only with the feature
+    /// `test-sandbox-fake`.
+    #[must_use]
+    pub fn with_job_answer_wait(mut self, wait: std::time::Duration) -> Self {
+        self.seams.job_answer_wait = Some(wait);
         self
     }
 

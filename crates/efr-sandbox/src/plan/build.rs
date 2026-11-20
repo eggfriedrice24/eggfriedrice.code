@@ -125,6 +125,15 @@ impl MountPlan {
     }
 }
 
+impl SandboxSpec {
+    /// True when a contained call of this spec gets a network namespace of its own: no
+    /// open network and no network view. Only then do the kernel's no-route counters
+    /// belong to the call alone.
+    pub fn own_network(&self) -> bool {
+        network_namespace(self).0
+    }
+}
+
 /// Whether the call of `spec` gets a network namespace of its own, and whether it keeps
 /// the host's for the network view.
 ///

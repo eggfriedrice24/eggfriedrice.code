@@ -215,6 +215,8 @@ pub(crate) struct Prepared {
     pub(crate) state_dir: PathBuf,
     /// True for a contained launch, false for the exit child.
     pub(crate) contained: bool,
+    /// True for a contained launch in a network namespace of its own.
+    pub(crate) own_network: bool,
     /// The proxy socket of a call with a proxy plan, served until the call ends.
     pub(crate) proxy: Option<proxy::ProxyCall>,
     /// The filtered bus proxies of a call with a bus view, until the call ends.
@@ -1310,6 +1312,7 @@ impl SandboxService {
             write_roots: spec.write_roots.iter().map(|root| root.path.clone()).collect(),
             state_dir: spec.runtime.job_state_dir(call.call_id),
             contained: spec.launch == SpecLaunch::Contained,
+            own_network: spec.launch == SpecLaunch::Contained && spec.own_network(),
             proxy,
             bus,
             reach,

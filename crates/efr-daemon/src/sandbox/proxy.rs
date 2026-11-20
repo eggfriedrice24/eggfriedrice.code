@@ -173,6 +173,12 @@ impl ProxyCall {
         report
     }
 
+    /// The refusals so far and the count of those that the list leaves out, for the
+    /// start answer and the watch notices of a running job (r015, plan 3.4).
+    pub(crate) fn blocked_so_far(&self) -> (Vec<efr_protocol::Blocked>, u32) {
+        self.live.proxy().as_ref().map(|proxy| proxy.blocked()).unwrap_or_default()
+    }
+
     /// The hosts refused so far.
     fn refused_so_far(&self) -> Vec<String> {
         self.live.proxy().as_ref().map(|proxy| refused(&proxy.blocked().0)).unwrap_or_default()
