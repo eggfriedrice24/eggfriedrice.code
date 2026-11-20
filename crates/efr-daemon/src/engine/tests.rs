@@ -338,7 +338,7 @@ async fn the_file_that_efr_config_set_writes_is_sealed_and_the_writer_still_writ
 }
 
 #[tokio::test]
-async fn the_auto_support_follows_snapshot_undo_and_ask_destructive() {
+async fn the_auto_support_follows_snapshot_and_undo_and_not_ask_destructive() {
     let (_root, home) = home();
     let support = async |change: fn(&mut Settings)| {
         let mut settings = Settings::default();
@@ -354,10 +354,39 @@ async fn the_auto_support_follows_snapshot_undo_and_ask_destructive() {
     assert_eq!(support(|_| {}).await, (true, true), "the defaults keep the home store and undo");
     assert_eq!(support(|settings| settings.snapshot.enabled = false).await, (false, false));
     assert_eq!(support(|settings| settings.undo.enabled = false).await, (true, false));
+    // NOTE: efr reads `sandbox.ask_destructive` and ignores it since 0.0.15 (efr's r014
+    // plan, 5.5); efrd warns.
     let always = |settings: &mut Settings| {
         settings.sandbox.ask_destructive = efr_config::AskDestructive::Always;
     };
-    assert_eq!(support(always).await, (true, false), "always keeps every destructive exit");
+    assert_eq!(support(always).await, (true, true), "ask_destructive has no effect");
+}
+
+/// The warnings about deletes in `auto` (efr's r014 plan, 5.5): none with the defaults,
+/// one for `sandbox.ask_destructive = "always"`, one while undo or the snapshots are off.
+#[test]
+fn the_delete_warnings_follow_ask_destructive_and_undo() {
+    use super::{ASK_DESTRUCTIVE_IGNORED, UNDO_OFF, delete_warnings};
+    assert_eq!(delete_warnings(&Settings::default()), Vec::<String>::new());
+    let mut always = Settings::default();
+    always.sandbox.ask_destructive = efr_config::AskDestructive::Always;
+    assert_eq!(delete_warnings(&always), [ASK_DESTRUCTIVE_IGNORED]);
+    assert_eq!(
+        ASK_DESTRUCTIVE_IGNORED,
+        "sandbox.ask_destructive has no effect since 0.0.15: auto does not review deletes in \
+         the write roots; efr undo brings the files back"
+    );
+    let mut off = Settings::default();
+    off.undo.enabled = false;
+    assert_eq!(delete_warnings(&off), [UNDO_OFF]);
+    assert_eq!(
+        UNDO_OFF,
+        "undo is off: auto does not review deletes in the write roots, and nothing brings the \
+         files back"
+    );
+    let mut no_snapshots = Settings::default();
+    no_snapshots.snapshot.enabled = false;
+    assert_eq!(delete_warnings(&no_snapshots), [UNDO_OFF]);
 }
 
 #[tokio::test]

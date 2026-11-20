@@ -664,6 +664,9 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     let engine = Arc::new(engine_parts.engine(&settings, Probed::default()).await?);
     // NOTE: a disabled always rule costs one warning and never stops efrd (DE44).
     crate::always::warn_disabled(&engine, None);
+    for warning in crate::engine::delete_warnings(&settings) {
+        tracing::warn!("{warning}");
+    }
     let (engine_sender, engine_receiver) = watch::channel(engine);
     // NOTE: a reload (`reload.rs`) sends new settings here and, when `[permissions]`
     // or the links in the config directory changed, a new engine on the channel

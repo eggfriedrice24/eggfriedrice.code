@@ -13,11 +13,11 @@ pub struct AutoSupport {
     /// True when the filtered bus proxy runs (phase E): a read-only bus query is then
     /// routine, not a `bus` exit.
     pub bus_proxy: bool,
-    /// True when snapshots and undo work and `sandbox.ask_destructive` is
-    /// `unless_undoable` (phase B, efr's auto spec 10.7): a destructive part of a line,
-    /// or a delete or move of a file tool, whose every target the snapshot or the home
-    /// store covers ([`CallFacts::covered`](crate::CallFacts)) then runs with no
-    /// review and no question. Without it every destructive part is an exit.
+    /// True when snapshots and undo work (phase B, efr's auto spec 10.7): a delete or
+    /// move of a file tool whose every target the snapshot or the home store covers
+    /// ([`CallFacts::covered`](crate::CallFacts)) then runs with no review and no
+    /// question. `sandbox.ask_destructive` has no effect since 0.0.15 (efr's r014 plan,
+    /// 5.5).
     pub undo: bool,
     /// True when efrd keeps the home store: it copies each home write before the call
     /// ([`ExitNeed::copies`](crate::ExitNeed)). Only then may a floor file edit that a

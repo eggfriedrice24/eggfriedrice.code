@@ -847,17 +847,19 @@ fn keep_downloads_does_not_loosen() {
     assert!(!crate::loosens::loosens(&on, &off), "true to false does not loosen");
 }
 
+/// `sandbox.ask_destructive` has no effect since 0.0.15 (efr's r014 plan, 5.5), so no
+/// change of it loosens anything.
 #[test]
-fn loosens_ask_destructive_unless_undoable() {
+fn ask_destructive_loosens_nothing() {
     use efr_config::AskDestructive;
 
     let mut always = Settings::default();
     always.sandbox.ask_destructive = AskDestructive::Always;
     let unless = Settings::default();
     assert_eq!(unless.sandbox.ask_destructive, AskDestructive::UnlessUndoable);
-    assert!(crate::loosens::loosens(&always, &unless), "always to unless_undoable asks less");
-    assert!(crate::loosens::sandbox_loosens(&always.sandbox, &unless.sandbox));
-    assert!(!crate::loosens::loosens(&unless, &always), "unless_undoable to always asks more");
+    assert!(!crate::loosens::loosens(&always, &unless));
+    assert!(!crate::loosens::sandbox_loosens(&always.sandbox, &unless.sandbox));
+    assert!(!crate::loosens::loosens(&unless, &always));
 }
 
 #[test]

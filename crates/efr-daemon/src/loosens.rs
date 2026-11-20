@@ -5,9 +5,8 @@
 //! hold). Both ask [`loosening`], so the two never drift.
 
 use efr_config::{
-    AskDestructive, DbusSettings, IgnoredFiles, JobsSettings, NetworkHost, NetworkSettings,
-    RemoteSettings, SandboxSettings, Settings, SnapshotSettings, SudoCache, WebSearch, WebSettings,
-    WriteProjects,
+    DbusSettings, IgnoredFiles, JobsSettings, NetworkHost, NetworkSettings, RemoteSettings,
+    SandboxSettings, Settings, SnapshotSettings, SudoCache, WebSearch, WebSettings, WriteProjects,
 };
 use efr_permissions::{Effect, Rule};
 use efr_protocol::NetworkMode;
@@ -190,8 +189,7 @@ fn snapshot_loosening(before: &SnapshotSettings, next: &SnapshotSettings) -> Vec
 
 /// The `[sandbox]` keys that open the sandbox more: another bwrap, all projects
 /// writable, a new write root, cache, kept or promoted variable or rebuildable dir, a
-/// mask glob or synced folder less, `ask_destructive` from `always` to
-/// `unless_undoable`, or a new always-allow rule (`sandbox.allow`).
+/// mask glob or synced folder less, or a new always-allow rule (`sandbox.allow`).
 fn sandbox_loosening(before: &SandboxSettings, next: &SandboxSettings) -> Vec<&'static str> {
     fn adds<T: PartialEq>(before: &[T], next: &[T]) -> bool {
         next.iter().any(|item| !before.contains(item))
@@ -210,11 +208,8 @@ fn sandbox_loosening(before: &SandboxSettings, next: &SandboxSettings) -> Vec<&'
         ("sandbox.promote_env", adds(&before.promote_env, &next.promote_env)),
         ("sandbox.synced_dirs", adds(&next.synced_dirs, &before.synced_dirs)),
         ("sandbox.rebuildable", adds(&before.rebuildable, &next.rebuildable)),
-        (
-            "sandbox.ask_destructive",
-            next.ask_destructive == AskDestructive::UnlessUndoable
-                && before.ask_destructive != AskDestructive::UnlessUndoable,
-        ),
+        // NOTE: `sandbox.ask_destructive` has no effect since 0.0.15 (efr's r014 plan,
+        // 5.5), so no value of it loosens anything.
         ("sandbox.allow", adds(&before.allow, &next.allow)),
     ])
 }

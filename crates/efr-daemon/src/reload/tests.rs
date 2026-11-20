@@ -205,21 +205,28 @@ async fn a_valid_file_applies_to_the_settings_and_the_engine_follows_the_rules()
 }
 
 #[tokio::test]
-async fn a_reload_of_undo_or_ask_destructive_sends_an_engine_with_the_new_support() {
+async fn a_reload_of_undo_sends_an_engine_with_the_new_support_and_warns() {
     let dirs = TestDirs::new().unwrap();
     let clock = TestClock::new();
     let daemon = start(&dirs, &clock).await;
     assert!(daemon.engine.borrow().support().undo, "undo is on by default");
 
     std::fs::write(config_file(&dirs), "[undo]\nenabled = false\n").unwrap();
-    assert!(reload(&daemon.socket).await.applied);
+    let result = reload(&daemon.socket).await;
+    assert!(result.applied);
+    assert!(result.warnings.contains(&crate::engine::UNDO_OFF.to_owned()), "{result:?}");
     let off = *daemon.engine.borrow().support();
+    // NOTE: `sandbox.ask_destructive` has no effect since 0.0.15 (efr's r014 plan, 5.5):
+    // the reload warns, and undo works again.
     std::fs::write(config_file(&dirs), "[sandbox]\nask_destructive = \"always\"\n").unwrap();
-    assert!(reload(&daemon.socket).await.applied);
+    let result = reload(&daemon.socket).await;
+    assert!(result.applied);
+    let ignored = crate::engine::ASK_DESTRUCTIVE_IGNORED.to_owned();
+    assert!(result.warnings.contains(&ignored), "{result:?}");
     let always = *daemon.engine.borrow().support();
 
     assert!(!off.undo && off.floor_backup, "{off:?}");
-    assert!(!always.undo && always.floor_backup, "{always:?}");
+    assert!(always.undo && always.floor_backup, "{always:?}");
     daemon.stop().await;
 }
 

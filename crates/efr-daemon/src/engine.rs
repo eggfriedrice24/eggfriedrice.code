@@ -35,6 +35,32 @@ const PRIVATE_ROOTS: &[&str] = &["/tmp", "/var/tmp", "/dev/shm"];
 /// efr can bring them back.
 pub(crate) const TRASH_DIR: &str = "trash";
 
+/// The warning while `sandbox.ask_destructive = "always"` (efr's r014 plan, 5.5): efr
+/// reads the key and ignores it, and a later release removes it.
+pub(crate) const ASK_DESTRUCTIVE_IGNORED: &str = "sandbox.ask_destructive has no effect since \
+                                                  0.0.15: auto does not review deletes in the \
+                                                  write roots; efr undo brings the files back";
+
+/// The warning while undo or the snapshots are off (efr's r014 plan, 5.5): `auto` does
+/// not review a delete in the write roots, and nothing brings the files back.
+pub(crate) const UNDO_OFF: &str = "undo is off: auto does not review deletes in the write \
+                                  roots, and nothing brings the files back";
+
+/// The warnings of `settings` about deletes in `auto`, for `efr status`, `efr sandbox
+/// check`, the start of efrd and a reload that changes them.
+pub(crate) fn delete_warnings(settings: &Settings) -> Vec<String> {
+    let mut warnings = Vec::new();
+    if settings.sandbox.ask_destructive == AskDestructive::Always {
+        warnings.push(ASK_DESTRUCTIVE_IGNORED.to_owned());
+    }
+    // NOTE: `efr undo` restores from the snapshots, so with them off it brings nothing
+    // back either.
+    if !settings.undo.enabled || !settings.snapshot.enabled {
+        warnings.push(UNDO_OFF.to_owned());
+    }
+    warnings
+}
+
 /// What the engine needs from the hidden shells and the file system for the `auto`
 /// sandbox: the shells' `PATH`, `$ZDOTDIR`, `$XAUTHORITY` and `$HISTFILE`, the
 /// dotfile link targets that lie in a write root, and efr's own roots and programs.
@@ -269,15 +295,14 @@ pub(crate) fn build(
     // user's `network.mode = "proxy"` and a probe whose proxy self-test passed; else a
     // network need stays a review that opens the whole network (DP15), never a route-less
     // proxy. The mount view follows efrd's own mount check (`Probed`). efrd keeps the home store while snapshots are
-    // on (`home.rs`), and a covered destructive part runs with no review only while
-    // undo is on too and `sandbox.ask_destructive` lets it (plan PB17). With snapshots
-    // off, a named floor file edit goes back to the user: stricter, never looser. The
+    // on (`home.rs`), and a covered delete of a file tool runs with no question only
+    // while undo is on too. `sandbox.ask_destructive` has no effect since 0.0.15 (efr's
+    // r014 plan, 5.5): efrd only warns ([`delete_warnings`]). With snapshots off, a
+    // named floor file edit goes back to the user: stricter, never looser. The
     // network view needs both the user's `network.netview` and a probe whose self-test
     // gave every refusal.
     let floor_backup = settings.snapshot.enabled;
-    let undo = floor_backup
-        && settings.undo.enabled
-        && settings.sandbox.ask_destructive == AskDestructive::UnlessUndoable;
+    let undo = floor_backup && settings.undo.enabled;
     let egress = if settings.network.mode == NetworkMode::Proxy && probed.proxy {
         Egress::Proxy
     } else {

@@ -619,8 +619,7 @@ async fn install(
     // follows the links in the config directory and the project registry, which a
     // reload reads again: a `config.toml` link that now points elsewhere must be
     // write-sealed from the next tool call on. It is sent only when it differs, also in
-    // what the sandbox supports (`snapshot.enabled`, `undo.enabled` and
-    // `sandbox.ask_destructive`, plan PB17).
+    // what the sandbox supports (`snapshot.enabled` and `undo.enabled`, plan PB17).
     let rules_changed = settings.permissions != running.permissions;
     let current = Arc::clone(&state.engine.borrow());
     // NOTE: a reload reads the pacman files again (DP4); the engine's list holds their
@@ -687,6 +686,14 @@ async fn install(
         warnings.push(warning);
     }
     warnings.extend(bus_warning(state, running, &settings));
+    // NOTE: a warning about deletes comes again only when the reload changes it.
+    let deletes = crate::engine::delete_warnings(&settings);
+    if deletes != crate::engine::delete_warnings(running) {
+        for warning in &deletes {
+            tracing::warn!("{warning}");
+        }
+        warnings.extend(deletes);
+    }
     if running.permissions.mode != Mode::Full {
         crate::full::warn_default(&settings, state.runs_as_root);
     }

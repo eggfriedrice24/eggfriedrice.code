@@ -417,6 +417,7 @@ impl SandboxService {
             warnings.push(proxy::PROXY_FALLBACK.to_owned());
         }
         warnings.extend(proxy::env_keep_warnings(settings));
+        warnings.extend(crate::engine::delete_warnings(settings));
         let (bus_proxy, bus_proxy_off) =
             match (settings.dbus.proxy, current.bus_proxy, current.bus_proxy_off) {
                 (false, _, _) => (false, Some(BusProxyOff::Config)),
