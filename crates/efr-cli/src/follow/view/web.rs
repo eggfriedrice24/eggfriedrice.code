@@ -184,13 +184,6 @@ impl TurnView {
         if block.is_empty() {
             return Step::default();
         }
-        if !self.terminal() {
-            let text = format!("{}{block}", self.err_spacing.before(Block::Row));
-            return Step { err: self.raw_err(text), ..Step::default() };
-        }
-        let mut committed = self.spacing.before(Block::Row).to_owned();
-        committed.push_str(&block);
-        self.stage(&committed);
-        Step::default()
+        self.placed(Block::Row, &block)
     }
 }

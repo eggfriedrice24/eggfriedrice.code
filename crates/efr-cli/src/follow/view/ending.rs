@@ -178,15 +178,8 @@ impl TurnView {
         size: Size,
     ) -> Step {
         let options = self.options_at(size);
-        if !self.terminal() {
-            let text = format!("{}{}", self.err_spacing.before(kind), render(&options));
-            let err = self.raw_err(text);
-            return Step { err, ..Step::default() };
-        }
-        let mut committed = self.spacing.before(kind).to_owned();
-        committed.push_str(&render(&options));
-        self.stage(&committed);
-        Step::default()
+        let text = render(&options);
+        self.placed(kind, &text)
     }
 
     /// The turn runs on another model, provider or account than the turn before

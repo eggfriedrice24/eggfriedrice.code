@@ -2183,8 +2183,6 @@ impl TurnView {
         step
     }
 
-    /// Dim lines that keep their indentation and their whole width, unlike a note, which
-    /// is cut to the screen: a list of files must stay complete.
     /// Writes `lines` muted and 2 columns in as rows of the design, right under the row
     /// before them, such as the changes of a call under its row (TM-Questions 13). A
     /// line wider than the screen wraps. Nothing for no lines.
@@ -2195,16 +2193,11 @@ impl TurnView {
         let options = self.options_at(size);
         let pieces: Vec<_> = lines.iter().cloned().map(call::note).collect();
         let text = call::notes(&pieces, &options);
-        if !self.terminal() {
-            let text = format!("{}{text}", self.err_spacing.before(Block::Row));
-            return Step { err: self.raw_err(text), ..Step::default() };
-        }
-        let mut committed = self.spacing.before(Block::Row).to_owned();
-        committed.push_str(&text);
-        self.stage(&committed);
-        Step::default()
+        self.placed(Block::Row, &text)
     }
 
+    /// Dim lines that keep their indentation and their whole width, unlike a note, which
+    /// is cut to the screen: a list of files must stay complete.
     fn dim_block(&mut self, lines: &[String], size: Size) -> Step {
         let options = self.options_at(size);
         let mut text = String::new();
@@ -2212,14 +2205,7 @@ impl TurnView {
             text.push_str(&format::paint(line, Tone::Dim, &options));
             text.push('\n');
         }
-        if !self.terminal() {
-            let text = format!("{}{text}", self.err_spacing.before(Block::Note));
-            return Step { err: self.raw_err(text), ..Step::default() };
-        }
-        let mut committed = self.spacing.before(Block::Note).to_owned();
-        committed.push_str(&text);
-        self.stage(&committed);
-        Step::default()
+        self.placed(Block::Note, &text)
     }
 
     /// The call that the background key (Ctrl+B) can move: the running `shell` call of
@@ -2814,6 +2800,18 @@ impl TurnView {
         } else {
             Step { out: committed, ..Step::default() }
         }
+    }
+
+    /// `text` as a block of `kind`: on a terminal to the scrollback, otherwise to stderr.
+    fn placed(&mut self, kind: Block, text: &str) -> Step {
+        if !self.terminal() {
+            let text = format!("{}{text}", self.err_spacing.before(kind));
+            return Step { err: self.raw_err(text), ..Step::default() };
+        }
+        let mut committed = self.spacing.before(kind).to_owned();
+        committed.push_str(text);
+        self.stage(&committed);
+        Step::default()
     }
 
     /// Ends the phase of reasoning that runs: a phase that took long enough leaves its

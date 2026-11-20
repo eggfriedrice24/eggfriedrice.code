@@ -243,14 +243,7 @@ impl TurnView {
             block.push_str(&call::changes(changes, &options));
         }
         block.push_str(&call::notes(notes, &options));
-        if !self.terminal() {
-            let text = format!("{}{block}", self.err_spacing.before(Block::Row));
-            return Step { err: self.raw_err(text), ..Step::default() };
-        }
-        let mut committed = self.spacing.before(Block::Row).to_owned();
-        committed.push_str(&block);
-        self.stage(&committed);
-        Step::default()
+        self.placed(Block::Row, &block)
     }
 
     /// The row of call `call`, whose approval was denied or expired, with `notes` under
@@ -262,14 +255,7 @@ impl TurnView {
         let options = self.options_at(size);
         let mut block = call.row(self.event_at, Outcome::Denied, None, &options);
         block.push_str(&call::notes(notes, &options));
-        if !self.terminal() {
-            let text = format!("{}{block}", self.err_spacing.before(Block::Row));
-            return Step { err: self.raw_err(text), ..Step::default() };
-        }
-        let mut committed = self.spacing.before(Block::Row).to_owned();
-        committed.push_str(&block);
-        self.stage(&committed);
-        Step::default()
+        self.placed(Block::Row, &block)
     }
 
     /// Writes the fold of reads, when it holds any, ahead of what is written next: its
