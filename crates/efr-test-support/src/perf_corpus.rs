@@ -37,6 +37,7 @@ use efr_store::{Batch, Migrations, Store, StoreConfig, WriterHandle};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+use crate::seeded::{self, chunks};
 use crate::{TestClock, TestRng, TestSupportError};
 
 /// The version of what the generator makes. Increase it with every change of the
@@ -310,7 +311,7 @@ impl PerfCorpus {
     }
 
     fn below(&self, n: u64) -> u64 {
-        self.rng.next_u64() % n.max(1)
+        seeded::below(&self.rng, n)
     }
 
     /// Words to about `bytes` bytes, with a line break about every 80 characters.
@@ -357,19 +358,7 @@ impl PerfCorpus {
         T::Err: std::fmt::Debug,
     {
         self.id_number += 1;
-        let random = self.rng.next_u64();
-        let text = format!(
-            "{:08x}-{:04x}-7{:03x}-8{:03x}-{:012x}",
-            millis >> 16,
-            millis & 0xffff,
-            random & 0xfff,
-            (random >> 12) & 0xfff,
-            ((random >> 24) ^ self.id_number) & 0xffff_ffff_ffff,
-        );
-        match text.parse() {
-            Ok(id) => id,
-            Err(error) => unreachable!("a UUIDv7 in its text form parses: {error:?}"),
-        }
+        seeded::id(&self.rng, millis, self.id_number)
     }
 
     /// The Responses id of an output item, such as `rs_...` or `fc_...`.
@@ -604,22 +593,6 @@ pub async fn open_store_file(path: &Path, clock: &TestClock) -> Result<Store, Te
     Store::open(config, clock.shared())
         .await
         .map_err(|source| TestSupportError::OpenStore { source })
-}
-
-/// `text` in parts of about `size` bytes, each ending on a character boundary.
-fn chunks(text: &str, size: usize) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut end = size.max(1).min(rest.len());
-        while !rest.is_char_boundary(end) {
-            end += 1;
-        }
-        let (part, tail) = rest.split_at(end);
-        parts.push(part);
-        rest = tail;
-    }
-    parts
 }
 
 #[cfg(test)]

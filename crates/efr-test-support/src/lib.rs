@@ -71,6 +71,7 @@ mod redact;
 mod replay_provider;
 mod rng;
 mod search_corpus;
+mod seeded;
 mod store;
 pub mod tailscaled;
 mod wait;

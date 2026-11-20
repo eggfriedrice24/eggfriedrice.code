@@ -21,6 +21,7 @@ use efr_stdx::rng::Rng as _;
 use serde_json::json;
 
 use crate::TestRng;
+use crate::seeded::{self, chunks};
 
 /// The version of what the generator makes. Increase it with every change of the
 /// output, so a cached corpus of an older generator is built again.
@@ -125,7 +126,7 @@ impl SearchCorpus {
     }
 
     fn below(&self, n: u64) -> u64 {
-        self.rng.next_u64() % n.max(1)
+        seeded::below(&self.rng, n)
     }
 
     fn chance(&self, percent: u64) -> bool {
@@ -243,19 +244,7 @@ impl SearchCorpus {
         T::Err: std::fmt::Debug,
     {
         self.id_number += 1;
-        let random = self.rng.next_u64();
-        let text = format!(
-            "{:08x}-{:04x}-7{:03x}-8{:03x}-{:012x}",
-            millis >> 16,
-            millis & 0xffff,
-            random & 0xfff,
-            (random >> 12) & 0xfff,
-            ((random >> 24) ^ self.id_number) & 0xffff_ffff_ffff,
-        );
-        match text.parse() {
-            Ok(id) => id,
-            Err(error) => unreachable!("a UUIDv7 in its text form parses: {error:?}"),
-        }
+        seeded::id(&self.rng, millis, self.id_number)
     }
 
     /// The events of one turn of a conversation; the first turn creates it.
@@ -374,22 +363,6 @@ fn tool_call_completed(turn_id: TurnId, call_id: CallId, output: String) -> Even
         left_running: false,
         attachments: Vec::new(),
     }
-}
-
-/// `text` in parts of about `size` bytes, each ending on a character boundary.
-fn chunks(text: &str, size: usize) -> Vec<&str> {
-    let mut parts = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        let mut end = size.min(rest.len());
-        while !rest.is_char_boundary(end) {
-            end += 1;
-        }
-        let (part, tail) = rest.split_at(end);
-        parts.push(part);
-        rest = tail;
-    }
-    parts
 }
 
 /// Made-up words of two to four syllables, all different, in a fixed order.
