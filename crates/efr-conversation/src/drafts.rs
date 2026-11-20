@@ -20,7 +20,7 @@ use tokio::sync::broadcast;
 
 /// How many drafts the broadcast channel holds for its slowest receiver. A receiver
 /// that falls further behind loses the oldest ones; a draft is best effort.
-pub const DRAFT_CAPACITY: usize = 256;
+pub(crate) const DRAFT_CAPACITY: usize = 256;
 
 /// One draft of a running turn, with the conversation it belongs to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub struct ConversationDraft {
     pub part: DraftPart,
 }
 
-/// A new channel for drafts with room for [`DRAFT_CAPACITY`] drafts. The daemon keeps
+/// A new channel for drafts with room for `DRAFT_CAPACITY` (256) drafts. The daemon keeps
 /// the sender in [`ConversationDeps`](crate::ConversationDeps) and subscribes one
 /// receiver for each subscriber that asked for drafts.
 pub fn draft_channel() -> broadcast::Sender<ConversationDraft> {

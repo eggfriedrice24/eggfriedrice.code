@@ -13,46 +13,47 @@ pub(crate) mod breakdown;
 
 /// The window that efr counts with for a model whose window it does not know: small
 /// enough for every current model, so a compaction comes early rather than late.
-pub const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
+pub(crate) const DEFAULT_CONTEXT_WINDOW: u64 = 128_000;
 
 /// The default of [`CompactionConfig::auto_at`], `compaction.auto_at` in `config.toml`.
 pub const DEFAULT_AUTO_AT: u32 = 76;
 
 /// The percent of the window that no request may pass: a request estimated above it is
 /// never sent; the turn compacts first, or fails when it cannot.
-pub const HARD_CAP_PERCENT: u64 = 95;
+pub(crate) const HARD_CAP_PERCENT: u64 = 95;
 
 /// The bytes that count as one token in the estimate before a call.
 pub const BYTES_PER_TOKEN: u64 = 4;
 
 /// The fewest tokens that a pruning must free to be worth a new cache prefix; a pruning
 /// that frees less is not done.
-pub const PRUNE_MIN_TOKENS: u64 = 20_000;
+pub(crate) const PRUNE_MIN_TOKENS: u64 = 20_000;
 
 /// The tool outputs of the newest messages, up to this many tokens of history, are
 /// never pruned.
-pub const PRUNE_KEEP_TOKENS: u64 = 40_000;
+pub(crate) const PRUNE_KEEP_TOKENS: u64 = 40_000;
 
 /// The budget of the verbatim tail that a summary keeps after it.
-pub const TAIL_TOKENS: u64 = 20_000;
+pub(crate) const TAIL_TOKENS: u64 = 20_000;
 
 /// The most tokens that the summary itself may have.
-pub const SUMMARY_MAX_OUTPUT_TOKENS: u32 = 8_000;
+pub(crate) const SUMMARY_MAX_OUTPUT_TOKENS: u32 = 8_000;
 
 /// The room for the model's reasoning in the summary request. The Responses API counts
 /// reasoning in `max_output_tokens`, so the request's limit is
 /// [`SUMMARY_MAX_OUTPUT_TOKENS`] plus this; a summary that reaches the limit is cut
 /// off and fails the compaction.
-pub const SUMMARY_REASONING_TOKENS: u32 = 24_000;
+pub(crate) const SUMMARY_REASONING_TOKENS: u32 = 24_000;
 
 /// The compactions in a row, inside one turn, that may leave the context above the
 /// trigger before the turn stops compacting.
-pub const BREAKER_TRIES: u32 = 2;
+pub(crate) const BREAKER_TRIES: u32 = 2;
 
 /// What the model reads in place of a pruned tool output.
-pub const PRUNED_OUTPUT_STUB: &str = "[efr removed this output to make room in the context. \
-                                      The full output stays in efr's recording of the call; \
-                                      run the command again if you need it.]";
+pub(crate) const PRUNED_OUTPUT_STUB: &str = "[efr removed this output to make room in the \
+                                             context. The full output stays in efr's \
+                                             recording of the call; run the command again \
+                                             if you need it.]";
 
 /// True when a prune gives a tool result with `output` and `attachments` the stub: its
 /// output is longer than the stub, or it has an attachment that a model gets as
@@ -93,12 +94,12 @@ impl Default for CompactionConfig {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct ContextLimits {
-    /// The model's window, or [`DEFAULT_CONTEXT_WINDOW`] when it is not known.
+    /// The model's window, or `DEFAULT_CONTEXT_WINDOW` when it is not known.
     pub window: u64,
     /// The context size at which an auto compaction runs: `auto_at` percent of the
     /// window, rounded down.
     pub trigger: u64,
-    /// The largest request that may be sent: [`HARD_CAP_PERCENT`] of the window,
+    /// The largest request that may be sent: `HARD_CAP_PERCENT` of the window,
     /// rounded down.
     pub hard_cap: u64,
     /// Whether auto compaction is on.
@@ -147,7 +148,7 @@ impl ContextLimits {
 
 /// The estimated tokens of `bytes` bytes of request JSON: one token per
 /// [`BYTES_PER_TOKEN`] bytes, rounded up.
-pub fn estimate_tokens(bytes: u64) -> u64 {
+pub(crate) fn estimate_tokens(bytes: u64) -> u64 {
     bytes.div_ceil(BYTES_PER_TOKEN)
 }
 

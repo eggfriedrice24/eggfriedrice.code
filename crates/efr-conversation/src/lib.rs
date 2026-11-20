@@ -35,7 +35,7 @@
 //!   [`ConversationConfig::draft_interval`] (zero: each change) to the daemon for live
 //!   clients, never stored;
 //!   and what the current model call streamed so far ([`LiveTurn`]).
-//! - Web search ([`WebConfig`], [`WebSearch`], [`DEFAULT_MAX_SEARCHES`]): whether a
+//! - Web search ([`WebConfig`], [`WebSearch`], `DEFAULT_MAX_SEARCHES`): whether a
 //!   turn's requests carry the provider's hosted web tool, by the mode, the `[web]`
 //!   setting and the provider (`web.rs`). A hosted search runs inside the model call
 //!   and never passes the check point, so the gate is where the request is built.
@@ -114,20 +114,15 @@ pub use config::{
     AllowWriter, ConfigSource, ConversationConfig, ConversationDeps, ConversationStart,
     ForeignDefault, HostInfo,
 };
-pub use context::{
-    BREAKER_TRIES, BYTES_PER_TOKEN, CompactionConfig, ContextLimits, DEFAULT_AUTO_AT,
-    DEFAULT_CONTEXT_WINDOW, HARD_CAP_PERCENT, PRUNE_KEEP_TOKENS, PRUNE_MIN_TOKENS,
-    PRUNED_OUTPUT_STUB, SUMMARY_MAX_OUTPUT_TOKENS, SUMMARY_REASONING_TOKENS, TAIL_TOKENS,
-    estimate_tokens,
-};
-pub use drafts::{ConversationDraft, DRAFT_CAPACITY, LiveToolInput, LiveTurn, draft_channel};
+pub use context::{BYTES_PER_TOKEN, CompactionConfig, ContextLimits, DEFAULT_AUTO_AT};
+pub use drafts::{ConversationDraft, LiveToolInput, LiveTurn, draft_channel};
 pub use error::{ConversationError, UndoBusyReason};
 pub use history::HistoryLimits;
 pub use index_text::{REDACTION_VERSION, redact_for_index};
 pub use judge::{ExitJudge, JudgeInput, JudgeOutcome};
 pub use notice::{
-    JobNoticeInput, NOT_USER_INPUT, NOT_USER_NOTE, NOTICE_LINE_BYTES, NOTICE_TAIL_BYTES,
-    NOTICE_TAIL_LINES, NoticeBody, job_lifetime_fact, notice_text, notice_text_refused,
+    JobNoticeInput, NOT_USER_INPUT, NOT_USER_NOTE, NoticeBody, job_lifetime_fact, notice_text,
+    notice_text_refused,
 };
 pub use presence::{AlwaysPresent, PRESENCE_CHECK, PresenceReader};
 pub use resolver::{GitScopeResolver, ScopeResolver};
@@ -137,4 +132,4 @@ pub use toolbox::{
     CacheDeleteOutcome, CallContext, FileBackup, OutputSink, SnapshotRecord, ToolCall, ToolImage,
     ToolOutcome, Toolbox, TurnChanges, UndoCandidate, UndoRequest,
 };
-pub use web::{DEFAULT_MAX_SEARCHES, WebConfig, WebSearch};
+pub use web::{WebConfig, WebSearch};

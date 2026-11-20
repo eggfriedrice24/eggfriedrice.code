@@ -476,7 +476,7 @@ struct Turn {
     estimated: Option<u64>,
     /// The compactions in a row that left the context at or above the trigger, or freed
     /// nothing, in this turn and the turns before it; at
-    /// [`BREAKER_TRIES`](crate::BREAKER_TRIES) the turn stops compacting until the
+    /// [`BREAKER_TRIES`](crate::context::BREAKER_TRIES) the turn stops compacting until the
     /// context is below the trigger again.
     misses: u32,
     /// The fresh context block of the newest compaction: the actor's, or the one this

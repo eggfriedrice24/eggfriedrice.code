@@ -29,7 +29,7 @@ use efr_provider::{HostedTool, Provider, ProviderError, WebAccess, WebSupport};
 use crate::ConversationConfig;
 
 /// The most searches of one turn when the config names none (`web.max_searches`).
-pub const DEFAULT_MAX_SEARCHES: u32 = 20;
+pub(crate) const DEFAULT_MAX_SEARCHES: u32 = 20;
 
 /// The value of `web.search`: when a turn's requests carry the provider's web tool.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -68,7 +68,7 @@ impl WebConfig {
 }
 
 impl Default for WebConfig {
-    /// `mode`, and [`DEFAULT_MAX_SEARCHES`].
+    /// `mode`, and `DEFAULT_MAX_SEARCHES` (20).
     fn default() -> Self {
         WebConfig::new(WebSearch::Mode, DEFAULT_MAX_SEARCHES)
     }

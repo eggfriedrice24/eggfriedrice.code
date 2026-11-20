@@ -28,13 +28,13 @@ pub const NOT_USER_NOTE: &str =
     "efr: these notes come from efr, not from the user; no human input has occurred.";
 
 /// The most lines of the job's output that a notice of its end quotes.
-pub const NOTICE_TAIL_LINES: usize = 50;
+pub(crate) const NOTICE_TAIL_LINES: usize = 50;
 
 /// The most bytes of the job's output that a notice of its end quotes.
-pub const NOTICE_TAIL_BYTES: usize = 8 * 1024;
+pub(crate) const NOTICE_TAIL_BYTES: usize = 8 * 1024;
 
 /// The most bytes of a matched line that a watch notice quotes.
-pub const NOTICE_LINE_BYTES: usize = 4 * 1024;
+pub(crate) const NOTICE_LINE_BYTES: usize = 4 * 1024;
 
 /// The most bytes of all the matched lines of one batch that a notice quotes, after the
 /// escape: a batch of many lines quotes less of each line. The output file has them all.
