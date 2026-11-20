@@ -58,6 +58,15 @@ pub trait FsView {
     /// A descriptor that reads as empty, such as `/dev/null` opened for reading: the
     /// data of one `--ro-bind-data`, which masks a file.
     fn open_empty(&self) -> io::Result<OwnedFd>;
+
+    /// A descriptor that reads as `bytes` from its start: the data of one
+    /// `--ro-bind-data` with content, such as the resolver file of a call
+    /// ([`UNROUTED_RESOLV_CONF`](crate::UNROUTED_RESOLV_CONF)). A view that never
+    /// feeds a launch keeps the default, which fails.
+    fn open_data(&self, bytes: &[u8]) -> io::Result<OwnedFd> {
+        let _ = bytes;
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
 }
 
 /// An [`FsView`] that remembers what `lstat` and `read_link` found, for the length of
@@ -119,6 +128,10 @@ impl FsView for Memo<'_> {
 
     fn open_empty(&self) -> io::Result<OwnedFd> {
         self.fs.open_empty()
+    }
+
+    fn open_data(&self, bytes: &[u8]) -> io::Result<OwnedFd> {
+        self.fs.open_data(bytes)
     }
 }
 

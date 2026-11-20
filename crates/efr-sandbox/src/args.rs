@@ -60,6 +60,19 @@ impl<'a> FdTable<'a> {
         Ok(number)
     }
 
+    /// Opens a descriptor that reads as `bytes`, for one `--ro-bind-data`, and returns
+    /// its number.
+    pub fn open_data(&mut self, bytes: &[u8]) -> Result<RawFd, SandboxError> {
+        let data = PathBuf::from("(data)");
+        let fd = self
+            .fs
+            .open_data(bytes)
+            .map_err(|source| SandboxError::Io { path: data.clone(), source })?;
+        let number = fd.as_raw_fd();
+        self.fds.push((fd, data));
+        Ok(number)
+    }
+
     /// The numbers of every descriptor, on which the launcher clears `FD_CLOEXEC`.
     pub fn numbers(&self) -> Vec<RawFd> {
         self.fds.iter().map(|(fd, _)| fd.as_raw_fd()).collect()
@@ -117,6 +130,10 @@ impl MountPlan {
                 // EACCES. The data bind is an empty read-only file.
                 MountOp::DevNull { target } => {
                     let fd = fds.open_empty()?.to_string();
+                    push(&[&"--ro-bind-data", &fd, target]);
+                }
+                MountOp::Data { target, data } => {
+                    let fd = fds.open_data(data)?.to_string();
                     push(&[&"--ro-bind-data", &fd, target]);
                 }
                 // NOTE: never --overlay or --tmp-overlay: bwrap cannot pass index=off and

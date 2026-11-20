@@ -16,7 +16,8 @@ use crate::mounts::{MOUNTS_FILE, SIZES_FILE};
 use crate::paths::{depth, is_within, normalize, too_wide};
 use crate::plan::{
     Mount, MountOp, MountOrigin, MountPlan, NO_PROXY, NO_PROXY_VARIABLES, OpKind, PROXY_URL,
-    PROXY_VARIABLES, PlanNote, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET,
+    PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET,
+    UNROUTED_RESOLV_CONF,
 };
 use crate::spec::{DesktopSocket, FloorKind, MaskKind, NetworkPlan, SandboxSpec, WriteRootKind};
 use crate::surface::{ScanLimits, scan_git_dirs};
@@ -114,6 +115,7 @@ impl MountPlan {
         builder.owned_floors()?;
         builder.job_floors()?;
         builder.assets()?;
+        builder.resolver()?;
         builder.sockets_and_devices()?;
         builder.proxy()?;
         builder.forward()?;
@@ -121,6 +123,21 @@ impl MountPlan {
         builder.bus_filter()?;
         Ok(builder.finish())
     }
+}
+
+/// Whether the call of `spec` gets a network namespace of its own, and whether it keeps
+/// the host's for the network view.
+///
+/// NOTE: one predicate decides both: the host's network namespace comes only with an
+/// open network or with the network view's profile, never with the phase 1 profile
+/// alone. A network view with a proxy plan keeps the private namespace.
+fn network_namespace(spec: &SandboxSpec) -> (bool, bool) {
+    let open_grant = spec.grants.iter().any(|grant| matches!(grant, Grant::OpenNetwork));
+    let net_view = spec.grants.iter().any(|grant| matches!(grant, Grant::NetView))
+        && !open_grant
+        && matches!(spec.network, NetworkPlan::None);
+    let unshare_net = !(matches!(spec.network, NetworkPlan::Open) || open_grant || net_view);
+    (unshare_net, net_view)
 }
 
 /// The entries of the hidden shell's `PATH`; an empty or relative entry refuses the
@@ -661,6 +678,23 @@ impl Builder<'_> {
         self.owned_copies()
     }
 
+    /// The resolver file of a call in a network namespace of its own
+    /// ([`UNROUTED_RESOLV_CONF`]), bound where `/etc/resolv.conf` leads after every
+    /// link: on a host whose file is a link (`/run/systemd/resolve/stub-resolv.conf`),
+    /// the resolver opens the link's target. A host with no resolver file, or one whose
+    /// file is no regular file, keeps it as it is.
+    fn resolver(&mut self) -> Result<(), SandboxError> {
+        if !network_namespace(self.spec).0 {
+            return Ok(());
+        }
+        let resolved = self.resolve(Path::new(RESOLV_CONF))?;
+        if resolved.kind == Some(FileKind::File) {
+            let op = MountOp::Data { target: resolved.path, data: UNROUTED_RESOLV_CONF };
+            self.push(op, OpKind::Floor, MountOrigin::Asset);
+        }
+        Ok(())
+    }
+
     /// efrd's copy of each root-owned file of ssh's drop-in dir, bound read-only over
     /// the real file (`SandboxSpec::owned_copies`), so ssh in the sandbox reads a file
     /// that the user owns. A copy that efrd did not write, or a target that is no file,
@@ -1020,15 +1054,7 @@ impl Builder<'_> {
             }
         }
         let write_dirs = outermost(dirs);
-        // NOTE: one predicate decides both: the host's network namespace comes only
-        // with an open network or with the network view's profile, never with the
-        // phase 1 profile alone. A network view with a proxy plan keeps the private
-        // namespace.
-        let open_grant = spec.grants.iter().any(|grant| matches!(grant, Grant::OpenNetwork));
-        let net_view = spec.grants.iter().any(|grant| matches!(grant, Grant::NetView))
-            && !open_grant
-            && matches!(spec.network, NetworkPlan::None);
-        let unshare_net = !(matches!(spec.network, NetworkPlan::Open) || open_grant || net_view);
+        let (unshare_net, net_view) = network_namespace(spec);
         // NOTE: the bridge starts only in the call's own network namespace; `proxy()`
         // refused the one plan that keeps the host's.
         let proxy_socket = proxy_socket.filter(|_| unshare_net);

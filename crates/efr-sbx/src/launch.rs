@@ -9,11 +9,15 @@
 //! threads drain the records, bwrap's stderr and the status stream while bwrap runs, so
 //! a child that writes its records late never blocks on a full pipe.
 //!
-//! When the plan has cache overlays, the inner stage sends its process id once bwrap's
-//! setup is done and waits. The launcher runs `efr-sbx layers` on it, which mounts the
-//! overlays with `index=off` and `xino=off` (bwrap cannot), sends the descriptors of
-//! the upper dirs back over a socket pair, and exits; then the launcher sends `g`. A
-//! failed helper fails the launch as a setup failure, and the call does not run.
+//! When the plan has cache overlays, or the call has a network namespace of its own,
+//! the inner stage sends its process id once bwrap's setup is done and waits. The
+//! launcher opens the counters of the call's network namespace through that process
+//! (`no_route.rs`), and runs `efr-sbx layers` on it, which lets the call's own group
+//! open ICMP sockets (`net.ipv4.ping_group_range`, so `ping` fails at the route and
+//! counts), mounts the overlays with `index=off` and `xino=off` (bwrap cannot), sends
+//! the descriptors of the upper dirs back over a socket pair, and exits; then the
+//! launcher sends `g`. A failed helper fails the launch as a setup failure when the plan
+//! has overlays, and the call does not run; with no overlay, the call runs all the same.
 
 mod status;
 
@@ -42,7 +46,7 @@ pub(crate) use self::status::{BwrapExit, Ending, ending, parse_status};
 use crate::error::SbxError;
 use crate::real_fs::RealFs;
 use crate::timings::Timings;
-use crate::{exit_child, fds, os, signals};
+use crate::{exit_child, fds, no_route, os, signals};
 
 /// The most bytes of bwrap's stderr and of its status stream that the launcher keeps.
 const MAX_SIDE_BYTES: usize = 64 * 1024;
@@ -85,6 +89,10 @@ pub(crate) struct Outcome {
     /// The upper dirs of the cache overlays, in the order of the plan, as the layer
     /// helper sent them; empty without overlays or when they did not come.
     pub(crate) uppers: Vec<OwnedFd>,
+    /// How often the kernel found no route for a send of the call, read after the call
+    /// ended; `None` for a call in the host's network namespace, or when the counters
+    /// did not open.
+    pub(crate) no_route: Option<u32>,
 }
 
 /// Runs the launch. `opened` runs once every bind source is open and before bwrap
@@ -111,18 +119,19 @@ pub(crate) fn run(
     policy.argv.clone_from(&launch.argv);
     // The handshake with the layer helper: the inner stage writes on `ready` and reads
     // `go`; the launcher holds the other two ends.
-    let handshake = match launch.plan.cache_layers() {
-        Some(layers) => {
-            let (ready, ready_inside) = pipe("make the layer pipes")?;
-            let (go_inside, go) = pipe("make the layer pipes")?;
-            policy.layers_sync = Some(LayersSync {
-                ready_fd: ready_inside.as_raw_fd(),
-                go_fd: go_inside.as_raw_fd(),
-            });
+    let layers = launch.plan.cache_layers();
+    let own_network = launch.plan.unshares_network();
+    let handshake = if layers.is_some() || own_network {
+        let (ready, ready_inside) = pipe("make the layer pipes")?;
+        let (go_inside, go) = pipe("make the layer pipes")?;
+        policy.layers_sync =
+            Some(LayersSync { ready_fd: ready_inside.as_raw_fd(), go_fd: go_inside.as_raw_fd() });
+        if layers.is_some() {
             policy.cwd = Some(launch.cwd.to_path_buf());
-            Some(Handshake { layers, ready, go, inside: [ready_inside, go_inside] })
         }
-        None => None,
+        Some(Handshake { layers, own_network, ready, go, inside: [ready_inside, go_inside] })
+    } else {
+        None
     };
     let policy = memfd("efr-sbx-policy", &policy.to_json()?)?;
     let fds = LaunchFds { status: status_write.as_raw_fd(), policy: policy.as_raw_fd() };
@@ -169,9 +178,9 @@ pub(crate) fn run(
     // The launcher's copies of what bwrap took close now, so the readers see the end
     // of each pipe when the last process inside is gone.
     drop((status_write, records_write, terminal, policy, args, table));
-    let helper = handshake.map(|Handshake { layers, ready, go, inside }| {
+    let helper = handshake.map(|Handshake { layers, own_network, ready, go, inside }| {
         drop(inside);
-        (layers, ready, go)
+        (layers, own_network, ready, go)
     });
     let mut child = spawned
         .map_err(|source| SbxError::Spawn { program: launch.spec.runtime.bwrap.clone(), source })?;
@@ -186,12 +195,18 @@ pub(crate) fn run(
     let statuses = reader("efr-sbx-status", status_read, MAX_SIDE_BYTES)?;
     let mut mounts = None;
     let mut uppers = Vec::new();
-    let layers_failed = helper.and_then(|(layers, ready, go)| {
+    let mut counter = None;
+    let layers_failed = helper.and_then(|(layers, own_network, ready, go)| {
         let pid = read_line(ready);
         timings.lap("bwrap_setup");
         let pid = pid?;
-        mounts = mount_namespace(&pid);
-        let mounted = mount_layers(launch, layers, &pid, go);
+        if own_network {
+            counter = pid.trim().parse().ok().and_then(no_route::Counter::open);
+        }
+        if layers.is_some() {
+            mounts = mount_namespace(&pid);
+        }
+        let mounted = mount_layers(launch, layers, own_network, &pid, go);
         timings.lap("layers");
         match mounted {
             Ok(sent) => {
@@ -209,6 +224,10 @@ pub(crate) fn run(
     // When the last process inside drops it, the kernel does so a few milliseconds
     // later, and the next call of the conversation would find its upper dir in use.
     drop(mounts);
+    // NOTE: after every process of the call is gone: the open files still read the
+    // namespace's final counters.
+    let no_route = counter.as_mut().and_then(no_route::Counter::read);
+    drop(counter);
     let records = join(records)?;
     let errors = match errors {
         Some(errors) => join(errors)?.unwrap_or_default(),
@@ -227,7 +246,7 @@ pub(crate) fn run(
         },
         None => ending(parse_status(&statuses), &String::from_utf8_lossy(&errors), bwrap),
     };
-    Ok(Outcome { ending, records, timings: timings.into_steps(), uppers })
+    Ok(Outcome { ending, records, timings: timings.into_steps(), uppers, no_route })
 }
 
 /// Ends what bwrap left behind once it exited. bwrap clones the namespace's init and
@@ -247,7 +266,11 @@ fn end_orphans() {
 
 /// The layer helper's handshake of one launch.
 struct Handshake<'a> {
-    layers: &'a CacheLayers,
+    /// The cache overlays, when the plan has any.
+    layers: Option<&'a CacheLayers>,
+    /// True when the call has a network namespace of its own: the launcher opens its
+    /// counters, and the helper sets its ping range.
+    own_network: bool,
     /// The launcher's read end: the inner stage's process id comes here.
     ready: OwnedFd,
     /// The launcher's write end: one `g` lets the inner stage go on.
@@ -265,30 +288,56 @@ fn mount_namespace(line: &str) -> Option<OwnedFd> {
 
 /// Runs the layer helper on the inner stage, which sent `line` (its process id) when
 /// bwrap's setup was done, and lets the inner stage go on when the helper succeeded.
+/// `ping` asks the helper to set the ping range of the call's network namespace.
 /// Returns the upper dirs that the helper sent back, or the reason when the helper
-/// failed: then `go` closes unanswered, and the inner stage stops before the call runs.
-/// When bwrap fails first, `ready` ends without a line, the helper never runs, and
-/// bwrap's own message tells why.
+/// failed on a plan with overlays: then `go` closes unanswered, and the inner stage
+/// stops before the call runs. With no overlay, a failed helper only leaves the ping
+/// range as it was, and the call runs. When bwrap fails first, `ready` ends without a
+/// line, the helper never runs, and bwrap's own message tells why.
 fn mount_layers(
     launch: &Launch<'_>,
-    layers: &CacheLayers,
+    layers: Option<&CacheLayers>,
+    ping: bool,
     line: &str,
     go: OwnedFd,
 ) -> Result<Vec<OwnedFd>, String> {
     let Ok(pid) = line.trim().parse::<u32>() else {
         return Err(format!("the inner stage sent {line:?}, not a process id"));
     };
-    let plan = layers.to_json().map_err(|error| error.to_string())?;
+    let uppers = match (run_helper(launch, layers, ping, pid), layers) {
+        (Ok(uppers), _) => uppers,
+        (Err(reason), Some(_)) => return Err(reason),
+        (Err(_), None) => Vec::new(),
+    };
+    File::from(go).write_all(b"g").map_err(|error| format!("the inner stage left: {error}"))?;
+    Ok(uppers)
+}
+
+/// Runs `efr-sbx layers` on the inner stage `pid`, with the overlays of `layers` on its
+/// stdin (none when `None`) and `--ping` when `ping`, and returns the upper dirs that
+/// it sent back, or the reason why it failed.
+fn run_helper(
+    launch: &Launch<'_>,
+    layers: Option<&CacheLayers>,
+    ping: bool,
+    pid: u32,
+) -> Result<Vec<OwnedFd>, String> {
+    let plan = match layers {
+        Some(layers) => layers.to_json().map_err(|error| error.to_string())?,
+        None => Vec::new(),
+    };
     // NOTE: the helper's stdout carries the descriptors of the upper dirs back; a
     // failed socket pair only loses the list of cache deletes.
     let (uppers, helper_end) = match upper_socket() {
         Ok((ours, theirs)) => (Some(ours), Stdio::from(theirs)),
         Err(_) => (None, Stdio::null()),
     };
-    let helper = os::command(&launch.spec.runtime.launcher)
-        .arg("layers")
-        .arg("--pid")
-        .arg(pid.to_string())
+    let mut command = os::command(&launch.spec.runtime.launcher);
+    command.arg("layers").arg("--pid").arg(pid.to_string());
+    if ping {
+        command.arg("--ping");
+    }
+    let helper = command
         .env_clear()
         .current_dir("/")
         .stdin(Stdio::piped())
@@ -314,9 +363,7 @@ fn mount_layers(
     if let Err(error) = sent {
         return Err(format!("efr-sbx layers did not get the plan: {error}"));
     }
-    let uppers = uppers.map(|socket| receive_uppers(&socket)).unwrap_or_default();
-    File::from(go).write_all(b"g").map_err(|error| format!("the inner stage left: {error}"))?;
-    Ok(uppers)
+    Ok(uppers.map(|socket| receive_uppers(&socket)).unwrap_or_default())
 }
 
 /// The socket pair over which the layer helper sends the upper dirs: the launcher's end

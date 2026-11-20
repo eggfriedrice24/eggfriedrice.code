@@ -2103,3 +2103,52 @@ fn always_allow_under_dir_keeps_floor_binds() {
     assert!(missing.notes().contains(&PlanNote::MissingFloor("/home/u/.config/autostart".into())));
     assert!(!floors(&missing).iter().any(|(path, _)| path.ends_with("autostart")));
 }
+
+/// The data binds of `plan`, by target.
+fn data_binds(plan: &MountPlan) -> Vec<(PathBuf, &'static [u8])> {
+    plan.mounts()
+        .iter()
+        .filter_map(|mount| match &mount.op {
+            MountOp::Data { target, data } => Some((target.clone(), *data)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_call_in_its_own_network_namespace_reads_the_unrouted_resolver() {
+    let mut fs = proxy_world();
+    // As on Ubuntu: the file is a link to the stub resolver's file.
+    fs.file("/run/systemd/resolve/stub-resolv.conf", "nameserver 127.0.0.53\n")
+        .link("/etc/resolv.conf", "../run/systemd/resolve/stub-resolv.conf");
+    let resolver =
+        vec![(PathBuf::from("/run/systemd/resolve/stub-resolv.conf"), crate::UNROUTED_RESOLV_CONF)];
+    for network in [NetworkPlan::None, proxy()] {
+        let mut spec = spec();
+        spec.network = network;
+        let plan = plan(&spec, &fs);
+        assert!(plan.unshares_network());
+        assert_eq!(data_binds(&plan), resolver);
+    }
+    // The host's namespace keeps the host's resolver: an open network and the view.
+    for (network, grants) in
+        [(NetworkPlan::Open, vec![]), (NetworkPlan::None, vec![Grant::NetView])]
+    {
+        let mut spec = spec();
+        spec.network = network;
+        spec.grants = grants;
+        let plan = plan(&spec, &fs);
+        assert!(!plan.unshares_network());
+        assert_eq!(data_binds(&plan), vec![]);
+    }
+    // A host with no resolver file keeps none.
+    fs.remove("/etc/resolv.conf");
+    assert_eq!(data_binds(&plan(&spec(), &fs)), vec![]);
+    // A plain file is bound where it is.
+    fs.file("/etc/resolv.conf", "nameserver 192.168.1.1\n");
+    let bound = data_binds(&plan(&spec(), &fs));
+    assert_eq!(bound, vec![(PathBuf::from("/etc/resolv.conf"), crate::UNROUTED_RESOLV_CONF)]);
+    assert!(
+        String::from_utf8_lossy(crate::UNROUTED_RESOLV_CONF).contains("nameserver 192.0.2.53\n")
+    );
+}

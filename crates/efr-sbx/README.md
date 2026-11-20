@@ -7,9 +7,15 @@ The launcher of the `auto` sandbox. The hidden zsh's wrapper runs
 launcher checks the call dir, builds the mount plan of `efr-sandbox` from the spec that
 efrd wrote, and starts bwrap. bwrap mounts no cache overlay: when bwrap's setup is
 done, the inner stage waits, and `efr-sbx layers` mounts the overlays with `index=off`
-and `xino=off` in the call's namespaces. Then `efr-sbx inner` applies Landlock (ABI 9,
+and `xino=off` in the call's namespaces. A call with a network namespace of its own
+waits for the helper too: the launcher opens the kernel's counters of that namespace
+(`/proc/<inner>/net/snmp` and `snmp6`), and the helper sets its
+`net.ipv4.ping_group_range` to the user's own group, so `ping` fails at the route and
+counts. Then `efr-sbx inner` applies Landlock (ABI 9,
 hard requirement) and the seccomp deny list, and runs the child shell. After the call
-the launcher lists the cache deletes (the whiteouts in each upper layer, which efrd
+the launcher reads the counters once more and reports their sum as
+`summary.no_route` (the no-route fact: sends that found no route, which a command
+cannot hide), lists the cache deletes (the whiteouts in each upper layer, which efrd
 offers to apply to the real cache), filters the records, runs the surface guard, and
 writes `$CALL/apply`, the sandbox state and `$CALL/result.json`, in that order. An approved exit runs in the exit
 child instead: no sandbox, the launcher is a child subreaper, and the exit child's
@@ -47,7 +53,7 @@ where `efr-sbx guard-check` reads it while the job runs.
 | `run --call-dir DIR --job` | one background job that efrd started; the spec must have a job plan, and without `--job` it must not |
 | `guard-check --call-dir DIR --state-dir SBXJOB` | compares a contained job's git surface with the record of its start, moves what breaks a rule to its quarantine, writes `guard.json`; exit status 0 with no change, 3 with a change, 1 on an error |
 | `inner --policy-fd N` (hidden) | inside bwrap: starts the bridge of a proxy call, the forwarder of a job with port forwards and the reach helper of a call with a reach, waits for the cache overlays while they start, then Landlock, seccomp and the child shell; a forwarder or a reach helper that does not start leaves the job with no forwards or the call with no reach and is no setup error |
-| `layers --pid N` (hidden) | enters the namespaces of the inner stage `N`, mounts the cache overlays of the plan on stdin, and sends the descriptors of their upper dirs back over its stdout, a Unix socket |
+| `layers --pid N [--ping]` (hidden) | enters the namespaces of the inner stage `N`; with `--ping` it first sets `net.ipv4.ping_group_range` of the call's network namespace to its own group (a failure changes nothing else); then it mounts the cache overlays of the plan on stdin (none for an empty stdin), and sends the descriptors of their upper dirs back over its stdout, a Unix socket |
 | `probe --json --dir DIR` | the checks of the spec's section 12.1 and one real launch with the self-test; when it passes, a second launch with `Grant::NetView` runs the network view's self-test, whose result is the report's `netview` (a failure there is a warning, never a failed probe); a third launch with a proxy plan runs the proxy's self-test against a socket of the probe that answers `CONNECT` with `200` and echoes, whose result is the report's `proxy` (a warning too) |
 | `self-test` (hidden) | the probe's checks from inside a sandbox; the escape suite uses it for system calls a shell cannot make. With `--net-view` it runs the network view's checks: `tcp4` first, and when it does not get `EAFNOSUPPORT` no other check runs; then the other families, the netlink protocols, `listen`, `pidfd_getfd`, the host's live abstract names and a Unix socket, each with its exact errno. With `--bus-proxy --ready-fd 3` it stands for `xdg-dbus-proxy` behind `dbus-proxy`: it writes the ready byte `x` and then the checks of the bus proxy's domain on fd 3 (fd 1 is stderr, a socket in its dir, the upstream bus, `EACCES` for other sockets, writes and reads, no TCP, the descriptors 4 to 63 only). With `--proxy` it runs the checks of a proxy call: a tunnel through the bridge (`proxy_tcp`), the proxy socket (`EACCES`), another address (`ENETUNREACH`), a signal to the bridge (`EPERM`), the bridge's `/proc` files (root's, `EACCES`), its port (`EADDRINUSE`) and UDP (`ENETUNREACH`); the probe runs the first four. With `--forward` it runs the checks of a job with port forwards: a signal to the forwarder (`EPERM`) and its `/proc` files (root's, `EACCES`); `--reach` runs the same checks against the reach helper of a call. With `--echo ADDR` it runs no check: it listens on `ADDR` (port 0 for any), prints `echo <address>` and sends back the bytes of each connection, for the forwarder's tests. With `--dial ADDR` it runs no check either: it connects to `ADDR`, sends `--dial-bytes` bytes, ends the way there, reads the answer to its end and prints one `dial` line that names each error (such as `ConnectionReset`), for the reach helper's tests |
 | `bridge --listen-fd 0 --socket P` (hidden) | the bridge of a proxy call: the starter runs the server (`--serve --ready-fd 1`) and exits 0 on its ready byte, else 1; the server copies TCP from `127.0.0.1:3128` inside to the call's proxy socket. `--check-dumpable` runs the server's setup and checks it |
@@ -65,7 +71,8 @@ where `efr-sbx guard-check` reads it while the job runs.
 | `src/guard_check.rs` | `guard-check`: a contained job's surface guard while it runs and after a restart |
 | `src/call_dir.rs` | the call dir and shell dir checks; atomic writes |
 | `src/launch.rs`, `src/launch/status.rs` | one bwrap launch: argument and policy memfds, the pipes, the status stream, the handshake with the layer helper |
-| `src/layers.rs` | the layer helper: the cache overlays, the plan's mounts inside each cache moved onto it, and the upper dirs sent back with `SCM_RIGHTS` |
+| `src/layers.rs` | the layer helper: the ping range of a call with a network namespace of its own, the cache overlays, the plan's mounts inside each cache moved onto it, and the upper dirs sent back with `SCM_RIGHTS` |
+| `src/no_route.rs` | the no-route counter of a call: the two counter files of the call's network namespace, opened through the inner stage and read after the call ended (`efr_sandbox::no_route_count`) |
 | `src/deletes.rs` | the cache deletes: `efr_sandbox::CacheDeletes` over the upper dirs that the helper sent, read with `RESOLVE_BENEATH` and `RESOLVE_NO_SYMLINKS`; a whiteout is a character device 0/0, an opaque dir has `user.overlay.opaque` |
 | `src/timings.rs` | the time of each step of a contained launch, for `result.json` and efrd's `phase` debug lines |
 | `src/layer_lock.rs` | the exclusive `flock` on the conversation's layer dir that each launch holds until its overlays are gone: in the `overlay` mode, and in the `tmp` mode for the kept caches of `sandbox.keep_downloads` (`CacheOverlay::keep`) |

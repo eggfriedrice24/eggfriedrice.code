@@ -18,6 +18,14 @@
 //! the call, the launcher lists the cache deletes through them (`deletes.rs`). It runs
 //! before any code of the call, and the call starts only when it exits with 0. Every
 //! failure ends it with the reason on stderr, and the call does not run.
+//!
+//! With `--ping`, for a call with a network namespace of its own, it first enters the
+//! call's network namespace and sets `net.ipv4.ping_group_range` there to the group
+//! that it has in the call's first user namespace: `ping` then gets its ICMP socket and
+//! fails at the route, where the kernel counts the send (the no-route fact), not at
+//! `socket()`, where nothing counts. The namespace holds only loopback, and the range
+//! holds only the user's own group. The write is a help for the fact: when it fails,
+//! nothing else changes. An empty plan on stdin mounts no overlay.
 
 use std::io::{IoSlice, Read, Write};
 use std::os::fd::{AsFd, OwnedFd};
@@ -36,9 +44,10 @@ use rustix::thread::LinkNameSpaceType;
 use crate::error::SbxError;
 use crate::fds;
 
-/// Runs the helper for the process `pid`, with the plan on stdin.
-pub(crate) fn main(pid: u32) -> ExitCode {
-    match run(pid) {
+/// Runs the helper for the process `pid`, with the plan on stdin; `ping` sets the ping
+/// range of the call's network namespace.
+pub(crate) fn main(pid: u32, ping: bool) -> ExitCode {
+    match run(pid, ping) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             let _ = writeln!(std::io::stderr(), "{}", error.chain());
@@ -47,15 +56,18 @@ pub(crate) fn main(pid: u32) -> ExitCode {
     }
 }
 
-fn run(pid: u32) -> Result<(), SbxError> {
+fn run(pid: u32, ping: bool) -> Result<(), SbxError> {
     let mut bytes = Vec::new();
     let cap = u64::try_from(MAX_LAYERS_BYTES).unwrap_or(u64::MAX).saturating_add(1);
     std::io::stdin()
         .take(cap)
         .read_to_end(&mut bytes)
         .map_err(|error| SbxError::os("read the cache layers", error))?;
-    let layers = CacheLayers::from_json(&bytes)?;
-    enter(pid)?;
+    let layers = if bytes.is_empty() { None } else { Some(CacheLayers::from_json(&bytes)?) };
+    let mounts = enter(pid, ping)?;
+    let Some(layers) = layers else { return Ok(()) };
+    rustix::thread::move_into_link_name_space(mounts.as_fd(), Some(LinkNameSpaceType::Mount))
+        .map_err(|error| SbxError::os("enter the call's mount namespace", error.into()))?;
     let mut uppers = Vec::with_capacity(layers.layers.len());
     for layer in &layers.layers {
         uppers.push(mount(layer)?);
@@ -93,9 +105,15 @@ fn send_uppers(uppers: &[OwnedFd]) -> rustix::io::Result<()> {
     Ok(())
 }
 
-/// Enters the user namespace that owns the mounts of `pid`, then its mount namespace,
-/// whose root and working directory become this process's.
-fn enter(pid: u32) -> Result<(), SbxError> {
+/// Enters the user namespace that owns the mounts and the network of `pid`, and with
+/// `ping` its network namespace, where it sets the ping range. Returns the descriptor
+/// of the mount namespace of `pid`, which the caller enters when it mounts: its root
+/// and working directory then become this process's.
+///
+/// NOTE: the ping range comes before the mount namespace: the call's `/proc` is a
+/// read-only bind, and the host's `/proc/sys/net` shows the network namespace of the
+/// process that reads it.
+fn enter(pid: u32, ping: bool) -> Result<OwnedFd, SbxError> {
     let open = |kind: &str| {
         let path = format!("/proc/{pid}/ns/{kind}");
         rustix::fs::open(path.as_str(), OFlags::RDONLY | OFlags::CLOEXEC, Mode::empty())
@@ -103,12 +121,27 @@ fn enter(pid: u32) -> Result<(), SbxError> {
     };
     let user = open("user")?;
     let mounts = open("mnt")?;
+    let network = if ping { open("net").ok() } else { None };
     let owner = fds::ns_parent(user.as_fd())
         .map_err(|error| SbxError::os("find the call's first user namespace", error))?;
     rustix::thread::move_into_link_name_space(owner.as_fd(), Some(LinkNameSpaceType::User))
         .map_err(|error| SbxError::os("enter the call's user namespace", error.into()))?;
-    rustix::thread::move_into_link_name_space(mounts.as_fd(), Some(LinkNameSpaceType::Mount))
-        .map_err(|error| SbxError::os("enter the call's mount namespace", error.into()))
+    if let Some(network) = network {
+        let _ = ping_range(&network);
+    }
+    Ok(mounts)
+}
+
+/// The kernel's file of the ping range of the network namespace that reads it.
+const PING_GROUP_RANGE: &str = "/proc/sys/net/ipv4/ping_group_range";
+
+/// Enters the network namespace `network` and sets its ping range to this process's
+/// group, as the call's first user namespace maps it (a group that it does not map is
+/// `EINVAL`).
+fn ping_range(network: &OwnedFd) -> std::io::Result<()> {
+    rustix::thread::move_into_link_name_space(network.as_fd(), Some(LinkNameSpaceType::Network))?;
+    let group = rustix::process::getgid().as_raw();
+    std::fs::write(PING_GROUP_RANGE, format!("{group} {group}"))
 }
 
 /// A directory opened for reading with no symbolic link on the way: a layer of the

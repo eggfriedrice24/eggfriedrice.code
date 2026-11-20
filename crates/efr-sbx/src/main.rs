@@ -4,7 +4,8 @@
 //! `auto`. The launcher reads the spec that efrd wrote, starts bwrap with the plan of
 //! `efr-sandbox`, and inside bwrap `efr-sbx inner` applies Landlock and seccomp before
 //! it runs the child shell; or, for an approved exit, it runs the exit child as a
-//! subreaper. `layers` mounts the cache overlays of a call after bwrap's setup. efrd
+//! subreaper. `layers` mounts the cache overlays of a call after bwrap's setup, and sets
+//! the ping range of a call with a network namespace of its own. efrd
 //! runs `efr-sbx probe --json` to learn whether `auto` can run here. efrd starts a
 //! background job itself with `efr-sbx run --job`.
 //! The inner stage of a proxy call starts `bridge`, which copies the call's TCP to its
@@ -46,6 +47,7 @@ mod launch;
 mod layer_lock;
 mod layers;
 mod mounts;
+mod no_route;
 mod os;
 mod probe;
 mod reach;
@@ -99,6 +101,10 @@ pub(crate) enum Command {
         /// The inner stage's process id.
         #[arg(long)]
         pid: u32,
+        /// Also lets the call's own group open ICMP sockets in the call's network
+        /// namespace (`net.ipv4.ping_group_range`).
+        #[arg(long)]
+        ping: bool,
     },
     /// The bridge of a proxy call: copies TCP from `127.0.0.1:3128` inside to the
     /// call's proxy socket.

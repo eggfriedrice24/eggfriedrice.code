@@ -286,6 +286,7 @@ fn contained(call: &CallDir, job: Option<&Job>) -> Result<SandboxResult, SbxErro
         ..SandboxResult::default()
     };
     result.summary.confined = true;
+    result.summary.no_route = outcome.no_route.unwrap_or(0);
     if let Some(deletes) = deletes {
         deletes.fill(&mut result.summary);
     }

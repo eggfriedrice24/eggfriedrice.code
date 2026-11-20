@@ -35,6 +35,7 @@ tested without a kernel.
 | `src/probe.rs` | `ProbeReport`, `ProbeFailure` with the reason and fix texts, the Landlock and bwrap checks; `SandboxStatus::proxy` is true only when the probe's proxy self-test passed (`ProbeReport::proxy`) |
 | `src/mounts.rs`, `src/mounts/` | the mount view: `parse_mountinfo` (with the kernel's octal escapes), `MountSnapshot` (the sizes that efrd measured, `mounts.json`), `StatvfsLine` (one answer of `efr-sbx statvfs`), the rules of the sizes (`is_dummy`, `is_other_users`, `is_masked`), and the `df` and `findmnt --df` tables of a snapshot in GNU's and util-linux's format (`render_df`, `render_findmnt_df`); the plan binds `mounts` and `mounts.json` of the call dir next to the launcher when efrd wrote them |
 | `src/names.rs`, `src/paths.rs` | name patterns with `*`, secret-like names (also `*_AUTH`), `has_url_password`, and lexical path helpers |
+| `src/no_route.rs` | the no-route fact: `no_route_count`, the sum of `OutNoRoutes` (`net/snmp`) and `Ip6OutNoRoutes` (`net/snmp6`) of a call's network namespace, which the launcher and efrd read from outside it. A call in a namespace of its own gets the plan's resolver file (`UNROUTED_RESOLV_CONF`, one name server at `192.0.2.53`, as a `MountOp::Data` bind where `/etc/resolv.conf` leads), so a lookup counts too, also on a host with a stub resolver on loopback |
 
 ## Tier
 

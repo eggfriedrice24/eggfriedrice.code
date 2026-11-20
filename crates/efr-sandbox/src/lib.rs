@@ -30,6 +30,7 @@ mod layers;
 mod modules;
 mod mounts;
 mod names;
+mod no_route;
 mod paths;
 mod plan;
 mod probe;
@@ -77,10 +78,12 @@ pub use names::{
     EFR_NAMES, GIT_CONFIG_NAMES, PROXY_NAMES, SECRET_NAMES, SOCKET_NAMES, has_url_password,
     is_variable_name, matches as name_matches, secret_like,
 };
+pub use no_route::{MAX_SNMP_BYTES, SNMP_FILE, SNMP6_FILE, no_route_count};
 pub use paths::{depth, expand_home, is_normal, is_within, normalize, too_wide};
 pub use plan::{
     Explanation, Mount, MountOp, MountOrigin, MountPlan, NO_PROXY, NO_PROXY_VARIABLES, OpKind,
-    PROXY_PORT, PROXY_URL, PROXY_VARIABLES, PlanNote, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET, StartDir,
+    PROXY_PORT, PROXY_URL, PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS,
+    SYSTEM_BUS_SOCKET, StartDir, UNROUTED_RESOLV_CONF,
 };
 pub use probe::{
     BWRAP_REQUIRED_FLAGS, BwrapFacts, HOME_PROJECT_FIX, ProbeFailure, ProbeReport,

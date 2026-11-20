@@ -14,7 +14,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Run { call_dir, job } => call::main(&call_dir, job),
         Command::GuardCheck { call_dir, state_dir } => guard_check::main(&call_dir, &state_dir),
         Command::Inner { policy_fd } => inner::main(policy_fd),
-        Command::Layers { pid } => layers::main(pid),
+        Command::Layers { pid, ping } => layers::main(pid, ping),
         Command::Bridge(args) => bridge::main(&args),
         Command::Forward(args) => forward::main(&args),
         Command::Reach(args) => reach::main(&args),

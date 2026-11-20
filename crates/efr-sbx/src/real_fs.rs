@@ -126,6 +126,14 @@ impl FsView for RealFs {
     fn open_empty(&self) -> io::Result<OwnedFd> {
         RealFs::open(Path::new("/dev/null"), OFlags::RDONLY)
     }
+
+    fn open_data(&self, bytes: &[u8]) -> io::Result<OwnedFd> {
+        let fd = rustix::fs::memfd_create("efr-sbx-data", rustix::fs::MemfdFlags::CLOEXEC)?;
+        let mut file = fs::File::from(fd);
+        io::Write::write_all(&mut file, bytes)?;
+        io::Seek::rewind(&mut file)?;
+        Ok(OwnedFd::from(file))
+    }
 }
 
 #[cfg(test)]

@@ -218,3 +218,25 @@ fn args_mount_no_overlay_and_stage_the_layers_last() {
     assert_eq!(args[chdir - 4..chdir], ["--perms", "0700", "--tmpfs", staging]);
     assert_eq!(args[chdir + 1], "/");
 }
+
+#[test]
+fn a_data_bind_reads_its_bytes() {
+    let mut fs = world();
+    fs.file("/etc/resolv.conf", "nameserver 127.0.0.53\n");
+    let plan = MountPlan::build(&spec(), &fs).unwrap();
+    let mut fds = FdTable::new(&fs);
+    let args = strings(&plan.bwrap_args(&mut fds, &LAUNCH, Path::new(PROJECT)).unwrap());
+    let at = args
+        .windows(3)
+        .position(|w| w[0] == "--ro-bind-data" && w[2] == "/etc/resolv.conf")
+        .unwrap_or_else(|| panic!("{args:?}"));
+    let number: i32 = args[at + 1].parse().unwrap();
+    let (fd, _) = fds
+        .into_fds()
+        .into_iter()
+        .find(|(fd, _)| std::os::fd::AsRawFd::as_raw_fd(fd) == number)
+        .unwrap();
+    let mut bytes = Vec::new();
+    std::io::Read::read_to_end(&mut std::fs::File::from(fd), &mut bytes).unwrap();
+    assert_eq!(bytes, crate::UNROUTED_RESOLV_CONF);
+}

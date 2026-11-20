@@ -140,6 +140,12 @@ impl FsView for FakeFs {
     fn open_empty(&self) -> io::Result<OwnedFd> {
         Ok(OwnedFd::from(std::fs::File::open("/dev/null")?))
     }
+
+    fn open_data(&self, bytes: &[u8]) -> io::Result<OwnedFd> {
+        let (reader, mut writer) = io::pipe()?;
+        io::Write::write_all(&mut writer, bytes)?;
+        Ok(OwnedFd::from(reader))
+    }
 }
 
 pub(crate) const HOME: &str = "/home/u";

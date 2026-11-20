@@ -46,6 +46,12 @@
 //!   `/run/dbus/system_bus_socket`, over an empty tmpfs on `/run/dbus`, or at
 //!   `$XRT/bus`, with a `RESOLVE_UNIX` rule for the child on exactly that place. It
 //!   never joins `Grant::Bus` of the same bus or the network view.
+//! - A call in a network namespace of its own reads [`UNROUTED_RESOLV_CONF`] in place
+//!   of the host's `/etc/resolv.conf`, bound where the host's link leads. A name
+//!   server on the host's loopback (a stub resolver) is out of reach in the call, and
+//!   a lookup sent there fails with no count; a lookup to the unrouted name server
+//!   fails at once, and the kernel counts it as a send with no route (the no-route
+//!   fact). A host with no resolver file keeps none.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -114,6 +120,14 @@ pub const SERVICE_SOCKETS: &[&str] = &[
 /// spec names as the system bus.
 pub const SYSTEM_BUS_SOCKET: &str = "/run/dbus/system_bus_socket";
 
+/// The resolver file that the C library and most tools read.
+pub const RESOLV_CONF: &str = "/etc/resolv.conf";
+
+/// The resolver file of a call in a network namespace of its own: one name server at
+/// `192.0.2.53`, an address of the documentation range that no network routes.
+pub const UNROUTED_RESOLV_CONF: &[u8] =
+    b"# efr: the sandbox has no name server.\nnameserver 192.0.2.53\n";
+
 /// The order of mounts at one depth: a mask first, a floor last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
@@ -177,6 +191,14 @@ pub enum MountOp {
         /// The masked file.
         target: PathBuf,
     },
+    /// `--ro-bind-data <fd> <target>` with a descriptor that reads as `data`: a file of
+    /// the sandbox that replaces a file of the host, such as the call's resolver file.
+    Data {
+        /// The replaced file.
+        target: PathBuf,
+        /// What the file reads as.
+        data: &'static [u8],
+    },
     /// A cache overlay with the conversation's layer as its upper dir; the launcher's
     /// helper mounts it (`CacheLayers`).
     Overlay {
@@ -220,6 +242,7 @@ impl MountOp {
         match self {
             MountOp::Tmpfs { target, .. }
             | MountOp::DevNull { target }
+            | MountOp::Data { target, .. }
             | MountOp::Overlay { target, .. }
             | MountOp::TmpOverlay { target, .. }
             | MountOp::Bind { target, .. } => target,
