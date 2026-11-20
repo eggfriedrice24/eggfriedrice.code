@@ -14,7 +14,7 @@ use tokio::net::{TcpStream, UnixStream};
 use crate::call::Call;
 use crate::hello::{self, Hello};
 use crate::reply::{self, Status};
-use crate::upstream::{self, Failure};
+use crate::upstream;
 
 /// The size of one copy of the splice.
 const CHUNK: usize = 16 * 1024;
@@ -45,15 +45,9 @@ pub(crate) async fn run(call: &Call, mut client: UnixStream, host: &str, port: u
         return reply::send(&mut client, Status::Forbidden, reply::text(reason)).await;
     }
     let private = matches!(verdict, HostVerdict::Allowed { private: true, .. });
-    let mut upstream = match upstream::open(call, host, port, private).await {
-        Ok(upstream) => upstream,
-        Err(Failure::Refused(reason)) => {
-            call.refuse(host, port, reason);
-            return reply::send(&mut client, Status::Forbidden, reply::text(reason)).await;
-        }
-        Err(Failure::Gateway(reason)) => {
-            return reply::send(&mut client, Status::BadGateway, reason).await;
-        }
+    let Some(mut upstream) = upstream::open_or_reply(call, &mut client, host, port, private).await
+    else {
+        return;
     };
     if client.write_all(reply::ESTABLISHED).await.is_err() {
         return;

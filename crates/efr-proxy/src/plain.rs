@@ -12,7 +12,7 @@ use crate::call::Call;
 use crate::head::{Method, Request, upstream_head};
 use crate::reply::{self, Status};
 use crate::tunnel::pump_down;
-use crate::upstream::{self, Failure};
+use crate::upstream;
 
 /// Serves one plain request. `after` counts the client bytes after the head in the
 /// first reads: any such byte is a pipelined request, which the proxy refuses.
@@ -51,15 +51,9 @@ pub(crate) async fn run(call: &Call, mut client: UnixStream, request: &Request, 
         return reply::send(&mut client, status, reply::text(reason)).await;
     }
     let private = matches!(verdict, HostVerdict::Allowed { private: true, .. });
-    let mut upstream = match upstream::open(call, host, port, private).await {
-        Ok(upstream) => upstream,
-        Err(Failure::Refused(reason)) => {
-            call.refuse(host, port, reason);
-            return reply::send(&mut client, Status::Forbidden, reply::text(reason)).await;
-        }
-        Err(Failure::Gateway(reason)) => {
-            return reply::send(&mut client, Status::BadGateway, reason).await;
-        }
+    let Some(mut upstream) = upstream::open_or_reply(call, &mut client, host, port, private).await
+    else {
+        return;
     };
     let head = upstream_head(request);
     if !call.reserve_all(head.len()) {

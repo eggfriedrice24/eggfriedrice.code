@@ -7,10 +7,11 @@ use std::net::{IpAddr, SocketAddr};
 use efr_permissions::network::is_ip_literal;
 use efr_protocol::BlockReason;
 use efr_stdx::time::{Clock as _, SystemClock};
-use tokio::net::TcpStream;
+use tokio::net::{TcpStream, UnixStream};
 
 use crate::call::Call;
 use crate::classify;
+use crate::reply::{self, Status};
 
 /// Why the proxy has no upstream for a request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -22,17 +23,35 @@ pub(crate) enum Failure {
     Gateway(&'static str),
 }
 
+/// [`open`], or `None` after the answer to `client`: a 403 with the record of a
+/// refusal, or a 502 when the upstream failed.
+pub(crate) async fn open_or_reply(
+    call: &Call,
+    client: &mut UnixStream,
+    host: &str,
+    port: u16,
+    private: bool,
+) -> Option<TcpStream> {
+    match open(call, host, port, private).await {
+        Ok(upstream) => Some(upstream),
+        Err(Failure::Refused(reason)) => {
+            call.refuse(host, port, reason);
+            reply::send(client, Status::Forbidden, reply::text(reason)).await;
+            None
+        }
+        Err(Failure::Gateway(reason)) => {
+            reply::send(client, Status::BadGateway, reason).await;
+            None
+        }
+    }
+}
+
 /// A stream to `host:port`. `private` is true for a host of a `private = true` entry.
 ///
 /// An IP address needs no lookup. A name is resolved once; when any of its addresses
 /// fails the guard, the name is refused. The connect tries the checked addresses in
 /// order, never a second lookup.
-pub(crate) async fn open(
-    call: &Call,
-    host: &str,
-    port: u16,
-    private: bool,
-) -> Result<TcpStream, Failure> {
+async fn open(call: &Call, host: &str, port: u16, private: bool) -> Result<TcpStream, Failure> {
     let limits = call.deps.limits;
     let addresses = if is_ip_literal(host) {
         vec![host.parse::<IpAddr>().map_err(|_| Failure::Refused(BlockReason::IpLiteral))?]
