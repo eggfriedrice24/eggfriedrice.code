@@ -473,10 +473,12 @@ async fn the_reviewer_refuses_one_need_and_the_model_reads_which() {
     assert!(results[0].1, "{results:?}");
     let text = &results[0].0;
     assert!(text.starts_with("efr did not run this call. The auto reviewer refused needs.write"));
+    // NOTE: the answer is an allow, whose own rationale argues for the call, so the
+    // text gives efr's fixed reason in its place.
     assert!(
         text.contains(
-            "(wider than the request): the user asked to push to github.com only. It did not \
-             refuse: needs.hosts github.com."
+            "(refused in an allow): the reviewer allowed the call but refused these needs. It \
+             did not refuse: needs.hosts github.com."
         ),
         "{text}"
     );
