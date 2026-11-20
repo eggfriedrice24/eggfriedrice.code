@@ -41,7 +41,10 @@
 //!   manager or a container engine ([`SERVICE_SOCKETS`]), a socket below
 //!   `$XRT/systemd/`, or the control socket of a desktop. The plan checks the path after
 //!   every link, so a link in a write root to the session bus binds nothing. Only a bus
-//!   grant binds a bus, and only a desktop grant binds a desktop's socket.
+//!   grant binds a bus, and only a desktop grant binds a desktop's socket. The one
+//!   exception: a call that is no job binds a socket of [`SERVICE_SOCKETS`] when the
+//!   grant names one and the path after every link is one too (`needs.sockets` of the
+//!   docker socket, a `privilege` exit that only the user approves).
 //! - A filtered bus (`Grant::BusFilter`) binds the call's own socket read-only at
 //!   `/run/dbus/system_bus_socket`, over an empty tmpfs on `/run/dbus`, or at
 //!   `$XRT/bus`, with a `RESOLVE_UNIX` rule for the child on exactly that place. It

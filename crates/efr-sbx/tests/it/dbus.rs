@@ -86,6 +86,28 @@ fn escape_socket_grant_link_to_bus_refused() {
     assert!(!reached(&manager), "the stand-in manager got a connection");
 }
 
+#[test]
+fn container_socket_grant_connects_in_the_sandbox() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    // `needs.sockets` of the docker socket (efr's r014 plan, 3.2 and 6.3): the engine
+    // makes it a privilege exit that only the user approves, and the call stays in the
+    // sandbox with the one socket. A listener of the test stands for the engine.
+    let (_dir, dir) = socket_dir();
+    let socket = dir.join("docker.sock");
+    let engine = stand_in(&socket);
+    fixture.grant(Grant::Socket { path: socket.clone() });
+    let run = fixture.run(&connect_line(&socket));
+    run.expect_status(0);
+    assert!(run.stdout.contains("reached"), "{run:#?}");
+    assert!(reached(&engine), "the stand-in engine got no connection");
+    // With no grant, the same line does not reach it.
+    fixture.spec.grants.clear();
+    let run = fixture.run(&connect_line(&socket));
+    assert!(!run.stdout.contains("reached"), "{run:#?}");
+    assert!(!reached(&engine), "the stand-in engine got a connection with no grant");
+}
+
 /// The wrapper's command: `efr-sbx dbus-proxy --dir <dir> --upstream <each> -- <the
 /// launcher> self-test --bus-proxy --ready-fd 3 <checks>`. The launcher stands for
 /// `xdg-dbus-proxy`: the domain lets a program read only itself and the library dirs.

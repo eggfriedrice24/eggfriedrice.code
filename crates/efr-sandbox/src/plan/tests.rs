@@ -972,24 +972,61 @@ fn socket_grant_to_service_socket_refused() {
         .socket("/home/u/p/app/run.sock")
         .link("/home/u/p/app/m.sock", "/run/user/1000/systemd/notify")
         .link("/home/u/p/app/d.sock", "/run/docker.sock")
-        .link("/home/u/p/app/docker.sock", "/home/u/p/app/run.sock");
+        .link("/home/u/p/app/docker.sock", "/home/u/p/app/run.sock")
+        .link("/home/u/p/app/podman.sock", "/run/user/1000/podman/podman.sock")
+        .link("/home/u/p/app/notify.sock", "/run/user/1000/systemd/notify");
     for path in [
-        "/run/user/1000/systemd/private",
         "/run/user/1000/systemd/notify",
-        "/run/systemd/private",
-        "/run/systemd/io.systemd.Manager",
-        "/run/docker.sock",
-        "/run/user/1000/podman/podman.sock",
-        "/run/libvirt/virtqemud-sock",
         "/home/u/p/app/m.sock",
+        // A link with no name of a service socket to one: the path after the link
+        // refuses it.
         "/home/u/p/app/d.sock",
-        // A link with the name of a service socket: the name alone refuses it.
+        "/home/u/p/app/podman.sock",
+        // A link with the name of a service socket to another socket: the path after
+        // the link is no service socket.
         "/home/u/p/app/docker.sock",
+        "/home/u/p/app/notify.sock",
     ] {
         refused(&socket_grant(&fs, path), path);
     }
     let bound = socket_grant(&fs, "/home/u/p/app/run.sock").unwrap();
     assert!(has_mount(&bound, &rw("/home/u/p/app/run.sock")));
+}
+
+#[test]
+fn socket_grant_names_and_reaches_a_service_socket_binds_it_but_not_in_a_job() {
+    // `needs.sockets` of the docker socket is a privilege exit that only the user
+    // approves (efr's r014 plan, 3.2): the call stays in the sandbox with that socket.
+    let mut fs = world();
+    fs.socket("/run/user/1000/systemd/private")
+        .socket("/run/systemd/private")
+        .socket("/run/systemd/io.systemd.Manager")
+        .socket("/run/docker.sock")
+        .socket("/run/podman/podman.sock")
+        .socket("/run/user/1000/podman/podman.sock")
+        .socket("/run/libvirt/virtqemud-sock")
+        .link("/var/run", "/run")
+        .link("/home/u/run/docker.sock", "/run/podman/podman.sock");
+    for (named, bound) in [
+        ("/run/user/1000/systemd/private", "/run/user/1000/systemd/private"),
+        ("/run/systemd/private", "/run/systemd/private"),
+        ("/run/systemd/io.systemd.Manager", "/run/systemd/io.systemd.Manager"),
+        ("/run/docker.sock", "/run/docker.sock"),
+        ("/var/run/docker.sock", "/run/docker.sock"),
+        ("/run/user/1000/podman/podman.sock", "/run/user/1000/podman/podman.sock"),
+        ("/run/libvirt/virtqemud-sock", "/run/libvirt/virtqemud-sock"),
+        // podman's docker socket: a link from one service socket to another.
+        ("/home/u/run/docker.sock", "/run/podman/podman.sock"),
+    ] {
+        let plan = socket_grant(&fs, named).unwrap_or_else(|error| panic!("{named}: {error}"));
+        assert!(has_mount(&plan, &rw(bound)), "{named}");
+    }
+    // A job never holds one.
+    let mut job = job_spec(&mut fs);
+    for path in ["/run/docker.sock", "/run/user/1000/systemd/private"] {
+        job.grants = vec![Grant::Socket { path: path.into() }];
+        refused(&MountPlan::build(&job, &fs), path);
+    }
 }
 
 #[test]

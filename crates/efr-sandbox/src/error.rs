@@ -160,7 +160,8 @@ pub enum SandboxError {
     /// A socket grant reaches, after every link, the system or session bus, the socket of
     /// a service manager or a container engine, a socket below `$XRT/systemd/`, or the
     /// control socket of a desktop. Only a bus grant binds a bus, and only a desktop
-    /// grant binds a desktop's socket.
+    /// grant binds a desktop's socket. A grant that names a service socket and reaches
+    /// one binds it, except in a job.
     #[error(
         "the socket {path:?} reaches a bus, a service manager or a desktop; a socket grant never binds it"
     )]

@@ -985,6 +985,13 @@ impl Builder<'_> {
     /// keeps a link in a write root (`~/p/app.sock -> $XRT/bus`) from the real bus. It
     /// is not part of [`hidden_socket`](Self::hidden_socket), because a desktop grant
     /// must still bind its own socket.
+    ///
+    /// One exception: a call that is no job binds a socket of [`SERVICE_SOCKETS`] when
+    /// the grant names one of them and the path after every link is one of them too,
+    /// such as `/var/run/docker.sock` that leads to `/run/docker.sock` or to podman's
+    /// socket. The engine makes such a grant only for `needs.sockets` of that socket,
+    /// as a `privilege` exit that only the user approves (efr's r014 plan, 3.2). A
+    /// grant with another name never reaches one, and a job never holds one.
     fn service_socket(&self, named: &Path, resolved: &Path) -> Result<bool, SandboxError> {
         let runtime = &self.spec.runtime;
         let user_runtime = self.resolve(&runtime.user_runtime)?.path;
@@ -1000,6 +1007,9 @@ impl Builder<'_> {
             }
         }
         let service = |path: &Path| SERVICE_SOCKETS.iter().any(|socket| path.ends_with(socket));
+        if self.spec.job.is_none() && service(named) && service(resolved) {
+            return Ok(false);
+        }
         Ok(service(named)
             || service(resolved)
             || is_within(resolved, &user_runtime.join("systemd"))
