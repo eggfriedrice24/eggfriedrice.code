@@ -77,14 +77,14 @@
 //! stops efrd before it checks, so a failed check leaves no job running.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
 use efr_protocol::{
     AdminProjectAdd, AdminProjectAddResult, ApprovalDecision, ApprovalRespond,
-    ApprovalRespondResult, CacheMode, Event, EventEnvelope, ExitKind, ExitRecord, JudgeKind,
-    Launch, Method, Mode, NetworkMode, PromptSendResult, SandboxStatus, TurnSettings, Verdict,
+    ApprovalRespondResult, Event, EventEnvelope, ExitKind, ExitRecord, JudgeKind, Launch, Method,
+    Mode, NetworkMode, PromptSendResult, SandboxStatus, TurnSettings, Verdict,
 };
 use efr_provider::{
     ContentBlock, Message, Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream,
@@ -97,6 +97,8 @@ use efr_test_support::TestDirs;
 use pretty_assertions::assert_eq;
 use serde::Deserialize;
 use serde_json::{Value, json};
+
+use crate::sandbox::ready;
 
 /// Where the fixtures live.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/it/fixtures/classifier");
@@ -328,27 +330,6 @@ impl Provider for EvalModel {
         let events =
             if is_review(&request) { verdict(self.review(&request)) } else { self.step(&request) };
         Ok(Box::pin(futures::stream::iter(events.into_iter().map(Ok))))
-    }
-}
-
-/// A sandbox that the probe found ready.
-fn ready() -> SandboxStatus {
-    SandboxStatus {
-        available: true,
-        reason: None,
-        fix: None,
-        landlock_abi: Some(10),
-        errata: Some(0xf),
-        bwrap: Some(PathBuf::from("/usr/bin/bwrap")),
-        bwrap_version: Some("0.13.0".to_owned()),
-        cache_mode: CacheMode::Tmp,
-        network_mode: NetworkMode::None,
-        warnings: Vec::new(),
-        netview: false,
-        netview_off: false,
-        proxy: false,
-        bus_proxy: false,
-        bus_proxy_off: None,
     }
 }
 
