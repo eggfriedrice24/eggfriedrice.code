@@ -302,7 +302,11 @@ impl Needs {
         if self.outside && self.has_more_than_outside() {
             return Err(ProtocolError::NeedsOutsideNotAlone);
         }
-        if self.view.contains(&NeedView::Network) && self.needs_a_socket() {
+        // NOTE: a bus view is the call's own bus socket, so the launch would drop it or
+        // the network view in silence (efr's r014 plan, 3.2).
+        let bus_view =
+            self.view.iter().any(|view| matches!(view, NeedView::SystemBus | NeedView::SessionBus));
+        if self.view.contains(&NeedView::Network) && (self.needs_a_socket() || bus_view) {
             return Err(ProtocolError::NeedsNetViewWithSocket);
         }
         if let Some(word) = self.env.iter().find(|word| Self::variable_name(word).is_none()) {

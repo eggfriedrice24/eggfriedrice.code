@@ -458,6 +458,15 @@ fn needs_check_tells_the_model_what_to_change() {
         let needs = Needs { view: network_view(), reason: reason(), ..with };
         assert_eq!(refused(needs), view);
     }
+    // A bus view needs the call's own bus socket, so it does not go with the network
+    // view either, in each order: the launch would drop one of the two in silence.
+    for buses in [
+        vec![NeedView::Network, NeedView::SystemBus],
+        vec![NeedView::SessionBus, NeedView::Network],
+    ] {
+        let needs = Needs { view: buses, reason: reason(), ..Needs::default() };
+        assert_eq!(refused(needs), view);
+    }
     for fine in [
         Needs { view: network_view(), write: vec!["~/x".to_owned()], ..Needs::default() },
         Needs { view: vec![NeedView::Mounts], hosts: hosts(), ..Needs::default() },

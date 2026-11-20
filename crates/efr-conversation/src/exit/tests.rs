@@ -384,7 +384,9 @@ fn bus_view_fits_beside_write_and_host_but_not_beside_real_bus() {
 #[test]
 fn netview_and_bus_filter_never_join_one_launch() {
     let system = Grant::BusFilter { bus: BusKind::System };
-    // The engine gives the network view first, so the bus view drops after it.
+    // `Needs::check` refuses the network view beside a bus view before the engine, so
+    // the model never gets this pair. The launch keeps the rule all the same: with the
+    // network view first, the bus view drops after it.
     assert_eq!(
         super::launch(std::iter::empty(), [Grant::NetView, system.clone()].iter()),
         Launch::Contained { grants: vec![Grant::NetView] }
