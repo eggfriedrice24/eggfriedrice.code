@@ -2104,8 +2104,7 @@ service, with `efr_http::ExpoPush` on the shared HTTP client.
   `Deps::with_sandbox_launcher` names the `efr-sbx` to copy,
   `Deps::with_probe_override` replaces the probe's result, `Deps::with_job_env` gives
   every background job a fixed environment, `Deps::with_peer_probe` lets a test ask
-  for the side of a socket peer by pid, `Deps::with_statvfs_helper` names the
-  program that measures the mounts of the mount view, and `Deps::with_test_host_ports`
+  for the side of a socket peer by pid, and `Deps::with_test_host_ports`
   binds a free port of `127.0.0.1` for each job port forward (`TestHostPorts`; a test
   build without it gets a map of its own, and only `Deps::with_system_host_ports` and the
   smoke's `efrd` bind the real ports), and `Deps::with_remote_listen` binds the remote

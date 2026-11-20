@@ -350,8 +350,7 @@ impl SandboxService {
         let (status, _) = watch::channel(SandboxStatus::unavailable(NOT_PROBED));
         let mount_view =
             tokio::task::spawn_blocking(mounts::same_mount_namespace).await.unwrap_or(false);
-        let helper = seams.statvfs_helper().map_or_else(|| copy.clone(), Path::to_path_buf);
-        let mounts = mounts::MountView::new(helper, Arc::clone(&clock));
+        let mounts = mounts::MountView::new(copy.clone(), Arc::clone(&clock));
         let proxy = proxy::ProxyService::new(&seams, Arc::clone(&clock));
         let bus = bus::BusService::new(Arc::clone(&clock), programs, copy.clone());
         SandboxService {

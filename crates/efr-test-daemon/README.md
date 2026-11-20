@@ -34,9 +34,7 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   `sandbox_launcher` names the `efr-sbx` to copy (the real one from
   `EFR_TEST_SBX_BIN`, or a fake script) and `probe_override` sets the probe's result;
   without them the daemon finds no launcher next to its test binary, and `auto` runs as
-  `cautious`. `statvfs_helper` names the program that measures the host's mounts for
-  a line with `df` or `findmnt` (`path statvfs`, the paths on stdin): a script that
-  prints fixed answers, or one that blocks until efrd kills it at its deadline. For background jobs, `job_env` gives every job a fixed environment in
+  `cautious`. For background jobs, `job_env` gives every job a fixed environment in
   place of the `env` file of a real hidden zsh, and `TestDaemon::peer_side` says where a
   process stands on the daemon's socket (`User`, `ModelSide` or `Unknown`), as the scope
   check decides it. For the network proxy (phase D2), a test daemon has
@@ -130,8 +128,7 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   one function call sent whole, `ResponsesAnswer::custom_tool_call` one call of a
   freeform tool whose text streams in two deltas, and `with_header` adds a header,
   such as the usage windows of a ChatGPT plan) and keeps every request,
-  `Authorization` header included (never shown by `Debug`), and the time when each
-  request arrived (`received_times`), for a bench. It also answers
+  `Authorization` header included (never shown by `Debug`). It also answers
   `GET /v1/models`, the model list that efrd fetches in the background and the check
   of a key at a login: with the `ModelsAnswer` of `set_models` (a catalog with its
   `ETag`, a bare status such as 304 or 503, a JSON body with a status such as the API
@@ -148,8 +145,7 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   such as the rate limits of a key), with a `request-id` header on
   each answer. It keeps every call as a `MessagesRequest` (the body, `Authorization`,
   `x-api-key`, `anthropic-version`, `anthropic-beta` and `anthropic-workspace-id`;
-  `Debug` hides the key) and the time when each call arrived (`received_times`), for a
-  bench. It also answers `GET /v1/models` in pages by `limit` (20
+  `Debug` hides the key). It also answers `GET /v1/models` in pages by `limit` (20
   when absent) and `after_id`, from the list of `set_models` (`MessagesServer::model`
   makes an active entry), or with the answer of `refuse_models`, else with a 404, and
   keeps each request as a `ModelsPageRequest`. The provider's catalog fetch and its
@@ -168,8 +164,8 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   with a rule (`ModelsRule`). `drain()` gives a log of what came and went out, with
   the time of each (`Seen`), so a bench counts connections, requests and pings. The
   builder runs the real providers against it with `responses_at`, `messages_at`,
-  `subscription_at` (with the server as the issuer of the login), `also_responses_at`
-  and `also_messages_at`. `TestDaemonBuilder::real_time()` runs the daemon on the
+  `subscription_at` (with the server as the issuer of the login) and
+  `also_messages_at`. `TestDaemonBuilder::real_time()` runs the daemon on the
   system clock, as efrd does, for a bench that measures real time; the `TestClock`
   then only times the clients.
 - `pty_script`: `FakePtyHolder`, a `PtyHolder` whose masters are socketpairs. The test
@@ -177,9 +173,7 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   session types (`typed_line`, `typed_against`) and prints what a zsh with the efr
   integration prints (`PROMPT`, `command_output`). `wait` returns when the test ends the
   child or the daemon sends it `SIGHUP` or `SIGKILL`. `foreground` answers the shell's
-  own pid while it runs, until the test sets another answer with `set_foreground` (a
-  job that holds the terminal, for the end of a sandboxed run). A `PtyScript` is a list of prints
-  and expected input that a terminal plays.
+  own pid while it runs.
 - `replay`: `Replay` drives a `Scenario` (a fixture in `fixtures/` and a line in
   `SCENARIOS` saying how its daemon runs) through a test daemon, record by record:
   client frames are sent (results kept by frame id), events must arrive in order on a

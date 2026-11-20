@@ -167,8 +167,6 @@ struct Launch {
     trusted_programs: Option<PathBuf>,
     /// The environment of every background job, in place of the hidden shell's.
     job_env: Option<BTreeMap<String, String>>,
-    /// The program that measures the host's mounts, in place of the launcher's copy.
-    statvfs_helper: Option<PathBuf>,
     /// The test names of the proxy and the server behind each.
     proxy_hosts: Option<BTreeMap<String, SocketAddr>>,
     /// The test's own system and session bus sockets.
@@ -254,7 +252,6 @@ impl Default for TestDaemonBuilder {
                 probe_override: None,
                 trusted_programs: None,
                 job_env: None,
-                statvfs_helper: None,
                 proxy_hosts: None,
                 buses: (None, None),
                 bus_proxy_program: None,
@@ -374,14 +371,6 @@ impl TestDaemonBuilder {
         self
     }
 
-    /// Also runs the real `openai-api` provider against `server`, with [`API_KEY`]
-    /// stored as its credential, next to the provider of new conversations.
-    #[must_use]
-    pub fn also_responses(mut self, server: &ResponsesServer) -> Self {
-        self.settings.also.push(ProviderChoice::Responses(server.base_url()));
-        self
-    }
-
     /// Runs the real `openai-subscription` provider against `server`, with a login
     /// ([`SUBSCRIPTION_ACCESS_TOKEN`], [`SUBSCRIPTION_REFRESH_TOKEN`],
     /// [`SUBSCRIPTION_ACCOUNT`]) stored as its credential and `server` as the issuer
@@ -414,13 +403,6 @@ impl TestDaemonBuilder {
     #[must_use]
     pub fn also_messages_at(mut self, base_url: &str) -> Self {
         self.settings.also.push(ProviderChoice::Messages(base_url.to_owned()));
-        self
-    }
-
-    /// Also runs the real `openai-api` provider against the server at `base_url`.
-    #[must_use]
-    pub fn also_responses_at(mut self, base_url: &str) -> Self {
-        self.settings.also.push(ProviderChoice::Responses(base_url.to_owned()));
         self
     }
 
@@ -472,16 +454,6 @@ impl TestDaemonBuilder {
     #[must_use]
     pub fn job_env(mut self, env: BTreeMap<String, String>) -> Self {
         self.settings.job_env = Some(env);
-        self
-    }
-
-    /// Runs `path statvfs` to measure the host's mounts for the mount view of a line
-    /// with `df` or `findmnt`, in place of the launcher's copy: a script that prints
-    /// fixed JSON lines (`{"path": P, "ok": {...}}` or `{"path": P, "errno": N}`), or
-    /// one that blocks, so efrd kills it at its deadline.
-    #[must_use]
-    pub fn statvfs_helper(mut self, path: impl Into<PathBuf>) -> Self {
-        self.settings.statvfs_helper = Some(path.into());
         self
     }
 
@@ -698,9 +670,6 @@ impl TestDaemon {
         if let Some(env) = &settings.job_env {
             deps = deps.with_job_env(env.clone());
         }
-        if let Some(helper) = &settings.statvfs_helper {
-            deps = deps.with_statvfs_helper(helper.clone());
-        }
         if let Some(hosts) = &settings.proxy_hosts {
             deps = deps.with_proxy_hosts(hosts.clone());
         }
@@ -787,17 +756,10 @@ impl TestDaemon {
             pin_provider(dirs.dirs().config(), &config.model.provider)?;
         }
         for also in &settings.also {
-            match also {
-                ProviderChoice::Responses(base_url) => {
-                    config.openai.api_base_url = Some(base_url.clone());
-                    store_api_key(dirs.dirs().data())?;
-                }
-                ProviderChoice::Messages(base_url) => {
-                    config.anthropic.base_url = Some(base_url.clone());
-                    store_anthropic_key(dirs.dirs().data())?;
-                }
-                // NOTE: the builder adds only the real API providers here.
-                _ => {}
+            // NOTE: the builder adds only the real Anthropic provider here.
+            if let ProviderChoice::Messages(base_url) = also {
+                config.anthropic.base_url = Some(base_url.clone());
+                store_anthropic_key(dirs.dirs().data())?;
             }
         }
         // NOTE: on the heap, so the future of every test that starts a daemon stays
