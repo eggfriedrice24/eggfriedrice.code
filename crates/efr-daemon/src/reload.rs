@@ -2,11 +2,15 @@
 //!
 //! These triggers call [`reload`]: `admin.config_reload` (`efr config reload`), `SIGHUP`
 //! (`systemctl --user reload efrd`), the file watcher ([`watcher`]), the settings tool
-//! after it wrote the file (`tools/settings_tool.rs`), and `admin.project_add` and
-//! `admin.project_remove` after they wrote the project registry. A reload parses
-//! and checks the whole file with `efr-config`. A file with an error changes nothing:
-//! the old settings stay, the error is kept for `admin.status`, and each terminal with a
-//! recent conversation gets a notice. A valid file is laid over the running settings
+//! after it wrote the file (`tools/settings_tool.rs`), and `admin.project_add`,
+//! `admin.project_rename` and `admin.project_remove` after they wrote the project
+//! registry. Each reload first writes the registered projects again for the zsh
+//! plugin's scope marker (`projects_file.rs`), from `projects.toml` alone, so a hand
+//! edit of that file shows in the prompt corner even when `config.toml` has an error.
+//! A reload parses and checks the whole file with `efr-config`. A file with an error
+//! changes nothing: the old settings stay, the error is kept for `admin.status`, and
+//! each terminal with a recent conversation gets a notice. A valid file is laid over the
+//! running settings
 //! ([`Settings::reloaded`]): a key that needs a restart keeps its running value and is
 //! listed, and a value from a variable or a flag still wins. Then every applier takes
 //! the new value:
@@ -412,6 +416,7 @@ pub(crate) async fn follow_mirrors(
 /// Reads the config file again and applies it, then says how that went.
 #[tracing::instrument(skip_all, fields(trigger = trigger))]
 async fn reload_now(state: &State, trigger: &'static str) -> AdminConfigReloadResult {
+    crate::projects_file::refresh(state.engine_parts.registry.clone(), state.dirs.runtime()).await;
     let outcome = match read(state).await {
         Ok(next) => apply(state, next, trigger).await,
         Err(error) => Err(error.file_error()),

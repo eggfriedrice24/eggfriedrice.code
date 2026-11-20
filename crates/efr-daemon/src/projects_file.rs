@@ -4,10 +4,11 @@
 //! The plugin shows the scope of the next prompt before the user sends it, and it may
 //! start no program for that: no `efr`, no git. So efrd writes the registry in a form
 //! that zsh reads with no fork: one line per project, `<root>\t<name>`, the deepest root
-//! first, mode 0600, by an atomic rename. efrd writes it at start, after
-//! `admin.project_add` and `admin.project_remove`, and at a prompt whose registry read
-//! differs from the file (a hand edit of `projects.toml`). The plugin reads it again
-//! only when its time or its size changed.
+//! first, mode 0600, by an atomic rename. efrd writes it at start, at each reload of
+//! the config (`reload.rs`: after `admin.project_add`, `admin.project_rename` and
+//! `admin.project_remove`, at `efr config reload` and SIGHUP, and when the file watcher
+//! sees a hand edit of `projects.toml`), and at a prompt whose registry read differs
+//! from the file. The plugin reads it again only when its time or its size changed.
 //!
 //! A root with a tab, a newline or a carriage return cannot be one field of a line, so
 //! it is left out: the plugin then says home there, and efrd's route of the prompt
