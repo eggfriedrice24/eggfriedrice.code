@@ -1,6 +1,6 @@
 // The uniwind classes of the type scale and of the text colours. Tailwind finds a class
 // only when the whole class name is in the source, so these maps spell every class out;
-// a class built from parts (`text-${name}`) would make no style. text-classes.test.ts
+// a class built from parts (`text-${name}`) would make no style. classes.test.ts
 // checks that each class is the one scripts/gen-theme.mjs makes from its key.
 
 import type { Role } from "@/theme/roles";
