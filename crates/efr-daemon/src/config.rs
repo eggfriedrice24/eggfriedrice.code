@@ -44,7 +44,8 @@ pub fn load_settings(config_dir: &Path, env: &Env, flags: &Flags) -> Result<Sett
 
 /// The settings from the file `path` with contents `text` (`None` when it does not
 /// exist), then `env`, then `flags`.
-pub fn resolve_settings(
+#[cfg(test)]
+pub(crate) fn resolve_settings(
     path: &Path,
     text: Option<&str>,
     env: &Env,

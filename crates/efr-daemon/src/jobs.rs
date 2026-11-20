@@ -125,8 +125,6 @@ impl JobKey {
 #[derive(Debug, Clone)]
 pub(crate) struct RunningJob {
     pub(crate) key: JobKey,
-    #[expect(dead_code, reason = "no reader names a running job by its call yet")]
-    pub(crate) call: CallId,
     pub(crate) turn: TurnId,
     /// The roots that the surface guard of the job scans.
     pub(crate) guard_roots: Vec<PathBuf>,
@@ -653,7 +651,6 @@ impl JobTable {
         let (ended_tx, ended) = watch::channel(None);
         let meta = RunningJob {
             key,
-            call: info.call_id,
             turn: info.turn_id,
             guard_roots: job.guard_roots.clone(),
             write_roots: job.write_roots.clone(),
@@ -826,7 +823,6 @@ impl JobTable {
         let (ended_tx, ended) = watch::channel(None);
         let meta = RunningJob {
             key,
-            call: info.call_id,
             turn: info.turn_id,
             guard_roots: job.guard_roots,
             write_roots: job.write_roots,

@@ -224,7 +224,7 @@ mod daemon {
         let requests = requests.lock().unwrap().clone();
         assert_eq!(requests.len(), 2);
         assert_eq!(requests[0].model, "gpt-6.1-sol");
-        assert_eq!(requests[0].system.as_deref(), Some(crate::DEFAULT_SYSTEM_PROMPT));
+        assert_eq!(requests[0].system.as_deref(), Some(efr_config::DEFAULT_SYSTEM_PROMPT));
         assert_eq!(requests[0].max_output_tokens, None);
         assert_eq!(requests[1].model, "gpt-6-sol");
         assert_eq!(requests[1].system.as_deref(), Some("be brief"));

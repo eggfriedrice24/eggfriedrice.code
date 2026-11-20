@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use efr_protocol::{CallId, ConversationId, TurnId};
+use efr_protocol::{ConversationId, TurnId};
 use jiff::Timestamp;
 
 use super::{newest_of, other_in, undo_roots};
@@ -13,7 +13,6 @@ fn conversation(n: u128) -> ConversationId {
 fn job(conversation_n: u128, number: u32, write_roots: &[&str], contained: bool) -> RunningJob {
     RunningJob {
         key: JobKey { conversation: conversation(conversation_n), number },
-        call: CallId::from_uuid(uuid::Uuid::from_u128(u128::from(number) + 100)),
         turn: TurnId::from_uuid(uuid::Uuid::from_u128(7)),
         guard_roots: Vec::new(),
         write_roots: write_roots.iter().map(PathBuf::from).collect(),

@@ -14,9 +14,10 @@
 //! [`run`].
 //!
 //! Allowed dependencies: every library crate except the test crates.
-//! Feature-gated code lives only in `screens.rs` (`screen-ghostty`) and `shells.rs`
-//! (`local-pty`). What does not belong here: logic that a library crate can own, such
-//! as the turn loop, permission decisions, SQL, terminal emulation or the wire format.
+//! Feature-gated code lives only in `screens.rs` (`screen-ghostty`), `shells.rs`
+//! (`local-pty`) and `sandbox/seams.rs` (`test-sandbox-fake`). What does not belong
+//! here: logic that a library crate can own, such as the turn loop, permission
+//! decisions, SQL, terminal emulation or the wire format.
 
 mod always;
 mod attachments;
@@ -78,14 +79,12 @@ mod tools;
 mod trusted_programs;
 mod warmup;
 
-pub use config::{Flags, load_settings, resolve_settings};
+pub use config::{Flags, load_settings};
 // NOTE: the settings types come with the daemon, so efr-test-daemon, whose allowlist
 // has no efr-config edge, can start a daemon with settings of its own, and write the
 // provider of those settings into its file.
 pub use efr_config::{
-    CONFIG_FILE, ConfigError, ConfigFile, ConversationSettings, DEFAULT_LOG, DEFAULT_PROVIDER,
-    DEFAULT_SYSTEM_PROMPT, ModelSettings, OpenAiSettings, PermissionSettings, ScreenChoice,
-    Settings, ShellSettings, Source,
+    CONFIG_FILE, ConfigError, ConfigFile, DEFAULT_PROVIDER, ScreenChoice, Settings, Source,
 };
 pub use efr_conversation::HostInfo;
 // NOTE: the trait's vocabulary comes with it, so efr-test-daemon, whose allowlist has

@@ -1090,7 +1090,7 @@ spec; `docs/sandbox.md` for the user's view):
   (on the injected clock) means ready; else the call fails with a setup error and
   never runs with the real bus. The rules are the defaults of `efr_permissions::bus`
   plus `[[dbus.allow]]`, which reaches the next call after a reload
-  (`bus::follow_settings`). The upstream is a bus that `BusUpstream::check` accepts:
+  (`bus::follow`). The upstream is a bus that `BusUpstream::check` accepts:
   resolved, a socket, never in efr's dirs or a write root. Before the spec is written,
   efrd drops a view of a bus that the machine lacks and adds the note `[efr: no
   session bus on this machine; the bus filter did not run.]` (or the system one). The
