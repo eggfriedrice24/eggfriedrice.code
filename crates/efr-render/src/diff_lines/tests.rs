@@ -1,7 +1,6 @@
 use pretty_assertions::assert_eq;
 
 use super::{DiffLineKind, diff_lines};
-use crate::diff_rows;
 use crate::options::{ColourMode, RenderOptions};
 use crate::palette::{Palette, Role};
 use crate::style::Colour;
@@ -31,21 +30,59 @@ fn each_line_has_its_kind_and_the_sign_apart() {
     assert!(lines.iter().all(|line| line.fill.is_none()));
 }
 
+const LONG: &str = "--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,3 +1,3 @@\n fn main() {\n-    println!(\"old\");\n+    println!(\"a new line that is much longer than forty columns\");\n }\n";
+
 #[test]
-fn the_sign_and_the_rows_paint_what_diff_rows_paints() {
+fn every_row_fits_and_the_sign_and_the_rows_read_back_as_the_line() {
     for mode in [ColourMode::TrueColor, ColourMode::Ansi16, ColourMode::None] {
-        let options = RenderOptions::new(80).with_colour(mode);
-        let lines = diff_lines(DIFF, &options);
-        let rows = diff_rows(DIFF, &options);
-        let kinds: Vec<DiffLineKind> = lines.iter().map(|line| line.kind).collect();
-        assert_eq!(kinds[2], DiffLineKind::Hunk, "{mode:?}");
-        assert_eq!(kinds[4], DiffLineKind::Removed, "{mode:?}");
-        for (line, today) in lines.iter().zip(&rows) {
-            // The text of the sign and the content is the text of today's row.
-            let ours = strip(&format!("{}{}", line.sign, line.rows.concat()));
-            assert_eq!(ours.trim_end(), strip(&today.concat()).trim_end(), "{mode:?}");
+        for columns in [12_u16, 40, 80] {
+            let options = RenderOptions::new(columns).with_colour(mode);
+            let lines = diff_lines(LONG, &options);
+            assert_eq!(lines.len(), LONG.lines().count(), "{mode:?} {columns}");
+            assert_eq!(lines[2].kind, DiffLineKind::Hunk, "{mode:?}");
+            assert_eq!(lines[4].kind, DiffLineKind::Removed, "{mode:?}");
+            for (source, line) in LONG.lines().zip(&lines) {
+                for row in &line.rows {
+                    let width = crate::width::display_width(row, options.width_method());
+                    assert!(width <= usize::from(columns), "{mode:?} {columns}: {row:?}");
+                }
+                let joined = strip(&format!("{}{}", line.sign, line.rows.concat()));
+                assert_eq!(joined.trim_end(), source.trim_end(), "{mode:?} {columns}");
+            }
         }
     }
+}
+
+#[test]
+fn a_cut_keeps_the_spaces_before_it() {
+    let options = RenderOptions::new(5).with_colour(ColourMode::None);
+    let lines = diff_lines("+ab   cd\n", &options);
+    let rows: Vec<String> = lines[0].rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(rows, ["ab   ", "cd"]);
+}
+
+#[test]
+fn a_wide_character_never_sticks_out_of_its_row() {
+    let options = RenderOptions::new(2).with_colour(ColourMode::None);
+    let lines = diff_lines("+a\u{4e2d}\u{6587}\n", &options);
+    let rows: Vec<String> = lines[0].rows.iter().map(|row| strip(row)).collect();
+    assert_eq!(rows, ["a", "\u{4e2d}", "\u{6587}"]);
+}
+
+#[test]
+fn without_a_terminal_each_line_is_one_plain_row() {
+    let options = RenderOptions::new(10).with_terminal(false);
+    let lines = diff_lines("@@ -1 +1 @@\n-old\x1b[31m\n+new\tline\n", &options);
+    let shown: Vec<(&str, &[String])> =
+        lines.iter().map(|line| (line.sign.as_str(), line.rows.as_slice())).collect();
+    assert_eq!(
+        shown,
+        [
+            ("", &["@@ -1 +1 @@".to_owned()][..]),
+            ("-", &["old\u{241b}[31m".to_owned()][..]),
+            ("+", &["new    line".to_owned()][..]),
+        ]
+    );
 }
 
 #[test]

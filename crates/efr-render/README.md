@@ -20,20 +20,17 @@ renders: the event log keeps raw markdown and the phone app renders natively.
   each fenced block whose opening line ends in it, which the block's first line
   otherwise pays (1 to 125 ms the first time, by the language: about 14 ms for Rust,
   125 ms for TypeScript).
-- `diff_rows`: a unified diff as painted rows, for a caller that lays a diff out
-  itself (the CLI under a file write): the colours of a diff in a code block, with the
-  tint of a changed line behind its text, each line cut at the width into rows that
-  read back as the line (never at a space, because a diff shows code), the spaces
-  before a cut kept. Without a terminal, each line is one plain row.
 - `diff_lines`: a unified diff as one `DiffLine` for each line: its kind (added,
   removed, context, hunk, other), its painted sign apart from the content, the content
-  cut into rows of the width, and the fill of its rows (the SGR parameters of
+  cut at the width into rows that read back as the line (never at a space, because a
+  diff shows code, and the spaces before a cut kept), and the fill of its rows (the SGR parameters of
   `diff.add.bg` or `diff.remove.bg`, or of the blended tint). The sign and each span
   of the rows are on the fill already; the caller writes the fill before its indent and
   again before the one cell after the text that ends the tint, never to the edge
   (TM-Narrow). The CLI asks for one row for each line: it gives no width to cut at.
   The seam of the terminal look: this crate paints the lines in the colours of each
-  depth (TM-Diffs), the CLI lays them out. `diff_rows` stays for the callers of today.
+  depth (TM-Diffs), the CLI lays them out. Without a terminal, each line is one plain
+  row with its sign apart.
 - `RenderOptions`: the width, the `ColourMode` (none, 16 colours, truecolor), the
   `Palette`, the `Theme` for code or a `CodeTheme` from a `.tmTheme` file (and one in
   bat's ANSI encoding for 16 colours, `with_code_theme_ansi`), OSC 8 hyperlinks on or
@@ -270,8 +267,7 @@ Snapshots (`insta`) cover every element at 80 and 40 columns with the `ansi` the
 plus every element without colour at both widths, a diff in a truecolor theme and
 links without hyperlinks; a document of every role in 16 colours, without colour,
 with overrides and with a hex palette in truecolor and in 16 colours; and the
-`.tmTheme` fixture `fixtures/sample_theme.tmTheme`; the rows of `diff_rows` at 40 and
-80 columns with and without colour. Escape bytes appear as `\e`. Unit tests check the
+`.tmTheme` fixture `fixtures/sample_theme.tmTheme`. Escape bytes appear as `\e`. Unit tests check the
 widths of ZWJ emoji, flags and variation selectors both ways, the live-zone row count
 with them, the rows of a line with wide characters at the end of a row, the colours
 and the link that `last_rows` opens again, and that the rows of a diff fit the width
@@ -294,7 +290,7 @@ what the renderer without kept live zones shows at each push. Unit tests check t
 it finds the fences that open in pieces of text, also in list items and quotes. Unit
 tests check the background roles (an RGB colour in truecolor only), `paint_with` in
 each mode, the code points and the ASCII forms of `Glyphs`, and that `diff_lines`
-gives each line its kind, its sign apart and the rows that `diff_rows` paints. The
+gives each line its kind, its sign apart and its rows. The
 test `design` of the test binary compares the output with a frame of the terminal
 design (`efr_test_support::design`) in the depths that each board draws: TM-Markdown
 1 to 5, TM-Code 1 to 6, the diff rows of TM-Diffs 1 to 3, TM-Depths 4, 8 and 12, and

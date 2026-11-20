@@ -12,12 +12,15 @@
 //! removed line dim. A context line has no fill and, outside truecolor, no colour. A
 //! hunk header is whole in `diff.hunk`.
 
+use unicode_segmentation::UnicodeSegmentation as _;
+
 use crate::code::{CodeBlock, CodeStyle, DiffKind, source_lines};
-use crate::diff_rows::split;
 use crate::highlight::ASSETS;
 use crate::options::RenderOptions;
 use crate::palette::Role;
-use crate::style::{Line, Painter, Span, Style, expand_tabs, on_fill, sanitize, sgr_parameters};
+use crate::style::{
+    Line, Painter, Span, Style, expand_tabs, on_fill, push_span, sanitize, sgr_parameters,
+};
 use crate::width::{WidthMethod, display_width, text_width};
 
 /// What a line of a unified diff is.
@@ -68,7 +71,8 @@ pub struct DiffLine {
 ///
 /// The calls slice lays these lines out under a file edit (2 columns, the sign, one
 /// space, the content, the fill); the render slice gives them the design's colours in
-/// each depth. [`diff_rows`](crate::diff_rows) stays for the callers of today.
+/// each depth. A line wider than the width is cut into rows at the width, never at a
+/// space, because a diff shows code: the rows of a line read back as the line.
 pub fn diff_lines(diff: &str, options: &RenderOptions) -> Vec<DiffLine> {
     let lines = source_lines(diff);
     if !options.is_terminal() {
@@ -170,6 +174,31 @@ fn paint_rows(painter: &Painter, spans: &Line, width: usize, method: WidthMethod
             out
         })
         .collect()
+}
+
+/// `line` cut into rows of at most `width` columns as a terminal that counts by
+/// `method` shows them; a row takes one piece at least.
+fn split(line: &Line, width: usize, method: WidthMethod) -> Vec<Line> {
+    let mut rows: Vec<Line> = vec![Vec::new()];
+    let mut used = 0;
+    for span in line {
+        let pieces: Vec<&str> = match method {
+            WidthMethod::Grapheme => span.text.graphemes(true).collect(),
+            WidthMethod::CodePoint => span.text.split_inclusive(|_| true).collect(),
+        };
+        for piece in pieces {
+            let piece_width = text_width(piece, method);
+            if used > 0 && used + piece_width > width {
+                rows.push(Vec::new());
+                used = 0;
+            }
+            if let Some(row) = rows.last_mut() {
+                push_span(row, Span::linked(piece, span.style, span.link.clone()));
+            }
+            used += piece_width;
+        }
+    }
+    rows
 }
 
 #[cfg(test)]

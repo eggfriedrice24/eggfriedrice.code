@@ -9,8 +9,6 @@
 //! - [`render_trace`]: one muted line for a tool call trace or reasoning.
 //! - [`Preload`]: loads the syntax data of code blocks ahead, for a caller that runs
 //!   it on a thread of its own so that the first code block does not wait in a frame.
-//! - [`diff_rows`]: a unified diff as painted rows of a fixed width, for a caller that
-//!   lays the diff out itself.
 //! - [`RenderOptions`]: width, [`ColourMode`], [`Palette`], [`Theme`] or
 //!   [`CodeTheme`], hyperlinks, [`WidthMethod`], and whether the output is a terminal
 //!   at all (when it is not, markdown passes through unchanged).
@@ -49,7 +47,6 @@ mod block;
 mod code;
 mod code_theme;
 mod diff_lines;
-mod diff_rows;
 #[cfg(test)]
 mod elements;
 mod error;
@@ -68,7 +65,6 @@ mod width;
 pub use code::Preload;
 pub use code_theme::CodeTheme;
 pub use diff_lines::{DiffLine, DiffLineKind, diff_lines};
-pub use diff_rows::diff_rows;
 pub use error::RenderError;
 pub use glyph::Glyphs;
 pub use link::file_url_exact;
