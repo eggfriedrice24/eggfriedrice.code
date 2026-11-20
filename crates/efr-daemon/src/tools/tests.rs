@@ -3,13 +3,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use async_trait::async_trait;
 use efr_config::{Settings, SudoCache};
 use efr_conversation::{CallContext, ToolCall, Toolbox as _};
-use efr_holder::{
-    ChildStatus, HolderError, PtyHandle, PtyHolder, PtyId, PtyInfo, Signal, SignalTarget, Size,
-    SpawnSpec,
-};
 use efr_permissions::{
     Action, CommandPattern, ConversationPolicy, DecisionInput, Effect, Engine, Locations,
     Requirements, Resource, Rule,
@@ -29,44 +24,11 @@ use serde_json::json;
 use crate::connections::{Answers, Connections};
 use crate::reload::Reloads;
 use crate::screens::ScreenBackend;
+use crate::testing::NoHolder;
 use crate::tools::{
     DaemonToolbox, SettingsTool, busy_shell, declared_names, definition, for_model, outcome,
     permission_requirements, registry,
 };
-
-/// A holder that never starts a shell; these tests never run a command.
-#[derive(Debug)]
-struct NoHolder;
-
-#[async_trait]
-impl PtyHolder for NoHolder {
-    async fn spawn(&self, spec: SpawnSpec) -> Result<PtyHandle, HolderError> {
-        Err(HolderError::NotFound { pty_id: spec.pty_id })
-    }
-    async fn resize(&self, pty_id: PtyId, _size: Size) -> Result<(), HolderError> {
-        Err(HolderError::NotFound { pty_id })
-    }
-    async fn signal(
-        &self,
-        pty_id: PtyId,
-        _signal: Signal,
-        _target: SignalTarget,
-    ) -> Result<(), HolderError> {
-        Err(HolderError::NotFound { pty_id })
-    }
-    async fn list(&self) -> Result<Vec<PtyInfo>, HolderError> {
-        Ok(Vec::new())
-    }
-    async fn foreground(&self, pty_id: PtyId) -> Result<Option<u32>, HolderError> {
-        Err(HolderError::NotFound { pty_id })
-    }
-    async fn wait(&self, pty_id: PtyId) -> Result<ChildStatus, HolderError> {
-        Err(HolderError::NotFound { pty_id })
-    }
-    async fn release(&self, pty_id: PtyId) -> Result<(), HolderError> {
-        Err(HolderError::NotFound { pty_id })
-    }
-}
 
 pub(super) fn toolbox(home: &Path) -> DaemonToolbox {
     toolbox_with(home, Settings::default()).0

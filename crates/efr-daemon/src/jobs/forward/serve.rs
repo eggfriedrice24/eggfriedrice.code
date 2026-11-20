@@ -594,7 +594,7 @@ async fn first_hello(listener: &UnixListener) -> Result<UnixStream, &'static str
 
 /// Reads the frames of the control connection into `frames` until it ends; a frame
 /// that does not decode is the last.
-async fn read_frames(
+pub(super) async fn read_frames(
     mut read: OwnedReadHalf,
     frames: mpsc::Sender<Result<Frame, SandboxError>>,
     token: CancellationToken,

@@ -50,15 +50,16 @@ use efr_permissions::network::host_and_port;
 use efr_protocol::{CallId, ConversationId, Grant, Needs};
 use efr_sandbox::{
     BRIDGE_PORT, FRAME_LEN, Frame, FrameKind, Listen, MAX_REACH_CONNECTIONS, MIN_PORT, NetworkPlan,
-    REACH_SOCKET_FILE, REACH_VERSION, ReachPlan, SandboxError, SandboxSpec, SpecLaunch,
+    REACH_SOCKET_FILE, REACH_VERSION, ReachPlan, SandboxSpec, SpecLaunch,
 };
 use efr_stdx::time::Clock;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::unix::{OwnedReadHalf, OwnedWriteHalf};
+use tokio::net::unix::OwnedWriteHalf;
 use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
 
+use super::serve::read_frames;
 use super::{Forwards, OPEN_WAIT};
 use crate::DaemonError;
 use crate::sandbox::proxy::bind_socket;
@@ -389,30 +390,6 @@ async fn send(shared: &Shared, write: &mut OwnedWriteHalf, frames: &[Frame]) -> 
         }
     }
     true
-}
-
-/// Reads the frames of the control connection into `frames` until it ends; a frame
-/// that does not decode is the last.
-async fn read_frames(
-    mut read: OwnedReadHalf,
-    frames: mpsc::Sender<Result<Frame, SandboxError>>,
-    token: CancellationToken,
-) {
-    loop {
-        let mut bytes = [0u8; FRAME_LEN];
-        let read = tokio::select! {
-            () = token.cancelled() => return,
-            read = read.read_exact(&mut bytes) => read,
-        };
-        if read.is_err() {
-            return;
-        }
-        let frame = Frame::decode(&bytes);
-        let last = frame.is_err();
-        if frames.send(frame).await.is_err() || last {
-            return;
-        }
-    }
 }
 
 /// The loopback ports that a line names (DS44): each URL of `command` and each entry of
