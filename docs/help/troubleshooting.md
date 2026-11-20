@@ -195,8 +195,9 @@ command in the sandbox can read and write a path, and why. Register the project 
 so commands in the sandbox have no network. Run `efr sandbox check`. The log of the
 daemon has the error. [No network](../use/network.md#no-network) tells more.
 
-**`bus filter off`.** The line names the reason. Without the filter, system queries
-such as `hostnamectl` go to the reviewer, and session bus commands ask you. The fix
+**`bus filter off`.** The line names the reason. Without the filter, a bus view is an
+error, system queries such as `hostnamectl` need the whole system bus after a review,
+and the session bus runs only by name. The fix
 depends on the reason:
 
 - `dbus.proxy = false`: set `dbus.proxy = true`.

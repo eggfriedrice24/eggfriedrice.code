@@ -99,8 +99,8 @@ Each turn runs in one of four permission modes:
 - `manual`: everything asks you, except what your rules allow.
 - `cautious` (the default): reads, read-only commands and writes in the project and in
   `$SCRATCH` run with no question. Other actions ask you.
-- `auto`: each command runs in a kernel sandbox. An action that leaves the sandbox goes
-  to a reviewer model or to you.
+- `auto`: each command runs in a kernel sandbox. A need that the agent names beyond
+  the sandbox goes to a reviewer model or to you.
 - `full`: commands run as you, with no sandbox. efr asks only before a few actions,
   such as `sudo` or a delete of `~`. You must allow this mode in `config.toml` first.
 

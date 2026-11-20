@@ -73,23 +73,23 @@ A change of `network.mode` applies to the next call.
 
 ## A host that is not on the list
 
-- A host that the line shows, such as the URL of `curl` or the host of an https git
-  remote, is an exit for that one host and port. The reviewer may allow it only when a
-  message of yours names the host. The next call asks again. The `a` answer can save
-  a `host` rule, so the same host runs with no question later.
-- A host that the line does not show, such as a host in a script, gets 403. The
-  agent reads a note, such as `[efr: the network proxy refused other.test:443: not on
-  the allow list. To reach a host, call shell again with needs.hosts.]`, and can then
-  ask for the host.
-- Programs that do not use HTTP get the whole network after a review: `nslookup`,
-  `dig`, `ping`, `nc`, `socat`, `telnet` and others. So does a need for `localhost`, a
-  private address, or a port other than 443 and 80. This is the route for a database
-  on your machine, such as `psql`.
-- `ssh`, `mosh` and git over ssh run outside the sandbox, with your ssh keys. The
-  reviewer may allow them when a message of yours names the host, or when the remote
-  belongs to your registered project.
-- `git push` and other uploads run outside the sandbox. They ask you unless a message
-  of yours names them.
+- efr does not read the command for hosts. A host that is not on the list gets 403,
+  also the URL of a `curl` on the line. The agent reads a note, such as `[efr: the
+  network proxy refused other.test:443: not on the allow list. To reach a host, call
+  shell again with needs.hosts.]`, and can then ask for the host with `needs.hosts`.
+  That need is an exit for that one host and port. The reviewer may allow it only when
+  a message of yours names the host, or asks for a goal that needs it. The next call
+  asks again. An always-allow `host` rule lets the same host run with no review later.
+- Programs that do not use HTTP, such as `nslookup`, `dig`, `ping`, `traceroute`,
+  `nc` and `socat`, find no route in the sandbox. efr counts each such send and tells
+  the agent, also when the program hides its error. They need `needs.network`, the
+  whole network with no proxy, which the reviewer allows only with your clear request.
+  A need for `localhost`, a private address, or a port other than 443 and 80 opens the
+  whole network too. This is the route for a database on your machine, such as
+  `psql`.
+- `ssh`, `mosh` and git over ssh need their host with port 22 and their ssh login as
+  needs. They run in the sandbox.
+- `git push` and a publish run in the sandbox with their host and their login.
 
 A dev server that your browser must reach needs none of this. The agent starts it as
 a [background job](jobs.md), and efr forwards its port to the same port of your
@@ -141,15 +141,18 @@ at start failed.
 
 ## Your machine's network view
 
-`ss`, the read forms of `ip`, `nstat` and reads of `/proc/net` run in the sandbox with
-no question. They show your real sockets, links and counters. Such a command keeps
-your network namespace, but every socket except Unix and netlink sockets fails, so it
-cannot send anything. `efr status` shows `netview yes` when the view is safe on your
-machine. `network.netview = false` sends these commands to the reviewer again.
+In the sandbox, `ss`, `ip`, `nstat` and `/proc/net` show only the sandbox's own
+loopback. When the agent names `needs.view: ["network"]`, the call runs with your
+network view, with no review: they show your real sockets, links and counters. Such
+a call keeps your network namespace, but every socket except Unix and netlink sockets
+fails, so it cannot send anything. `efr status` shows `netview yes` when the view is
+safe on your machine. With `network.netview = false`, the view is an error, and the
+agent needs `needs.network`.
 
 ## The bus filter
 
-Read-only system queries run in the sandbox with no question: `hostnamectl`,
+Read-only system queries run in the sandbox with no review when the agent names
+`needs.view: ["system_bus"]` or `["session_bus"]`: `hostnamectl`,
 `timedatectl`, `localectl`, `systemctl --failed`, `systemctl status <unit>`,
 `systemctl --user --failed`, `loginctl list-sessions` and `notify-send`. They reach
 the system or the session bus only through efr's bus filter, `xdg-dbus-proxy`. The

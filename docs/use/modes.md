@@ -132,12 +132,14 @@ git hooks too. The command can write the turn's project, `$SCRATCH`, a private `
 and private copies of the tool caches. It reaches the package registries and GitHub
 through efr's network proxy.
 
-An action that leaves the sandbox is an exit, such as `sudo`, `git push` or a write to
-`~/.zshrc`. A reviewer model decides each exit from your messages, alone: the action
-runs, or the model reads why it does not, and efr asks you nothing about it. When a
-refused action is one that you want, ask for it in your next message. The highest
-risks, such as `npm publish`, run only when a message of yours names them
-([The sandbox](sandbox-basics.md#exits)). The file tools (`read_file`, `write_file`, `edit`, `apply_patch`) follow the
+A command gets more than the sandbox only when the agent names it as a need, such as a
+host, a write outside the project, the whole network or `outside` for `sudo`. efr
+does not read the command to guess its needs. A reviewer model decides each need from
+your messages, alone: the command then runs in the sandbox with exactly those grants,
+or the model reads why it does not, and efr asks you nothing about it. Only `outside`
+runs a command outside the sandbox. When a refused action is one that you want, ask
+for it in your next message. The highest risks, such as `npm publish`, run only when a
+message of yours names them ([The sandbox](sandbox-basics.md#needs-and-exits)). The file tools (`read_file`, `write_file`, `edit`, `apply_patch`) follow the
 rules of `cautious`.
 
 `auto` needs Linux 7.1 or newer and bubblewrap. Without them, `auto` runs as

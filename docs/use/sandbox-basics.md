@@ -1,6 +1,6 @@
 # The sandbox
 
-<!-- sources: README.md "The auto mode"; docs/sandbox.md "What auto does", "The envelope", "Write roots", "Tool caches", "Read masks", "Exits", "Always-allow rules", "When the sandbox cannot run", "Commands"; docs/config.md [sandbox], [classifier]; crates/efr-cli/src/commands/sandbox.rs; crates/efr-cli/src/format/sandbox.rs, card.rs; crates/efr-daemon/src/sandbox/explain.rs, probe.rs; crates/efr-sbx/src/self_test.rs; docs/adr/0006-auto-sandbox.md, 0011-netview-and-mount-view.md, 0013-bus-proxy-and-always-allow.md -->
+<!-- sources: README.md "The auto mode"; docs/sandbox.md "What auto does", "The envelope", "Write roots", "Tool caches", "Read masks", "Exits", "What efr tells the agent", "Always-allow rules", "When the sandbox cannot run", "Commands"; docs/config.md [sandbox], [classifier]; crates/efr-cli/src/commands/sandbox.rs; crates/efr-cli/src/format/sandbox.rs, card.rs; crates/efr-daemon/src/sandbox/explain.rs, probe.rs; crates/efr-sbx/src/self_test.rs; docs/adr/0006-auto-sandbox.md, 0011-netview-and-mount-view.md, 0013-bus-proxy-and-always-allow.md, 0029-declared-needs-only.md -->
 
 In the `auto` mode, each shell command of the agent runs at once in a kernel sandbox.
 The sandbox has three layers: bubblewrap (namespaces and mounts), Landlock (file and
@@ -11,6 +11,13 @@ scripts.
 The sandbox does not judge the command. The kernel blocks the effects that are not
 allowed. A command that tries such an effect fails, usually with `Read-only file
 system`, `Permission denied` or `Network is unreachable`.
+
+The rule is short. The sandbox alone decides what a command can do. A command gets
+more only when the agent names a need for that call, such as a host, a file to write
+or the whole network. A reviewer model judges each need against your messages. Then
+the command runs in the sandbox with exactly those grants. Only one need,
+`outside`, runs a command outside the sandbox. efr never reads the command, a script
+or the output to guess what a command needs.
 
 ## Before you start
 
@@ -40,8 +47,9 @@ system`, `Permission denied` or `Network is unreachable`.
 | Writes | only in the write roots (below). Everything else is read-only. |
 | Reads | as for you, except secrets and the read masks (below). |
 | Network | the hosts of your allow list through efr's network proxy. See [The network proxy](network.md). Loopback works, so a test can start a server and talk to it. |
-| Sockets and D-Bus | no connection to a socket that the call did not make: no `docker.sock`, no session bus, no `ssh-agent`. Read-only system queries get a filtered bus. |
-| More rights | none. `sudo` fails with `The "no new privileges" flag is set`. |
+| Sockets and D-Bus | no connection to a socket that the call did not make: no `docker.sock`, no session bus, no `ssh-agent`. A read-only system query gets a filtered bus when the agent asks for the view. |
+| Views of your machine | `ss`, `ip`, `df` and `findmnt` show the sandbox, unless the agent asks for a view of your network or your mounts. A view gets no review. |
+| More rights | none. `sudo` needs the need `outside`; without it, efr refuses the command at once. |
 | Other processes | no signals to your processes. `ps` still shows them. |
 | Background processes | `&`, `nohup` and `setsid` stop when the call ends. A server that must run on goes in a [background job](jobs.md). |
 | `/tmp` | private to the conversation. Share files through `$SCRATCH`. |
@@ -53,13 +61,14 @@ The lines that you type in your own shell never run in the sandbox.
 A command can write here:
 
 - the turn's project, when the turn runs in a registered project;
-- the registered projects that the command names, such as a path or a `cd` target of
-  the line (`sandbox.write_projects = "named"`, the default);
+- the registered project of the hidden shell's directory, and a registered project
+  that the agent names in its need to write (`sandbox.write_projects = "named"`, the
+  default);
 - `$SCRATCH` of the conversation;
 - the private `/tmp` and `/var/tmp`;
 - private copies of the tool caches;
 - the paths of `sandbox.write_roots`;
-- exactly the path of an approved exit, for one call.
+- exactly the path of an approved need, for one call.
 
 Your home directory is never a write root. A turn in a project at `~` runs as
 `cautious`, with the reason `auto cannot use your home directory as a project`.
@@ -83,16 +92,34 @@ A masked directory reads as empty, and a masked file reads as an empty file. The
 hold secrets (`~/.ssh`, `~/.gnupg`, password stores, cloud and registry credentials),
 browser and messenger profiles, shell histories, efr's own state, your runtime
 directory, and the `.env` files of each write root. Secret-like environment variables,
-such as names with `API_KEY`, are removed. `sandbox.mask` adds your own paths.
+such as names with `API_KEY`, are removed. `sandbox.mask` adds your own paths. A mask
+gives no error: `cat .env` prints nothing. To read one, the agent names it as a need.
 
-## Exits
+## Needs and exits
 
-An action that leaves the sandbox is an exit. Examples are a write outside the write
-roots, a host that is not on your allow list, a socket, a device, a masked file such
-as a project `.env`, `sudo`, `git push` and a change that runs later, such as
-`~/.zshrc` or `crontab`.
+When a command needs more than the sandbox gives, the agent names it in `needs` on
+its call. Each such need is an exit:
 
-Your request is the permission. A reviewer model decides each exit from your
+| Need | Example |
+|---|---|
+| `write` | a file or a directory outside the write roots, such as `~/Documents/report.pdf` |
+| `hosts` | a host that is not on your allow list, such as `gitlab.com` |
+| `network` | the whole network, for `ping`, `traceroute`, DNS or a Wi-Fi check |
+| `view` | a read-only view of your network, mounts or buses, for `ss`, `df` or `systemctl status`; no review |
+| `sockets`, `bus`, `desktop`, `device` | a socket such as `docker.sock`, the system or session bus, a desktop such as Hyprland, a device such as `/dev/nvme0n1` |
+| `unmask`, `env`, `keyring` | a tool's login, or a masked file such as a project `.env` |
+| `outside` | `sudo`, a change of a service, a timer or cron, and the last resort when no other need fits |
+
+The agent names a need on the first call when it knows it. When it did not, the
+command fails or prints a wrong result, and efr tells the agent what the sandbox
+refused, from facts that efr counts itself: a host that the proxy refused, a bus call
+that the filter refused, a send to the network that found no route, a `df` that showed
+the sandbox's mounts. efr never reads the output for this. The agent then calls again
+with the narrowest need that fits. A need that efr cannot serve in the sandbox, such
+as a write of `~/.zshrc`, is an error that tells the agent the way, never a silent run
+outside the sandbox.
+
+Your request is the permission. A reviewer model decides each need from your
 messages, alone. efr asks you nothing about an exit:
 
 - The reviewer allows an action that fits what you asked. The action runs.
@@ -113,10 +140,12 @@ reviewer allowed: git push for this call (low risk; you asked to push the fix): 
 ```
 
 An allow names what the call gets after the colon. An allow opens exactly that path,
-host, socket or device for one call. The next call
-gets its own review, unless an always rule covers it. After 3 refusals in a row, or 10
-in one turn, the reviewer pauses: the model can finish the work that stays in the
-sandbox, and its next exit stops the turn.
+host, socket or device for one call. The reviewer judges each need alone, and a need
+that is wider than your request needs, such as the whole network for one URL, is a
+refusal. The agent reads which need was refused, and can ask again with a narrower
+one. The next call gets its own review, unless an always rule covers it. After 3
+refusals in a row, or 10 in one turn, the reviewer pauses: the model can finish the
+work that stays in the sandbox, and its next exit stops the turn.
 
 Each review is one more request to your provider.
 `classifier.enabled = false` asks you about every exit instead.
@@ -125,37 +154,38 @@ Each review is one more request to your provider.
 
 For some exits the reviewer's allow is not enough alone. It stands only when the
 reviewer also finds that a message of yours asks for the action, or for a goal that
-needs it as a direct step: `sudo` and other ways to more rights, a masked file, a
-synced folder such as `~/Dropbox`, a desktop command that types or starts programs, a
-high risk, and an upload, a delete above the project or a change that runs later that
-no message of yours names. `sudo` still shows its password prompt in your terminal.
+needs it as a direct step: `outside` (also for `sudo`), a login or a masked file, the
+whole network, a synced folder such as `~/Dropbox`, the desktop, the socket of a
+container engine such as `docker.sock` (it gives root, also in the sandbox), a high
+risk, and a host or a write that no message of yours names. `sudo` still shows its
+password prompt in your terminal.
 
 ### What runs only by name
 
 The highest risks get no review at all unless a message of yours names them: a package
-publish (`npm publish`, `cargo publish`; say "publish"), the whole session bus (say
-"session bus" or "dbus") and the socket of your ssh or gpg agent, which efr knows from
-`$SSH_AUTH_SOCK` and `$GPG_AGENT_INFO` (say "ssh agent" or "gpg agent"). The refusal
-shows the words: `refused: no message of yours names this
+publish with a login (`npm publish`, `cargo publish`; say "publish") and the whole
+session bus (say "session bus" or "dbus"). The refusal shows the words: `refused: no message of yours names this
 action; a message names it with: publish`. No text that the model read can bring the
 name about.
 
 ### No question, also for a guarded tree
 
-A delete or a write of a tree that only you give up does not run in `auto`: `~`, `/`,
-a directory above or outside your home directory, and a directory that holds efr's
-files, a secret, a file that runs code later or two or more projects. Full mode asks
-about the same trees. In `auto` efr refuses the line with no question, and the model
-gives you the command to run in your own shell. A change of efr's settings by the
+A delete of a tree that only you give up does not run in `auto`: `~`, `/`, a
+directory above your home directory, a system directory, and a directory that holds
+efr's files, a secret, a file that runs code later or two or more projects. Full mode
+asks about the same trees. In `auto` efr refuses the line before any review, also a
+line that runs outside the sandbox, and the model gives you the command to run in your
+own shell. A change of efr's settings by the
 model is refused the same way. Only a rule of yours with the effect `ask` still asks.
 You answer every exit yourself while `classifier.enabled = false`.
 
 `sudo` still shows its password prompt, and efr makes sudo forget the password before
 and after each such call. So your password approves one line, never the ones after it.
 
-An action that leaves the sandbox runs alone. A line such as `just check && git push`
-does not run: the model runs `just check` in its own call, in the sandbox, and then
-the push. When the action itself runs code of your project, as in `sudo ./setup.sh`,
+A command that runs outside the sandbox, or that gets a login, runs alone. A line
+such as `just check && git push` with a login does not run: the model runs
+`just check` in its own call, in the sandbox, and then the push. Such a command never
+runs as a background job. When it runs code of your project, as in `sudo ./setup.sh`,
 the reviewer allows it only when a message of yours clearly asks for it. The model may
 have written that code.
 
@@ -182,11 +212,14 @@ with no question. One row names the command and says why, such as `! efr: echo x
 
 ### Deletes and undo
 
-A delete in the project, such as `git reset --hard` or `rm -r build`, runs at once
-when efr's snapshot holds every file that it can touch, because `efr undo` brings them
-back. At the end, the turn says `changed 4 files (+12 -3) in <project>; efr undo
-reverts this turn`. `shred`, `git clean -x` and a file that the snapshot left out
-still go to the reviewer. See [Undo and diff](undo-and-diff.md).
+A delete in the write roots, such as `git reset --hard` or `rm -r build`, runs at
+once with no review. The sandbox holds it to the write roots, and `efr undo` brings
+the files back. At the end, the turn says `changed 4 files (+12 -3) in <project>; efr
+undo reverts this turn`. Undo cannot bring back everything: `shred`, `git clean -x`,
+`git gc --prune`, a file that the snapshot left out, the deletes of a background job,
+and every delete while `undo.enabled = false`. With undo off, efr warns you at start
+and in `efr status`. `sandbox.ask_destructive` has no effect since 0.0.15. See
+[Undo and diff](undo-and-diff.md).
 
 ### Files that run code later
 

@@ -24,9 +24,14 @@ when that command ends.
 
 A job can start in every mode:
 
-- In `auto`, the job's command line goes through the same checks as any line. A line
-  with no exit starts at once in the sandbox. An exit goes to the reviewer, which
-  decides it alone, and a grant lasts for the whole job.
+- In `auto`, a job names its needs as any call does. A job with no need starts at
+  once in the sandbox. A need goes to the reviewer, which decides it alone, and a
+  grant lasts for the whole job. `outside`, a login, the whole bus, the desktop and the
+  socket of a container engine never run as a job.
+- The start of a job answers the agent after at most 2 seconds, with what the sandbox
+  refused the job in that time, such as a host that the proxy refused or a send that
+  found no route. When a contained job first tries to reach the network outside the
+  proxy later, the agent gets one notice. efr does not stop the job; the agent decides.
 - In `cautious` and `manual`, efr asks you before each job starts. An approved job
   runs outside the sandbox, with your rights.
 - In `full`, a job starts with no question and runs with your rights.

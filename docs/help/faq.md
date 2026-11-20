@@ -106,8 +106,9 @@ sandbox.
 A build or a test runs whatever the project's code, its build scripts and its git
 hooks do. A list of allowed command lines cannot judge that. So in `auto` the kernel
 holds each command and every process that it starts. A command whose effects stay in
-the sandbox runs with no question. An action that leaves the sandbox is an exit, and a
-reviewer model or you decide it. [The sandbox](../use/sandbox-basics.md) tells more.
+the sandbox runs with no question. A command gets more only for a need that the agent
+names, and a reviewer model or you decide each need. efr does not read a script to
+guess what it needs. [The sandbox](../use/sandbox-basics.md) tells more.
 
 ### Is full mode safe?
 
