@@ -69,49 +69,10 @@ export function contextGauge(context: ContextUse): ContextGauge | undefined {
   };
 }
 
-/** The last `count` lines of `text`, without a final empty line. */
-export function lastLines(text: string, count: number): string[] {
-  if (count <= 0 || text.length === 0) {
-    return [];
-  }
-  const lines = text.replace(/\r\n/g, "\n").split("\n");
-  if (lines.length > 0 && lines[lines.length - 1] === "") {
-    lines.pop();
-  }
-  return lines.slice(Math.max(0, lines.length - count));
-}
-
 /** `4:05` for 245 seconds; never below `0:00`. */
 export function clock(seconds: number): string {
   const total = Math.max(0, Math.ceil(seconds));
   const minutes = Math.floor(total / 60);
   const rest = total % 60;
   return `${minutes}:${rest < 10 ? "0" : ""}${rest}`;
-}
-
-/** How long ago `then` was, at `now` (both in ms): `now`, `5 min`, `3 h`, `2 d`. */
-export function ago(then: number, now: number): string {
-  const seconds = Math.max(0, Math.floor((now - then) / 1000));
-  if (seconds < 60) {
-    return "now";
-  }
-  const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) {
-    return `${minutes} min`;
-  }
-  const hours = Math.floor(minutes / 60);
-  if (hours < 24) {
-    return `${hours} h`;
-  }
-  return `${Math.floor(hours / 24)} d`;
-}
-
-/** The last part of a path, for a short label: `~/p/efr` gives `efr`. */
-export function baseName(path: string): string {
-  const trimmed = path.replace(/\/+$/, "");
-  const at = trimmed.lastIndexOf("/");
-  if (trimmed.length === 0) {
-    return path.length > 0 ? "/" : "";
-  }
-  return at < 0 ? trimmed : trimmed.slice(at + 1);
 }

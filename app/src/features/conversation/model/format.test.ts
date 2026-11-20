@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ago, baseName, byteSize, clock, contextGauge, lastLines, tokens } from "./format";
+import { byteSize, clock, contextGauge, tokens } from "./format";
 
 describe("byteSize", () => {
   // The table of `a_byte_size_has_one_decimal_only_under_ten` in efr-stdx.
@@ -53,24 +53,10 @@ describe("tokens", () => {
   });
 });
 
-describe("lastLines", () => {
-  it("keeps the last lines and drops the empty line after a final newline", () => {
-    expect(lastLines("a\nb\nc\nd\n", 3)).toEqual(["b", "c", "d"]);
-    expect(lastLines("a\r\nb", 3)).toEqual(["a", "b"]);
-    expect(lastLines("", 3)).toEqual([]);
-  });
-});
-
-describe("clock, ago and baseName", () => {
-  it("formats short times and names", () => {
+describe("clock", () => {
+  it("formats short times", () => {
     expect(clock(245)).toBe("4:05");
     expect(clock(-3)).toBe("0:00");
     expect(clock(0.2)).toBe("0:01");
-    expect(ago(0, 30_000)).toBe("now");
-    expect(ago(0, 5 * 60_000)).toBe("5 min");
-    expect(ago(0, 3 * 3_600_000)).toBe("3 h");
-    expect(ago(0, 49 * 3_600_000)).toBe("2 d");
-    expect(baseName("/home/me/p/efr/")).toBe("efr");
-    expect(baseName("/")).toBe("/");
   });
 });

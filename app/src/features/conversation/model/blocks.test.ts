@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import { completeBlocks, fenceBody, splitBlocks, type Block } from "./blocks";
+import { completeBlocks, splitBlocks, type Block } from "./blocks";
 
 /** A fixed seed, so each run checks the same cases and a failure repeats. */
 const SEED = 20261026;
@@ -129,18 +129,13 @@ describe("splitBlocks", () => {
   });
 });
 
-describe("completeBlocks and fenceBody", () => {
+describe("completeBlocks", () => {
   it("makes the tail a block and finds a diff that ends the text", () => {
     const text = "Intro.\n\n```diff\n@@ -1 +1 @@\n-a\n+b\n```";
-    const blocks = completeBlocks(text);
-    expect(texts(text, blocks)).toEqual([
+    expect(texts(text, completeBlocks(text))).toEqual([
       ["markdown", "Intro.\n\n"],
       ["diff", "```diff\n@@ -1 +1 @@\n-a\n+b\n```"],
     ]);
-    const diff = blocks[1];
-    expect(diff === undefined ? "" : fenceBody(text.slice(diff.start, diff.end))).toBe(
-      "@@ -1 +1 @@\n-a\n+b",
-    );
   });
 
   it("does not take an unclosed diff fence for a diff", () => {

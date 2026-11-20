@@ -10,26 +10,9 @@
 
 import type { StreamState, TurnView } from "@/lib/stream/reducer";
 
-/** The kinds of rows. */
-export type RowKind =
-  /** The quiet ⇄ line of a switch of model or account, above the prompt of its turn. */
-  | "switch"
-  | "prompt"
-  | "reasoning"
-  | "message"
-  | "tool"
-  | "approval"
-  | "steer"
-  /** The quiet line of the reviewer's pause in auto. */
-  | "pause"
-  /** The quiet line of attachments that efrd sends as a path from now on. */
-  | "withheld"
-  /** The running line of a turn that runs now. */
-  | "status"
-  | "end";
-
 /** One row of the transcript. */
 export type Row =
+  /** The quiet ⇄ line of a switch of model or account, above the prompt of its turn. */
   | { readonly kind: "switch"; readonly key: string; readonly turnId: string }
   | { readonly kind: "prompt"; readonly key: string; readonly turnId: string }
   | { readonly kind: "reasoning"; readonly key: string; readonly turnId: string }
@@ -52,37 +35,21 @@ export type Row =
       readonly callId: string;
     }
   | { readonly kind: "steer"; readonly key: string; readonly turnId: string; readonly seq: number }
+  /** The quiet line of the reviewer's pause in auto. */
   | { readonly kind: "pause"; readonly key: string; readonly turnId: string }
+  /** The quiet line of attachments that efrd sends as a path from now on. */
   | {
       readonly kind: "withheld";
       readonly key: string;
       readonly turnId: string;
       readonly seq: number;
     }
+  /** The running line of a turn that runs now. */
   | { readonly kind: "status"; readonly key: string; readonly turnId: string }
   | { readonly kind: "end"; readonly key: string; readonly turnId: string };
 
 /** A function from the stream state to its rows, oldest first, that keeps its results. */
 export type RowBuilder = (state: StreamState) => readonly Row[];
-
-const KINDS: Readonly<Record<string, RowKind>> = {
-  v: "switch",
-  p: "prompt",
-  r: "reasoning",
-  m: "message",
-  t: "tool",
-  a: "approval",
-  s: "steer",
-  x: "pause",
-  h: "withheld",
-  w: "status",
-  e: "end",
-};
-
-/** The kind of the row with `key`, for the list's item type. */
-export function rowKindOf(key: string): RowKind | undefined {
-  return KINDS[key.slice(0, key.indexOf(":"))];
-}
 
 /**
  * The space between two rows of the transcript. Most rows are 12 pt apart (design item

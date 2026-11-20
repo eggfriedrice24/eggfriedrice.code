@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 
 import type { DraftPart, Event, SubscribeItem } from "@/lib/protocol/wire";
-import type { TurnEnd } from "@/lib/stream/reducer";
 import {
   approvalRequested,
   draftItem,
@@ -11,7 +10,7 @@ import {
   toolCallStarted,
   turnStarted,
 } from "@/lib/stream/testing";
-import { endLine, turnStatus } from "./status";
+import { turnStatus } from "./status";
 
 const TURN = "t";
 let seq = 0;
@@ -21,18 +20,6 @@ const draft = (part: DraftPart): SubscribeItem => draftItem(TURN, seq, part);
 function statusAfter(...items: SubscribeItem[]): string {
   const state = run(items);
   return turnStatus(state.turns.get(TURN), state).text;
-}
-
-function end(fields: Partial<TurnEnd> & Pick<TurnEnd, "outcome">): TurnEnd {
-  return {
-    at: undefined,
-    context: undefined,
-    error: undefined,
-    accountOut: undefined,
-    stop: undefined,
-    usage: undefined,
-    ...fields,
-  };
 }
 
 describe("turnStatus", () => {
@@ -86,32 +73,5 @@ describe("turnStatus", () => {
       draft({ kind: "context", tokens: 89_400, limit: 206_720, window: 0 }),
     ]);
     expect(turnStatus(state.turns.get(TURN), state).gauge?.text).toBe("ctx 43%");
-  });
-});
-
-describe("endLine", () => {
-  it("says how the turn ended, with the gauge when it has a count", () => {
-    expect(
-      endLine(
-        end({ outcome: "completed", context: { tokens: 89_400, limit: 206_720, window: 0 } }),
-      ),
-    ).toMatchObject({
-      text: "done",
-      tone: "muted",
-      gauge: { text: "ctx 43%" },
-      detail: "(89k of 206k tokens)",
-    });
-    expect(endLine(end({ outcome: "failed", error: "The provider failed." }))).toEqual({
-      text: "failed: The provider failed.",
-      tone: "error",
-      gauge: undefined,
-      detail: undefined,
-    });
-    expect(endLine(end({ outcome: "interrupted" })).text).toBe("stopped");
-    expect(endLine(end({ outcome: "completed", stop: "max_tokens" })).text).toBe(
-      "done: the model stopped (max_tokens)",
-    );
-    expect(endLine(end({ outcome: "cancelled" })).tone).toBe("error");
-    expect(endLine(end({ outcome: "withdrawn" })).text).toBe("withdrawn: the prompt did not run");
   });
 });

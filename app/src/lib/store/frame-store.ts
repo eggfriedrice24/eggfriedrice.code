@@ -87,28 +87,3 @@ export function createFrameStore<T>(initial: T, schedule: FrameScheduler): Frame
     },
   };
 }
-
-/**
- * A memo of `select` over the values of a store: it returns its last result while the
- * input is the same object, and the last result again when `equal` says the new result
- * matches it. So a selector that builds a list gives the same list until the list
- * changes, and `useSelector` renders nothing.
- */
-export function memoSelector<T, S>(
-  select: (value: T) => S,
-  equal: (a: S, b: S) => boolean,
-): (value: T) => S {
-  let last: { readonly input: T; readonly output: S } | undefined;
-  return (input) => {
-    if (last !== undefined && Object.is(last.input, input)) {
-      return last.output;
-    }
-    const output = select(input);
-    if (last !== undefined && equal(last.output, output)) {
-      last = { input, output: last.output };
-      return last.output;
-    }
-    last = { input, output };
-    return output;
-  };
-}

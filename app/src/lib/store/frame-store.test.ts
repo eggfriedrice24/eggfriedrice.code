@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { manualFrames } from "@/lib/stream/testing";
-import { createFrameStore, memoSelector } from "./frame-store";
+import { createFrameStore } from "./frame-store";
 
 describe("createFrameStore", () => {
   it("writes the newest value to the store once per frame", () => {
@@ -67,24 +67,5 @@ describe("createFrameStore", () => {
     expect(frames.pending()).toBe(0);
     expect(frame.latest()).toBe(3);
     expect(frame.store.get()).toBe(1);
-  });
-});
-
-describe("memoSelector", () => {
-  it("keeps its result for the same input and for an equal result", () => {
-    let runs = 0;
-    const select = memoSelector(
-      (value: { readonly items: readonly number[] }) => {
-        runs++;
-        return value.items.filter((n) => n > 1);
-      },
-      (a, b) => a.length === b.length && a.every((n, i) => n === b[i]),
-    );
-    const first = { items: [1, 2, 3] };
-    const result = select(first);
-    expect(select(first)).toBe(result);
-    expect(runs).toBe(1);
-    expect(select({ items: [2, 3] })).toBe(result);
-    expect(select({ items: [3] })).toEqual([3]);
   });
 });

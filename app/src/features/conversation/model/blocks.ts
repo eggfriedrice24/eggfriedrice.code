@@ -83,12 +83,6 @@ export function completeBlocks(text: string, previous: BlockSplit = EMPTY_SPLIT)
   return blocks;
 }
 
-/** The lines inside the fences of a diff block, as one text. */
-export function fenceBody(block: string): string {
-  const lines = block.replace(/\n+$/, "").split("\n");
-  return lines.slice(1, -1).join("\n");
-}
-
 interface ScanEnd {
   readonly blockStart: number;
   /** The open block is a closed diff fence. */

@@ -30,7 +30,6 @@ import {
   selectReasoning,
   selectStatus,
   selectTool,
-  selectTurnEnd,
   selectWaitingQuestion,
 } from "./selectors";
 
@@ -54,7 +53,7 @@ describe("the part selectors", () => {
     expect(live(next)?.buffer.text).toBe("Two more");
   });
 
-  it("read a tool call, an approval and the end of a turn by key", () => {
+  it("read a tool call and an approval by key", () => {
     const state = run([
       event(turnStarted(TURN)),
       event(toolCallStarted(TURN, "c", "shell", { command: "ls" })),
@@ -62,7 +61,6 @@ describe("the part selectors", () => {
     ]);
     expect(selectTool(TURN, "c")(state)?.summary).toBe("ls");
     expect(selectApproval(TURN, "c")(state)?.status).toBe("pending");
-    expect(selectTurnEnd(TURN)(state)).toBeUndefined();
     const text = reduce(state, draft(textPart(0, 0, "x")));
     expect(selectTool(TURN, "c")(text)).toBe(selectTool(TURN, "c")(state));
     expect(selectApproval(TURN, "c")(text)).toBe(selectApproval(TURN, "c")(state));

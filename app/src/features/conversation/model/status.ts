@@ -1,8 +1,7 @@
-// The words of a turn's state: the status line of the running turn and the line at the
-// end of a turn, as efr's terminal says them (`writing apply_patch 2.3 KB`, `compacting
-// context`, `done, ctx 43%`). Pure, so each state has a test.
+// The words of the status line of a running turn, as efr's terminal says them
+// (`writing apply_patch 2.3 KB`, `compacting context`). Pure, so each state has a test.
 
-import type { StreamState, TurnEnd, TurnView } from "@/lib/stream/reducer";
+import type { StreamState, TurnView } from "@/lib/stream/reducer";
 import { type ContextGauge, contextGauge, byteSize } from "./format";
 
 /** The status line of a running turn. */
@@ -50,47 +49,4 @@ export function turnStatus(turn: TurnView | undefined, state: StreamState): Turn
     return withGauge(turn.title === undefined ? "thinking" : `thinking: ${turn.title}`);
   }
   return withGauge("working");
-}
-
-/** The line at the end of a turn. */
-export interface EndLine {
-  readonly text: string;
-  readonly tone: "muted" | "error";
-  readonly gauge: ContextGauge | undefined;
-  /** `(89k of 206k tokens)`, after the gauge. */
-  readonly detail: string | undefined;
-}
-
-/** The line of `end`. */
-export function endLine(end: TurnEnd): EndLine {
-  const gauge = end.context === undefined ? undefined : contextGauge(end.context);
-  const detail = gauge === undefined ? undefined : `(${gauge.detail})`;
-  const line = (text: string, tone: EndLine["tone"]): EndLine => ({ text, tone, gauge, detail });
-  switch (end.outcome) {
-    case "completed":
-      return line(
-        end.stop === undefined ? "done" : `done: the model stopped (${end.stop})`,
-        "muted",
-      );
-    case "failed":
-      return line(end.error === undefined ? "failed" : `failed: ${end.error}`, "error");
-    case "interrupted":
-      return line("stopped", "muted");
-    case "cancelled":
-      return {
-        text: "cancelled: efrd stopped before the turn ran to its end",
-        tone: "error",
-        gauge: undefined,
-        detail: undefined,
-      };
-    case "withdrawn":
-      return {
-        text: "withdrawn: the prompt did not run",
-        tone: "muted",
-        gauge: undefined,
-        detail: undefined,
-      };
-    default:
-      return line("done", "muted");
-  }
 }

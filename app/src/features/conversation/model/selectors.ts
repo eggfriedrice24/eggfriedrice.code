@@ -29,7 +29,6 @@ import {
   type SteerView,
   type StreamState,
   type ToolCallView,
-  type TurnEnd,
   type TurnView,
   type UserQuestionView,
 } from "@/lib/stream/reducer";
@@ -142,11 +141,6 @@ export function selectLastSettings(state: StreamState): TurnSettingsView {
     }
   }
   return NO_SETTINGS;
-}
-
-/** The end of a turn. */
-export function selectTurnEnd(turnId: string): (state: StreamState) => TurnEnd | undefined {
-  return (state) => state.turns.get(turnId)?.end;
 }
 
 /** The prompt of a turn, and whether it waits in the queue. */
