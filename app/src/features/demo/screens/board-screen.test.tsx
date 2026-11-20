@@ -6,8 +6,6 @@ import { afterEach, describe, expect, it, jest } from "@jest/globals";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
-import type { ReactNode } from "react";
-import { ScrollView, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { testServices, type TestServices } from "@/features/navigation/model/testing";
@@ -19,26 +17,7 @@ import { approvalCases } from "../model/demo-conversations";
 import { pairingBoardName } from "../model/boards";
 import { BoardScreen } from "./board-screen";
 
-interface MockListProps {
-  readonly data: readonly string[];
-  readonly renderItem: (info: { item: string; index: number }) => ReactNode;
-  readonly keyExtractor: (item: string) => string;
-}
-
-/** The list library is native: the fake list draws every row. */
-function MockFlashList(props: MockListProps) {
-  return (
-    <ScrollView testID="flash-list">
-      {props.data.map((item, index) => (
-        <View key={props.keyExtractor(item)} testID={`cell-${item}`}>
-          {props.renderItem({ item, index })}
-        </View>
-      ))}
-    </ScrollView>
-  );
-}
-
-jest.mock("@shopify/flash-list", () => ({ FlashList: MockFlashList }));
+jest.mock("@shopify/flash-list", () => jest.requireActual("@/components/ui/flash-list-testing"));
 jest.mock("react-native-keyboard-controller", () => {
   const actual: Record<string, unknown> = jest.requireActual(
     "react-native-keyboard-controller/jest",

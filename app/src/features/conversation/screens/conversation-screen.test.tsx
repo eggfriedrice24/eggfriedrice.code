@@ -14,15 +14,9 @@ import {
   screen,
   type RenderRouterResult,
 } from "expo-router/testing-library";
-import { type ReactNode, type Ref, useImperativeHandle } from "react";
-import {
-  AccessibilityInfo,
-  type NativeScrollEvent,
-  type NativeSyntheticEvent,
-  ScrollView,
-  View,
-} from "react-native";
+import { AccessibilityInfo } from "react-native";
 
+import { mockScrollToIndex } from "@/components/ui/flash-list-testing";
 import { showActionSheet } from "@/components/ui/native/show-action-sheet";
 import { haptic } from "@/lib/native/haptics";
 import { flush } from "@/lib/net/testing";
@@ -51,41 +45,8 @@ import {
 import { composerDraftKey } from "../model/composer-state";
 import { screenRoutes, socketOf, stream } from "./screen-testing";
 
-const mockScrollToIndex = jest.fn<(params: unknown) => Promise<void>>(() => Promise.resolve());
-
-interface MockListRef {
-  readonly scrollToEnd: (params: unknown) => void;
-  readonly scrollToIndex: (params: unknown) => Promise<void>;
-}
-
-interface MockFlashListProps {
-  readonly data: readonly string[];
-  readonly renderItem: (info: { item: string; index: number }) => ReactNode;
-  readonly keyExtractor: (item: string) => string;
-  readonly onScroll: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
-  readonly onStartReached?: () => void;
-  readonly ref?: Ref<MockListRef>;
-}
-
-/** FlashList is native: the fake one draws every row, oldest first. */
-function MockFlashList({ ref, ...props }: MockFlashListProps) {
-  useImperativeHandle(ref, () => ({
-    scrollToEnd: () => undefined,
-    scrollToIndex: mockScrollToIndex,
-  }));
-  return (
-    // The test gets to the top (the start of the list) with a `scrollToTop`.
-    <ScrollView testID="flash-list" onScroll={props.onScroll} onScrollToTop={props.onStartReached}>
-      {props.data.map((item, index) => (
-        <View key={props.keyExtractor(item)} testID={`cell-${item}`}>
-          {props.renderItem({ item, index })}
-        </View>
-      ))}
-    </ScrollView>
-  );
-}
-
-jest.mock("@shopify/flash-list", () => ({ FlashList: MockFlashList }));
+// The test gets to the top (the start of the list) with a `scrollToTop`.
+jest.mock("@shopify/flash-list", () => jest.requireActual("@/components/ui/flash-list-testing"));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );

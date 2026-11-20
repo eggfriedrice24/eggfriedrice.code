@@ -14,7 +14,7 @@ import {
   within,
   type RenderRouterResult,
 } from "expo-router/testing-library";
-import { AccessibilityInfo, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { AccessibilityInfo, Pressable, Text, TextInput, View } from "react-native";
 import { useImperativeHandle, type ReactNode, type Ref } from "react";
 import type { SearchBarCommands } from "react-native-screens";
 
@@ -38,24 +38,7 @@ import { draftKey } from "../model/drafts";
 
 import { screenRoutes, socketOf, stream } from "./screen-testing";
 
-interface MockFlashListProps {
-  readonly data: readonly string[];
-  readonly renderItem: (info: { item: string; index: number }) => ReactNode;
-  readonly keyExtractor: (item: string) => string;
-}
-
-/** FlashList is native: the fake one draws every row, oldest first. */
-function MockFlashList(props: MockFlashListProps) {
-  return (
-    <ScrollView testID="flash-list">
-      {props.data.map((item, index) => (
-        <View key={props.keyExtractor(item)}>{props.renderItem({ item, index })}</View>
-      ))}
-    </ScrollView>
-  );
-}
-
-jest.mock("@shopify/flash-list", () => ({ FlashList: MockFlashList }));
+jest.mock("@shopify/flash-list", () => jest.requireActual("@/components/ui/flash-list-testing"));
 jest.mock("react-native-keyboard-controller", () =>
   jest.requireActual("react-native-keyboard-controller/jest"),
 );
