@@ -3,9 +3,8 @@
 //! sizes, a clock whose sleeps end when the test says, scripted keys, and a Ctrl+C
 //! and a `Ctrl+\` the test triggers.
 //!
-//! The fake daemon cannot come from `efr-transport`: `efr-cli` may not depend on it,
-//! not even for tests. Speaking the framing directly keeps the CLI honest about the
-//! bytes on the wire.
+//! The fake daemon speaks the framing directly, not through the server codec of
+//! `efr-transport`: that keeps the CLI honest about the bytes on the wire.
 
 pub(crate) mod probe;
 pub(crate) mod screen;

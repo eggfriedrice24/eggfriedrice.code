@@ -1,9 +1,8 @@
 //! The tokio codec of the client side: client frames out, server frames in.
 //!
 //! The byte format belongs to `efr_protocol::framing`; this module adapts its push
-//! decoder and its encoder to `tokio_util::codec`. `efr-transport` has the mirror image
-//! for the daemon; the two cannot share code because the client may not depend on the
-//! transport.
+//! decoder and its encoder to `tokio_util::codec`. [`crate::ServerCodec`] is the mirror
+//! image for the daemon.
 
 use std::collections::VecDeque;
 
