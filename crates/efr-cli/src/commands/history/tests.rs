@@ -1,6 +1,5 @@
 use std::path::{Path, PathBuf};
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     ApprovalDecision, BlockReason, Blocked, ChainStep, CommandId, CompactionTrigger,
     ConversationHistoryResult, ConversationStatus, ConversationSummary, ConversationsListResult,
@@ -22,21 +21,17 @@ use crate::testing::{
     conversation, envelope, exit_info, exit_record, now, program_fact, readable, turn,
 };
 
+/// The time zone of the tests.
+static UTC: TimeZone = TimeZone::UTC;
+
+/// A transcript in `options`: not verbose, no home, in UTC, no head, with file links.
+fn shown_in(options: &RenderOptions) -> Shown<'_> {
+    Shown { options, verbose: false, home: None, zone: &UTC, head: None, file_links: true }
+}
+
 /// The transcript of `page`, not verbose.
 fn show(page: &ConversationHistoryResult, options: &RenderOptions) -> String {
-    transcript(
-        conversation(),
-        page,
-        &Shown {
-            options,
-            verbose: false,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    )
+    transcript(conversation(), page, &shown_in(options))
 }
 
 fn summary(id: &str) -> ConversationSummary {
@@ -628,33 +623,10 @@ fn the_sandbox_shows_its_notes_and_verbose_adds_each_exit_record() {
     let page = ConversationHistoryResult { events: sandbox_events(), next_cursor: None };
     let options = RenderOptions::new(100).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     assert!(!plain.contains("exit requested"), "{plain}");
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     insta::assert_snapshot!(format!("{plain}---\n{verbose}"));
 }
 
@@ -677,19 +649,7 @@ fn a_withdrawn_prompt_says_that_it_never_ran() {
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
     let page = ConversationHistoryResult { events, next_cursor: None };
     let options = RenderOptions::new(100).with_terminal(false);
-    let shown = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let shown = show(&page, &options);
     assert!(shown.contains("later"), "{shown}");
     assert!(shown.contains("withdrawn before it ran"), "{shown}");
 }
@@ -864,19 +824,7 @@ fn a_steer_taken_back_says_that_the_model_did_not_read_it() {
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
     let page = ConversationHistoryResult { events, next_cursor: None };
     let options = RenderOptions::new(100).with_terminal(false);
-    let shown = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let shown = show(&page, &options);
     assert!(shown.contains("took back a steer that the model did not read"), "{shown}");
 }
 
@@ -932,32 +880,9 @@ fn a_command_of_several_lines_never_shows_as_one_line() {
     let page = ConversationHistoryResult { events, next_cursor: None };
     let options = RenderOptions::new(100).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     insta::assert_snapshot!(format!("{plain}---\n{verbose}"));
 }
 
@@ -1246,15 +1171,7 @@ fn a_compaction_marks_its_place_and_verbose_adds_its_summary() {
         ("pipe", RenderOptions::new(80).with_terminal(false)),
     ] {
         for verbose in [false, true] {
-            let shown_as = Shown {
-                options: &options,
-                verbose,
-                home: None,
-                groups: &DiffGroups::default(),
-                zone: &TimeZone::UTC,
-                head: None,
-                file_links: true,
-            };
+            let shown_as = Shown { verbose, ..shown_in(&options) };
             let text = transcript(conversation(), &page, &shown_as);
             shown.push(format!("=== {name}, verbose {verbose}\n{}", readable(&text)));
         }
@@ -1350,19 +1267,7 @@ fn history_shows_reviewer_and_backup_lines() {
     let page = ConversationHistoryResult { events: reviewer_events(), next_cursor: None };
     let options = RenderOptions::new(60).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     // NOTE: the backup line stays whole at 60 columns: it names where the copy is.
     assert!(
         plain.contains(
@@ -1371,19 +1276,8 @@ fn history_shows_reviewer_and_backup_lines() {
         "{plain}"
     );
     assert!(!plain.contains("gpt-6-luna"), "{plain}");
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     insta::assert_snapshot!(format!("{plain}---\n{verbose}"));
 }
 
@@ -1447,19 +1341,8 @@ fn history_shows_a_floor_refusal_in_one_row() {
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
     let page = ConversationHistoryResult { events, next_cursor: None };
     let options = RenderOptions::new(100).with_terminal(false);
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home: Some(Path::new("/home/user")),
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let home = Some(Path::new("/home/user"));
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     assert!(plain.contains("! efr: echo Host x >> ~/.ssh/config: a secret (floor)\n"), "{plain}");
     assert_eq!(plain.matches(line).count(), 1, "{plain}");
     assert!(!plain.contains("refused \u{b7}"), "{plain}");
@@ -1526,38 +1409,15 @@ fn history_shows_judge_always_with_the_rule() {
     let page = ConversationHistoryResult { events: always_events(), next_cursor: None };
     let options = RenderOptions::new(80).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     assert!(plain.contains("\u{2713} allowed always\n"), "{plain}");
     assert!(plain.contains("saved as sandbox.allow[2]: write under ~/notes\n"), "{plain}");
     assert!(
         plain.contains("allowed by your rule sandbox.allow[2]: write under ~/notes\n"),
         "{plain}"
     );
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     assert!(
         verbose.contains("exit allowed by an always-allow rule: sandbox.allow[2]\n"),
         "{verbose}"
@@ -1599,33 +1459,10 @@ fn history_verbose_shows_exit_allowed_by_full_mode() {
     let page = ConversationHistoryResult { events, next_cursor: None };
     let options = RenderOptions::new(80).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     assert!(verbose.contains("exit allowed by full mode\n"), "{verbose}");
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     assert!(!plain.contains("exit allowed"), "{plain}");
 }
 
@@ -1707,21 +1544,8 @@ fn history_names_a_home_file_that_two_calls_changed_once() {
         next_cursor: None,
     };
     let options = RenderOptions::new(80).with_terminal(false);
-    let shown = |page| {
-        transcript(
-            conversation(),
-            &page,
-            &Shown {
-                options: &options,
-                verbose: false,
-                home: Some(Path::new("/home/user")),
-                groups: &DiffGroups::default(),
-                zone: &TimeZone::UTC,
-                head: None,
-                file_links: true,
-            },
-        )
-    };
+    let home = Some(Path::new("/home/user"));
+    let shown = |page| transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     let covered = shown(page(true));
     assert_eq!(covered.matches("changed ~/.zshrc").count(), 1, "{covered}");
     assert!(covered.contains("changed ~/.zshrc \u{b7} efr undo reverts it\n"), "{covered}");
@@ -1739,19 +1563,7 @@ fn history_shows_each_undo_as_one_line_and_snapshots_when_verbose() {
     let page = ConversationHistoryResult { events: undo_events(), next_cursor: None };
     let options = RenderOptions::new(80).with_terminal(false);
     let home = Some(Path::new("/home/user"));
-    let plain = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: false,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     for line in [
         "changed ~/.zshrc \u{b7} efr undo reverts it\n",
         "changed 1 file  in ~ \u{b7} efr undo reverts this turn\n  not covered: target/ (ignored, large)\n",
@@ -1764,19 +1576,8 @@ fn history_shows_each_undo_as_one_line_and_snapshots_when_verbose() {
         assert!(plain.contains(line), "{line:?} in {plain}");
     }
     assert!(!plain.contains("snapshot"), "{plain}");
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose =
+        transcript(conversation(), &page, &Shown { verbose: true, home, ..shown_in(&options) });
     assert!(
         verbose.contains(
             "snapshot before the turn of project: 120 files, 3 left out, 45 ms (1a2b3c4)\n"
@@ -1884,19 +1685,7 @@ fn wake_turn_marked_in_history() {
     );
     assert!(!plain.contains("mismatched"), "the tail shows only with --verbose: {plain}");
 
-    let verbose = transcript(
-        conversation(),
-        &page,
-        &Shown {
-            options: &options,
-            verbose: true,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links: true,
-        },
-    );
+    let verbose = transcript(conversation(), &page, &Shown { verbose: true, ..shown_in(&options) });
     assert!(verbose.contains("    error[E0308]: mismatched types\n"), "{verbose}");
     assert!(verbose.contains("    efr: this is a job notice\n"), "{verbose}");
     // NOTE: the tail and the notice come from a program: no escape or format character
@@ -1972,18 +1761,6 @@ fn a_turn_that_undo_cannot_take_back_shows_the_count_of_its_files() {
 
     // NOTE: the line counts the files; the rows of the calls name them (TM-Commands 4).
     assert!(text.contains("2 files changed  +10 -1\n"), "{text}");
-    let groups = DiffGroups::new(vec![("checks".to_owned(), vec!["tests/".to_owned()])]);
-    let shown = Shown {
-        options: &options,
-        verbose: false,
-        home: None,
-        groups: &groups,
-        zone: &TimeZone::UTC,
-        head: None,
-        file_links: true,
-    };
-    let text = transcript(conversation(), &page, &shown);
-    assert!(text.contains("2 files changed  +10 -1\n"), "{text}");
     // A turn that changed no file shows no line.
     let none = ConversationHistoryResult {
         events: vec![envelope(
@@ -2005,16 +1782,7 @@ fn a_turn_that_undo_cannot_take_back_shows_the_count_of_its_files() {
 /// The transcript of `page` without colour, verbose or not.
 fn plain(page: &ConversationHistoryResult, verbose: bool) -> String {
     let options = RenderOptions::new(80).with_terminal(false);
-    let shown = Shown {
-        options: &options,
-        verbose,
-        home: None,
-        groups: &DiffGroups::default(),
-        zone: &TimeZone::UTC,
-        head: None,
-        file_links: true,
-    };
-    transcript(conversation(), page, &shown)
+    transcript(conversation(), page, &Shown { verbose, ..shown_in(&options) })
 }
 
 /// A page of `events`, numbered from 1.
@@ -2257,15 +2025,7 @@ fn design_transcript(
     depth: efr_test_support::design::Depth,
 ) -> String {
     let options = crate::testing::design_options(depth, 100);
-    let shown = Shown {
-        options: &options,
-        verbose: false,
-        home: None,
-        groups: &DiffGroups::default(),
-        zone: &TimeZone::UTC,
-        head: Some(head),
-        file_links: true,
-    };
+    let shown = Shown { head: Some(head), ..shown_in(&options) };
     transcript(id.parse().unwrap(), &two_turns(), &shown)
 }
 
@@ -2470,15 +2230,7 @@ fn the_calls_and_the_end_lines_of_a_transcript_are_the_design() {
     };
     for depth in Depth::ALL {
         let options = crate::testing::design_options(depth, 100);
-        let shown = Shown {
-            options: &options,
-            verbose: false,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: Some(&head),
-            file_links: true,
-        };
+        let shown = Shown { head: Some(&head), ..shown_in(&options) };
         let id = "019a9b11-3d00-7a10-8b20-000000000001".parse().unwrap();
         let text = transcript(id, &first_turn_with_calls(), &shown);
         let rows: Vec<String> = text.lines().map(|row| format!("{row}\n")).collect();
@@ -2622,15 +2374,8 @@ fn a_transcript_of_two_turns_is_the_design() {
     };
     for depth in Depth::ALL {
         let options = crate::testing::design_options(depth, 100);
-        let shown = Shown {
-            options: &options,
-            verbose: false,
-            home: Some(Path::new("/home/u")),
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: Some(&head),
-            file_links: true,
-        };
+        let shown =
+            Shown { home: Some(Path::new("/home/u")), head: Some(&head), ..shown_in(&options) };
         let id = "019a9b11-3d00-7a10-8b20-000000000001".parse().unwrap();
         let text = transcript(id, &commands_4(), &shown);
         assert_rows(&frame, 1..=22, &text, depth);

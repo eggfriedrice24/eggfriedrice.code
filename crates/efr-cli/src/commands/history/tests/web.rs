@@ -2,17 +2,16 @@
 //! rows as the turn, and with `--verbose` the results under a search and the finds
 //! under an opened page.
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     CommandId, ContextUse, ConversationHistoryResult, EffectiveSettings, Event, EventEnvelope,
     Mode, Origin, OverriddenSettings, Scope, TurnId, TurnSettings, Usage, WebAction, WebError,
     WebResult, WebSource,
 };
 use efr_test_support::design::{Depth, Frame, assert_rows};
-use jiff::tz::TimeZone;
 use pretty_assertions::assert_eq;
 
 use super::super::{Head, Shown, transcript};
+use super::shown_in;
 use crate::testing::{bare, design_options, envelope};
 
 fn turn_id() -> TurnId {
@@ -143,15 +142,7 @@ fn shown(page: &ConversationHistoryResult, depth: Depth, verbose: bool) -> Vec<S
         place: "\u{2302} home".to_owned(),
         turns: 2,
     };
-    let shown = Shown {
-        options: &options,
-        verbose,
-        home: None,
-        groups: &DiffGroups::default(),
-        zone: &TimeZone::UTC,
-        head: Some(&head),
-        file_links: true,
-    };
+    let shown = Shown { verbose, head: Some(&head), ..shown_in(&options) };
     let id = "019a7c02-3d00-7a10-8b20-000000000001".parse().unwrap();
     transcript(id, page, &shown).lines().map(|row| format!("{row}\n")).collect()
 }

@@ -4,18 +4,16 @@
 
 use std::path::PathBuf;
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     AttachmentId, AttachmentOrigin, CommandId, EffectiveSettings, Event, Mode, Origin,
     OverriddenSettings, Scope, TurnSettings, WithheldReason,
 };
 use efr_render::RenderOptions;
-use jiff::tz::TimeZone;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::super::{Shown, transcript};
-use super::page_of;
+use super::{page_of, shown_in};
 use crate::testing::{call, conversation, shot, turn};
 
 fn id(n: u32) -> AttachmentId {
@@ -88,16 +86,7 @@ fn events() -> Vec<Event> {
 
 fn shown(file_links: bool) -> String {
     let options = RenderOptions::new(80).with_terminal(false);
-    let shown = Shown {
-        options: &options,
-        verbose: false,
-        home: None,
-        groups: &DiffGroups::default(),
-        zone: &TimeZone::UTC,
-        head: None,
-        file_links,
-    };
-    transcript(conversation(), &page_of(events()), &shown)
+    transcript(conversation(), &page_of(events()), &Shown { file_links, ..shown_in(&options) })
 }
 
 #[test]
@@ -121,16 +110,7 @@ fn the_chip_row_stands_under_the_model_row_and_a_refusal_where_it_happened() {
 fn the_chip_row_links_only_where_a_link_can_open_the_file() {
     let painted = |file_links: bool| {
         let options = RenderOptions::new(80);
-        let shown = Shown {
-            options: &options,
-            verbose: false,
-            home: None,
-            groups: &DiffGroups::default(),
-            zone: &TimeZone::UTC,
-            head: None,
-            file_links,
-        };
-        transcript(conversation(), &page_of(events()), &shown)
+        transcript(conversation(), &page_of(events()), &Shown { file_links, ..shown_in(&options) })
     };
     let link = "\x1b]8;;file:///home/you/.local/share/efr/scratch/s/attachments/a1-shot.png\x1b\\";
     assert!(painted(true).contains(link));
