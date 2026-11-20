@@ -65,13 +65,13 @@ fn ends(head: &str, tail: &str, limit: usize, whole: u64) -> (usize, usize) {
     let head_budget = (budget - tail_budget).min(head.len());
     let tail_budget = (budget - head_budget).min(tail.len());
 
-    let mut head_end = floor_boundary(head, head_budget);
+    let mut head_end = head.floor_char_boundary(head_budget);
     if let Some(newline) = head[..head_end].rfind('\n')
         && newline + 1 >= head_end - head_end / 4
     {
         head_end = newline + 1;
     }
-    let mut tail_start = ceil_boundary(tail, tail.len() - tail_budget);
+    let mut tail_start = tail.ceil_char_boundary(tail.len() - tail_budget);
     if let Some(newline) = tail[tail_start..].find('\n')
         && newline < tail_budget / 4
     {
@@ -85,24 +85,6 @@ fn ends(head: &str, tail: &str, limit: usize, whole: u64) -> (usize, usize) {
 fn joined(head: &str, head_end: usize, omitted: u64, tail: &str, tail_start: usize) -> Truncated {
     let text = format!("{}{}{}", &head[..head_end], omitted_marker(omitted), &tail[tail_start..]);
     Truncated { text, truncated: true, omitted }
-}
-
-/// The largest character boundary at or below `at`.
-fn floor_boundary(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
-/// The smallest character boundary at or above `at`.
-fn ceil_boundary(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
 }
 
 #[cfg(test)]

@@ -237,10 +237,7 @@ fn pieces(text: &str, method: WidthMethod) -> Vec<&str> {
 
 /// The longest start of `text` of at most `bytes` bytes that ends on a character.
 fn floor(text: &str, bytes: usize) -> &str {
-    let mut end = bytes.min(text.len());
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(bytes);
     text.get(..end).unwrap_or("")
 }
 

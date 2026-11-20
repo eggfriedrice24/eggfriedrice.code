@@ -105,10 +105,7 @@ pub(crate) fn relayout(
     width: usize,
     method: WidthMethod,
 ) -> (Layout, Spot) {
-    let mut same = same.min(line.len());
-    while !line.is_char_boundary(same) {
-        same -= 1;
-    }
+    let same = line.floor_char_boundary(same);
     // NOTE: the row before the last one that starts before `same` holds no character at
     // or after `same`, also not the next character, which could make its last cluster
     // longer. So its cells, and where it starts, are the same in both lines.

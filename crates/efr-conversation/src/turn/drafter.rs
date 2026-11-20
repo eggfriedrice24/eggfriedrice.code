@@ -64,7 +64,7 @@ impl ToolInput {
         self.bytes = self.bytes.saturating_add(more.len() as u64);
         self.tail.push_str(more);
         if self.tail.len() > 2 * INPUT_TAIL {
-            let cut = ceil_char(&self.tail, self.tail.len() - INPUT_TAIL);
+            let cut = self.tail.ceil_char_boundary(self.tail.len() - INPUT_TAIL);
             self.tail.drain(..cut);
         }
     }
@@ -72,7 +72,7 @@ impl ToolInput {
     /// The whole input is `input`.
     fn whole(&mut self, input: &str) {
         self.bytes = input.len() as u64;
-        let from = ceil_char(input, input.len().saturating_sub(INPUT_TAIL));
+        let from = input.ceil_char_boundary(input.len().saturating_sub(INPUT_TAIL));
         self.tail.clear();
         self.tail.push_str(&input[from..]);
     }
@@ -80,7 +80,7 @@ impl ToolInput {
     /// The newest part of the input for a draft: at most [`INPUT_TAIL`] bytes, cut at a
     /// character border, safe to print; `None` before the first byte.
     fn draft_tail(&self) -> Option<String> {
-        let from = ceil_char(&self.tail, self.tail.len().saturating_sub(INPUT_TAIL));
+        let from = self.tail.ceil_char_boundary(self.tail.len().saturating_sub(INPUT_TAIL));
         let tail = &self.tail[from..];
         (!tail.is_empty()).then(|| printable(tail))
     }
@@ -524,15 +524,6 @@ fn printable(text: &str) -> String {
         }
     }
     out
-}
-
-/// The smallest index of `text` at or above `at` that starts a character.
-fn ceil_char(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
 }
 
 /// Reads the lines of `reasoning` that arrived since the last search for a bold title

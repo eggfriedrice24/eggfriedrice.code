@@ -453,10 +453,7 @@ impl Lines {
 /// UTF-8 is borrowed, so a line that does not match costs no copy.
 fn line_text(line: &[u8]) -> Cow<'_, str> {
     let mut text = String::from_utf8_lossy(line);
-    let mut end = text.len().min(MAX_LINE_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(MAX_LINE_BYTES);
     match &mut text {
         Cow::Borrowed(borrowed) => *borrowed = &borrowed[..end],
         Cow::Owned(owned) => owned.truncate(end),

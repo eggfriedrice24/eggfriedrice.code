@@ -65,10 +65,7 @@ pub(crate) fn cut(text: &str, cap: usize) -> &str {
     if text.len() <= cap {
         return text;
     }
-    let mut end = cap;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(cap);
     match text[..end].rfind('\n') {
         Some(line_end) if line_end > 0 => &text[..line_end],
         _ => &text[..end],

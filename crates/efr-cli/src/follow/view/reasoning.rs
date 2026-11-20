@@ -28,7 +28,7 @@ use std::time::Duration;
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 use jiff::Timestamp;
 
-use super::newest::{Growing, floor};
+use super::newest::Growing;
 use crate::format::{self, Tone};
 
 /// The shortest phase of reasoning that leaves a row in the scrollback.
@@ -122,7 +122,7 @@ impl Phase {
     /// Adds `text` to the start that the phase keeps, while it is short.
     fn keep_head(&mut self, text: &str) {
         if self.head.len() < HEAD {
-            let room = floor(text, HEAD - self.head.len());
+            let room = text.floor_char_boundary(HEAD - self.head.len());
             self.head.push_str(&text[..room]);
         }
     }

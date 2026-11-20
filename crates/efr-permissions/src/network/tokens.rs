@@ -66,10 +66,7 @@ const TOKEN_KEYS: [&str; 6] =
 /// not only the host next to the token: a line scan cannot tell which registry a token
 /// belongs to, and a deny of one host too many costs only a fetch.
 pub fn token_hosts(file: TokenFile, text: &str) -> Vec<String> {
-    let mut end = text.len().min(TokenFile::MAX_BYTES);
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(TokenFile::MAX_BYTES);
     let mut credential = false;
     let mut hosts = BTreeSet::new();
     for line in text[..end].lines() {

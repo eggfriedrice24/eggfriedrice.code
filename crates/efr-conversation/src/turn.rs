@@ -2554,10 +2554,7 @@ impl OutputSink for WatchSink {
 
 /// The last [`TAIL_MAX`] bytes of `tail`, cut on a character boundary.
 fn bounded_tail(tail: &str) -> String {
-    let mut start = tail.len().saturating_sub(TAIL_MAX);
-    while !tail.is_char_boundary(start) {
-        start += 1;
-    }
+    let start = tail.ceil_char_boundary(tail.len().saturating_sub(TAIL_MAX));
     tail[start..].to_owned()
 }
 

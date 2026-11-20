@@ -650,10 +650,7 @@ impl Payload {
         if self.text.len() <= ActionFacts::MAX_EDIT_BYTES {
             return self.text.clone();
         }
-        let mut end = ActionFacts::MAX_EDIT_BYTES - Self::CUT.len();
-        while !self.text.is_char_boundary(end) {
-            end -= 1;
-        }
+        let end = self.text.floor_char_boundary(ActionFacts::MAX_EDIT_BYTES - Self::CUT.len());
         format!("{}{}", &self.text[..end], Self::CUT)
     }
 }
@@ -1299,10 +1296,7 @@ pub(crate) fn bounded(messages: &[String]) -> Vec<String> {
             continue;
         }
         if kept.is_empty() {
-            let mut end = max;
-            while !message.is_char_boundary(end) {
-                end -= 1;
-            }
+            let end = message.floor_char_boundary(max);
             kept.push(message[..end].to_owned());
         }
         break;

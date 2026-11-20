@@ -274,10 +274,7 @@ fn last_lines(tail: &str) -> Vec<&str> {
     if tail.is_empty() {
         return Vec::new();
     }
-    let mut start = tail.len().saturating_sub(NOTICE_TAIL_BYTES);
-    while !tail.is_char_boundary(start) {
-        start += 1;
-    }
+    let start = tail.ceil_char_boundary(tail.len().saturating_sub(NOTICE_TAIL_BYTES));
     let lines: Vec<&str> = tail[start..].split('\n').collect();
     let skip = lines.len().saturating_sub(NOTICE_TAIL_LINES);
     lines.into_iter().skip(skip).collect()
@@ -288,10 +285,7 @@ fn cut_bytes(text: &str, max: usize) -> &str {
     if text.len() <= max {
         return text;
     }
-    let mut end = max;
-    while !text.is_char_boundary(end) {
-        end -= 1;
-    }
+    let end = text.floor_char_boundary(max);
     &text[..end]
 }
 

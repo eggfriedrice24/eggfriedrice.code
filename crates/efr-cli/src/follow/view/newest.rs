@@ -69,7 +69,7 @@ impl Growing {
     fn push(&mut self, text: &str) {
         self.tail.push_str(text);
         if self.tail.len() > 2 * TAIL {
-            let cut = ceil(&self.tail, self.tail.len() - TAIL);
+            let cut = self.tail.ceil_char_boundary(self.tail.len() - TAIL);
             self.tail.drain(..cut);
         }
     }
@@ -227,24 +227,6 @@ fn newest_cells(text: &str, columns: usize, more: &str, method: WidthMethod) -> 
         start = at;
     }
     format!("{more}{}", &text[start..])
-}
-
-/// The largest index of `text` at or below `at` that starts a character.
-pub(super) fn floor(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at -= 1;
-    }
-    at
-}
-
-/// The smallest index of `text` at or above `at` that starts a character.
-fn ceil(text: &str, at: usize) -> usize {
-    let mut at = at.min(text.len());
-    while !text.is_char_boundary(at) {
-        at += 1;
-    }
-    at
 }
 
 #[cfg(test)]
