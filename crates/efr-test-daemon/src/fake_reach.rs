@@ -22,12 +22,8 @@ use tokio::net::unix::OwnedWriteHalf;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
-use crate::fake_forwarder::connect_socket;
+use crate::fake_forwarder::{FRAME_LEN, HELLO, connect_socket, frame};
 
-/// The length of every frame.
-const FRAME_LEN: usize = 28;
-
-const HELLO: u8 = 1;
 const REACH: u8 = 6;
 const UNREACH: u8 = 7;
 const BOUND: u8 = 8;
@@ -35,25 +31,6 @@ const CONNECT: u8 = 9;
 
 /// The version of the reach helper's `Hello`.
 const REACH_VERSION: u8 = 1;
-
-/// The bytes of a frame: kind, family, status, 0, port (big-endian), 0, 0, id 0, the
-/// address in 16 bytes.
-fn frame(kind: u8, status: u8, addr: Option<IpAddr>, port: u16) -> [u8; FRAME_LEN] {
-    let mut bytes = [0u8; FRAME_LEN];
-    bytes[0] = kind;
-    bytes[1] = 4;
-    bytes[2] = status;
-    bytes[4..6].copy_from_slice(&port.to_be_bytes());
-    match addr {
-        Some(IpAddr::V4(ip)) => bytes[12..16].copy_from_slice(&ip.octets()),
-        Some(IpAddr::V6(ip)) => {
-            bytes[1] = 6;
-            bytes[12..28].copy_from_slice(&ip.octets());
-        }
-        None => {}
-    }
-    bytes
-}
 
 /// The address and the port of a frame that names them.
 fn target(bytes: &[u8; FRAME_LEN]) -> SocketAddr {
@@ -102,7 +79,7 @@ impl FakeReach {
     pub async fn connect(socket: &Path) -> io::Result<FakeReach> {
         let stream = connect_socket(socket).await?;
         let (mut read, mut write) = stream.into_split();
-        write.write_all(&frame(HELLO, REACH_VERSION, None, 0)).await?;
+        write.write_all(&frame(HELLO, REACH_VERSION, 0, None, 0)).await?;
         let (told_tx, told) = watch::channel(Vec::new());
         let (closed_tx, closed) = watch::channel(false);
         let task = tokio::spawn(async move {
@@ -136,7 +113,7 @@ impl FakeReach {
     /// Answers a `Reach` of `addr:port` with a `Bound` of `status`: 0 when the helper
     /// listens, else the errno of its bind.
     pub async fn bound(&mut self, addr: IpAddr, port: u16, status: u8) -> io::Result<()> {
-        self.send_raw(frame(BOUND, status, Some(addr), port)).await
+        self.send_raw(frame(BOUND, status, 0, Some(addr), port)).await
     }
 
     /// Every `Reach` and `Unreach` that efrd sent so far, in order.
@@ -164,7 +141,7 @@ impl FakeReach {
     /// [`open`](Self::open) to `addr:port`.
     pub async fn open_at(&self, addr: IpAddr, port: u16) -> io::Result<UnixStream> {
         let mut stream = connect_socket(&self.socket).await?;
-        stream.write_all(&frame(CONNECT, 0, Some(addr), port)).await?;
+        stream.write_all(&frame(CONNECT, 0, 0, Some(addr), port)).await?;
         Ok(stream)
     }
 }

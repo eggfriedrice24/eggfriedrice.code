@@ -29,9 +29,9 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 /// The length of every frame.
-const FRAME_LEN: usize = 28;
+pub(crate) const FRAME_LEN: usize = 28;
 
-const HELLO: u8 = 1;
+pub(crate) const HELLO: u8 = 1;
 const LISTEN: u8 = 2;
 const GONE: u8 = 3;
 const OPEN: u8 = 4;
@@ -42,7 +42,13 @@ const REFUSED: u8 = 111;
 
 /// The bytes of a frame: kind, family, status, 0, port (big-endian), 0, 0, id
 /// (big-endian), the address in 16 bytes.
-fn frame(kind: u8, status: u8, id: u32, addr: Option<IpAddr>, port: u16) -> [u8; FRAME_LEN] {
+pub(crate) fn frame(
+    kind: u8,
+    status: u8,
+    id: u32,
+    addr: Option<IpAddr>,
+    port: u16,
+) -> [u8; FRAME_LEN] {
     let mut bytes = [0u8; FRAME_LEN];
     bytes[0] = kind;
     bytes[1] = 4;
