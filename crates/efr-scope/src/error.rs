@@ -60,8 +60,8 @@ pub enum ScopeError {
         problem: RegistryProblem,
     },
 
-    /// A project cannot be added to the registry.
-    #[error("the project cannot be registered: {problem}")]
+    /// A project cannot be added to the registry, or cannot be changed in it.
+    #[error("the project cannot be registered or changed: {problem}")]
     InvalidProject {
         /// The broken rule.
         problem: RegistryProblem,

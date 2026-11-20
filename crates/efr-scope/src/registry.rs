@@ -78,6 +78,8 @@ pub enum RegistryProblem {
         /// The root, in normal form.
         root: PathBuf,
     },
+    /// A new name of a project is empty or only blanks.
+    EmptyName,
 }
 
 impl fmt::Display for RegistryProblem {
@@ -93,6 +95,7 @@ impl fmt::Display for RegistryProblem {
             RegistryProblem::DuplicateRoot { root } => {
                 write!(f, "the root {} is registered twice", root.display())
             }
+            RegistryProblem::EmptyName => write!(f, "the name is empty"),
         }
     }
 }
@@ -205,6 +208,14 @@ impl Registry {
     pub fn remove(&mut self, id: &ProjectId) -> Option<Project> {
         let index = self.projects.iter().position(|project| project.id == *id)?;
         Some(self.projects.remove(index))
+    }
+
+    /// Gives the project `id` the name `name`, and returns it. The project keeps its id,
+    /// its root and its place. `None` when no project has that id.
+    fn rename(&mut self, id: &ProjectId, name: String) -> Option<&Project> {
+        let project = self.projects.iter_mut().find(|project| project.id == *id)?;
+        project.name = Some(name);
+        Some(project)
     }
 
     /// The project `id`.

@@ -115,6 +115,117 @@ fn removing_a_root_that_is_not_registered_changes_nothing() {
 }
 
 #[test]
+fn a_rename_keeps_the_id_the_order_and_every_comment() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let renamed = edit.rename(Path::new("/home/u/p/efr/"), "harness").unwrap().unwrap();
+    edit.save().unwrap();
+
+    assert_eq!(renamed.id(), id(1));
+    assert_eq!(renamed.name(), Some("harness"));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        COMMENTED.replace("name = \"efr\"", "name = \"harness\"")
+    );
+    let registry = Registry::load(&path).unwrap();
+    let names: Vec<_> = registry.projects().iter().map(|p| (p.id(), p.name())).collect();
+    assert_eq!(names, [(id(1), Some("harness")), (id(2), None)]);
+}
+
+#[test]
+fn a_rename_gives_a_project_without_a_name_one_after_its_other_keys() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.rename(Path::new("/etc/nixos"), "nixos 🐧").unwrap().unwrap();
+    edit.save().unwrap();
+
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        format!("{COMMENTED}name = \"nixos 🐧\"\n")
+    );
+    let registry = Registry::load(&path).unwrap();
+    assert_eq!(registry.get(&id(2)).unwrap().name(), Some("nixos 🐧"));
+}
+
+#[test]
+fn a_rename_keeps_the_comment_after_the_old_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"/a\"\nname = \"a\"  # short\n";
+    let path = file(dir.path(), text);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.rename(Path::new("/a"), "alpha").unwrap().unwrap();
+    edit.save().unwrap();
+
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text.replace("\"a\"  #", "\"alpha\"  #"));
+}
+
+#[test]
+fn a_rename_changes_an_inline_list_of_projects_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "project = [\n  { id = \"0192f0c1-7a00-7000-8000-000000000001\", root = \"/a\" },\n  { id = \"0192f0c1-7a00-7000-8000-000000000002\", root = \"/b\", name = \"b\" },\n]\n";
+    let path = file(dir.path(), text);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.rename(Path::new("/a"), "alpha").unwrap().unwrap();
+    edit.rename(Path::new("/b"), "beta").unwrap().unwrap();
+    edit.save().unwrap();
+
+    let written = std::fs::read_to_string(&path).unwrap();
+    assert_eq!(
+        written,
+        "project = [\n  { id = \"0192f0c1-7a00-7000-8000-000000000001\", root = \"/a\", name = \"alpha\" },\n  { id = \"0192f0c1-7a00-7000-8000-000000000002\", root = \"/b\", name = \"beta\" },\n]\n"
+    );
+    let registry = Registry::load(&path).unwrap();
+    let names: Vec<_> = registry.projects().iter().map(|p| (p.id(), p.name())).collect();
+    assert_eq!(names, [(id(1), Some("alpha")), (id(2), Some("beta"))]);
+}
+
+#[test]
+fn a_rename_of_a_root_that_is_not_registered_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    assert_eq!(edit.rename(Path::new("/home/u/p"), "p").unwrap(), None);
+    assert_eq!(edit.text(), COMMENTED);
+    let relative = edit.rename(Path::new("p/efr"), "p").unwrap_err();
+    assert!(matches!(relative, ScopeError::NotAbsolute { .. }), "{relative:?}");
+}
+
+#[test]
+fn an_empty_name_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    for name in ["", "  \t"] {
+        let error = edit.rename(Path::new("/home/u/p/efr"), name).unwrap_err();
+        assert!(
+            matches!(error, ScopeError::InvalidProject { problem: RegistryProblem::EmptyName }),
+            "{error:?}"
+        );
+    }
+    assert_eq!(edit.text(), COMMENTED);
+}
+
+#[test]
+fn a_rename_to_the_same_name_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let same = edit.rename(Path::new("/home/u/p/efr"), "efr").unwrap().unwrap();
+    assert_eq!(same.name(), Some("efr"));
+
+    // NOTE: a write would see the file changed and fail; nothing to write is no write.
+    std::fs::write(&path, "# rewritten by hand\n").unwrap();
+    edit.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "# rewritten by hand\n");
+}
+
+#[test]
 fn a_missing_file_starts_with_a_comment_that_says_what_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("efr").join("projects.toml");

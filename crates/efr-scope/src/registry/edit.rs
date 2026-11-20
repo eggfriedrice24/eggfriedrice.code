@@ -1,5 +1,5 @@
-//! Changes of the registry file that keep its comments and layout, for `efr project add`
-//! and `efr project remove`.
+//! Changes of the registry file that keep its comments and layout, for `efr project add`,
+//! `efr project rename` and `efr project remove`.
 //!
 //! The file is read whole and checked as [`Registry::load`] checks it, so a file with an
 //! error is never changed: the user fixes it by hand first. A change edits the TOML
@@ -17,7 +17,7 @@ use toml_edit::{ArrayOfTables, DocumentMut, InlineTable, Item, Table, Value};
 
 use crate::ScopeError;
 use crate::home::normalize;
-use crate::registry::{Project, Registry};
+use crate::registry::{Project, Registry, RegistryProblem};
 
 /// The key of the projects in the file.
 const PROJECTS: &str = "project";
@@ -27,8 +27,8 @@ const HEADER: &str = "\
 # The projects that efr knows. A turn whose shell is in a project's root, or below it,
 # runs in that project: the cautious and auto modes write freely below the root, and
 # the auto mode also runs the project's build, test and git commands there.
-# `efr project add` and `efr project remove` change this file and keep your comments;
-# `efr project list` shows it.
+# `efr project add`, `efr project rename` and `efr project remove` change this file and
+# keep your comments; `efr project list` shows it.
 ";
 
 /// The registry file as read, and the change made to it so far.
@@ -220,14 +220,85 @@ impl RegistryEdit {
         Ok(self.registry.remove(&id))
     }
 
+    /// Gives the project whose root is `root`, compared in lexical normal form, the name
+    /// `name`, in the registry and in the file, and returns it; `None` when no project
+    /// has that root. The project keeps its id and its place. The file keeps every
+    /// comment and the other keys of the project, and a comment after the old name
+    /// stays after the new one. A project that has this name already changes nothing.
+    /// Fails when `name` is empty or only blanks, which a project of `register` never
+    /// gets either.
+    pub fn rename(&mut self, root: &Path, name: &str) -> Result<Option<Project>, ScopeError> {
+        let Some(root) = normalize(root) else {
+            return Err(ScopeError::NotAbsolute { path: root.to_path_buf() });
+        };
+        if name.trim().is_empty() {
+            return Err(ScopeError::InvalidProject { problem: RegistryProblem::EmptyName });
+        }
+        let Some(project) = self.registry.projects().iter().find(|project| project.root() == root)
+        else {
+            return Ok(None);
+        };
+        if project.name() == Some(name) {
+            return Ok(Some(project.clone()));
+        }
+        let id = project.id();
+        let path = self.file.path().to_path_buf();
+        let shape = || ScopeError::RegistryShape { path: path.clone() };
+        let is_it = |entry_id: Option<&str>| {
+            entry_id.and_then(|text| text.parse::<ProjectId>().ok()) == Some(id)
+        };
+        match self.document.get_mut(PROJECTS) {
+            Some(Item::ArrayOfTables(projects)) => {
+                let table = projects
+                    .iter_mut()
+                    .find(|table| is_it(table.get("id").and_then(Item::as_str)))
+                    .ok_or_else(shape)?;
+                match table.get_mut("name") {
+                    Some(item) => set_text(item.as_value_mut().ok_or_else(shape)?, name),
+                    None => {
+                        table.insert("name", toml_edit::value(name));
+                    }
+                }
+            }
+            Some(Item::Value(Value::Array(projects))) => {
+                let table = projects
+                    .iter_mut()
+                    .filter_map(Value::as_inline_table_mut)
+                    .find(|table| is_it(table.get("id").and_then(Value::as_str)))
+                    .ok_or_else(shape)?;
+                match table.get_mut("name") {
+                    Some(value) => set_text(value, name),
+                    None => {
+                        // NOTE: the blank before `}` is the suffix of the last value, so
+                        // it moves to the new last value.
+                        let suffix = table.iter_mut().last().and_then(|(_, last)| {
+                            let suffix = last.decor().suffix().cloned();
+                            last.decor_mut().set_suffix("");
+                            suffix
+                        });
+                        table.insert("name", name.into());
+                        if let (Some(suffix), Some(value)) = (suffix, table.get_mut("name")) {
+                            value.decor_mut().set_suffix(suffix);
+                        }
+                    }
+                }
+            }
+            _ => return Err(shape()),
+        }
+        Ok(self.registry.rename(&id, name.to_owned()).cloned())
+    }
+
     /// Writes the changed file atomically (mode 0600) to [`target`](Self::target),
     /// creating its directory when it is missing. Fails with
     /// [`ScopeError::RegistryChanged`] when the file changed since [`open`](Self::open),
-    /// so the caller reads it again.
+    /// so the caller reads it again. A file that the edit left as it was is not written.
     ///
     /// This blocks on the file system; async callers run it in `spawn_blocking`.
     pub fn save(&self) -> Result<(), ScopeError> {
         let text = self.text();
+        if self.file.text() == Some(text.as_str()) {
+            return Ok(());
+        }
         // NOTE: the text is read back as a load reads it, so a change never writes a
         // file that the daemon would refuse.
         Registry::from_toml(&text, self.path())?;
@@ -238,6 +309,14 @@ impl RegistryEdit {
             other => ScopeError::WriteRegistry { path: self.target().to_path_buf(), source: other },
         })
     }
+}
+
+/// Puts the string `text` in place of `value`, with the blanks and the comment that
+/// were around the old value.
+fn set_text(value: &mut Value, text: &str) {
+    let decor = value.decor().clone();
+    *value = Value::from(text);
+    *value.decor_mut() = decor;
 }
 
 /// The part of the comments and blank lines before a table that stays when the table

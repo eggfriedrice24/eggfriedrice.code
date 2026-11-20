@@ -22,13 +22,15 @@ Modules:
   `$XDG_CONFIG_HOME/efr/projects.toml` (`[[project]]` tables with `id`, `root` and an
   optional `name`; unknown keys refused). Read with `load` (a missing file is an empty
   registry), changed with `register` and `remove`, written atomically with `save`.
-  `RegistryEdit` (`registry/edit.rs`) changes the file for `efr project add` and
-  `remove`, which the daemon runs: it reads and checks the whole file first and never
-  changes one with an error, edits the TOML document in place so every comment and the
-  layout stay, and goes through `efr_stdx::fs::LinkedFile`, as `config.toml` does: it
-  writes the file behind a symbolic link (a link to nothing is refused), and writes
-  nothing when the file changed since it was read. A new file starts with a
-  comment that says what it is.
+  `RegistryEdit` (`registry/edit.rs`) changes the file for `efr project add`, `rename`
+  and `remove`, which the daemon runs: it reads and checks the whole file first and
+  never changes one with an error, edits the TOML document in place so every comment
+  and the layout stay, and goes through `efr_stdx::fs::LinkedFile`, as `config.toml`
+  does: it writes the file behind a symbolic link (a link to nothing is refused), and
+  writes nothing when the file changed since it was read, or when the change left the
+  text as it was. A new file starts with a comment that says what it is. `rename`
+  changes only the `name` of one project, in a `[[project]]` table or in an inline
+  list: the id, the place and the other keys stay, and it refuses an empty name.
 - `git`: `Git::discover`, guarded discovery. git runs in the working directory through
   `efr_stdx::process::command` with `GIT_CEILING_DIRECTORIES=$HOME:/`, without
   `GIT_DIR`, `GIT_WORK_TREE` and the other variables that redirect it or inject
