@@ -7,7 +7,8 @@ use efr_snapshot::{GitDirs, Limits, NOT_COVERED_REFS, Root};
 use pretty_assertions::assert_eq;
 
 use crate::support::{
-    World, conversation, git, git_root, limits, meta_of, project, refs, turn, turn_ref, write,
+    World, conversation, git, git_root, limits, meta_of, noise, project, refs, turn, turn_ref,
+    write,
 };
 
 /// `refs/efr-mirror/<conversation 1>/<turn n>/<name>`.
@@ -23,19 +24,6 @@ async fn mirrored(store: &Path, home: &Path, n: u128) -> Vec<String> {
 
 fn not_covered(dir: &Path, reason: &str) -> Vec<(std::path::PathBuf, String)> {
     vec![(dir.to_path_buf(), format!("{NOT_COVERED_REFS}{reason}"))]
-}
-
-/// Bytes that do not compress.
-fn noise(len: usize) -> Vec<u8> {
-    let mut state: u64 = 0x9e37_79b9_7f4a_7c15;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
 }
 
 #[tokio::test]
@@ -114,7 +102,7 @@ async fn mirror_over_turn_budget_is_dropped() {
     let world = World::new();
     let home = world.home();
     let dir = project(&world, "linked-objects").await;
-    fs::write(dir.join("noise.bin"), noise(64 * 1024)).unwrap();
+    fs::write(dir.join("noise.bin"), noise(0x9e37_79b9_7f4a_7c15, 64 * 1024)).unwrap();
     git(&dir, &home, &[], &["add", "noise.bin"]).await;
     git(&dir, &home, &[], &["commit", "-q", "-m", "noise"]).await;
     // NOTE: the walk of the object dir follows no link, so it counts nothing here; the

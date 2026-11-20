@@ -171,6 +171,19 @@ pub(crate) fn write(path: &Path, text: &str) {
     fs::write(path, text).unwrap();
 }
 
+/// `len` bytes that do not compress, from the xorshift state `seed`.
+pub(crate) fn noise(seed: u64, len: usize) -> Vec<u8> {
+    let mut state = seed;
+    (0..len)
+        .map(|_| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            state.to_le_bytes()[0]
+        })
+        .collect()
+}
+
 /// Runs git with no user config in `cwd`, with `env` added, and returns its output.
 pub(crate) async fn git(cwd: &Path, home: &Path, env: &[(&str, &Path)], args: &[&str]) -> String {
     let mut command = efr_stdx::process::command("git", cwd);

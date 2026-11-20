@@ -5,7 +5,7 @@ use std::time::Duration;
 use pretty_assertions::assert_eq;
 
 use crate::support::{
-    World, conversation, git, git_root, limits, project, refs, root, stores, turn, write,
+    World, conversation, git, git_root, limits, noise, project, refs, root, stores, turn, write,
 };
 
 const KEEP_LONG: Duration = Duration::from_secs(30 * 24 * 3600);
@@ -354,7 +354,7 @@ async fn gc_caps_mirror_refs_of_a_store() {
     let home = world.home();
     let dir = project(&world, "app").await;
     git(&dir, &home, &[], &["checkout", "-q", "-b", "old"]).await;
-    std::fs::write(dir.join("noise.bin"), noise(200 * 1024)).unwrap();
+    std::fs::write(dir.join("noise.bin"), noise(0x2545_f491_4f6c_dd1d, 200 * 1024)).unwrap();
     git(&dir, &home, &[], &["add", "noise.bin"]).await;
     git(&dir, &home, &[], &["commit", "-q", "-m", "noise"]).await;
     git(&dir, &home, &[], &["checkout", "-q", "main"]).await;
@@ -389,19 +389,6 @@ async fn gc_caps_mirror_refs_of_a_store() {
         .unwrap();
     let old = plan.roots[0].refs.iter().find(|ref_plan| ref_plan.name == "refs/heads/old");
     assert_eq!(old.unwrap().reason, Some(efr_protocol::UndoReason::StoreFull));
-}
-
-/// Bytes that do not compress.
-fn noise(len: usize) -> Vec<u8> {
-    let mut state: u64 = 0x2545_f491_4f6c_dd1d;
-    (0..len)
-        .map(|_| {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            state.to_le_bytes()[0]
-        })
-        .collect()
 }
 
 #[tokio::test]
