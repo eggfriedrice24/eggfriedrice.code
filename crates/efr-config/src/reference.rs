@@ -8,12 +8,12 @@ use serde_json::Value as Json;
 
 use crate::effective::{lookup, show};
 use crate::keys::{Applies, description, json_schema, keys};
+use crate::settings::to_document;
 use crate::{ConfigError, Settings};
 
 /// The text of `docs/config.md`.
 pub fn reference() -> Result<String, ConfigError> {
-    let defaults = toml_edit::ser::to_document(&Settings::default())
-        .map_err(|source| ConfigError::Encode { source })?;
+    let defaults = to_document(&Settings::default())?;
     let schema = json_schema();
     let mut out = String::from(INTRO);
     let mut table: Option<String> = None;

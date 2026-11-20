@@ -9,6 +9,7 @@
 use toml_edit::{DocumentMut, Item};
 
 use crate::effective::{exact, lookup};
+use crate::settings::to_document;
 use crate::{ConfigError, RESTART_KEYS, Settings, Source, keys};
 
 /// The outcome of [`Settings::reloaded`].
@@ -28,11 +29,8 @@ impl Settings {
     /// and is listed in [`Reloaded::restart_needed`], and a key that an environment
     /// variable or a flag set keeps that value.
     pub fn reloaded(&self, next: Settings) -> Result<Reloaded, ConfigError> {
-        let encode = |settings: &Settings| {
-            toml_edit::ser::to_document(settings).map_err(|source| ConfigError::Encode { source })
-        };
-        let running = encode(self)?;
-        let mut fresh = encode(&next)?;
+        let running = to_document(self)?;
+        let mut fresh = to_document(&next)?;
         let mut restart_needed = Vec::new();
         let mut kept: Vec<(String, Source)> = Vec::new();
         for key in keys() {
@@ -61,10 +59,7 @@ impl Settings {
                 key: None,
                 source: Box::new(source),
             })?;
-        settings.path = next.path.clone();
-        settings.permissions.rules = next.permissions.rules.clone();
-        settings.diff.groups = next.diff.groups.clone();
-        settings.copy_sources(&next);
+        settings.keep_unserialized(&next);
         for (key, source) in kept {
             settings.set_source(&key, source);
         }

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use efr_permissions::{AllowRule, Policy, Rule};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use toml_edit::{Document, Item};
+use toml_edit::{Document, DocumentMut, Item};
 
 use crate::keys::{self, Kind};
 use crate::location::{key_at, location, span_of, span_of_entry, span_of_rule};
@@ -226,9 +226,14 @@ impl Settings {
         }
     }
 
-    /// Takes the source of every key from `other`.
-    pub(crate) fn copy_sources(&mut self, other: &Settings) {
-        self.sources.clone_from(&other.sources);
+    /// Takes from `from` what a parse of the TOML form of the settings does not give
+    /// back: the path, the source of every key, the permission rules and the diff groups.
+    pub(crate) fn keep_unserialized(&mut self, from: &Settings) {
+        self.path.clone_from(&from.path);
+        self.sources.clone_from(&from.sources);
+        self.permissions.rules.clone_from(&from.permissions.rules);
+        // NOTE: TOML keeps no order in a table, so the groups keep the order of the file.
+        self.diff.groups.clone_from(&from.diff.groups);
     }
 
     /// Sets `key` to `text`, the value of an environment variable or a flag, as the file
@@ -248,8 +253,7 @@ impl Settings {
         };
         let kind = keys::kind(key).ok_or_else(|| ConfigError::unknown_key(key))?;
         let value = value_from_text(&kind, text).ok_or_else(|| refuse(kind.to_string()))?;
-        let mut document =
-            toml_edit::ser::to_document(self).map_err(|source| ConfigError::Encode { source })?;
+        let mut document = to_document(self)?;
         let mut item = document.as_item_mut();
         for part in key.split('.') {
             item = &mut item[part];
@@ -257,11 +261,7 @@ impl Settings {
         *item = Item::Value(value);
         let mut next: Settings = toml::from_str(&document.to_string())
             .map_err(|source| refuse(source.message().to_owned()))?;
-        next.path = self.path.clone();
-        next.sources = self.sources.clone();
-        next.permissions.rules = self.permissions.rules.clone();
-        // NOTE: TOML keeps no order in a table, so the groups keep the order of the file.
-        next.diff.groups = self.diff.groups.clone();
+        next.keep_unserialized(self);
         validate::check(&next).map_err(|invalid| refuse(invalid.expected.to_owned()))?;
         *self = next;
         self.set_source(key, from);
@@ -273,6 +273,11 @@ impl Settings {
     pub fn unknown_model<'a>(&'a self, known: &[&str]) -> Option<&'a str> {
         self.model.name.as_deref().filter(|name| !known.contains(name))
     }
+}
+
+/// The TOML document of `value`.
+pub(crate) fn to_document<T: Serialize + ?Sized>(value: &T) -> Result<DocumentMut, ConfigError> {
+    toml_edit::ser::to_document(value).map_err(|source| ConfigError::Encode { source })
 }
 
 /// A value of kind `kind` from `text`, or `None` when `text` is not one.

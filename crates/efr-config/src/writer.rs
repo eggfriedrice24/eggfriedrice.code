@@ -28,7 +28,7 @@ use efr_permissions::Rule;
 use toml_edit::{ArrayOfTables, DocumentMut, Item, Table, TableLike, Value};
 
 use crate::keys::{self, Kind};
-use crate::settings::value_from_text;
+use crate::settings::{to_document, value_from_text};
 use crate::{ConfigError, EXAMPLE, Settings};
 
 /// The key of the rules.
@@ -208,8 +208,7 @@ impl Edit {
         entry: &T,
     ) -> Result<usize, ConfigError> {
         let (key, parent, name) = table_key(key)?;
-        let encoded =
-            toml_edit::ser::to_document(entry).map_err(|source| ConfigError::Encode { source })?;
+        let encoded = to_document(entry)?;
         let mut table = encoded.as_table().clone();
         table.decor_mut().clear();
         let inline_parent = self.document.get(parent).is_some_and(Item::is_inline_table);
