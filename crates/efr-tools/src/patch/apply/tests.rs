@@ -4,8 +4,7 @@ use std::path::{Path, PathBuf};
 use pretty_assertions::assert_eq;
 
 use super::{ChangeKind, FileChange, Files, apply};
-use crate::patch::{PatchError, parse};
-use crate::testing::near;
+use crate::patch::{NearLine, PatchError, parse};
 
 fn files(entries: &[(&str, &str)]) -> BTreeMap<PathBuf, String> {
     entries.iter().map(|&(path, text)| (PathBuf::from(path), text.to_owned())).collect()
@@ -36,6 +35,10 @@ fn change(path: &str, kind: ChangeKind) -> FileChange {
 /// A change whose content a move brought from `from`.
 fn moved_in(path: &str, kind: ChangeKind, from: &str) -> FileChange {
     FileChange { path: path.into(), kind, from: Some(from.into()) }
+}
+
+fn near(lines: &[(usize, &str)]) -> Vec<NearLine> {
+    lines.iter().map(|&(number, text)| NearLine { number, text: text.to_owned() }).collect()
 }
 
 #[test]
