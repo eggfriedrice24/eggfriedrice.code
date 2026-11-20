@@ -11,30 +11,22 @@
 //! so clients that pin it notice when a socket path leads to another installation.
 
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::str::FromStr as _;
 
 use efr_protocol::DaemonId;
 use efr_stdx::id::uuid_v7;
 use efr_stdx::rng::Rng;
 use efr_stdx::time::Clock;
-use serde::{Deserialize, Serialize};
 
 use crate::DaemonError;
 
 /// The file in the data directory that holds the daemon id.
 pub(crate) const DAEMON_ID_FILE: &str = "daemon_id";
 
-/// The contents of `daemon.json`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct DaemonInfo {
-    pub(crate) pid: u32,
-    pub(crate) socket: PathBuf,
-    pub(crate) protocol: u32,
-    pub(crate) daemon_id: DaemonId,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub(crate) tailnet_endpoint: Option<String>,
-}
+/// The contents of `daemon.json`: the type that clients read, so the writer and the
+/// reader cannot drift apart.
+pub(crate) use efr_transport::client::DaemonInfo;
 
 /// Writes `info` to `path` atomically, with mode 0600.
 pub(crate) fn write(path: &Path, info: &DaemonInfo) -> Result<(), DaemonError> {
