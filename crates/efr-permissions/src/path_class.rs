@@ -1024,6 +1024,15 @@ pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     Some(normal)
 }
 
+/// `path` with the home directory `home` as `~`.
+pub(crate) fn tilde(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
+}
+
 fn absolute(path: PathBuf) -> Result<PathBuf, PermissionsError> {
     normalize(&path).ok_or(PermissionsError::NotAbsolute { path })
 }

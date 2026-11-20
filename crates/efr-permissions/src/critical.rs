@@ -5,6 +5,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use crate::path_class::tilde;
+
 /// One delete or move of a line that full mode guards.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CriticalDelete {
@@ -78,7 +80,7 @@ impl CriticalDelete {
     pub fn describe(&self, home: &Path) -> String {
         match &self.target {
             CriticalTarget::Path { path, why } => {
-                format!("{} ({})", shown(path, home), why.describe())
+                format!("{} ({})", tilde(path, home), why.describe())
             }
             CriticalTarget::Unreadable { word } => format!("{word} (efr cannot read the target)"),
         }
@@ -96,15 +98,6 @@ impl fmt::Display for CriticalTarget {
                 write!(f, "{word} (efr cannot read the target)")
             }
         }
-    }
-}
-
-/// `path` with `home` as `~`.
-fn shown(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
     }
 }
 

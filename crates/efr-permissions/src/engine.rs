@@ -10,7 +10,7 @@ use crate::command::{self, SimpleCommand};
 use crate::decision::{Cause, Decision, Effect, Layer, Reason, Subject};
 use crate::exits::{self, Approver, Envelope, ExitInput, ExitNeed, Facts, PathFacts, Rebuild};
 use crate::jobs::{self, job_refusal};
-use crate::path_class::normalize;
+use crate::path_class::{normalize, tilde};
 use crate::policy::{MatchContext, Part, Place, Places, Target, expand};
 use crate::{
     Access, AutoSupport, Construct, CriticalDelete, CriticalTarget, CriticalWhy, DecisionInput,
@@ -784,15 +784,6 @@ fn critical_reason(delete: CriticalDelete, job: bool) -> Reason {
 /// text for the model (efr's r014 plan, 3.2).
 fn need_error(text: String) -> Reason {
     Reason { subject: Subject::Needs, effect: Effect::Deny, cause: Cause::NeedError { text } }
-}
-
-/// `path` with the home directory `home` as `~`.
-fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
 }
 
 /// The reason of one view of the host, such as `Grant::NetView`: contained, so it never

@@ -12,7 +12,7 @@ use super::envelope::{Envelope, resolve};
 use super::{Approver, ExitNeed, Facts, WriteFacts, write_need};
 use crate::jobs::service_socket;
 use crate::network::{HostList, HostVerdict, host_and_port, is_ip_literal};
-use crate::path_class::normalize;
+use crate::path_class::{normalize, tilde};
 use crate::{AutoSupport, Egress};
 
 /// What the exits of `needs` read about the machine: its sandbox's support and the
@@ -293,15 +293,6 @@ fn variable_error(word: &str) -> Option<String> {
 /// At most [`NOTE_WORD_CHARS`] characters of a model's word, with no blanks around it.
 fn shown(word: &str) -> String {
     word.trim().chars().take(NOTE_WORD_CHARS).collect()
-}
-
-/// `path` with the home directory `home` as `~`.
-fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
 }
 
 /// The variable that `word`, a path of `needs`, starts with, and the rest of the word:
