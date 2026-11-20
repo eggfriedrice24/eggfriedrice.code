@@ -4,6 +4,7 @@
 // the app.
 
 import type { RowState } from "@/lib/protocol/status";
+import { clockTime } from "@/features/conversation/model/durations";
 
 const WEEKDAYS = [
   "Sunday",
@@ -68,14 +69,6 @@ function minutesBetween(then: number, now: number): number {
   return Math.floor(Math.max(0, now - then) / 60_000);
 }
 
-function clockTime(date: Date): string {
-  return `${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-function pad(value: number): string {
-  return value < 10 ? `0${value}` : String(value);
-}
-
 function short(name: string): string {
   return name.slice(0, 3);
 }
@@ -97,7 +90,7 @@ export function listTime(then: number, now: number): string {
       return minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h`;
     }
     case "yesterday":
-      return clockTime(date);
+      return clockTime(then);
     case "week":
       return short(WEEKDAYS[date.getDay()] ?? "");
     default:
@@ -132,7 +125,7 @@ export function spokenTime(then: number, now: number): string {
       return minutes < 60 ? ago(minutes, "minute") : ago(Math.floor(minutes / 60), "hour");
     }
     case "yesterday":
-      return `Yesterday at ${clockTime(date)}`;
+      return `Yesterday at ${clockTime(then)}`;
     case "week":
       return WEEKDAYS[date.getDay()] ?? "";
     default:
