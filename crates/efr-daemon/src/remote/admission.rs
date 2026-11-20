@@ -76,8 +76,8 @@ pub(crate) fn refuse_before_whois(
     peer: SocketAddr,
     test_listen: Option<SocketAddrV4>,
 ) -> Option<Refusal> {
-    let ip = unmapped(peer.ip());
-    if tailnet.own_ips.iter().any(|own| unmapped(*own) == ip) {
+    let ip = peer.ip().to_canonical();
+    if tailnet.own_ips.iter().any(|own| own.to_canonical() == ip) {
         return Some(Refusal::OwnAddress);
     }
     let test_peer = test_listen.is_some_and(|listen| ip == IpAddr::V4(*listen.ip()));
@@ -153,14 +153,6 @@ pub(crate) fn decide(tailnet: &Tailnet, identity: Option<Whois>) -> Result<PeerF
         login_name: identity.login_name,
         display_name: identity.display_name,
     })
-}
-
-/// `ip` with an IPv4 address mapped into IPv6 turned back into IPv4.
-fn unmapped(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        IpAddr::V4(_) => ip,
-    }
 }
 
 /// What the whois said about an admitted peer.

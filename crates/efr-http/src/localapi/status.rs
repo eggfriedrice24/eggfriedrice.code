@@ -4,7 +4,7 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use serde::{Deserialize, Deserializer};
 
-use super::{TailscaleVersion, unmapped};
+use super::TailscaleVersion;
 
 /// The state of this node, as `status?peers=false` gives it. Only the fields that
 /// efrd checks are kept.
@@ -41,7 +41,7 @@ pub struct TailscaleStatus {
 impl TailscaleStatus {
     /// The first IPv4 address of this node in the tailnet range 100.64.0.0/10.
     pub fn tailnet_ipv4(&self) -> Option<Ipv4Addr> {
-        self.tailscale_ips.iter().find_map(|ip| match unmapped(*ip) {
+        self.tailscale_ips.iter().find_map(|ip| match ip.to_canonical() {
             IpAddr::V4(v4) if is_tailnet_ipv4(v4) => Some(v4),
             _ => None,
         })

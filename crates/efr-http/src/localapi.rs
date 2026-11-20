@@ -11,7 +11,7 @@
 //! crate knows. What efrd allows from these answers (which peers it admits, when it
 //! binds) is the daemon's decision, not this module's.
 
-use std::net::{IpAddr, SocketAddr};
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -92,7 +92,7 @@ impl LocalApi {
     /// does. Fails when the reply lacks the node or its user, or names no stable node
     /// id, so a caller never admits a peer on a partial answer.
     pub async fn whois(&self, peer: SocketAddr) -> Result<Option<PeerIdentity>, HttpError> {
-        let addr = SocketAddr::new(unmapped(peer.ip()), peer.port()).to_string();
+        let addr = SocketAddr::new(peer.ip().to_canonical(), peer.port()).to_string();
         let response = self.get("/localapi/v0/whois", &[("addr", &addr), ("proto", "tcp")]).await?;
         if response.status() == StatusCode::NOT_FOUND {
             return Ok(None);
@@ -130,14 +130,6 @@ fn ok(response: HttpResponse) -> Result<HttpResponse, HttpError> {
         Ok(response)
     } else {
         Err(HttpError::LocalApiStatus { url: response.url().to_owned(), status })
-    }
-}
-
-/// `ip` with an IPv4 address mapped into IPv6 turned back into IPv4.
-pub(crate) fn unmapped(ip: IpAddr) -> IpAddr {
-    match ip {
-        IpAddr::V6(v6) => v6.to_ipv4_mapped().map_or(IpAddr::V6(v6), IpAddr::V4),
-        IpAddr::V4(_) => ip,
     }
 }
 

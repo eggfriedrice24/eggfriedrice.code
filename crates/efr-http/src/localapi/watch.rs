@@ -6,7 +6,7 @@ use std::net::{IpAddr, Ipv4Addr};
 use serde::{Deserialize, Deserializer};
 
 use super::status::{is_tailnet_ipv4, null_is_empty};
-use super::{TailscaleStatus, TailscaleVersion, unmapped};
+use super::{TailscaleStatus, TailscaleVersion};
 use crate::{HttpError, JsonLines};
 
 /// The open watch of the IPN bus.
@@ -94,7 +94,7 @@ impl SelfChange {
     pub fn tailnet_ipv4(&self) -> Option<Ipv4Addr> {
         self.addresses.iter().find_map(|prefix| {
             let address = prefix.split_once('/').map_or(prefix.as_str(), |(address, _)| address);
-            match unmapped(address.parse::<IpAddr>().ok()?) {
+            match address.parse::<IpAddr>().ok()?.to_canonical() {
                 IpAddr::V4(v4) if is_tailnet_ipv4(v4) => Some(v4),
                 _ => None,
             }
