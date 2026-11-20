@@ -29,7 +29,7 @@ import {
   type SocketFactory,
   type SocketListener,
 } from "@/lib/net/socket";
-import { isJsonObject } from "@/lib/protocol/envelope";
+import { isJsonObject, type Json } from "@/lib/protocol/envelope";
 import {
   PROTOCOL_VERSION,
   type Attachment,
@@ -128,8 +128,6 @@ const DEMO_REPLY =
   "This is a demo machine of the dev build. It plays a scripted answer and reaches no computer. To use efr from this phone, run `efr device add` on your computer and scan the code.";
 
 const ID_PREFIX = "0199d3e0-de31-7000-8000-";
-
-type Json = Readonly<Record<string, unknown>>;
 
 /** A subscription of one session. */
 interface Subscriber {

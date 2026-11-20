@@ -55,7 +55,8 @@ export type Decoded<T> =
   | { readonly ok: true; readonly value: T }
   | { readonly ok: false; readonly reason: string };
 
-type Json = Readonly<Record<string, unknown>>;
+/** A JSON object: the members by name. */
+export type Json = Readonly<Record<string, unknown>>;
 
 class Invalid extends Error {}
 

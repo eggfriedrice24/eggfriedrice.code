@@ -17,7 +17,7 @@ import {
   eventEnvelopeSchema,
   eventSchema,
 } from "@/lib/protocol/generated-zod";
-import { failureReason, isJsonObject, type Decoded } from "@/lib/protocol/envelope";
+import { failureReason, isJsonObject, type Decoded, type Json } from "@/lib/protocol/envelope";
 import type {
   Draft,
   DraftPart,
@@ -34,8 +34,6 @@ export interface SchemaParseOptions {
   /** True skips the compiled object parsers of zod. */
   readonly jitless: boolean;
 }
-
-type Json = Readonly<Record<string, unknown>>;
 
 /** A failed check of a member that must be valid. */
 class Invalid extends Error {}

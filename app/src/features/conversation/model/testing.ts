@@ -18,7 +18,7 @@
 // Only test files import this module.
 
 import type { TimedItem } from "@/features/demo/model/scenarios";
-import { decodeSubscribeItem } from "@/lib/protocol/envelope";
+import { decodeSubscribeItem, isJsonObject } from "@/lib/protocol/envelope";
 import type { MessageView, StreamState } from "@/lib/stream/reducer";
 import { manualFrames } from "@/lib/stream/testing";
 import { utf16IndexAtByte, utf8Length } from "@/lib/stream/utf8";
@@ -247,7 +247,7 @@ export function reconnectWithSnapshot(
   const upTo = items.slice(0, back);
   const events = upTo
     .map((timed) => timed.item)
-    .filter((item): item is Record<string, unknown> => isRecord(item) && item["kind"] === "event");
+    .filter((item): item is Record<string, unknown> => isJsonObject(item) && item["kind"] === "event");
   const lastEvent = events[events.length - 1];
   const hwm = typeof lastEvent?.["seq"] === "number" ? lastEvent["seq"] : 0;
   const conversationId = events[0]?.["conversation_id"];
@@ -302,11 +302,11 @@ function live(items: readonly TimedItem[]): { live?: Record<string, unknown> } {
   let ended = new Set<string>();
   let full = new Map<string, string>();
   for (const { item } of items) {
-    if (!isRecord(item)) {
+    if (!isJsonObject(item)) {
       continue;
     }
     const body = item["kind"] === "event" ? item["event"] : item["draft"];
-    if (!isRecord(body)) {
+    if (!isJsonObject(body)) {
       continue;
     }
     const turn = typeof body["turn_id"] === "string" ? body["turn_id"] : item["turn_id"];
@@ -355,9 +355,5 @@ function live(items: readonly TimedItem[]): { live?: Record<string, unknown> } {
 }
 
 function kindOf(item: unknown): unknown {
-  return isRecord(item) ? item["kind"] : undefined;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
+  return isJsonObject(item) ? item["kind"] : undefined;
 }

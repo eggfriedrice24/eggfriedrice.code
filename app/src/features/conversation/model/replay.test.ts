@@ -13,6 +13,7 @@ import {
   type TimedItem,
   toolAndApproval,
 } from "@/features/demo/model/scenarios";
+import { isJsonObject, type Json } from "@/lib/protocol/envelope";
 import { pendingApprovals } from "@/lib/stream/reducer";
 import {
   dropDrafts,
@@ -37,12 +38,6 @@ const RECORDINGS = import.meta.glob<string>("../../../../test/recordings/*.ndjso
   import: "default",
 });
 
-type Json = Record<string, unknown>;
-
-function isJson(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
 /**
  * What is wrong with a replay that must end with `texts`: the problems of its frames,
  * then each message whose text or shown text is not its completed text.
@@ -64,7 +59,7 @@ function problems(result: ReplayResult, texts: ReadonlyMap<string, string>): str
 
 /** An event item's sequence number and body, or `undefined` for another item. */
 function eventOf(item: unknown): { seq: number; event: Json } | undefined {
-  if (!isJson(item) || item["kind"] !== "event" || !isJson(item["event"])) {
+  if (!isJsonObject(item) || item["kind"] !== "event" || !isJsonObject(item["event"])) {
     return undefined;
   }
   return { seq: typeof item["seq"] === "number" ? item["seq"] : 0, event: item["event"] };
@@ -261,7 +256,7 @@ function recordingItems(text: string): TimedItem[] {
  * where a frame may also be the JSON text of one).
  */
 function unwrap(value: unknown): { item: unknown; at?: number } | undefined {
-  if (!isJson(value)) {
+  if (!isJsonObject(value)) {
     return undefined;
   }
   const kind = value["kind"];
@@ -289,9 +284,9 @@ function completedTexts(items: readonly TimedItem[]): Map<string, string> {
     }
   };
   for (const { item } of items) {
-    if (isJson(item) && item["kind"] === "snapshot" && Array.isArray(item["events"])) {
+    if (isJsonObject(item) && item["kind"] === "snapshot" && Array.isArray(item["events"])) {
       for (const envelope of item["events"]) {
-        if (isJson(envelope)) {
+        if (isJsonObject(envelope)) {
           take(Object.assign({}, envelope, { kind: "event" }));
         }
       }
