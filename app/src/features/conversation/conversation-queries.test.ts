@@ -24,8 +24,6 @@ import {
   interruptMutationOptions,
   isApprovalAnswer,
   modelsQueryOptions,
-  pendingAnswerFilters,
-  pendingDecision,
   steerMutationOptions,
   switchPreviewQueryOptions,
   withdrawPromptMutationOptions,
@@ -305,42 +303,9 @@ describe("the mutations of a conversation", () => {
     });
     expect(stale("m1")).toBe(true);
   });
-
-  it("tells which answer is on its way", async () => {
-    const answer = deferred<ApprovalRespondResult>();
-    const caller = new FakeCaller({ "approval.respond": () => answer.promise });
-    const client = createQueryClient();
-    const observer = new MutationObserver(client, answerApprovalMutationOptions(caller, REF));
-    const sent = observer.mutate({ callId: "k1", decision: "deny", commandId: "a" });
-    await vi.advanceTimersByTimeAsync(0);
-    const pending = client
-      .getMutationCache()
-      .findAll(pendingAnswerFilters(REF))
-      .map((mutation) => mutation.state.variables);
-    expect(pendingDecision(pending, "k1")).toBe("deny");
-    expect(pendingDecision(pending, "k2")).toBeUndefined();
-    expect(
-      client.getMutationCache().findAll(pendingAnswerFilters({ machine: "m1", id: "c2" })),
-    ).toEqual([]);
-    answer.resolve({ seq: 1 });
-    await sent;
-    expect(client.getMutationCache().findAll(pendingAnswerFilters(REF))).toEqual([]);
-  });
 });
 
-describe("pendingDecision", () => {
-  it("takes the newest answer of the call and skips other values", () => {
-    const values: unknown[] = [
-      { callId: "k", decision: "allow", commandId: "1" },
-      undefined,
-      "text",
-      { callId: "k", decision: "allow_always", commandId: "2" },
-      { callId: "k", decision: "deny", commandId: "3" },
-    ];
-    expect(pendingDecision(values, "k")).toBe("deny");
-    expect(pendingDecision([], "k")).toBeUndefined();
-  });
-
+describe("isApprovalAnswer", () => {
   it("knows the variables of an answer", () => {
     expect(isApprovalAnswer({ callId: "k", decision: "allow", commandId: "c" })).toBe(true);
     expect(isApprovalAnswer({ callId: "k", decision: "allow" })).toBe(false);

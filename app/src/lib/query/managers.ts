@@ -51,25 +51,3 @@ export function wireQueryManagers(
     managers.online.setEventListener(() => undefined);
   };
 }
-
-/**
- * The focus of an AppState status: `active` is true, `background` is false. Another
- * status (`inactive`, such as while Control Center is open) changes nothing: undefined.
- */
-export function focusOfAppState(status: string): boolean | undefined {
-  if (status === "active") {
-    return true;
-  }
-  if (status === "background") {
-    return false;
-  }
-  return undefined;
-}
-
-/**
- * The online state of a NetInfo state. `isConnected` is null before NetInfo knows; the
- * app then counts the phone as online, so that nothing waits for the first report.
- */
-export function onlineOfNetInfo(state: { readonly isConnected: boolean | null }): boolean {
-  return state.isConnected !== false;
-}

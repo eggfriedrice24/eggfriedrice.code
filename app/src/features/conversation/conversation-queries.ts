@@ -300,11 +300,6 @@ export function withdrawPromptMutationOptions(caller: MachineCaller, ref: Conver
   });
 }
 
-/** The filters of `useMutationState` for the answers of `ref` that are on their way. */
-export function pendingAnswerFilters(ref: ConversationAddress) {
-  return { mutationKey: conversationKeys.approvalAnswers(ref), status: "pending" as const };
-}
-
 /** True when `value` is the variables of an approval answer. */
 export function isApprovalAnswer(value: unknown): value is ApprovalAnswer {
   if (typeof value !== "object" || value === null) {
@@ -318,22 +313,4 @@ export function isApprovalAnswer(value: unknown): value is ApprovalAnswer {
     typeof commandId === "string" &&
     (decision === "allow" || decision === "deny")
   );
-}
-
-/**
- * The decision on its way for approval `callId`, from the variables that
- * `useMutationState` gives with `pendingAnswerFilters`: the Allow button shows the
- * braille cell, or Deny dims. The newest answer wins.
- */
-export function pendingDecision(
-  variables: readonly unknown[],
-  callId: string,
-): PhoneDecision | undefined {
-  let decision: PhoneDecision | undefined;
-  for (const value of variables) {
-    if (isApprovalAnswer(value) && value.callId === callId) {
-      decision = value.decision;
-    }
-  }
-  return decision;
 }

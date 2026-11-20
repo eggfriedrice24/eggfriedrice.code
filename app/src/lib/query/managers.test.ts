@@ -1,13 +1,7 @@
 import { QueryObserver, focusManager, onlineManager } from "@tanstack/react-query";
 import { afterEach, describe, expect, it } from "vitest";
 
-import {
-  focusOfAppState,
-  onlineOfNetInfo,
-  wireQueryManagers,
-  type QueryManagerSources,
-  type Subscribe,
-} from "./managers";
+import { wireQueryManagers, type QueryManagerSources, type Subscribe } from "./managers";
 import { createQueryClient } from "./query-client";
 import { FakeCaller, settle } from "./testing";
 
@@ -133,22 +127,5 @@ describe("wireQueryManagers", () => {
     expect(focused).toEqual([true]);
     stop();
     expect(setups).toEqual(["focus", "online", "focus", "online"]);
-  });
-});
-
-describe("focusOfAppState", () => {
-  it("reads active and background, and nothing else", () => {
-    expect(focusOfAppState("active")).toBe(true);
-    expect(focusOfAppState("background")).toBe(false);
-    expect(focusOfAppState("inactive")).toBeUndefined();
-    expect(focusOfAppState("unknown")).toBeUndefined();
-  });
-});
-
-describe("onlineOfNetInfo", () => {
-  it("counts the phone as online until NetInfo says it has no network", () => {
-    expect(onlineOfNetInfo({ isConnected: true })).toBe(true);
-    expect(onlineOfNetInfo({ isConnected: null })).toBe(true);
-    expect(onlineOfNetInfo({ isConnected: false })).toBe(false);
   });
 });
