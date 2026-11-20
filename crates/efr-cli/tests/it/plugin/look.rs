@@ -40,12 +40,12 @@ fn theme_of(frame: &Frame, row: usize, depth: Depth) -> String {
 }
 
 /// The theme's own right side of row `row` of `frame` in `depth`, as a zsh prompt: the
-/// pieces between the typed text and the two blanks before the corner (`app · ` or
-/// `⌂ · `), such as `42s  ✗ 1`.
+/// pieces between the typed text and the two blanks before the corner (`app · `,
+/// `⌂ · ` or an icon such as `🍳 · `), such as `42s  ✗ 1`.
 fn right_of(frame: &Frame, row: usize, depth: Depth) -> String {
     let frame = expect(frame, depth).unwrap();
     let text = &frame.rows[row].text;
-    let corner = ["app \u{b7} ", "\u{2302} \u{b7} "]
+    let corner = ["app \u{b7} ", "\u{2302} \u{b7} ", "\u{1f373} \u{b7} ", "\u{e7a8} \u{b7} "]
         .iter()
         .filter_map(|mark| text.rfind(mark))
         .max()
@@ -160,13 +160,23 @@ impl Term {
 
     /// Writes the projects file with `lines` of `(root below the home, name)`.
     fn projects(&mut self, lines: &[(&str, &str)]) {
+        let lines: Vec<_> = lines.iter().map(|&(root, name)| (root, name, "")).collect();
+        self.projects_with_icons(&lines);
+    }
+
+    /// Writes the projects file with `lines` of `(root below the home, name, icon)` as
+    /// efrd writes it: the icon as a third field, and no third field for an empty one.
+    fn projects_with_icons(&mut self, lines: &[(&str, &str, &str)]) {
         let real = std::fs::canonicalize(self.home.path()).unwrap();
         let text: String = lines
             .iter()
-            .map(|(root, name)| format!("{}\t{name}\n", real.join(root).display()))
+            .map(|(root, name, icon)| {
+                let icon = if icon.is_empty() { String::new() } else { format!("\t{icon}") };
+                format!("{}\t{name}{icon}\n", real.join(root).display())
+            })
             .collect();
         std::fs::write(self.runtime().join("projects.tsv"), text).unwrap();
-        for (root, _) in lines {
+        for (root, ..) in lines {
             std::fs::create_dir_all(real.join(root)).unwrap();
         }
     }
@@ -321,6 +331,11 @@ impl Shown {
             let mut last = 0;
             for col in 0..self.cols {
                 let Some(cell) = screen.cell(row, col) else { break };
+                // NOTE: a frame holds a wide character, such as the icon 🍳, as one
+                // character, so the second cell of it is left out here too.
+                if cell.is_wide_continuation() {
+                    continue;
+                }
                 let text = cell.contents();
                 let _ = write!(line, "\x1b[0m{}", sgr(cell));
                 if text.is_empty() {
@@ -704,6 +719,187 @@ fn e2e_look_the_corner_cuts_a_long_name_and_has_ascii_forms() {
         |n: u8| std::fs::read_to_string(ascii.home.path().join(format!("corner.{n}"))).unwrap();
     assert_eq!(read(1), "[the-name-of-a-long-pr...\x1b[2m - auto\x1b[22m]\n");
     assert_eq!(read(2), "[~\x1b[2m - auto\x1b[22m]\n");
+}
+
+// --- the project icon --------------------------------------------------------------------
+
+/// The projects of the icon frames (TM-Scope 22-30): `app` with the icon 🍳 and `tool`
+/// with none.
+const ICON_PROJECTS: &[(&str, &str, &str)] =
+    &[("p/app", "app", "\u{1f373}"), ("src/tool", "tool", "")];
+
+/// The theme's right side of row `at` of `frame` when the row has one, for a test's
+/// `.zshrc`: everything before the corner after the typed text, such as `42s  ✗ 1`.
+fn with_right_side(term: &mut Term, frame: &Frame, at: usize, depth: Depth) {
+    let text = &frame.rows[at].text;
+    if ["42s", "\u{2717} 1", "\u{2726} 1"].iter().any(|item| text.contains(item)) {
+        term.before(&format!("RPROMPT={}", super::quoted(&right_of(frame, at, depth))));
+    }
+}
+
+/// TM-Scope 22: the icon takes the place of the name in the corner, in each mode; a
+/// project without an icon keeps its name, and home stays `⌂`.
+#[test]
+fn e2e_look_the_corner_shows_the_icon_in_each_mode() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let scope = frame("Scope", 22);
+    let typed = ", why does parse_empty fail?";
+    let rows = [
+        ("p/app", "manual", typed),
+        ("p/app", "cautious", typed),
+        ("p/app", "auto", typed),
+        ("p/app", "full", typed),
+        ("src/tool", "auto", ", add a CI job for just build"),
+        ("", "cautious", ", is the firewall up?"),
+    ];
+    for (at, (dir, mode, typed)) in rows.into_iter().enumerate() {
+        let mut term = Term::new(scope.cols, Depth::TrueColor);
+        term.projects_with_icons(ICON_PROJECTS);
+        term.theme(&scope, at);
+        term.after(&format!("_efr_turn_mode={mode}"));
+        let shown = term.run(dir, &[Step::Type(typed)]);
+        same(&scope, at, &shown, 0, 0, Depth::TrueColor);
+    }
+}
+
+/// TM-Scope 23 and 28: the icon stays at the right edge next to the theme's own right
+/// side, an emoji of 2 columns and a Nerd Font glyph of 1 (U+E7A8) alike.
+#[test]
+fn e2e_look_the_icon_stays_at_the_edge_after_the_themes_right_side() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let emoji = frame("Scope", 23);
+    for at in 0..emoji.rows.len() {
+        let mut term = Term::new(emoji.cols, Depth::TrueColor);
+        term.projects_with_icons(ICON_PROJECTS);
+        term.theme(&emoji, at);
+        term.default_mode("auto");
+        with_right_side(&mut term, &emoji, at, Depth::TrueColor);
+        let shown = term.run("p/app", &[Step::Type("")]);
+        same(&emoji, at, &shown, 0, 0, Depth::TrueColor);
+    }
+    let glyph = frame("Scope", 28);
+    let rows =
+        [("auto", ", why does parse_empty fail?"), ("full", ", clean the cache"), ("auto", "")];
+    for (at, (mode, typed)) in rows.into_iter().enumerate() {
+        let mut term = Term::new(glyph.cols, Depth::TrueColor);
+        term.projects_with_icons(&[("p/app", "app", "\u{e7a8}")]);
+        term.theme(&glyph, at);
+        term.after(&format!("_efr_turn_mode={mode}"));
+        with_right_side(&mut term, &glyph, at, Depth::TrueColor);
+        let shown = term.run("p/app", &[Step::Type(typed)]);
+        same(&glyph, at, &shown, 0, 0, Depth::TrueColor);
+    }
+}
+
+/// TM-Scope 24: the icon at 60 columns; a long typed line still hides the corner.
+#[test]
+fn e2e_look_the_icon_at_sixty_columns() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let scope = frame("Scope", 24);
+    let rows = [
+        ("p/app", "auto", ", why does parse_empty fail?"),
+        ("p/app", "full", ", clean the cache"),
+        ("p/app", "auto", ", again"),
+        ("src/tool", "auto", ", add a CI job"),
+        ("p/app", "auto", ", why does parse_empty fail on CI only?"),
+    ];
+    for (at, (dir, mode, typed)) in rows.into_iter().enumerate() {
+        let mut term = Term::new(scope.cols, Depth::TrueColor);
+        term.projects_with_icons(ICON_PROJECTS);
+        term.theme(&scope, at);
+        term.after(&format!("_efr_turn_mode={mode}"));
+        with_right_side(&mut term, &scope, at, Depth::TrueColor);
+        let shown = term.run(dir, &[Step::Type(typed)]);
+        same(&scope, at, &shown, 0, 0, Depth::TrueColor);
+    }
+}
+
+/// TM-Scope 25 and 26: the icon in 16 colours and without colour; an emoji keeps its
+/// own colours, so the corner paints it as it paints a name.
+#[test]
+fn e2e_look_the_icon_in_16_colours_and_without_colour() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    for (number, depth) in [(25, Depth::Ansi16), (26, Depth::NoColor)] {
+        let scope = frame("Scope", number);
+        let rows = [
+            ("p/app", "auto", ", why does parse_empty fail?"),
+            ("p/app", "full", ", clean the cache"),
+            ("p/app", "auto", ""),
+            ("src/tool", "auto", ", add a CI job for just build"),
+        ];
+        for (at, (dir, mode, typed)) in rows.into_iter().enumerate() {
+            let mut term = Term::new(scope.cols, depth);
+            term.projects_with_icons(ICON_PROJECTS);
+            term.theme(&scope, at);
+            term.after(&format!("_efr_turn_mode={mode}"));
+            with_right_side(&mut term, &scope, at, depth);
+            let shown = term.run(dir, &[Step::Type(typed)]);
+            same(&scope, at, &shown, 0, 0, depth);
+        }
+    }
+}
+
+/// TM-Scope 27: in a locale that is not UTF-8 the corner shows the project's name in
+/// place of its icon, as `⌂` and `·` become `~` and `-`.
+#[test]
+fn e2e_look_the_name_comes_back_without_utf8() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let scope = frame("Scope", 27);
+    let rows = [
+        ("p/app", "auto", ", why does parse_empty fail?"),
+        ("p/app", "full", ", clean the cache"),
+        ("", "cautious", ", is the firewall up?"),
+    ];
+    for (at, (dir, mode, typed)) in rows.into_iter().enumerate() {
+        let mut term = Term::new(scope.cols, Depth::TrueColor);
+        term.env.retain(|(name, _)| name != "LANG");
+        term.env("LANG", "C");
+        term.projects_with_icons(ICON_PROJECTS);
+        term.theme(&scope, at);
+        term.after(&format!("_efr_turn_mode={mode}"));
+        let shown = term.run(dir, &[Step::Type(typed)]);
+        same(&scope, at, &shown, 0, 0, Depth::TrueColor);
+    }
+}
+
+/// Only the corner shows the icon: the marker of sticky mode without the corner,
+/// efr_prompt_info and $efr_scope keep the name, and `efr_corner export` exports the
+/// icon, because the theme shows it as the corner. A `%` in an icon is doubled for the
+/// prompt, as in a name.
+#[test]
+fn e2e_look_only_the_corner_shows_the_icon() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let mut term = Term::new(100, Depth::NoColor);
+    term.projects_with_icons(&[("p/app", "app", "\u{1f373}"), ("p/pct", "pct", "%")]);
+    term.default_mode("auto");
+    term.after(
+        "show() { print -r -- \"[$(efr_prompt_info)|$efr_scope|$_efr_scope_text|$_efr_corner_scope]\" > ~/scope.$1; print -rP -- \"[$_efr_corner_text]\" >> ~/scope.$1 }",
+    );
+    term.run("p/app", &[Step::Line("show 1"), Step::Line("cd ~/p/pct"), Step::Line("show 2")]);
+    let read =
+        |n: u8| std::fs::read_to_string(term.home.path().join(format!("scope.{n}"))).unwrap();
+    assert_eq!(read(1), "[app|app|app|\u{1f373}]\n[\u{1f373}\x1b[2m \u{b7} auto\x1b[22m]\n");
+    assert_eq!(read(2), "[pct|pct|pct|%]\n[%\x1b[2m \u{b7} auto\x1b[22m]\n");
+
+    let mut export = Term::new(100, Depth::TrueColor);
+    export.projects_with_icons(ICON_PROJECTS);
+    export.after("efr_corner export");
+    export.default_mode("auto");
+    export.run("p/app", &[Step::Line("env | grep ^EFR_CORNER_SCOPE > ~/env.txt")]);
+    let exported = std::fs::read_to_string(export.home.path().join("env.txt")).unwrap();
+    assert_eq!(exported, "EFR_CORNER_SCOPE=\u{1f373}\n");
 }
 
 // --- the Legend --------------------------------------------------------------------------

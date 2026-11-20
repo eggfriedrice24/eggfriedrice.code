@@ -98,9 +98,10 @@
 #
 # The prompt corner: the scope and the permission mode of the next prompt at the right
 # edge of your zsh prompt, such as `app · auto`, `⌂ · cautious` or `app · full` (the
-# scope in the text colour, the mode muted, `full` in the error colour). One line in
-# .zshrc, after the theme's own setup (starship, a framework, PROMPT and RPROMPT), sets
-# it up:
+# scope in the text colour, the mode muted, `full` in the error colour). A project with
+# an icon (`efr project icon 🍳`) shows the icon in place of its name, such as
+# `🍳 · auto`, and its name again in a locale that is not UTF-8. One line in .zshrc,
+# after the theme's own setup (starship, a framework, PROMPT and RPROMPT), sets it up:
 #
 #   efr_corner
 #
@@ -126,10 +127,12 @@
 # prompt shows `50%` as `50%` and `a!` as `a!`, and not as a prompt escape or a history
 # number. Only efr_corner changes RPROMPT, and nothing changes PROMPT. The plugin knows
 # the scope with no fork and no git: efrd writes the registered projects to
-# projects.tsv in its runtime root, one `<root><tab><name>` line each, and the plugin
-# reads the file again only when it changed, then matches $PWD and ${PWD:A} by whole
-# components, the deepest root first. Before efrd ever ran there is no file and no
-# scope. A line before the reply says when the conversation changed.
+# projects.tsv in its runtime root, one `<root><tab><name>` line each (with
+# `<tab><icon>` after it for a project with an icon), and the plugin reads the file
+# again only when it changed, then matches $PWD and ${PWD:A} by whole components, the
+# deepest root first. Before efrd ever ran there is no file and no scope. Only the
+# corner shows a project's icon; the sticky marker, efr_prompt_info and $efr_scope
+# show its name. A line before the reply says when the conversation changed.
 #
 # A prompt is never parsed as shell syntax, and the line stays as typed on the screen
 # and in history, except that a sticky prompt gets the marker in front and an unknown
@@ -278,7 +281,12 @@ typeset -ga _efr_saved_options
 # EFR_STICKY_MARKER names another marker, one word. The markers that are not chosen
 # stay sticky words, so a line of history that starts with one of them still goes to
 # the agent; `›` is among them, because a build before the release used it.
+#
+# A project's icon (see _efr_update_scope) shows only in a UTF-8 locale; in any other
+# locale the corner shows the project's name, as `⌂` becomes `~`. _efr_utf8 is 1 in a
+# UTF-8 locale.
 if [[ -o multibyte && ${LC_ALL:-${LC_CTYPE:-$LANG}} == *.[Uu][Tt][Ff](-|)8* ]]; then
+  typeset -gi _efr_utf8=1
   typeset -g _efr_home_mark='⌂' _efr_separator='·' _efr_more='…'
   typeset -ga _efr_other_sticky_words=('🤖' '◆' '›')
   if [[ $TERM == (linux|dumb) ]]; then
@@ -287,6 +295,7 @@ if [[ -o multibyte && ${LC_ALL:-${LC_CTYPE:-$LANG}} == *.[Uu][Tt][Ff](-|)8* ]]; 
     typeset -g _efr_marker='🤖'
   fi
 else
+  typeset -gi _efr_utf8=0
   typeset -g _efr_home_mark='~' _efr_marker='*' _efr_separator='-' _efr_more='...'
   typeset -ga _efr_other_sticky_words=()
 fi
@@ -327,12 +336,18 @@ typeset -g efr_scope=
 # it before `emulate -L zsh`, which turns the option off inside a function.
 typeset -gi _efr_prompt_bang=0
 # The same scope as efr_scope with its `%` as typed, for the marker in PREDISPLAY,
-# which zle shows as plain text, and for the variables of `efr_corner export`.
+# which zle shows as plain text.
 typeset -g _efr_scope_text=
+# The scope as the corner shows it, with its `%` as typed: the project's icon in place
+# of its name when it has one and the locale is UTF-8, else the same as
+# _efr_scope_text. Only the corner and the variables of `efr_corner export` show the
+# icon; the marker, efr_scope, the status rows and every line of efr keep the name.
+typeset -g _efr_corner_scope=
 # The projects file's stamp that _efr_read_projects read last, and its projects: their
-# roots and names in the order of the file, the deepest root first.
+# roots, names and icons (empty for none) in the order of the file, the deepest root
+# first.
 typeset -g _efr_projects_seen
-typeset -ga _efr_project_roots _efr_project_names
+typeset -ga _efr_project_roots _efr_project_names _efr_project_icons
 # The config file and its stamp that _efr_config_mode read last, and the default mode
 # that it gives.
 typeset -g _efr_config_seen _efr_config_default_mode
@@ -1395,11 +1410,12 @@ _efr_accept_line() {
 # --- scope of the next prompt ------------------------------------------------------
 
 # Reads efrd's projects file (projects.tsv in the runtime root, see _efr_runtime_root)
-# into _efr_project_roots and _efr_project_names, again only when its inode, time or
-# size changed: efrd replaces it by a rename, so each write is a new inode. Each line
-# is `<root><tab><name>`, the deepest root first. Returns 1 when there is no file,
-# such as before efrd ever ran. It runs no program: zstat is a builtin, and zsh reads
-# $(<file) itself.
+# into _efr_project_roots, _efr_project_names and _efr_project_icons, again only when
+# its inode, time or size changed: efrd replaces it by a rename, so each write is a new
+# inode. Each line is `<root><tab><name>`, or `<root><tab><name><tab><icon>` for a
+# project with an icon, the deepest root first. efrd writes no tab in a name, so the
+# second tab starts the icon. Returns 1 when there is no file, such as before efrd ever
+# ran. It runs no program: zstat is a builtin, and zsh reads $(<file) itself.
 _efr_read_projects() {
   emulate -L zsh
   local REPLY file
@@ -1408,6 +1424,7 @@ _efr_read_projects() {
     _efr_projects_seen=
     _efr_project_roots=()
     _efr_project_names=()
+    _efr_project_icons=()
     return 1
   fi
   file=$REPLY/projects.tsv
@@ -1416,12 +1433,19 @@ _efr_read_projects() {
   _efr_projects_seen=$stamp
   _efr_project_roots=()
   _efr_project_names=()
-  local line
+  _efr_project_icons=()
+  local line rest
   [[ -r $file ]] || return 0
   for line in "${(@f)$(<$file)}"; do
     [[ $line == /*$'\t'* ]] || continue
     _efr_project_roots+=("${line%%$'\t'*}")
-    _efr_project_names+=("${line#*$'\t'}")
+    rest=${line#*$'\t'}
+    _efr_project_names+=("${rest%%$'\t'*}")
+    if [[ $rest == *$'\t'* ]]; then
+      _efr_project_icons+=("${rest#*$'\t'}")
+    else
+      _efr_project_icons+=('')
+    fi
   done
   return 0
 }
@@ -1430,15 +1454,16 @@ _efr_read_projects() {
 # project whose root holds $PWD, or else ${PWD:A} (its links resolved), as efrd routes;
 # the home mark (`⌂`) anywhere else; empty without a projects file. A root matches
 # only whole components: ~/p/app holds ~/p/app/src but not ~/p/apple. The deepest root
-# wins. Sets efr_scope to the same text with each `%` doubled for a prompt, and each
-# `!` too while _efr_prompt_bang is 1.
+# wins. Sets _efr_corner_scope to the same, but to the project's icon when it has one
+# and the locale is UTF-8. Sets efr_scope to _efr_scope_text with each `%` doubled for
+# a prompt, and each `!` too while _efr_prompt_bang is 1.
 _efr_update_scope() {
   emulate -L zsh
   if ! _efr_read_projects; then
-    _efr_scope_text= efr_scope=
+    _efr_scope_text= _efr_corner_scope= efr_scope=
     return 0
   fi
-  local form root best= name=
+  local form root best= name= icon=
   local -i i
   for form in $PWD ${PWD:A}; do
     for (( i = 1; i <= $#_efr_project_roots; i++ )); do
@@ -1447,6 +1472,7 @@ _efr_update_scope() {
       if (( ${#root} > ${#best} )); then
         best=$root
         name=$_efr_project_names[i]
+        icon=$_efr_project_icons[i]
       fi
     done
     [[ -n $best ]] && break
@@ -1455,6 +1481,11 @@ _efr_update_scope() {
     _efr_scope_text=${name:-${best:t}}
   else
     _efr_scope_text=$_efr_home_mark
+  fi
+  if [[ -n $icon ]] && (( _efr_utf8 )); then
+    _efr_corner_scope=$icon
+  else
+    _efr_corner_scope=$_efr_scope_text
   fi
   efr_scope=${_efr_scope_text//\%/%%}
   (( _efr_prompt_bang )) && efr_scope=${efr_scope//\!/!!}
@@ -1637,15 +1668,20 @@ _efr_print_painted() {
 }
 
 # Sets _efr_corner_text to the corner of a prompt sent now, as prompt escapes: the scope
-# (see _efr_update_scope) in the text colour, cut to _efr_scope_cells columns, then
+# as the corner shows it (_efr_corner_scope, see _efr_update_scope: the project's icon,
+# else its name, or `⌂`) in the text colour, cut to _efr_scope_cells columns, then
 # ` · ` and the mode (see _efr_mode_now) muted, or `full` in the error colour. Without a
 # projects file, the mode alone. With `efr_corner export`, it exports the scope and the
 # mode instead (EFR_CORNER_SCOPE, EFR_CORNER_MODE or EFR_CORNER_FULL). Then puts the
 # corner back in RPROMPT when the theme set it again (see efr_corner). Runs from precmd
 # after _efr_update_scope, only when efr_corner ran.
+# NOTE: zsh puts RPROMPT at the right edge by the width that it counts for each
+# character, so an icon of 2 columns (an emoji) and one of 1 (a Nerd Font glyph) both
+# end at the edge. efrd writes only an icon that the rule of the crate efr-scope
+# (check_icon) allows: one whose width zsh and the terminal count the same.
 _efr_update_corner() {
   (( _efr_has_corner )) || return 0
-  local REPLY scope=$_efr_scope_text mode text= sep
+  local REPLY scope=$_efr_corner_scope mode text= sep
   _efr_mode_now
   mode=$REPLY
   if (( ${(m)#scope} > _efr_scope_cells )); then
