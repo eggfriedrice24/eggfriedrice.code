@@ -175,6 +175,16 @@ impl Compose {
         };
         (words, prompt)
     }
+
+    /// What a steer that comes too late queues as a prompt from this terminal.
+    pub(crate) fn late_steer(self) -> LateSteer {
+        LateSteer::Queue {
+            context: Some(self.context),
+            last_command: self.last_command.map(LastCommand::into_string),
+            recent_commands: self.recent_commands,
+            settings: self.settings,
+        }
+    }
 }
 
 /// The input row of a followed turn: what it sends with, its key reader, which
@@ -1666,12 +1676,7 @@ impl Follower<'_> {
             conversation_id: self.target.conversation,
             turn_id: Some(view.turn()),
             text: text.clone(),
-            if_late: Some(LateSteer::Queue {
-                context: Some(compose.context),
-                last_command: compose.last_command.map(LastCommand::into_string),
-                recent_commands: compose.recent_commands,
-                settings: compose.settings,
-            }),
+            if_late: Some(compose.late_steer()),
         });
         let answer = self.send::<TurnSteerResult>(method).await.inspect_err(|_| {
             // NOTE: efrd did not come back, so nobody knows whether it took the steer;
@@ -1788,14 +1793,11 @@ impl Follower<'_> {
             Unread::Resend => (steers, Vec::new()),
             Unread::TakeBack => (Vec::new(), steers),
         };
-        let resend_as = self.compose.clone().filter(|_| !resend_steers.is_empty()).map(|compose| {
-            Box::new(LateSteer::Queue {
-                context: Some(compose.context),
-                last_command: compose.last_command.map(LastCommand::into_string),
-                recent_commands: compose.recent_commands,
-                settings: compose.settings,
-            })
-        });
+        let resend_as = self
+            .compose
+            .clone()
+            .filter(|_| !resend_steers.is_empty())
+            .map(|compose| Box::new(compose.late_steer()));
         Method::TurnInterrupt(TurnInterrupt {
             command_id: self.ctx.command_id(),
             conversation_id: self.target.conversation,
