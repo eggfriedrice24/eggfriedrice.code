@@ -83,6 +83,23 @@ pub fn run(warmup: usize, runs: usize, mut f: impl FnMut()) -> Vec<Duration> {
         .collect()
 }
 
+/// The measured runs of `f` for one size of a ladder: one run first, then up to four
+/// more while they fit in about three seconds. The first run alone when it took longer
+/// than `limit`, the time that stops the ladder.
+pub fn samples(limit: Duration, mut f: impl FnMut()) -> Vec<Duration> {
+    let start = Instant::now();
+    f();
+    let first = start.elapsed();
+    let more = if first > limit {
+        0
+    } else {
+        (Duration::from_secs(3).as_nanos() / first.as_nanos().max(1)).min(4) as usize
+    };
+    let mut samples = vec![first];
+    samples.extend(run(0, more, f));
+    samples
+}
+
 /// [`run`] for an async body.
 pub async fn run_async<F, Fut>(warmup: usize, runs: usize, mut f: F) -> Vec<Duration>
 where

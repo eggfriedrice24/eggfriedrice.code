@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use efr_protocol::MAX_CALL_DIFF_LINES;
 use efr_test_support::bench::{self, Report};
@@ -14,22 +14,6 @@ use efr_tools::written_diff;
 
 /// A size of a ladder that takes longer than this stops the ladder.
 const LIMIT: Duration = Duration::from_secs(10);
-
-/// The measured runs of `f`: one run first, then up to four more while they fit in
-/// about three seconds. The first run alone when it took longer than [`LIMIT`].
-fn samples(mut f: impl FnMut()) -> Vec<Duration> {
-    let start = Instant::now();
-    f();
-    let first = start.elapsed();
-    let more = if first > LIMIT {
-        0
-    } else {
-        (Duration::from_secs(3).as_nanos() / first.as_nanos().max(1)).min(4) as usize
-    };
-    let mut samples = vec![first];
-    samples.extend(bench::run(0, more, f));
-    samples
-}
 
 /// Line `at` of a text file: unique, about 60 bytes.
 fn line(at: usize) -> String {
@@ -57,7 +41,9 @@ fn bench_perf_line_diff() {
     let mut failures = Vec::new();
     for (name, n, old, new) in &cases {
         let mut diff = None;
-        let runs = samples(|| diff = written_diff(path, Some(old), new, MAX_CALL_DIFF_LINES));
+        let runs = bench::samples(LIMIT, || {
+            diff = written_diff(path, Some(old), new, MAX_CALL_DIFF_LINES)
+        });
         let diff = diff.unwrap();
         let stats = report.time(name, &runs);
         let lines = diff.text.lines().count();
@@ -145,7 +131,7 @@ fn bench_perf_patch_apply() {
             let text = big_patch(LINES, hunks as usize, context);
             let patch = parse(&text).unwrap();
             let mut changed = String::new();
-            let runs = samples(|| {
+            let runs = bench::samples(LIMIT, || {
                 let changes = apply(&patch, &files).unwrap();
                 match changes.into_iter().next().map(|change| change.kind) {
                     Some(ChangeKind::Updated { content }) => changed = content,
@@ -164,7 +150,7 @@ fn bench_perf_patch_apply() {
         report.slope(&format!("{context:?} slope over hunks"), &points);
     }
     let text = big_patch(LINES, 100, Context::Exact);
-    let runs = samples(|| {
+    let runs = bench::samples(LIMIT, || {
         std::hint::black_box(parse(&text).unwrap());
     });
     report.time("parse of the 100 hunk patch", &runs);

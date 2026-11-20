@@ -16,22 +16,6 @@ const LIMIT: Duration = Duration::from_secs(10);
 /// The highest slope of a cost that must grow with the size and no faster.
 const LINEAR: f64 = 1.3;
 
-/// The measured runs of `f`: one run first, then up to four more while they fit in
-/// about three seconds. The first run alone when it took longer than [`LIMIT`].
-fn samples(mut f: impl FnMut()) -> Vec<Duration> {
-    let start = Instant::now();
-    f();
-    let first = start.elapsed();
-    let more = if first > LIMIT {
-        0
-    } else {
-        (Duration::from_secs(3).as_nanos() / first.as_nanos().max(1)).min(4) as usize
-    };
-    let mut samples = vec![first];
-    samples.extend(bench::run(0, more, f));
-    samples
-}
-
 /// A fenced `diff` block of `lines` diff lines of Rust code: kept, removed and added
 /// lines in turn, after the headers of `src/lib.rs`, so the diff's file gets its syntax
 /// colours.
@@ -86,7 +70,7 @@ fn bench_perf_render_diff() {
     for lines in [2_000, 10_000, 20_000] {
         let markdown = rust_diff(lines);
         let mut rows = 0;
-        let runs = samples(|| rows = render(&markdown, &options).lines().count());
+        let runs = bench::samples(LIMIT, || rows = render(&markdown, &options).lines().count());
         assert!(rows >= lines, "{rows} rows for {lines} diff lines");
         let stats = report.time(&format!("rust diff {lines} lines"), &runs);
         points.push((lines as u64, stats.p50));
@@ -99,7 +83,7 @@ fn bench_perf_render_diff() {
     let markdown = lockfile_diff(2_000, 1_000);
     report.bytes("lockfile diff markdown", markdown.len() as u64);
     let mut rows = 0;
-    let runs = samples(|| rows = render(&markdown, &options).lines().count());
+    let runs = bench::samples(LIMIT, || rows = render(&markdown, &options).lines().count());
     assert!(rows >= 2_000, "{rows} rows for the lockfile diff");
     report.time("lockfile diff 2k lines of 1 KB", &runs);
     let mut points = Vec::new();
@@ -107,7 +91,7 @@ fn bench_perf_render_diff() {
     for lines in [20_000, 50_000, 100_000] {
         let markdown = text_fence(lines);
         let mut rows = 0;
-        let runs = samples(|| rows = render(&markdown, &options).lines().count());
+        let runs = bench::samples(LIMIT, || rows = render(&markdown, &options).lines().count());
         assert_eq!(rows, lines, "the rows of the text fence");
         let stats = report.time(&format!("text fence {lines} lines"), &runs);
         points.push((lines as u64, stats.p50));

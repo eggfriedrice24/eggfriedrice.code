@@ -4,7 +4,7 @@
 //! slope: [`MAX_SLOPE`]. Each bench writes its report first, then checks its budget.
 
 use std::path::PathBuf;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use efr_permissions::{
     Action, AutoSupport, CallFacts, CommandPattern, ConversationPolicy, DecisionInput, Effect,
@@ -111,22 +111,6 @@ fn operands(program: &str, n: usize) -> String {
     line
 }
 
-/// The measured runs of `f`: one run first, then up to four more while they fit in
-/// about three seconds. The first run alone when it took longer than [`LIMIT`].
-fn samples(mut f: impl FnMut()) -> Vec<Duration> {
-    let start = Instant::now();
-    f();
-    let first = start.elapsed();
-    let more = if first > LIMIT {
-        0
-    } else {
-        (Duration::from_secs(3).as_nanos() / first.as_nanos().max(1)).min(4) as usize
-    };
-    let mut samples = vec![first];
-    samples.extend(bench::run(0, more, f));
-    samples
-}
-
 #[test]
 #[ignore = "bench: run by just bench-perf"]
 fn bench_perf_run_forms() {
@@ -142,7 +126,7 @@ fn bench_perf_run_forms() {
             let reset = bench::reset_peak();
             let before = Memory::of_self();
             let mut effect = None;
-            let runs = samples(|| effect = Some(engine.decide(&input).effect()));
+            let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
             // Both programs have an ask rule, so the line must ask.
             assert_eq!(effect, Some(Effect::Ask), "{name} with {n} operands");
             let stats = report.time(&format!("{name} f1..f{n}"), &runs);
@@ -183,7 +167,7 @@ fn bench_perf_git_forms() {
         }
         let input = input(&line);
         let mut effect = None;
-        let runs = samples(|| effect = Some(engine.decide(&input).effect()));
+        let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
         // NOTE: past the forms that a rule reads, the rule matches: the line asks.
         assert_eq!(effect, Some(Effect::Ask), "env and git {n} times");
         let stats = report.time(&format!("env git x {n}"), &runs);
@@ -267,7 +251,7 @@ fn bench_perf_rule_readings() {
             let mut input = input(&line);
             input.mode = mode;
             let mut effect = None;
-            let runs = samples(|| effect = Some(engine.decide(&input).effect()));
+            let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
             assert_eq!(effect, Some(Effect::Ask), "{name} with {n} words");
             let stats = report.time(&format!("{name} x {n}"), &runs);
             if mode != Mode::Cautious && n == 10_000 {
@@ -332,7 +316,7 @@ fn bench_perf_decide_paths() {
             let reset = bench::reset_peak();
             let before = Memory::of_self();
             let mut effect = None;
-            let runs = samples(|| effect = Some(engine.decide(&input).effect()));
+            let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
             // NOTE: the user's rule for `rm` asks.
             assert_eq!(effect, Some(Effect::Ask), "rm -f of {n} files {place}");
             let stats = report.time(&format!("rm -f of {n} files {place}"), &runs);
@@ -381,7 +365,7 @@ const DECIDE_PATHS_GROWTH: u64 = 64 * 1024 * 1024;
 /// `runs` runs of `f` after 20 to warm up, which give the base cost of a short call; or,
 /// for `runs` 0, the [`samples`] of a long call.
 fn measure(runs: usize, f: &mut dyn FnMut()) -> Vec<Duration> {
-    if runs > 0 { bench::run(20, runs, f) } else { samples(f) }
+    if runs > 0 { bench::run(20, runs, f) } else { bench::samples(LIMIT, f) }
 }
 
 #[test]
