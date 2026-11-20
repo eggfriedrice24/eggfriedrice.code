@@ -11,38 +11,15 @@ use efr_protocol::{
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
-use super::{app, input};
+use super::auto::{auto_locations, decide, engine, in_auto, kinds, shell};
+use super::input;
 use crate::exits::{Ecosystem, ONE_COMMAND};
 use crate::{
     Action, Approver, AutoSupport, CallFacts, Cause, Decision, DecisionInput, Effect, Egress,
-    Engine, ExitNeed, Policy, Requirements, Resource, Rule, Subject, TargetKind, WriteBind,
-    job_refusal,
+    Engine, ExitNeed, Policy, Resource, Rule, Subject, TargetKind, WriteBind, job_refusal,
 };
 
 const APP: &str = "/home/u/p/app";
-
-fn engine() -> Engine {
-    Engine::with_defaults(auto_locations())
-}
-
-/// A shell call of `line` in the project root.
-fn shell(line: &str) -> Requirements {
-    Requirements::none().with_command(line).with_command_dir(APP)
-}
-
-fn in_auto(requirements: Requirements) -> DecisionInput {
-    DecisionInput { mode: Mode::Auto, ..input(requirements, Scope::Project(app()), Origin::Shell) }
-}
-
-fn decide(requirements: Requirements) -> Decision {
-    engine().decide(&in_auto(requirements))
-}
-
-/// The kinds of the exits of `decision`, in order.
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
-    decision.exits().map(|need| need.kind).collect()
-}
 
 /// The texts of the need errors of `decision`, in order.
 fn errors(decision: &Decision) -> Vec<String> {

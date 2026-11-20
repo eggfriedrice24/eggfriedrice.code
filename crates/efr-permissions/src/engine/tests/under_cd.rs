@@ -3,29 +3,18 @@
 //! dir, the rule applies, in every mode. A rule that allows keeps the dir where the
 //! line starts.
 
-use efr_protocol::{Mode, Origin, Scope};
+use efr_protocol::Mode;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
-use super::{app, input};
+use super::auto::command_reason;
+use super::global_options::{MODES, decide_in, rule, user_rule, with_rules};
 use crate::{
-    Action, Cause, CommandPattern, Construct, Decision, Effect, Engine, Layer, Policy,
-    Requirements, Resource, Rule, Subject,
+    Action, Cause, CommandPattern, Construct, Effect, Engine, Layer, Requirements, Resource, Rule,
 };
-
-const MODES: [Mode; 4] = [Mode::Manual, Mode::Cautious, Mode::Auto, Mode::Full];
-
-fn rule(pattern: CommandPattern, effect: Effect) -> Rule {
-    Rule::new(Action::Execute, Resource::Command(pattern), effect)
-}
 
 fn push_under_work() -> CommandPattern {
     CommandPattern::new("git").with_args(["push"]).with_under("~/work")
-}
-
-fn with_rules(rules: Vec<Rule>) -> Engine {
-    Engine::with_rules(auto_locations(), Policy::new(rules).unwrap())
 }
 
 fn shell_in(line: &str, dir: Option<&str>) -> Requirements {
@@ -34,26 +23,6 @@ fn shell_in(line: &str, dir: Option<&str>) -> Requirements {
         Some(dir) => requirements.with_command_dir(dir),
         None => requirements,
     }
-}
-
-fn decide_in(engine: &Engine, mode: Mode, requirements: Requirements) -> Decision {
-    let mut input = input(requirements, Scope::Project(app()), Origin::Shell);
-    input.mode = mode;
-    engine.decide(&input)
-}
-
-fn command_reason(decision: &Decision) -> (Effect, Cause) {
-    let reason = decision
-        .reasons()
-        .iter()
-        .find(|reason| matches!(reason.subject, Subject::Command { .. }))
-        .unwrap();
-    (reason.effect, reason.cause.clone())
-}
-
-/// The cause of the rule `back` places before the end of the machine policy of `mode`.
-fn user_rule(engine: &Engine, mode: Mode, back: usize) -> Cause {
-    Cause::Rule { layer: Layer::Machine, index: engine.policy(mode).rules().len() - 1 - back }
 }
 
 /// The cause of the command line when the part `git push` decides it by the rule

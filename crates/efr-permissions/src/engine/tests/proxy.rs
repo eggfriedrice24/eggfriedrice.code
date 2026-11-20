@@ -6,15 +6,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use efr_protocol::{ExitKind, Grant, Mode, Needs, Origin, Scope};
+use efr_protocol::{Grant, Needs};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
-use super::{app, input};
+use super::auto::{auto_locations, in_auto, kinds, shell};
 use crate::{
-    Approver, AutoSupport, CallFacts, Cause, Decision, DecisionInput, Effect, Egress, Engine,
-    ExitNeed, HostList, HostTable, Preset, RemoteFact, RemoteUrl, Requirements,
+    Approver, AutoSupport, CallFacts, Cause, Decision, Effect, Egress, Engine, ExitNeed, HostList,
+    HostTable, Preset, RemoteFact, RemoteUrl, Requirements,
 };
 
 const APP: &str = "/home/u/p/app";
@@ -44,17 +43,8 @@ pub(super) fn proxy_engine() -> Engine {
 }
 
 /// The engine of the auto tests with no proxy, with the default list.
-fn none_engine() -> Engine {
+pub(super) fn none_engine() -> Engine {
     Engine::with_defaults(auto_locations()).with_hosts(Arc::new(host_list(&[], &[])))
-}
-
-/// A shell call of `line` in the project root.
-pub(super) fn shell(line: &str) -> Requirements {
-    Requirements::none().with_command(line).with_command_dir(APP)
-}
-
-pub(super) fn in_auto(requirements: Requirements) -> DecisionInput {
-    DecisionInput { mode: Mode::Auto, ..input(requirements, Scope::Project(app()), Origin::Shell) }
 }
 
 /// The decision of the proxy engine with the default list.
@@ -65,10 +55,6 @@ fn decide(requirements: Requirements) -> Decision {
 /// Every grant of the exits of `decision`, in order.
 pub(super) fn grants(decision: &Decision) -> Vec<Grant> {
     decision.exits().flat_map(|need| need.grants.clone()).collect()
-}
-
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
-    decision.exits().map(|need| need.kind).collect()
 }
 
 fn host(host: &str, port: u16) -> Grant {

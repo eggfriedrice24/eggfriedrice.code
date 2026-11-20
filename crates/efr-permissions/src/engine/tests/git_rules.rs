@@ -7,17 +7,16 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::auto::auto_locations;
+use super::auto::{auto_locations, command_reason};
+use super::global_options::{MODES, decide_in, rule, shell_in, with_rules};
 use super::{SCRATCH, app, input};
 use crate::command::git::{Form, OPTIONS};
 use crate::{
-    Action, Cause, CommandPattern, ConversationPolicy, Decision, Effect, Engine, Layer, Policy,
-    Requirements, Resource, Rule, Subject,
+    Action, Cause, CommandPattern, ConversationPolicy, Effect, Engine, Layer, Policy, Requirements,
+    Resource, Rule, Subject,
 };
 
 const APP: &str = "/home/u/p/app";
-
-const MODES: [Mode; 4] = [Mode::Manual, Mode::Cautious, Mode::Auto, Mode::Full];
 
 /// The lines of DL31 that run `git push` behind git's own options.
 const PUSH_LINES: &[&str] = &[
@@ -59,36 +58,6 @@ const PUSH_LINES: &[&str] = &[
 
 fn pattern(args: &[&str]) -> CommandPattern {
     CommandPattern::new("git").with_args(args.iter().copied())
-}
-
-fn rule(pattern: CommandPattern, effect: Effect) -> Rule {
-    Rule::new(Action::Execute, Resource::Command(pattern), effect)
-}
-
-/// The engine of the `auto` machine with the built-in rules and then `rules`.
-fn with_rules(rules: Vec<Rule>) -> Engine {
-    Engine::with_rules(auto_locations(), Policy::new(rules).unwrap())
-}
-
-/// A shell call of `line` in `dir` that reaches the network, in the project's scope.
-fn shell_in(line: &str, dir: &str) -> Requirements {
-    Requirements::none().with_command(line).with_command_dir(dir).with_network()
-}
-
-fn decide_in(engine: &Engine, mode: Mode, requirements: Requirements) -> Decision {
-    let mut input = input(requirements, Scope::Project(app()), Origin::Shell);
-    input.mode = mode;
-    engine.decide(&input)
-}
-
-/// The effect and the cause of the command line's reason.
-fn command_reason(decision: &Decision) -> (Effect, Cause) {
-    let reason = decision
-        .reasons()
-        .iter()
-        .find(|reason| matches!(reason.subject, Subject::Command { .. }))
-        .unwrap();
-    (reason.effect, reason.cause.clone())
 }
 
 /// The cause of the last rule of the machine policy of `mode`: the user's rule.

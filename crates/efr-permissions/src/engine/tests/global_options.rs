@@ -6,46 +6,39 @@ use efr_protocol::{Mode, Origin, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
+use super::auto::{auto_locations, command_reason};
 use super::{app, input};
 use crate::{
     Action, Cause, CommandPattern, Decision, Effect, Engine, Layer, Policy, Requirements, Resource,
-    Rule, Subject,
+    Rule,
 };
 
 const APP: &str = "/home/u/p/app";
 
-const MODES: [Mode; 4] = [Mode::Manual, Mode::Cautious, Mode::Auto, Mode::Full];
+pub(super) const MODES: [Mode; 4] = [Mode::Manual, Mode::Cautious, Mode::Auto, Mode::Full];
 
-fn rule(pattern: CommandPattern, effect: Effect) -> Rule {
+pub(super) fn rule(pattern: CommandPattern, effect: Effect) -> Rule {
     Rule::new(Action::Execute, Resource::Command(pattern), effect)
 }
 
-fn with_rules(rules: Vec<Rule>) -> Engine {
+/// The engine of the `auto` machine with the built-in rules and then `rules`.
+pub(super) fn with_rules(rules: Vec<Rule>) -> Engine {
     Engine::with_rules(auto_locations(), Policy::new(rules).unwrap())
 }
 
-fn shell_in(line: &str, dir: &str) -> Requirements {
+/// A shell call of `line` in `dir` that reaches the network, in the project's scope.
+pub(super) fn shell_in(line: &str, dir: &str) -> Requirements {
     Requirements::none().with_command(line).with_command_dir(dir).with_network()
 }
 
-fn decide_in(engine: &Engine, mode: Mode, requirements: Requirements) -> Decision {
+pub(super) fn decide_in(engine: &Engine, mode: Mode, requirements: Requirements) -> Decision {
     let mut input = input(requirements, Scope::Project(app()), Origin::Shell);
     input.mode = mode;
     engine.decide(&input)
 }
 
-fn command_reason(decision: &Decision) -> (Effect, Cause) {
-    let reason = decision
-        .reasons()
-        .iter()
-        .find(|reason| matches!(reason.subject, Subject::Command { .. }))
-        .unwrap();
-    (reason.effect, reason.cause.clone())
-}
-
 /// The cause of the rule `back` places before the end of the machine policy of `mode`.
-fn user_rule(engine: &Engine, mode: Mode, back: usize) -> Cause {
+pub(super) fn user_rule(engine: &Engine, mode: Mode, back: usize) -> Cause {
     Cause::Rule { layer: Layer::Machine, index: engine.policy(mode).rules().len() - 1 - back }
 }
 

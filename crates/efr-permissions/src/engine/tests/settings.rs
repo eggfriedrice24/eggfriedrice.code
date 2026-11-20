@@ -8,19 +8,16 @@ use efr_protocol::{Mode, Origin, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
+use super::destructive::allow_everything;
 use super::{SCRATCH, app, input, locations};
 use crate::{
-    Action, Cause, CommandPattern, ConversationPolicy, DecisionInput, Effect, Engine, PathClass,
-    Policy, Requirements, Resource, Rule, SettingsChange, Subject,
+    Cause, CommandPattern, ConversationPolicy, DecisionInput, Effect, Engine, PathClass, Policy,
+    Requirements, Resource, SettingsChange, Subject,
 };
 
 fn change(loosens: bool) -> Requirements {
     Requirements::none()
         .with_settings_change(SettingsChange::new("set model.name = \"gpt-5.4\"", loosens))
-}
-
-fn allow_everything() -> Policy {
-    Policy::new(vec![Rule::new(Action::Any, Resource::Any, Effect::Allow)]).unwrap()
 }
 
 fn decide(engine: &Engine, mode: Mode, origin: Origin, conversation: Policy) -> (Effect, Cause) {

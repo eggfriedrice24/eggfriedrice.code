@@ -23,7 +23,7 @@ fn moved() -> Requirements {
         .with_destructive()
 }
 
-fn allow_everything() -> Policy {
+pub(super) fn allow_everything() -> Policy {
     Policy::new(vec![Rule::new(Action::Any, Resource::Any, Effect::Allow)]).unwrap()
 }
 

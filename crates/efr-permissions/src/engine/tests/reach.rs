@@ -3,30 +3,19 @@
 //! efr's proxy and with no proxy. A line gives no exit at all (efr's r014 plan), so the
 //! fact matters for a declared host.
 
-use std::sync::Arc;
-
-use efr_protocol::{ExitKind, Grant, Needs};
+use efr_protocol::{Grant, Needs};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
-use super::proxy::{grants, host_list, in_auto, proxy_engine, shell};
-use crate::{CallFacts, Decision, Engine, Requirements};
-
-/// The engine of the auto tests with no proxy (`network.mode = "none"`).
-fn none_engine() -> Engine {
-    Engine::with_defaults(auto_locations()).with_hosts(Arc::new(host_list(&[], &[])))
-}
+use super::auto::{in_auto, kinds, shell};
+use super::proxy::{grants, none_engine, proxy_engine};
+use crate::{CallFacts, Requirements};
 
 /// The shell call of `line`, with the network flag of the shell tool, whose
 /// conversation forwards `ports` for its jobs.
 fn reaching(line: &str, ports: &[u16]) -> Requirements {
     let facts = CallFacts { reach_ports: ports.to_vec(), ..CallFacts::default() };
     shell(line).with_network().with_facts(facts)
-}
-
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
-    decision.exits().map(|need| need.kind).collect()
 }
 
 #[rstest]

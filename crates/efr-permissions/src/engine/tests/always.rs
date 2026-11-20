@@ -5,11 +5,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use efr_protocol::{ExitKind, Grant, Mode, Needs, Origin, ProjectId, Scope};
+use efr_protocol::{ExitKind, Grant, Mode, Needs, Origin, Scope};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
+use super::auto::shell;
+use super::{app, id};
 use crate::exits::WriteBind;
 use crate::{
     Action, AllowFloor, AllowRule, AllowRuleProblem, AlwaysVerdict, Approver, AutoSupport,
@@ -23,15 +25,6 @@ const LIB: &str = "/home/u/p/lib";
 const SCRATCH: &str = "/home/u/.local/share/efr/scratch/2026-10-19-always-0a1b2c3d";
 const DIR: Option<TargetKind> = Some(TargetKind::Dir);
 const FILE: Option<TargetKind> = Some(TargetKind::File);
-
-fn id(n: u8) -> ProjectId {
-    format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap()
-}
-
-/// `~/p/app`, the turn's project.
-fn app() -> ProjectId {
-    id(1)
-}
 
 /// The machine: efr's config and dirs, a sealed secret root, the turn's project and a
 /// second project that lines may name (an envelope root), the private tmp, a cache
@@ -111,11 +104,6 @@ fn host(host: &str, port: u16) -> AllowRule {
 
 fn socket(path: &str) -> AllowRule {
     AllowRule::Socket { path: path.to_owned() }
-}
-
-/// A shell call of `line` in the project root.
-fn shell(line: &str) -> Requirements {
-    Requirements::none().with_command(line).with_command_dir(APP)
 }
 
 /// The facts of a call: the kind of each target, and the real path of each path.

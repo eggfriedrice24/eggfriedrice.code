@@ -5,7 +5,7 @@ use efr_protocol::{Mode, Origin, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{SCRATCH, app, input, locations};
+use super::{SCRATCH, app, input, locations, write};
 use crate::{
     Action, Cause, ConversationPolicy, DecisionInput, Effect, Engine, Locations, PathClass, Policy,
     Requirements, Resource, Rule,
@@ -25,10 +25,6 @@ fn engine_with(rules: Vec<Rule>) -> Engine {
 
 fn in_mode(mode: Mode, requirements: Requirements) -> DecisionInput {
     DecisionInput { mode, ..input(requirements, Scope::Project(app()), Origin::Shell) }
-}
-
-fn write(path: &str) -> Requirements {
-    Requirements::none().with_write(path)
 }
 
 fn allow(action: Action, resource: Resource) -> Rule {

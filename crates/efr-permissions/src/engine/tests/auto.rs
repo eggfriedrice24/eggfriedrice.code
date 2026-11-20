@@ -43,30 +43,30 @@ pub(super) fn auto_locations() -> Locations {
         .with_rebuildable_names(names)
 }
 
-fn engine() -> Engine {
+pub(super) fn engine() -> Engine {
     Engine::with_defaults(auto_locations())
 }
 
 /// A shell call of `line` in the project root.
-fn shell(line: &str) -> Requirements {
+pub(super) fn shell(line: &str) -> Requirements {
     Requirements::none().with_command(line).with_command_dir(APP)
 }
 
-fn in_auto(requirements: Requirements) -> DecisionInput {
+pub(super) fn in_auto(requirements: Requirements) -> DecisionInput {
     DecisionInput { mode: Mode::Auto, ..input(requirements, Scope::Project(app()), Origin::Shell) }
 }
 
-fn decide(requirements: Requirements) -> Decision {
+pub(super) fn decide(requirements: Requirements) -> Decision {
     engine().decide(&in_auto(requirements))
 }
 
 /// The kinds of the exits of `decision`, in order.
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
+pub(super) fn kinds(decision: &Decision) -> Vec<ExitKind> {
     decision.exits().map(|need| need.kind).collect()
 }
 
 /// The command line's reason.
-fn command_reason(decision: &Decision) -> (Effect, Cause) {
+pub(super) fn command_reason(decision: &Decision) -> (Effect, Cause) {
     let reason = decision
         .reasons()
         .iter()

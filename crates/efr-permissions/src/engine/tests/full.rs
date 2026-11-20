@@ -13,7 +13,7 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::auto::auto_locations;
+use super::auto::{auto_locations, kinds, shell};
 use super::coverage::coverable;
 use super::{SCRATCH, app, input};
 use crate::{
@@ -55,22 +55,12 @@ fn with_rules(rules: Vec<Rule>) -> Engine {
     Engine::with_rules(full_locations(), Policy::new(rules).unwrap())
 }
 
-/// A shell call of `line` in the project root.
-fn shell(line: &str) -> Requirements {
-    Requirements::none().with_command(line).with_command_dir(APP)
-}
-
 fn in_full(requirements: Requirements) -> DecisionInput {
     DecisionInput { mode: Mode::Full, ..input(requirements, Scope::Project(app()), Origin::Shell) }
 }
 
 fn decide(requirements: Requirements) -> Decision {
     engine().decide(&in_full(requirements))
-}
-
-/// The kinds of the exits of `decision`, in order.
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
-    decision.exits().map(|need| need.kind).collect()
 }
 
 /// The effect and the cause of each reason of `decision`.

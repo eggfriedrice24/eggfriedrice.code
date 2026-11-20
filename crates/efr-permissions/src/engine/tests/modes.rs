@@ -7,17 +7,13 @@ use efr_protocol::{Mode, Origin, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::{SCRATCH, app, input, locations};
+use super::{SCRATCH, app, engine, input, locations};
 use crate::{
     Action, Cause, CommandPattern, ConversationPolicy, DecisionInput, Effect, Engine, Layer,
     Policy, Requirements, Resource, Rule, effective_mode,
 };
 
 const APP: &str = "/home/u/p/app";
-
-fn engine() -> Engine {
-    Engine::with_defaults(locations())
-}
 
 fn in_mode(mode: Mode, requirements: Requirements, scope: Scope) -> DecisionInput {
     DecisionInput { mode, ..input(requirements, scope, Origin::Shell) }

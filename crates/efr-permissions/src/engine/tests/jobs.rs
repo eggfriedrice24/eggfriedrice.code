@@ -6,19 +6,15 @@ use efr_protocol::{BusKind, ExitKind, Grant, Mode, NeedView, Needs, Origin, Scop
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
+use super::auto::{auto_locations, bus_proxy_engine, engine};
 use super::coverage::{coverable, undo_engine};
 use super::{app, input};
 use crate::{
-    Action, AutoSupport, Cause, Decision, DecisionInput, Effect, Engine, Policy, Requirements,
-    Resource, Rule, Subject,
+    Action, Cause, Decision, DecisionInput, Effect, Engine, Policy, Requirements, Resource, Rule,
+    Subject,
 };
 
 const APP: &str = "/home/u/p/app";
-
-fn engine() -> Engine {
-    Engine::with_defaults(auto_locations())
-}
 
 /// A shell call of `line` in the project root that starts a background job.
 fn job(line: &str) -> Requirements {
@@ -236,11 +232,6 @@ fn jobs_tool_needs_no_question(#[case] mode: Mode) {
         let decision = decide_in(&engine(), Requirements::none(), mode, origin);
         assert_eq!(decision.effect(), Effect::Allow, "{mode} from {origin:?}");
     }
-}
-
-/// The machine of [`engine`] with the filtered bus proxy (phase E).
-fn bus_proxy_engine() -> Engine {
-    engine().with_support(AutoSupport { bus_proxy: true, ..AutoSupport::default() })
 }
 
 #[rstest]

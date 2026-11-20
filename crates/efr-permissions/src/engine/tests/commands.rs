@@ -7,7 +7,7 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::{app, engine, input, locations};
+use super::{app, configured, engine, input};
 use crate::{
     Action, Cause, CommandPattern, Construct, Effect, Engine, Layer, Policy, Requirements,
     Resource, Rule, Subject,
@@ -19,12 +19,6 @@ fn run(line: &str) -> Requirements {
 
 fn effect_of(line: &str) -> Effect {
     engine().decide(&input(run(line), Scope::Machine, Origin::Shell)).effect()
-}
-
-/// The engine with the defaults and then `rules`, as the daemon builds it from the
-/// configuration.
-fn configured(rules: Vec<Rule>) -> Engine {
-    Engine::with_rules(locations(), Policy::new(rules).unwrap())
 }
 
 fn allow_command(pattern: CommandPattern) -> Rule {

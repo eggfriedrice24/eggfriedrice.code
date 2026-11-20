@@ -5,16 +5,16 @@
 
 use std::path::PathBuf;
 
-use efr_protocol::{ExitKind, Mode, Needs, Origin, Scope};
+use efr_protocol::{ExitKind, Needs, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
-use super::auto::auto_locations;
-use super::{app, input};
+use super::app;
+use super::auto::{auto_locations, in_auto, kinds};
 use crate::exits::{FactRequest, tool_fact_requests};
 use crate::{
-    Approver, AutoSupport, CallFacts, CoverAsk, Coverage, Decision, DecisionInput, Effect, Engine,
-    Requirements, TargetKind,
+    Approver, AutoSupport, CallFacts, CoverAsk, Coverage, Decision, Effect, Engine, Requirements,
+    TargetKind,
 };
 
 const APP: &str = "/home/u/p/app";
@@ -28,16 +28,8 @@ pub(super) fn undo_engine() -> Engine {
     })
 }
 
-fn in_auto(requirements: Requirements) -> DecisionInput {
-    DecisionInput { mode: Mode::Auto, ..input(requirements, Scope::Project(app()), Origin::Shell) }
-}
-
 fn decide(engine: &Engine, requirements: Requirements) -> Decision {
     engine.decide(&in_auto(requirements))
-}
-
-fn kinds(decision: &Decision) -> Vec<ExitKind> {
-    decision.exits().map(|need| need.kind).collect()
 }
 
 /// A shell call of `line` in the project root, with the facts of a daemon that answers
