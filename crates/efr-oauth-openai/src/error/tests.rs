@@ -65,30 +65,6 @@ fn messages_name_what_failed_in_one_sentence() {
 }
 
 #[test]
-fn only_a_missing_or_refused_login_needs_a_new_login() {
-    let needs = [
-        OAuthError::NotLoggedIn { id: credential() },
-        OAuthError::NotOAuth { id: credential() },
-        OAuthError::NoRefreshToken { id: credential() },
-        rejected(GrantKind::RefreshToken, 400, Some("invalid_grant")),
-        rejected(GrantKind::RefreshToken, 401, None),
-    ];
-    for error in needs {
-        assert!(error.needs_login(), "{error}");
-    }
-    let does_not = [
-        rejected(GrantKind::RefreshToken, 500, None),
-        rejected(GrantKind::RefreshToken, 429, None),
-        rejected(GrantKind::AuthorizationCode, 400, Some("invalid_grant")),
-        OAuthError::LoginInProgress,
-        OAuthError::MissingCode,
-    ];
-    for error in does_not {
-        assert!(!error.needs_login(), "{error}");
-    }
-}
-
-#[test]
 fn grant_kinds_read_as_words() {
     assert_eq!(GrantKind::AuthorizationCode.to_string(), "authorization code");
     assert_eq!(GrantKind::RefreshToken.to_string(), "refresh token");

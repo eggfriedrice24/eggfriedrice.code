@@ -198,23 +198,6 @@ pub enum OAuthError {
     },
 }
 
-impl OAuthError {
-    /// True when only a new login can fix the failure: no credential, a credential of
-    /// the wrong kind, no refresh token, or a refresh token that the server refused.
-    /// The daemon uses it to tell the user to run `efr login openai` again.
-    pub fn needs_login(&self) -> bool {
-        match self {
-            OAuthError::NotLoggedIn { .. }
-            | OAuthError::NotOAuth { .. }
-            | OAuthError::NoRefreshToken { .. } => true,
-            OAuthError::TokenRejected { grant: GrantKind::RefreshToken, status, .. } => {
-                matches!(status, 400 | 401)
-            }
-            _ => false,
-        }
-    }
-}
-
 fn code_suffix(error: Option<&str>) -> String {
     error.map(|code| format!(" ({code})")).unwrap_or_default()
 }

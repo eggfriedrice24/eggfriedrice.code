@@ -225,7 +225,6 @@ async fn an_api_key_record_is_not_a_login() {
     let error = source.access_token().await.unwrap_err();
     let oauth = oauth_error(&error);
     assert!(matches!(oauth, OAuthError::NotOAuth { .. }), "{oauth:?}");
-    assert!(oauth.needs_login());
     assert!(!format!("{error:?}").contains("sk-test"));
 }
 
@@ -254,7 +253,6 @@ async fn a_rejected_refresh_of_an_expired_token_needs_a_new_login() {
     let error = source.access_token().await.unwrap_err();
     let oauth = oauth_error(&error);
     assert!(matches!(oauth, OAuthError::TokenRejected { status: 400, .. }), "{oauth:?}");
-    assert!(oauth.needs_login());
     assert_eq!(store.saves(), 0);
 }
 
