@@ -60,8 +60,7 @@ where
     F: Future<Output = Result<R, ConversationError>>,
 {
     let Parked { method, command_id, conversation_id, question_id } = parked;
-    if let Some(receipt) = receipts::lookup(state, command_id).await? {
-        responder.item(&receipts::replay(method, receipt)?).await?;
+    if receipts::answer_again(state, command_id, method, responder).await? {
         return Ok(());
     }
     let outcome = match state.conversations.live(conversation_id) {

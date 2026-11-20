@@ -10,6 +10,7 @@
 use efr_protocol::{CommandId, ErrorCode, ErrorFrame};
 use efr_store::receipts::{NewReceipt, Receipt, ReceiptOutcome};
 use efr_store::{Batch, StoreError};
+use efr_transport::Responder;
 use serde_json::Value;
 
 use crate::DaemonError;
@@ -21,6 +22,19 @@ pub(crate) async fn lookup(
     command_id: CommandId,
 ) -> Result<Option<Receipt>, DaemonError> {
     Ok(state.readers.with(move |conn| efr_store::receipts::lookup(conn, command_id)).await?)
+}
+
+/// Gives a retried command of `method` its first answer again from its receipt,
+/// through `responder`. True when `command_id` has a receipt, so the handler is done.
+pub(crate) async fn answer_again(
+    state: &State,
+    command_id: CommandId,
+    method: &'static str,
+    responder: &Responder,
+) -> Result<bool, DaemonError> {
+    let Some(receipt) = lookup(state, command_id).await? else { return Ok(false) };
+    responder.item(&replay(method, receipt)?).await?;
+    Ok(true)
 }
 
 /// The first answer of a command of `method` from its receipt: the stored result with

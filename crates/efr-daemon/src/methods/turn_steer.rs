@@ -24,8 +24,7 @@ pub(crate) async fn handle(
     responder: &Responder,
 ) -> Result<(), DaemonError> {
     let command_id = params.command_id;
-    if let Some(receipt) = receipts::lookup(state, command_id).await? {
-        responder.item(&receipts::replay(METHOD, receipt)?).await?;
+    if receipts::answer_again(state, command_id, METHOD, responder).await? {
         return Ok(());
     }
     if params.text.trim().is_empty() {
