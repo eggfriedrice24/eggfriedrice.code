@@ -207,12 +207,9 @@ pub struct LandlockPolicy {
 }
 
 impl LandlockPolicy {
-    /// The bridge's own domain (`efr-sbx bridge`): every file right handled and only
-    /// `RESOLVE_UNIX` on `socket`, the call's proxy socket inside. So the bridge reads
-    /// and writes no file, reaches no other socket and no bus, and makes no TCP bind or
-    /// connect; it only copies bytes between the connections it accepts and that
-    /// socket. The scopes keep it from signals and abstract sockets outside its domain.
-    pub fn bridge(socket: &Path) -> LandlockPolicy {
+    /// The fixed part of every domain: the ABI, the errata and the scopes, only
+    /// `RESOLVE_UNIX` on `resolve_unix`, no other path rule and TCP not handled.
+    fn base(resolve_unix: Vec<PathBuf>) -> LandlockPolicy {
         LandlockPolicy {
             min_abi: MIN_LANDLOCK_ABI,
             required_errata: ERRATUM_DISCONNECTED_DIRS,
@@ -221,15 +218,24 @@ impl LandlockPolicy {
             write_files: Vec::new(),
             dev_rw: Vec::new(),
             tty_fds: Vec::new(),
-            resolve_unix: vec![socket.to_path_buf()],
+            resolve_unix,
             devices: Vec::new(),
             scopes: vec![LandlockScope::AbstractUnixSocket, LandlockScope::Signal],
-            deny_tcp: true,
+            deny_tcp: false,
             deny_tcp_bind: false,
             deny_tcp_connect: false,
             read_files: Vec::new(),
             socket_dirs: Vec::new(),
         }
+    }
+
+    /// The bridge's own domain (`efr-sbx bridge`): every file right handled and only
+    /// `RESOLVE_UNIX` on `socket`, the call's proxy socket inside. So the bridge reads
+    /// and writes no file, reaches no other socket and no bus, and makes no TCP bind or
+    /// connect; it only copies bytes between the connections it accepts and that
+    /// socket. The scopes keep it from signals and abstract sockets outside its domain.
+    pub fn bridge(socket: &Path) -> LandlockPolicy {
+        LandlockPolicy { deny_tcp: true, ..LandlockPolicy::base(vec![socket.to_path_buf()]) }
     }
 
     /// The forwarder's own domain (`efr-sbx forward`): every file right handled and
@@ -239,23 +245,7 @@ impl LandlockPolicy {
     /// refuses the bridge's port in its own code. The scopes keep it from signals and
     /// abstract sockets outside its domain.
     pub fn forward(socket: &Path) -> LandlockPolicy {
-        LandlockPolicy {
-            min_abi: MIN_LANDLOCK_ABI,
-            required_errata: ERRATUM_DISCONNECTED_DIRS,
-            read_exec: Vec::new(),
-            write: Vec::new(),
-            write_files: Vec::new(),
-            dev_rw: Vec::new(),
-            tty_fds: Vec::new(),
-            resolve_unix: vec![socket.to_path_buf()],
-            devices: Vec::new(),
-            scopes: vec![LandlockScope::AbstractUnixSocket, LandlockScope::Signal],
-            deny_tcp: false,
-            deny_tcp_bind: true,
-            deny_tcp_connect: false,
-            read_files: Vec::new(),
-            socket_dirs: Vec::new(),
-        }
+        LandlockPolicy { deny_tcp_bind: true, ..LandlockPolicy::base(vec![socket.to_path_buf()]) }
     }
 
     /// The reach helper's own domain (`efr-sbx reach`): every file right handled and
@@ -268,21 +258,8 @@ impl LandlockPolicy {
     /// abstract sockets outside its domain.
     pub fn reach(socket: &Path) -> LandlockPolicy {
         LandlockPolicy {
-            min_abi: MIN_LANDLOCK_ABI,
-            required_errata: ERRATUM_DISCONNECTED_DIRS,
-            read_exec: Vec::new(),
-            write: Vec::new(),
-            write_files: Vec::new(),
-            dev_rw: Vec::new(),
-            tty_fds: Vec::new(),
-            resolve_unix: vec![socket.to_path_buf()],
-            devices: Vec::new(),
-            scopes: vec![LandlockScope::AbstractUnixSocket, LandlockScope::Signal],
-            deny_tcp: false,
-            deny_tcp_bind: false,
             deny_tcp_connect: true,
-            read_files: Vec::new(),
-            socket_dirs: Vec::new(),
+            ..LandlockPolicy::base(vec![socket.to_path_buf()])
         }
     }
 
@@ -299,21 +276,11 @@ impl LandlockPolicy {
         let mut read_files = vec![program.to_path_buf()];
         read_files.extend(BUS_PROXY_FILES.iter().map(PathBuf::from));
         LandlockPolicy {
-            min_abi: MIN_LANDLOCK_ABI,
-            required_errata: ERRATUM_DISCONNECTED_DIRS,
             read_exec: BUS_PROXY_READS.iter().map(PathBuf::from).collect(),
-            write: Vec::new(),
-            write_files: Vec::new(),
-            dev_rw: Vec::new(),
-            tty_fds: Vec::new(),
-            resolve_unix: upstream.to_vec(),
-            devices: Vec::new(),
-            scopes: vec![LandlockScope::AbstractUnixSocket, LandlockScope::Signal],
             deny_tcp: true,
-            deny_tcp_bind: false,
-            deny_tcp_connect: false,
             read_files,
             socket_dirs: vec![dir.to_path_buf()],
+            ..LandlockPolicy::base(upstream.to_vec())
         }
     }
 
@@ -345,21 +312,14 @@ impl MountPlan {
             ["/dev/tty", "/dev/console", "/dev/ptmx", "/dev/pts"].map(PathBuf::from).to_vec();
         devices.extend(self.devices.iter().cloned());
         LandlockPolicy {
-            min_abi: MIN_LANDLOCK_ABI,
-            required_errata: ERRATUM_DISCONNECTED_DIRS,
             read_exec: vec![PathBuf::from("/")],
             write: self.write_dirs.clone(),
             write_files: self.write_files.clone(),
             dev_rw: ["/dev/null", "/dev/zero", "/dev/full"].map(PathBuf::from).to_vec(),
             tty_fds: vec![0, 1, 2],
-            resolve_unix: self.resolve_unix.clone(),
             devices,
-            scopes: vec![LandlockScope::AbstractUnixSocket, LandlockScope::Signal],
             deny_tcp: self.net_view,
-            deny_tcp_bind: false,
-            deny_tcp_connect: false,
-            read_files: Vec::new(),
-            socket_dirs: Vec::new(),
+            ..LandlockPolicy::base(self.resolve_unix.clone())
         }
     }
 }

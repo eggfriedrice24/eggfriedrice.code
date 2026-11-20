@@ -31,7 +31,7 @@ pub const AF_INET: u64 = 2;
 pub const AF_INET6: u64 = 10;
 /// `AF_NETLINK`.
 pub const AF_NETLINK: u64 = 16;
-/// `AF_PACKET`, for the tests and the self-test.
+/// `AF_PACKET`, for the tests.
 pub const AF_PACKET: u64 = 17;
 
 /// `NETLINK_ROUTE`: the links, addresses and routes that `ip` reads.
@@ -183,13 +183,10 @@ const DENIED: &[&str] = &[
 /// host client. `pidfd_getfd` could take a socket of another process.
 const NET_VIEW_DENIED: &[&str] = &["listen", "pidfd_getfd"];
 
-/// The calls that also fail with `EPERM` in the bridge; `ptrace` is in [`DENIED`]
-/// already.
+/// The calls that also fail with `EPERM` in the bridge and in the forwarder of a job;
+/// `ptrace` is in [`DENIED`] already. A `connect` of the forwarder picks its own port
+/// with no `bind` call.
 const BRIDGE_DENIED: &[&str] = &["bind", "listen", "execve", "execveat", "pidfd_getfd"];
-
-/// The calls that also fail with `EPERM` in the forwarder of a job; `ptrace` is in
-/// [`DENIED`] already. A `connect` picks its own port with no `bind` call.
-const FORWARD_DENIED: &[&str] = &["bind", "listen", "execve", "execveat", "pidfd_getfd"];
 
 /// The calls that the reach helper of a call never makes. It binds and listens in the
 /// call's namespace, so `bind` and `listen` stay.
@@ -212,11 +209,7 @@ impl SeccompProfile {
             // Its flags lie in memory that seccomp cannot read; libc then uses clone.
             SyscallRule::Deny { syscall: "clone3".to_owned(), errno: ENOSYS },
         ];
-        rules.extend(
-            DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
+        rules.extend(deny_eperm(DENIED));
         SeccompProfile {
             default_action: SeccompAction::Allow,
             arches: vec![SeccompArch::X86_64, SeccompArch::Aarch64],
@@ -231,21 +224,12 @@ impl SeccompProfile {
     /// refused. It is an allow list, so a family or a protocol that a later kernel
     /// adds fails too.
     pub fn net_view() -> SeccompProfile {
-        let mut profile = SeccompProfile::phase1();
-        for rule in &mut profile.rules {
-            if let SyscallRule::AllowSocketFamilies { allowed, .. } = rule {
-                *allowed = vec![AF_UNIX, AF_NETLINK];
-            }
-        }
+        let mut profile = SeccompProfile::narrowed(&[AF_UNIX, AF_NETLINK], &[]);
         profile.rules.push(SyscallRule::AllowNetlinkProtocols {
             allowed: vec![NETLINK_ROUTE, NETLINK_SOCK_DIAG],
             errno: EPROTONOSUPPORT,
         });
-        profile.rules.extend(
-            NET_VIEW_DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
+        profile.rules.extend(deny_eperm(NET_VIEW_DENIED));
         profile
     }
 
@@ -255,18 +239,7 @@ impl SeccompProfile {
     /// and connects only to the proxy socket, so it needs none of them; code that took
     /// it over could not open a port, a network socket or a program.
     pub fn bridge() -> SeccompProfile {
-        let mut profile = SeccompProfile::phase1();
-        for rule in &mut profile.rules {
-            if let SyscallRule::AllowSocketFamilies { allowed, .. } = rule {
-                *allowed = vec![AF_UNIX];
-            }
-        }
-        profile.rules.extend(
-            BRIDGE_DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
-        profile
+        SeccompProfile::narrowed(&[AF_UNIX], BRIDGE_DENIED)
     }
 
     /// The profile of the forwarder of a job (`efr-sbx forward`), on the model of
@@ -278,18 +251,7 @@ impl SeccompProfile {
     /// datagram one, but the job's namespace has only `lo`, so a datagram reaches only
     /// the job.
     pub fn forward() -> SeccompProfile {
-        let mut profile = SeccompProfile::phase1();
-        for rule in &mut profile.rules {
-            if let SyscallRule::AllowSocketFamilies { allowed, .. } = rule {
-                *allowed = vec![AF_UNIX, AF_INET, AF_INET6];
-            }
-        }
-        profile.rules.extend(
-            FORWARD_DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
-        profile
+        SeccompProfile::narrowed(&[AF_UNIX, AF_INET, AF_INET6], BRIDGE_DENIED)
     }
 
     /// The profile of a call's reach helper (`efr-sbx reach`): phase 1 with only
@@ -298,18 +260,7 @@ impl SeccompProfile {
     /// call's loopback for the ports that come during the call; its Landlock domain
     /// takes away every TCP connect.
     pub fn reach() -> SeccompProfile {
-        let mut profile = SeccompProfile::phase1();
-        for rule in &mut profile.rules {
-            if let SyscallRule::AllowSocketFamilies { allowed, .. } = rule {
-                *allowed = vec![AF_UNIX, AF_INET, AF_INET6];
-            }
-        }
-        profile.rules.extend(
-            REACH_DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
-        profile
+        SeccompProfile::narrowed(&[AF_UNIX, AF_INET, AF_INET6], REACH_DENIED)
     }
 
     /// The profile of the bus proxy (`efr-sbx dbus-proxy`, phase E), on the model of
@@ -319,22 +270,25 @@ impl SeccompProfile {
     /// `execve` stays too; the Landlock domain lets it run only the program and the
     /// library dirs, in the same domain and filter.
     pub fn bus_proxy() -> SeccompProfile {
+        SeccompProfile::narrowed(&[AF_UNIX], BUS_PROXY_DENIED)
+    }
+
+    /// Phase 1 with only the socket `families`, and the calls of `denied` refused with
+    /// `EPERM` after its rules.
+    fn narrowed(families: &[u64], denied: &[&str]) -> SeccompProfile {
         let mut profile = SeccompProfile::phase1();
         for rule in &mut profile.rules {
             if let SyscallRule::AllowSocketFamilies { allowed, .. } = rule {
-                *allowed = vec![AF_UNIX];
+                *allowed = families.to_vec();
             }
         }
-        profile.rules.extend(
-            BUS_PROXY_DENIED
-                .iter()
-                .map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM }),
-        );
+        profile.rules.extend(deny_eperm(denied));
         profile
     }
 
     /// The names of the calls that a rule names, each once.
-    pub fn syscalls(&self) -> Vec<&str> {
+    #[cfg(test)]
+    pub(crate) fn syscalls(&self) -> Vec<&str> {
         let mut names: Vec<&str> = Vec::new();
         for rule in &self.rules {
             let named: &[&str] = match rule {
@@ -352,6 +306,11 @@ impl SeccompProfile {
         }
         names
     }
+}
+
+/// A rule that fails each call of `names` with `EPERM`, whatever its arguments.
+fn deny_eperm(names: &[&str]) -> impl Iterator<Item = SyscallRule> {
+    names.iter().map(|syscall| SyscallRule::Deny { syscall: (*syscall).to_owned(), errno: EPERM })
 }
 
 #[cfg(test)]
