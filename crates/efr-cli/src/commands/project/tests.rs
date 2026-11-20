@@ -331,7 +331,7 @@ fn the_lines_of_a_refused_icon_are_the_board() {
         let error = CliError::IconRefused { reason: reason.to_owned() };
         for depth in Depth::ALL {
             let options = design_options(depth, frame.cols);
-            let line = crate::run::message_for(&error, "openai", &options);
+            let line = run::message_for(&error, "openai", &options);
             assert_rows(&frame, row..=row, &line, depth);
         }
     }
