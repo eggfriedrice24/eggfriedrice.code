@@ -111,14 +111,23 @@ The tools:
   `background`, `max_minutes` and `watch` (phase C: a background job, which efrd starts
   and which runs on after the call answers; `job_request` reads them, and a call that
   breaks their rules is `ToolError::InvalidJob`). The
-  description has one text for every mode. Its `auto` sentences tell the model to run
-  what the user asked without asking for permission first, to call again with the same
-  line and the narrowest `needs` after an access error, and that efr decides what
-  leaves the sandbox. Its job sentences say that `background: true` answers at once
-  with a job id and an output file, that the job runs until it ends, `max_minutes`
-  passes or `job_stop` stops it, that a notice comes at its end so the model does not
-  poll, and that the `&`, `nohup` and `setsid` processes of a normal call stop when the
-  call ends. From v0.0.12 they also hold the monitor recipe: to monitor a log, a
+  description has one text for every mode. Its `auto` paragraph (ADR 0029) is the rule
+  of `auto`: every call runs in a sandbox and gets more only when the model names it
+  in `needs`; efr does not read the line, a script or the output to find what a
+  command needs; the floor (what a command reads and writes, the proxy's hosts, and
+  what fails or shows the sandbox: ping, UDP, logins and `.env` that read as empty,
+  `ss`, `ip` and `df`); name each need on the first call; after a failure for access
+  or a note of efr, run the part that failed again with the narrowest need; and
+  `needs.outside` as the only way out and the last resort, for `sudo` (efr refuses
+  `sudo` without it), a service, timer or cron change, a write that efr cannot open in
+  the sandbox. Each member of `needs` has one text in the schema, and a test holds
+  that each member name has one text and that each text names a member that exists.
+  Its job sentences say that `background: true` answers after at most 2 seconds with
+  a job id, an output file and what the sandbox refused the job in that time, that the
+  job runs until it ends, `max_minutes` passes or `job_stop` stops it, that a notice
+  comes at its end and one when the sandbox first refuses it the network outside the
+  proxy, so the model does not poll, and that the `&`, `nohup` and `setsid` processes
+  of a normal call stop when the call ends. From v0.0.12 they also hold the monitor recipe: to monitor a log, a
   build, a test run or a deploy, start it as a job with `watch` and end the turn; print
   one line for each event; match every end state; name a short `max_minutes`; lines
   that match within 1 second are one notice of at most 20 lines (the first 10 and the
