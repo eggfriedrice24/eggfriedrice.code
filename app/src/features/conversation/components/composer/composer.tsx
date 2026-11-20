@@ -1,22 +1,22 @@
 // The composer (plan section 2.6, design 3.3): one compound component whose state comes
 // from the pure functions of model/composer-state.ts.
 //
-//   <Composer.Root deps={deps} target={target} connection={connection} machineName="laptop">
+//   <ComposerRoot deps={deps} target={target} connection={connection} machineName="laptop">
 //     {strip}                                  the approval strip while a question waits
 //     <ComposerVoiceLine />                    the line of voice input, when it has one
-//     <Composer.StatusLine>                    slot A: cwd · ctx · waiting / reconnecting
-//       <Composer.Status store={stream.store} />
+//     <ComposerStatusLine>                     slot A: cwd · ctx · waiting / reconnecting
+//       <ComposerStatus store={stream.store} />
 //       <ComposerModeButton ... />             the mode control, then
 //       <ComposerModelButton ... />            the model button at its end
-//     </Composer.StatusLine>
-//     <Composer.Body>                          the tiles of the draft over the field, then
+//     </ComposerStatusLine>
+//     <ComposerBody>                           the tiles of the draft over the field, then
 //                                              at rest one row, focused a column:
 //       attach (slot B, the plus menu)
-//       <Composer.Input />                     slot C: reads its own draft
+//       <ComposerInput />                      slot C: reads its own draft
 //       voice (the microphone, or stop while it records)
-//       <Composer.Trailing />                  slot D: Send | Stop | Stop + Steer/Queue | sending
-//     </Composer.Body>
-//   </Composer.Root>                           slot E: the bottom edge, or 6 pt over the keyboard
+//       <ComposerTrailing />                   slot D: Send | Stop | Stop + Steer/Queue | sending
+//     </ComposerBody>
+//   </ComposerRoot>                            slot E: the bottom edge, or 6 pt over the keyboard
 //
 // `DockedComposer` is this tree with the slots of v1. While the user types an answer to a
 // question of the model (S-Ask 3), the answer row takes the place of the strip and the
@@ -77,16 +77,6 @@ export function ComposerBody() {
     </>
   );
 }
-
-/** The slots of the composer. */
-export const Composer = {
-  Root: ComposerRoot,
-  StatusLine: ComposerStatusLine,
-  Status: ComposerStatus,
-  Body: ComposerBody,
-  Input: ComposerInput,
-  Trailing: ComposerTrailing,
-} as const;
 
 export interface DockedComposerProps extends Omit<ComposerRootProps, "children"> {
   /**

@@ -1,4 +1,4 @@
-// The context of one composer: `Composer.Root` gives it, and the slots read it with
+// The context of one composer: `ComposerRoot` gives it, and the slots read it with
 // `use()`. Only the composer renders when its value changes: typing renders the
 // composer, never the screen (t3code PR #21261).
 
@@ -108,12 +108,12 @@ export interface ComposerModel {
   readonly setMode: (mode: PhoneMode) => void;
 }
 
-/** The context of the composer. Null outside `Composer.Root`. */
+/** The context of the composer. Null outside `ComposerRoot`. */
 export const ComposerContext = createContext<ComposerModel | null>(null);
 
 /**
  * The ref of the composer's text input, apart from the model, so a tap anywhere on the
- * pill can focus it (design R4 item 2). `Composer.Root` gives it.
+ * pill can focus it (design R4 item 2). `ComposerRoot` gives it.
  */
 export const ComposerInputRefContext = createContext<RefObject<TextInputInstance | null> | null>(
   null,
@@ -122,13 +122,13 @@ export const ComposerInputRefContext = createContext<RefObject<TextInputInstance
 /**
  * Where the cursor of the field is, as a UTF-16 index of the draft, so the words of voice
  * go there. A ref and not state: the field sets it on each move, and nothing renders for
- * it. `Composer.Root` gives it.
+ * it. `ComposerRoot` gives it.
  */
 export const ComposerCursorContext = createContext<RefObject<number | undefined> | null>(null);
 
 /**
  * The size of the composer (as t3code and Claude Code): a one-line pill at rest, the full
- * composer while the input has focus. `Composer.Root` gives it.
+ * composer while the input has focus. `ComposerRoot` gives it.
  */
 export interface ComposerSize {
   /** True while the input has focus: the status line shows and the field grows. */
@@ -137,7 +137,7 @@ export interface ComposerSize {
   readonly setFocused: (focused: boolean) => void;
 }
 
-/** The size of the composer. Outside `Composer.Root` it is always expanded. */
+/** The size of the composer. Outside `ComposerRoot` it is always expanded. */
 export const ComposerSizeContext = createContext<ComposerSize>({
   expanded: true,
   setFocused: () => undefined,

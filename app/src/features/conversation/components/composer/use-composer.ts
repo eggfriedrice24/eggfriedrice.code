@@ -1,6 +1,6 @@
 // The model of one composer: it reads the connection, the draft, the outbox and the send
 // mode with narrow selectors, gives them to the pure functions of
-// model/composer-state.ts, and joins the actions. `Composer.Root` calls it once and
+// model/composer-state.ts, and joins the actions. `ComposerRoot` calls it once and
 // gives the result to the slots through the context.
 //
 // A message in auto (round 9, S-ComposerR7 13, AU-Auto r9 4): a send or a queue goes in

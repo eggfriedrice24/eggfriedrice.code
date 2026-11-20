@@ -40,7 +40,7 @@ export const CONTEXT_SHRINK = "shrink-[100]";
 const SHRINKS: Partial<Record<string, string>> = { cwd: CWD_SHRINK, context: CONTEXT_SHRINK };
 
 export interface ComposerStatusLineProps {
-  /** The content of the line, such as `Composer.Status`. */
+  /** The content of the line, such as `ComposerStatus`. */
   readonly children?: ReactNode;
 }
 
