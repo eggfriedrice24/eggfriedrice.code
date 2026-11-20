@@ -163,7 +163,6 @@ pub struct Locations {
     /// The roots that no tool may write and no rule opens for writing, such as efr's
     /// config directory. Reading them follows the rules of their class.
     write_sealed_roots: Vec<PathBuf>,
-    user_config_roots: Vec<PathBuf>,
     projects: BTreeMap<ProjectId, PathBuf>,
     /// The write roots of a contained call besides the turn's project and `$SCRATCH`.
     envelope_roots: Vec<PathBuf>,
@@ -216,7 +215,6 @@ impl Locations {
             secret_roots: Vec::new(),
             sealed_roots: Vec::new(),
             write_sealed_roots: Vec::new(),
-            user_config_roots: Vec::new(),
             projects: BTreeMap::new(),
             envelope_roots: Vec::new(),
             private_roots: Vec::new(),
@@ -262,7 +260,6 @@ impl Locations {
             secret_roots,
             sealed_roots,
             write_sealed_roots,
-            user_config_roots,
             projects,
             envelope_roots,
             private_roots,
@@ -285,7 +282,6 @@ impl Locations {
             .iter_mut()
             .chain(sealed_roots)
             .chain(write_sealed_roots)
-            .chain(user_config_roots)
             .chain(envelope_roots)
             .chain(private_roots)
             .chain(cache_roots)
@@ -374,17 +370,6 @@ impl Locations {
         let open =
             open.into_iter().map(|path| self.absolute_root(path)).collect::<Result<_, _>>()?;
         self.efr_roots.push(EfrRoot { root, open });
-        Ok(self)
-    }
-
-    /// Adds a directory that counts as user configuration wherever it is, such as a
-    /// dotfiles repository or a config directory outside `~`.
-    pub fn with_user_config_root(
-        mut self,
-        root: impl Into<PathBuf>,
-    ) -> Result<Self, PermissionsError> {
-        let root = self.absolute_root(root.into())?;
-        self.user_config_roots.push(root);
         Ok(self)
     }
 
@@ -700,8 +685,6 @@ impl Locations {
         }
         let class = if scratch.is_some_and(|scratch| path.starts_with(scratch)) {
             PathClass::Scratch
-        } else if self.user_config_roots.iter().any(|root| path.starts_with(root)) {
-            PathClass::UserConfig
         } else {
             match path.strip_prefix(&self.home) {
                 Ok(relative) => classify_in_home(relative),
