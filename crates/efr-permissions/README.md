@@ -18,6 +18,12 @@ mode uses the one of `auto`); a turn from a remote origin runs with at most `aut
 (`effective_mode`), and `is_local` names the origins on this machine. A mode newer than this crate gets the `manual` policy and fails
 closed.
 
+In `auto` (ADR 0029) every shell call runs in the sandbox, and the engine gives it more
+only for a need that the model declared for that call in `needs`. The exits come from
+the needs alone (`exits::exits`); no read of a line, a script or an output gives or
+removes a grant. A read of a line can only refuse a call or make its route stricter.
+Only `needs.outside` gives `Launch::Unsandboxed`.
+
 Full mode (`Mode::Full`) runs the model's commands as the user, with no sandbox and no
 question. `Engine::decide` judges a full call by the rules of `auto` on a machine with
 no sandbox (`AutoSupport::for_full`). A full shell call gets no prediction from its line
@@ -121,9 +127,7 @@ Modules:
   `--work-tree`. `plain_view` removes only the `plain` options (`--no-pager`, `-P`,
   `--no-optional-locks`, `--no-advice`, `--no-lazy-fetch` and the pathspec options),
   for a rule that allows. The exits take the positions of git's options from `exact`
-  too (DL28): the upload and destructive forms of `exits/programs.rs`, the remote
-  facts of `exits/remotes.rs` (the dir of the `-C` options, each relative to the one
-  before), the delete guard of `exits/critical.rs` and the cover asks of
+  too (DL28): the delete guard of `exits/critical.rs` and the cover asks of
   `exits/cover.rs`. Each keeps its own
   idea of which options it accepts, so `cover.rs` still accepts only `--no-pager`,
   `-P`, `--no-optional-locks` and one `-C`.
@@ -223,72 +227,41 @@ Modules:
   that the engine uses. `Engine::decide_cache_delete` decides the deletes that a
   contained call made in a cache overlay: one `write` exit per real cache file, with
   the source `cache_delete`, for the classifier.
-- `exits`: `predict`, which finds the exits of a shell call in `auto` from its line
-  (read through a lenient split that never fails; it reads substitutions 64 levels
-  deep, and one `sh -c` segment of unread code stands for a deeper one, so only the
-  user approves such a line outside the sandbox), its declared paths, its network
-  need, the model's `needs` and the daemon's `CallFacts`; each `ExitNeed` has a kind,
-  the grants a "yes" opens, the bind of a write (`WriteBind`), its `Approver` (the
-  classifier, the classifier when a user message names the exit, only the user, or
-  `Guarded`: an exit of the highest risk, which is the user's too, and which the
-  classifier may judge only when a user message names it, while it decides alone: a
-  package publish, the whole session bus, and a socket under a mask or of a credential
-  agent that efrd knows from the environment. A rule that gives an exit to the user
-  only raises the approver, so a guarded exit stays guarded, and a guarded exit merges
-  only with a guarded exit of the same names, so "push" never names the publish of
-  `git push && npm publish`),
-  the `names` that name it, what efrd copies into its home store first (`copies`: a
-  `Home` file, or a `HomeDir` with what it holds for a dir target, an `above_root`
-  write and the parent that a `Parent` bind opens; `backup_before_write` when it
-  copies anything, and `covered` when the facts say that every copy is covered), the
-  same file below a dotfile link for a floor edit of the real file behind it (`link`,
-  which names the copy) and the `Ecosystem` of a package manager's fetch
-  (`REGISTRY_HOSTS`). A destructive part of a line has no exit when the machine has
-  undo and every `CoverAsk` of the part is covered (the module `exits/cover.rs`): each
-  path at or below a target for `rm -r`, `dd of=`, `truncate`, `: >` and
-  `find -delete`, strictly below the turn's project, `$SCRATCH` or a registered
-  project and never in a git dir or on a floor; the tracked files and the refs of the
-  repository for `git reset --hard`, `checkout`, `switch`; the tracked files for
-  `restore`; the untracked files for `clean -f`; the refs for `branch -D`; the one
-  stash entry for `stash drop` and `clear`. `shred`, `git clean -x` and `-X`,
-  `git reflog` and `git gc --prune` ask nothing, so they are never covered. Every other
-  exit of the line keeps its route. The engine never reads user text: `names_match` is the one
-  check of the user's messages, for the turn's route and the exit record alike. Path
-  forms match as text, only as whole path components; word forms and the phrases of
-  `NAME_PHRASES` match whole words, a stem of `GENERIC_STEMS` names nothing alone, and
-  the bare stem of a program, a unit, a desktop entry or an agent config names nothing
-  (only its name with the suffix). `DESKTOP_IPC_READ` holds the read
-  and reload forms of the desktop programs that the classifier may judge. A
-  `desktop_ipc` exit grants the one desktop that its program talks to
-  (`Grant::Desktop`: `hyprctl` Hyprland, `swaymsg` sway, `i3-msg` i3, `niri msg` niri,
-  `wlr-randr`, `wtype` and `wl-copy` Wayland, `xrandr`, `xdotool` and the other X
-  tools X11); efrd finds the socket. `ydotool` talks to its own daemon and gets no
-  grant. A desktop socket that the model names in `needs.sockets` gets the grant of
-  its desktop, never its path, and only the user approves it. `nmcli` and `iwctl` ask
-  NetworkManager and iwd on the system bus, so they are `bus` exits with
-  `Grant::Bus { bus: System }`, also with the filtered bus proxy of phase E: the
-  classifier judges their read forms, such as `nmcli device status` and
-  `iwctl station wlan0 show`, and only the user approves every other form, such as
-  `nmcli radio wifi off`.
-  The `rustup` forms that install (`toolchain install`, `install`, `update`,
-  `target add`, `component add`, `self update`) are `outside` exits, because in the
-  sandbox they write only the private layer of `~/.rustup`. The install puts programs
-  on the user's `PATH`, so the classifier judges only a release channel (`stable`,
-  `beta`, `nightly`, `1.N` or `1.N.M`, with an optional date and target triple) with
-  plain target and component names, and only when a user message names `rustup`,
-  `toolchain` or the channel. A line that sets `RUSTUP_*` or `CARGO_HOME`, a path, a
-  custom toolchain, an unknown option and `rustup toolchain link` are for the user.
-  `PRIVILEGE_EXITS` holds the programs that only `auto` treats as
-  a privilege exit. `unsandboxed_line_problem` is the one-command rule of an exit that
-  runs outside the sandbox. `fact_requests` tells the daemon which paths, `rm -r`
-  directories and program words of a line its `CallFacts` must describe, from the same
-  lenient split, and which coverage asks it must answer (`covers`): the asks of each
-  destructive part and the home store asks of each path that the line writes
-  (`FactRequest::with_writes` adds the declared write paths). `tool_fact_requests`
-  does the same for a file tool, from its declared paths. Its `builtins` are the program words that the shell runs itself in
-  every place of the line, a zsh builtin or reserved word such as `:`, `cd` or
-  `printf` (a fixed list, `exits/programs.rs`); behind `env`, `sudo`, `command`,
-  `exec` or `find -exec` only a file runs.
+- `exits` (ADR 0029): `exits`, which gives the exits of a shell call in `auto` from
+  the model's `needs` alone (`needs::exits`, the dedup, `whole_session_bus`,
+  `named_targets`) and the daemon's `CallFacts` about them. It never reads the line, a
+  script or the output to find a need, and nothing that reads a line gives a grant.
+  Each `ExitNeed` has a kind, the grants that an allow opens, the bind of a write
+  (`WriteBind`), its `Approver` (the classifier, the classifier when a user message
+  names the exit, only the user, or `Guarded`: an exit of the highest risk, which the
+  classifier may judge only when a user message names it: a package publish and the
+  whole session bus. A rule that gives an exit to the user only raises the approver,
+  so a guarded exit stays guarded), the `names` that name it, and what efrd copies
+  into its home store first (`copies`: a `Home` file, or a `HomeDir` with what it holds
+  for a dir target and the parent that a `Parent` bind opens; `backup_before_write`
+  when it copies anything). `ExitNeed::runs_unsandboxed` is true only for the kind
+  `outside`. The engine never reads user text: `names_match` is the one check of the
+  user's messages, for the turn's route and the exit record alike. Path forms match as
+  text, only as whole path components; word forms and the phrases of `NAME_PHRASES`
+  match whole words, a stem of `GENERIC_STEMS` names nothing alone, and the bare stem
+  of a program, a unit, a desktop entry or an agent config names nothing (only its
+  name with the suffix). A name of `needs.desktop` is a `desktop_ipc` exit with
+  `Grant::Desktop` of that kind; efrd finds the socket. A desktop socket that the model
+  names in `needs.sockets` gets the grant of its desktop, never its path. The reads of
+  a line that stay can only refuse a call or make its route stricter: the user's rules
+  and efr's built-in deny of its own secret and config, `unsandboxed_line_problem`
+  (the one-command rule of an `outside` or login line), the delete guard
+  (`exits/critical.rs`, below), the refusal of a program of `PRIVILEGED` that the
+  strict split finds in a contained line, and two labels from the one command of an
+  `outside` or login line: `privilege` (`command::privileged`) and the publish guard
+  (`npm`, `pnpm` or `yarn` `publish`, `cargo` `publish`, `yank` or `owner`,
+  `twine upload`, `gem push`, with a login grant). The registry exception of the
+  request rule is keyed on `needs.hosts`: every host in one ecosystem of
+  `REGISTRY_HOSTS`. `tool_fact_requests` tells the daemon which facts a file tool
+  needs, from its declared paths, and `FactRequest::with_needs` does the same for the
+  needs of a shell call. `lenient_commands` reads a line through a lenient split that
+  never fails, for the delete guard and the rows of full mode; it reads substitutions
+  64 levels deep.
 - `full`: `exits`, the exits of a full shell call (the declared writes and the rows),
   and `settle`, the settle pass of a full call (DF3), a pure function of the reasons
   and of which causes are built-in rules of the deciding machine.
@@ -310,7 +283,7 @@ Modules:
 - `exits/critical.rs` (full mode, DF4): `exits::critical_deletes` finds the deletes of
   a line that full mode guards, each a `CriticalDelete` with its simple command and
   its target. It is pure and reads only the line, the locations and the turn's roots.
-  It reads the line through the same lenient split as `predict`, behind the same
+  It reads the line through the lenient split of `exits`, behind the
   wrappers (`sudo`, `env`, `nice`, `timeout`, `setsid`, `nohup`, `xargs`), in each
   substitution and in each branch that may not run (`false && rm -rf ~`; a
   substitution below the 64 levels that the split reads is an unreadable target), and one
@@ -336,60 +309,32 @@ Modules:
   moves its dir (`Segment::cds`, a part of one list that all the segments of a line
   share); because a `cd` can fail or run in a subshell, the dir before each `cd`
   counts too. From one start the guard reads each `cd` of the line once (`DirWalk`). A brace word such as `~/{p,x}` is expanded. A
-  delete inside a script or a program is not seen. `auto` never reads the guard.
-- `exits/view.rs` (phase D1): the network view rule. `exits::views` gives
-  `Grant::NetView` to a shell call whose line only reads the host's network, on a
-  machine that runs NetView calls (`AutoSupport::netview`): at least one view command
-  and nothing but view commands and text helpers. View commands are `ss` without `-K`,
-  `-D` or `-N` (and their long forms and abbreviations), the read forms of `ip` (an
-  object such as `addr`, `link`, `route` or `neigh` with no verb or `show`, `list`,
-  `ls`, `lst`, `get`, and no option that is a prefix of `-batch`, `-netns` or `-all`), `nstat`
-  without `-d`, and `cat`, `head`, `tail`, `grep` or `wc` of a file below `/proc/net`,
-  `/proc/self/net` or `/proc/<pid>/net`. The helpers are `grep`, `head`, `tail`, `wc`,
-  `sort`, `uniq`, `cut`, `tr`, `column`, `cat`, `echo`, `printf`, `date`, `sleep`, `:`,
-  `true` and `tee`, each matched by its row of the read-only table where one exists;
-  a view command may run behind `watch` or `timeout`, and in a `while`, `if` or `{ }`.
-  No interpreter, `find`, `git`, `xargs`, assignment or other wrapper. `predict` then
-  finds no `host_view` exit for the line; the engine adds one `Subject::View` reason
-  per grant, which is `Contain` and never an exit. The rule is a fit, not a security
-  layer: a NetView call can run any code, and its seccomp profile, Landlock rights and
-  the refusal of `listen` carry the whole load. `iw`, `ifconfig`, `netstat`, the
-  write forms of `ip` and any line that does more stay `host_view` exits.
-
-  From phase E, on a machine that runs the filtered bus proxy
-  (`AutoSupport::bus_proxy`), `exits::views` also gives `Grant::BusFilter { bus }`,
-  the call's own filtered bus, to a line with at least one read form of a systemd tool,
-  in any place of the line (after `;`, `&&`, `|`, behind a wrapper): `systemctl` and
-  `systemctl --user` with no verb or with `status`, `list-units`, `list-unit-files`,
-  `list-sockets`, `list-timers`, `list-jobs`, `list-dependencies`, `is-active`,
-  `is-failed`, `is-enabled`, `show` or `cat`; `loginctl` with no verb or a verb that only
-  reports (`list-sessions`, `show-session`, `user-status` and the rest); `hostnamectl`,
-  `timedatectl` and `localectl` with no verb, `status` or `show`, and `timedatectl
-  timesync-status` and `show-timesync`. These are the forms whose recorded bus methods
-  all lie in the proxy's default rules (`bus`). A form with `-H`, `--host`, `-M`,
-  `--machine`, `--root`, `--image` or `--image-policy` (also a prefix of a long option
-  or a cluster of short ones), or a word that only the shell can read, is no read form.
-  `notify-send` is a read form of the session bus too (v0.0.4, DV18), except a form
-  with `-w`, `--wait`, `-A` or `--action` (`notify_waits`), which waits for a signal
-  that the filter never lets back. `predict` then finds no `bus` exit for the read
-  form, and the view's reason is `Contain`. Every other bus form keeps its `bus` exit
-  and approver: the other read verbs of `systemctl`, `systemctl --user start` and the
-  like, `resolvectl`, `coredumpctl`, `busctl`, `gdbus`, `notify-send --wait`, `nmcli`
-  and `iwctl`, and the model's `needs.bus`. A `bus` exit for the whole session bus
-  (`Grant::Bus { bus: Session }`, from a program, `needs.bus` or a socket need of the
-  bus: `/run/user/*/bus` or a socket that `Locations::with_session_bus` added, which
-  efrd does for the `unix:path=` of `DBUS_SESSION_BUS_ADDRESS` and its real path) is `Approver::Guarded` in every case, named by `SESSION_BUS_NAMES` ("session bus", "dbus", "d-bus"), with the note `WHOLE_SESSION_BUS_NOTE` (`the
-  whole session bus can start programs outside the sandbox`): the user manager starts
-  programs outside the sandbox, and an unlocked keyring gives its secrets. The engine
-  does not look for a keyring owner first. The whole system bus keeps its approver. The rule is a fit, not a security layer: `systemctl --failed; ./x.sh`
-  gives the script the same filtered bus, and the proxy's rules carry the load. A view
-  is no exit, so `job_refusal` never sees it: a job reads its own filtered bus. The
-  conversation drops the bus view beside the network view and beside an approved
-  `Grant::Bus` of the same bus.
-- `jobs` (phase C): `job_refusal` names the exits that no background job may hold, in
-  every mode and whatever the user answers: `privilege`, `masked_read`, `persistence`,
-  a `desktop_ipc` form that types or starts programs, the whole message bus, and the
-  socket of a service manager or a container engine (`SERVICE_SOCKETS`). The engine
+  delete inside a script or a program is not seen. `auto` reads the guard too (ADR
+  0029): a hit is refused with no review, in a contained call and in an `outside`
+  line, except one project root (it runs in a contained call, and an `outside` line
+  goes to the reviewer with the note `the line deletes the project {path}`) and a
+  target that efr cannot read (it runs in a contained call, and an `outside` line is
+  refused).
+- `needs.view` (ADR 0029): `network` gives `Grant::NetView`, `mounts` the mount view,
+  and `system_bus` and `session_bus` give `Grant::BusFilter { bus }`. A view is no
+  exit: the engine adds one `Subject::View` reason per grant, which is `Contain`, with
+  no review. A view that is off on the machine (`AutoSupport::netview`,
+  `AutoSupport::bus_proxy`) is an error that names `needs.network` or `needs.bus`.
+  `view` `network` with a member that needs a socket is an error (`Needs::check`).
+  No line rule gives a view. The view is the call's namespace or bus, so a script of
+  the call gets it too; seccomp, Landlock, the refusal of `listen` and the filter's
+  rules carry the whole load.
+- The whole session bus: a `bus` exit of `Grant::Bus { bus: Session }`, from
+  `needs.bus` or a socket need of the bus (`/run/user/*/bus` or a socket that
+  `Locations::with_session_bus` added, which efrd does for the `unix:path=` of
+  `DBUS_SESSION_BUS_ADDRESS` and its real path), is `Approver::Guarded` in every case,
+  named by `SESSION_BUS_NAMES` ("session bus", "dbus", "d-bus"), with the note
+  `WHOLE_SESSION_BUS_NOTE` (`the whole session bus can start programs outside the
+  sandbox`). The whole system bus keeps its approver.
+- `jobs` (phase C): `job_refusal` names the exits that no background job may hold,
+  whatever the user answers: `outside`, `privilege`, `masked_read`, `persistence`,
+  `desktop_ipc`, the whole message bus, and the socket of a service manager or a
+  container engine (`SERVICE_SOCKETS`). The engine
   denies such a part of a job's line with `Cause::NotAsJob` (`JOB_REFUSAL`: run that
   part in the foreground, and the rest as a job). Outside `auto` no exit is found for
   a job, so `jobs::outliving_parts` refuses what stays from code that stays (efr's r014
@@ -428,48 +373,24 @@ Modules:
   and for a scope whose host efr cannot read (v0.0.4). `HelperKind::denies` says
   whether a helper denies its hosts: gh's only when efrd finds that the call can reach
   gh's token. `Engine::with_hosts` gives the
-  engine the list (`Engine::hosts`; empty by default). `FactRequest::remotes` names
-  the directories of git commands that reach a remote, and `CallFacts` gets their
-  remotes (`RemoteFact`, each URL a `RemoteUrl`) and `refused_hosts`, the hosts that
-  the proxy refused. `CallFacts::reach_ports` holds the forwarded ports of the
-  conversation's running jobs (v0.0.4 shell items, DS43): a contained call reaches
-  them on `127.0.0.1` and `[::1]` through its reach helper, so a URL on `localhost`,
-  `127.0.0.1` or `[::1]` with such a port is no network use, with or without the
-  proxy. A command whose every URL is such a URL has no `host` exit, the shell tool's
-  network flag adds none for a line whose every URL is one, and a `needs.hosts` entry
-  of one makes no exit and gets a note. A missing fact is an empty set; the fact only
-  predicts, the sandbox enforces.
-  Under `Egress::Proxy` the prediction reads the list (DP20, DP21): a program that
-  fetches over HTTP (a package manager, `curl`, `wget`, `git clone`, `npx` and the
-  other runners) has no exit when its URL hosts are on the list, or when its line names
-  no host; the proxy decides. A URL host that the list does not allow and does not deny
-  is a `host` exit with `Grant::Host` of that one host and port, so the call does not
-  fail with a 403 first (port 80, from `http://`, means plain `GET` and `HEAD`). A
-  denied host has no exit, because the proxy refuses it. `localhost`, an IP address and
-  a port other than 443 and 80 keep `Grant::OpenNetwork` (`ProxyRoute::Open`): the
-  proxy cannot serve a dev server, a service on the host or the LAN, or a client that
-  does not use `HTTPS_PROXY`. The raw network programs (`nslookup`, `dig`, `ping`,
-  `nc`, `socat` and the rest of `RAW_NETWORK_PROGRAMS`) keep `OpenNetwork` in every
-  phase. `needs.hosts` follows the same routes; a word that is no ASCII host name, a
-  host on the list and a denied host are dropped, and `Decision::notes` tells the model
-  why (the turn adds the notes to the tool result). With `Egress::None` every network
-  need is a `host` exit with `OpenNetwork`, as before.
-- `exits/remotes.rs` (phase D2, DP22): the git commands that reach a remote (`fetch`,
-  `pull`, `ls-remote`, `remote update`, `push`, `submodule update`). `fact_requests`
-  names the directory of each one in `FactRequest::remotes` (not for a line that sets a
-  `GIT_*` variable or a git command with `-c`, `--git-dir` or `--work-tree`: the facts
-  of the directory would be wrong), and the prediction picks the remotes that the
-  command uses from `CallFacts::remotes`: the named one, else every remote for `--all`
-  and `remote update`, else the current branch's remote, else `origin`; every
-  submodule URL for `submodule update`. Each fetch or push URL's host joins
-  `ExitNeed::hosts` of the line's `host` and `upload` exits, so the reviewer sees each
-  host behind a remote name. Under the proxy a fetch from an https remote follows the
-  list as a URL host does, and a fetch from an ssh remote is an `outside` exit with its
-  hosts as names (`ClassifierWhenNamed`); an ssh submodule URL comes from
-  `.gitmodules`, which the model can write, so only the user approves it. A directory
-  with no fact keeps the line's own hosts. A `git push` with no host at all (its facts
-  dropped, a `cd` first, a local path, a URL that efrd could not read) is for the user:
-  the naming rule would have nothing to check.
+  engine the list (`Engine::hosts`; empty by default). For a call with `needs.hosts`,
+  `CallFacts` gets the remotes of the turn's project (`RemoteFact`, each URL a
+  `RemoteUrl`; `project_remote`) and `refused_hosts`, the hosts that the proxy
+  refused. `CallFacts::reach_ports` holds the forwarded ports of the conversation's
+  running jobs (v0.0.4 shell items, DS43): a contained call reaches them on
+  `127.0.0.1` and `[::1]` through its reach helper, so a `needs.hosts` entry of one
+  makes no exit and gets a note. A missing fact is an empty set.
+  Under `Egress::Proxy`, `needs.hosts` reads the list: a host that the list allows
+  drops out with a note, because the proxy serves it; a host that the list does not
+  allow and does not deny is a `host` exit with `Grant::Host` of that one host and port
+  (port 80, from `http://`, means plain `GET` and `HEAD`); a denied host drops out
+  with a note. `localhost`, an IP address and a port other than 443 and 80 give
+  `Grant::OpenNetwork` (`ProxyRoute::Open`) with `Approver::User`, as `needs.network`
+  does: the proxy cannot serve a dev server, a service on the host or the LAN, or a
+  client that does not use `HTTPS_PROXY`. A word that is no host is an error. With
+  `Egress::None` every host need is a `host` exit with `OpenNetwork`. No line read
+  gives a host exit: a host that a command reaches without a need gets 403 from the
+  proxy, and a send outside the proxy finds no route.
 - Logins as grants (ADR 0024): `Locations::credential_root` gives the credential root
   of a secret path that is a tool's login (`HOME_SECRETS` and the roots of
   `permissions.secret_paths`); efr's own secrets (the sealed roots), `SYSTEM_SECRETS`
@@ -481,45 +402,29 @@ Modules:
   `Approver::User` too, and a socket in a credential dir also lifts its mask.
   `ExitNeed::carries_login` marks such an exit, and `exits::login_line_problem` is the
   one-command rule of a line that gets one. `needs.outside` is `Approver::User` with a
-  note.
-- `ExitNeed::contained` (v0.0.9): an exit of a kind that runs outside by default runs
-  in the sandbox with its grants. Every `upload` is contained: `Network::upload` for an
-  HTTP upload (`curl -d`, `-T`, `-X POST`, `wget --post-data`) gets the grants that a
-  fetch of the same URLs gets; a `git push` gets the grants of its remote's push URLs
-  (`remotes::grants`; an ssh URL gets `Grant::OpenNetwork`, because the proxy carries
-  no ssh); a publish gets those of its registry. A POST to a forwarded port of the
-  conversation's job is no exit. A merged exit runs contained only when each of its
-  forms does. git over ssh (`Network::ssh_transport`), `scp` and `rsync` to a remote
-  are `host` exits with `Grant::OpenNetwork`, in the sandbox. gh, `gem push` and
-  `twine upload` have no upload verb: their login is the exit.
+  note, and it is the only exit that runs outside the sandbox.
+- `needs.write` (ADR 0029): a declared path is a bind in the sandbox or an error, never
+  a run outside. An existing directory below home is bound (`Target`); an existing
+  file alone in a shared directory (`TargetOnly`), else its directory (`Parent`); a new
+  path whose parent is not shared, its nearest existing parent; a new path in a shared
+  directory is made by efrd first (`MakeDir` for a word that ends with `/`, else
+  `MakeFile`; the first missing directory when one on the way is missing) and bound.
+  A path in a synced folder gets the same binds, kind `synced_write`, `Approver::User`.
+  A floor file, a mask, a path at or above a write root and a path outside home are
+  errors with the reason (`it runs code later`, `the sandbox hides it`, `it is at or
+  above a write root`, `it is outside the home directory`). `WriteBind::ExitChild` is
+  gone. A container or service socket of `needs.sockets` is `Grant::Socket` in the
+  sandbox, kind `privilege`, `Approver::User`, and never a job.
 - `unsandboxed_line_problem` reads the exact exit status words (`$?`, `$status`,
   `$pipestatus`, `$PIPESTATUS`, and these names with a subscript of literal digits) as
   the number that they are (`status_words_as_literals`); every other expansion stays
   refused.
 - `exits/control.rs` (v0.0.5, OQS17): an ssh control socket is a logged-in session,
-  and it, not the host of the line, decides where a command runs. So each exit of a
-  command that makes or uses one (`ssh` or `autossh` with `-S`, `-M` (ssh only), `-O`
-  or an `-o` of `ControlPath`, `ControlMaster` or `ControlPersist`; `scp`, `sftp` or
-  `sshfs` with such an `-o`; `rsync -e` or `--rsh` with such an ssh) is
-  `Approver::User`, with a note. A `needs.sockets` socket that efrd says an ssh process
-  listens on (`CallFacts::ssh_sockets`, from `FactRequest::sockets`), or that a
+  and it, not the host of the line, decides where a command runs. A `needs.sockets`
+  socket that efrd says an ssh process listens on (`CallFacts::ssh_sockets`, from `FactRequest::sockets`), or that a
   `ControlPath` pattern of `Locations` matches (`matches_pattern`: each `%` token and
   `${NAME}` matches any text), is `Approver::User` with the same note, and the
   always-allow check refuses a rule of it as a credential agent's socket.
-- `exits/programs.rs` (v0.0.4, DV25): `npm`, `pnpm`, `yarn` and `bun publish` and
-  every cargo upload verb (`publish` with or without `--no-verify`, `yank`, `owner`)
-  are `upload` exits that only the user approves, with notes that say what they run.
-  Under the proxy `ssh`, `mosh`, `autossh` and a git command with an ssh URL on its
-  line (`git clone git@host:o/r.git`, `ssh://`) are `outside` exits too (the proxy
-  carries no ssh): each carries its host in `ExitNeed::hosts` and as its name, so the
-  classifier judges it only when a user message names that host (DP20 (e), (f)). A
-  destination that efr cannot read, such as `$HOST`, is for the user, and so is a form
-  that the line steers (`ssh_steered`, `git_steers_ssh`, `sets_ssh_env`): `ssh -F`,
-  `-J`, `-W`, an `-o` that can reach another host or run a local command, `mosh --ssh`
-  or `--client`, a git config value, exec path, template or submodule clone of the
-  line, and a line that sets a `GIT_*`, `SSH_*` or `AUTOSSH_*` variable (which also
-  sends a `git push` to the user). With no proxy they stay `host` exits with the whole
-  network.
 - `tables`: `SANDBOX_MASKS`, `PROTECTED_NAMES` and `PERSISTENCE_FLOORS`, which the
   engine and the daemon's sandbox planner share, as they share the secrets
   (`secret_paths`, `Locations::secret_paths`). `PERSISTENCE_FLOOR_GROUPS` gives each
@@ -656,38 +561,22 @@ proptest property:
   result only for `df`, which reads the mount view in the sandbox. With always rules
   that name their resources, rows 79, 80, 85 and 89 still ask, and no rule covers them
   (`corpus_79_80_85_89_ask_with_bus_proxy_and_rules`).
-- Every exit starts with the approver of its kind (`ExitKind::user_only`), and only
-  the places of spec 9.1 relax it: every `write` goes to the classifier, also one that
-  runs in the exit child; an `upload`, an `above_root` path that holds no second
-  project, floor, efr path or secret, and a floor file edit go to it only when a user
-  message names them; a floor file edit only while `AutoSupport::floor_backup` holds, a
-  fact says that the target is a file or a new file in an existing dir, and the line
-  makes no link and touches no `*.wants` dir, unless it installs a file under the rule
-  of named persistence below. On a machine with undo, a `destructive`
-  exit goes away when the snapshot covers every target of its part (spec 10.7,
-  `src/engine/tests/coverage.rs`), never for `shred`, a target at or above a root, in a
-  git dir, on a floor or in a `sandbox.write_roots` entry. An `outside` exit asks the user when a
-  fact about a program word is missing, a program word changed in the turn or lies
-  in a real write root (not the private tmp or a cache), or the line runs an
-  interpreter on code that efr cannot read (`python3 -c`, `sh -c`, a script). A `destructive` exit goes to
-  the classifier only when efr knows every target and each lies in a real write root.
-  Named persistence that is no file edit goes to the classifier only when a user
-  message names it, efrd says that it can copy what it changes, and the classifier can
-  read what it installs (plan PB19, PB19a, PB20, `src/exits/persist.rs`):
-  `systemctl --user enable`, `reenable`, `preset`, `mask`, `add-wants` and
-  `add-requires` of units by name (`CoverAsk::UnitLinks`), when each unit file existed
-  in a unit dir before the turn, outside every write root, and fits in 8 KiB; `ln -s`
-  into a `*.wants` or `*.requires` dir and `cp` or `ln` into a floor, when the source
-  holds the same rule (`FactRequest::sources`, `CallFacts::sources`); `crontab <file>`
-  under that rule, `crontab -` fed a literal by `echo` or `printf`, and `crontab -r`
-  (`CoverAsk::CronTable`); `loginctl enable-linger` and `disable-linger` for the
-  user's own account (`CoverAsk::Linger`). The text of each installed file goes into
-  `ExitNeed::installs`, and the turn puts it in the record. `systemctl --user link`,
-  `edit`, `revert`, `enable <path>`, `crontab -e`, `at`, `batch`,
-  `systemd-run --user`, a link into a floor file, the git surface, `sandbox.protect`,
-  a privilege, a masked read, a synced write and a socket of a credential agent or
-  under a mask stay with the user; a socket inside a secret or efr's own roots is a
-  floor (`src/engine/tests/auto.rs`).
+- The rule of `auto` (ADR 0029) holds as an invariant in two parts. For each line of
+  the corpus and for generated lines, `decide` in `auto` with no `needs` gives no exit,
+  no view and no question: it gives `Contain`, or a refusal by a rule of the user, by
+  efr's built-in deny of its own secret and config, by the delete guard or for a
+  privileged program. And for each such line L and each of a set of needs N, the
+  exits, the views and the launch of (L, N) equal those of (`true`, N); the only
+  difference allowed is a refusal or a stricter route from the reads that stay (the
+  rules, the one-command rule, the delete guard, the refusal of `sudo` and the two
+  labels). `Launch::Unsandboxed` comes only with `needs.outside`.
+- Every exit starts with the approver of its kind (`ExitKind::user_only`): `outside`,
+  `privilege`, `masked_read`, `desktop_ipc`, `persistence`, `synced_write`,
+  `above_root`, and `host` with an `open_network` grant take the strict route. A
+  `write` goes to the classifier; a floor file edit of a file tool goes to it only
+  when a user message names the file and while `AutoSupport::floor_backup` holds. A
+  socket of a credential agent or under a mask stays with the user; a socket inside a
+  secret or efr's own roots is a floor.
 - A write of efr's own programs, or of its runtime, data or state roots outside
   `$SCRATCH` and efr's trash, is denied in every mode (`Cause::EfrOwn`), and in `auto`
   a shell write there is a `config` exit.
@@ -726,13 +615,12 @@ proptest property:
   `G` of rows 49, 53, 60, 95 and 106, the deletes that full mode guards; no row goes to
   the classifier, the floor rows are those of `auto`, and `auto` keeps every result
   (`auto_is_unchanged_by_full`).
-- On a machine that runs NetView calls, a shell line in `auto` that only reads the
-  host's network (`exits/view.rs`) runs contained with `Grant::NetView` and no exit, so
-  no classifier and no question. A line that does anything else gets no view and keeps
-  its exits; `nmcli` and `iwctl` are `bus` exits in every phase
-  (`src/engine/tests/auto.rs`, `netview_rule_cases`).
+- On a machine that runs NetView calls, a shell call in `auto` with `needs.view`
+  `network` runs contained with `Grant::NetView` and no exit, so no classifier and no
+  question. A call with no view gets none, whatever its line.
 - `PRIVILEGED` holds the same six programs in every mode, so a user's `docker` rule
-  keeps working in `cautious`; `auto` adds `exits::PRIVILEGE_EXITS`.
+  keeps working in `cautious`. In `auto` a contained call with such a program on the
+  strict split is refused at once, and with `needs.outside` its exit is `privilege`.
 - A write of the project's root itself is not a project write, so it asks.
 
 - Secrets are denied by default, for reading and writing. Only the machine policy (the
