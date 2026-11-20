@@ -560,3 +560,46 @@ fn the_one_command_text_names_a_narrower_need() {
          a separate call, or name a narrower need, which lets the whole line run in the sandbox"
     );
 }
+
+/// The programs that efrd resolves for the record come from the strict split of a line
+/// that must hold one command (efr's r014 plan, 3.5): the program and the one behind a
+/// wrapper, a builtin marked, and nothing from a line that the strict split refuses.
+#[rstest]
+#[case::privileged("sudo pacman -Syu", &["sudo", "pacman"], &[])]
+#[case::with_a_helper("gh pr view 12 | tail -n 5", &["gh", "tail"], &[])]
+#[case::builtin("cd /tmp", &["cd"], &["cd"])]
+#[case::behind_env("env GH_TOKEN=x ./tool", &["env", "./tool"], &[])]
+#[case::redirect("sudo tee /etc/hosts > /dev/null", &["sudo", "tee"], &[])]
+#[case::substitution("$(cat x) run", &[], &[])]
+fn the_programs_of_a_one_command_line_come_from_the_strict_split(
+    #[case] line: &str,
+    #[case] programs: &[&str],
+    #[case] builtins: &[&str],
+) {
+    let request = crate::FactRequest::default().with_programs(line);
+    assert_eq!(request.programs, programs, "{line}");
+    assert_eq!(request.builtins, builtins, "{line}");
+}
+
+/// The paths of `needs.write` name the projects that efrd opens: resolved from the start
+/// dir, a variable filled in from the shell's values, a word with no value left out.
+#[test]
+fn the_declared_write_paths_resolve_as_the_exits_do() {
+    let needs =
+        write(&["notes.md", "~/p/other/out.txt", "$OUT/a.txt", "$NONE/b.txt", "~/p/other/out.txt"]);
+    let variables = [("OUT".to_owned(), PathBuf::from("/home/u/p/third"))];
+    let paths = crate::exits::declared_write_paths(
+        &needs,
+        Some(APP.as_ref()),
+        &auto_locations(),
+        &variables,
+    );
+    assert_eq!(
+        paths,
+        [
+            PathBuf::from("/home/u/p/app/notes.md"),
+            PathBuf::from("/home/u/p/other/out.txt"),
+            PathBuf::from("/home/u/p/third/a.txt"),
+        ]
+    );
+}

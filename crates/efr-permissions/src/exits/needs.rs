@@ -328,10 +328,19 @@ pub(crate) fn variable_word(word: &str) -> Option<(&str, &str)> {
 /// the hidden shell has no such variable, its value is no absolute path, or its name
 /// looks like a secret.
 fn expand<'w>(word: &'w str, facts: Option<&Facts<'_>>) -> Option<std::borrow::Cow<'w, str>> {
+    expand_with(word, |name| facts?.variable(name))
+}
+
+/// `word` with the variable that it starts with replaced by `value` of its name, as
+/// [`expand`] does.
+pub(super) fn expand_with<'w, 'v>(
+    word: &'w str,
+    value: impl FnOnce(&str) -> Option<&'v Path>,
+) -> Option<std::borrow::Cow<'w, str>> {
     let Some((name, rest)) = variable_word(word) else {
         return Some(std::borrow::Cow::Borrowed(word));
     };
-    let value = facts?.variable(name)?;
+    let value = value(name)?;
     Some(std::borrow::Cow::Owned(format!("{}{rest}", value.display())))
 }
 

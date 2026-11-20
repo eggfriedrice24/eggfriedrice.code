@@ -903,6 +903,34 @@ pub fn notes(input: &ExitInput<'_>) -> Vec<String> {
     input.needs.map(|asked| needs::host_notes(asked, &cx)).unwrap_or_default()
 }
 
+/// The paths of `needs.write` of a shell call that starts in `command_dir`, each once
+/// and resolved as [`exits`] resolves it, with the variable that a word starts with
+/// filled in from `variables`, the values of the hidden shell
+/// ([`CallFacts::variables`]). A word that names no path is left out. efrd opens the
+/// registered project that holds such a path (`sandbox.write_projects = "named"`,
+/// efr's r014 plan, 2.2).
+pub fn declared_write_paths(
+    needs: &Needs,
+    command_dir: Option<&Path>,
+    locations: &Locations,
+    variables: &[(String, PathBuf)],
+) -> Vec<PathBuf> {
+    let start = command_dir.and_then(normalize);
+    let value = |name: &str| {
+        variables.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_path())
+    };
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for word in needs.write.iter().take(Needs::MAX_WRITE) {
+        let Some(word) = needs::expand_with(word, value) else { continue };
+        if let Some(path) = resolve(&word, start.as_deref(), locations)
+            && !paths.contains(&path)
+        {
+            paths.push(path);
+        }
+    }
+    paths
+}
+
 /// The views of the host that the shell call of `input` gets with no exit, no
 /// classifier and no question.
 ///
@@ -1111,8 +1139,16 @@ pub(crate) fn link_names(mut needs: Vec<ExitNeed>, facts: Option<&CallFacts>) ->
     needs
 }
 
-/// What the daemon looks up on disk before [`predict`] reads a line, because the
-/// engine reads no file: the facts of [`CallFacts`].
+/// What the daemon looks up on disk before the engine decides, because the engine
+/// reads no file: the facts of [`CallFacts`].
+///
+/// efrd builds the request of a shell call from its declared `needs` only
+/// ([`FactRequest::with_needs`]), with the declared write paths of full mode
+/// ([`FactRequest::with_writes`]), the programs of a line that runs outside the
+/// sandbox or gets a login ([`FactRequest::with_programs`]), and the turn's project in
+/// [`remotes`](Self::remotes) for a call that names hosts. [`fact_requests`] is the
+/// older read of the line, which nothing calls now; step 7 of efr's r014 plan deletes
+/// it and the fields that only it fills.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FactRequest {
@@ -1157,11 +1193,9 @@ pub struct FactRequest {
     /// `crontab <file>`, the sources of a `cp` or `ln` into a floor. The answers go to
     /// [`CallFacts::sources`]; the daemon never reads a mask or a secret for them.
     pub sources: Vec<Source>,
-    /// The directories of git commands that reach a remote (`fetch`, `pull`,
-    /// `ls-remote`, `remote update`, `push`, `submodule update`; phase D2, DP22). The
-    /// answers go to [`CallFacts::remotes`]. A line that sets a `GIT_*` variable, and a
-    /// git command with `-c`, `--git-dir` or `--work-tree`, asks for none: the facts of
-    /// the directory would not be the ones that the command uses.
+    /// The directories whose git remotes a fact gives (phase D2, DP22): efrd names the
+    /// turn's project for a call with `needs.hosts`, so the request rule knows a host
+    /// of the project's own remotes. The answers go to [`CallFacts::remotes`].
     pub remotes: Vec<PathBuf>,
     /// The paths whose real path, after every link, a fact gives (phase E): each path
     /// that the line writes below the home directory and each of its parents below the
@@ -1361,6 +1395,39 @@ impl FactRequest {
             }
         }
         self.add_covers(asks);
+        self
+    }
+
+    /// Adds the program words of `line` for the record of a line that runs outside the
+    /// sandbox or gets a login (efr's r014 plan, 3.5): the program of each command of
+    /// the strict split and each program behind a wrapper such as `env` or `sudo`, each
+    /// word once. The one-command rule lets such a line hold one command and read-only
+    /// helpers, so the strict split gives them exactly, and efr reads no other line for
+    /// them. A word that the shell runs itself in every place of the line is in
+    /// [`builtins`](Self::builtins) too. A line that the strict split cannot read adds
+    /// nothing: the one-command rule refuses it.
+    #[must_use]
+    pub fn with_programs(mut self, line: &str) -> Self {
+        let Ok(commands) = command::analyze_with_redirects(line) else { return self };
+        let mut programs: HashSet<String> = self.programs.iter().cloned().collect();
+        let mut builtins: HashSet<String> = self.builtins.iter().cloned().collect();
+        // The program words in a place where only a file runs.
+        let mut files: HashSet<&str> = HashSet::new();
+        for simple in &commands {
+            for (words, by_shell) in programs::placed_commands(&simple.words) {
+                let Some(program) = words.first().filter(|word| !word.contains('$')) else {
+                    continue;
+                };
+                once(&mut self.programs, &mut programs, program.clone());
+                if by_shell && programs::is_shell_word(program) {
+                    once(&mut self.builtins, &mut builtins, program.clone());
+                } else {
+                    files.insert(program);
+                }
+            }
+        }
+        // NOTE: a word that runs as a file in one place of the line resolves as a file.
+        self.builtins.retain(|word| !files.contains(word.as_str()));
         self
     }
 
