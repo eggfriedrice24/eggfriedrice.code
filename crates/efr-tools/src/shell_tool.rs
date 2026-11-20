@@ -50,16 +50,16 @@ struct ShellInput {
     /// mode refuses it.
     #[serde(default)]
     nested_shell: bool,
-    /// Only in the auto mode, after a command failed in the sandbox for access (a
-    /// read-only file system, no network, permission denied). Ask for the narrowest
-    /// member that fits, with a short reason; efr decides. efr already reads what the
-    /// line itself shows, such as sudo, a push or systemctl, so leave that out. Other
+    /// Only in the auto mode: what the command, its scripts or its job need beyond the
+    /// sandbox. efr reads no line to find a need. Name the narrowest member that fits,
+    /// with a short reason, on the first call; the reviewer judges each need. Other
     /// modes ignore it.
     #[serde(default)]
     #[schemars(with = "NeedsInput")]
     needs: Option<Needs>,
-    /// True starts the line as a background job and answers at once with the job's id
-    /// and its output file. The job runs on after this turn, at a low priority and with
+    /// True starts the line as a background job and answers after at most 2 seconds
+    /// with the job's id and its output file. The job runs on after this turn, at a low
+    /// priority and with
     /// no terminal, until it ends, max_minutes passes or job_stop stops it. You get a
     /// notice when it ends; do not poll. Outside auto, the user is asked before each
     /// job starts. Not with timeout_seconds or nested_shell.
@@ -253,20 +253,88 @@ fn interactive(input: &ShellInput, line: &words::Line) -> bool {
 /// exists asks to run outside the sandbox, with the user's full rights.
 struct NeedsInput;
 
+/// The description of `shell` as the model reads it (efr's r014 plan, 3.6). Its second
+/// paragraph is the rule of `auto`: the whole floor of the sandbox, and that a call gets
+/// more only through `needs`. Each `needs.<member>` that it names is a member of
+/// [`Needs`], which a test holds.
+const DESCRIPTION: &str = "Run a command line in this conversation's own hidden zsh. The \
+    shell lives as long as the conversation: cd, exported variables and aliases carry over \
+    between calls. It has the user's environment and startup files, and it starts in the \
+    user's working directory. The user does not see this shell, and no full-screen program \
+    works in it: a command that opens an editor (git commit without -m, crontab -e) fails at \
+    once. Give a command its text yourself (git commit -m) or use write_file.\n\
+    \n\
+    In the auto permission mode, every call runs in a sandbox and gets more only when you \
+    name it in needs. efr does not read the line, a script or the output to find what a \
+    command needs. In the sandbox, a command reads files as the user does and writes in the \
+    turn's project, the registered project of the shell's directory, $SCRATCH, /tmp and the \
+    tool caches. It reaches only the hosts of the user's allow list, through efr's proxy, \
+    when it is on. All else fails or shows the sandbox: ping, UDP and tools that ignore the \
+    proxy have no network; logins (token files, ~/.ssh, agent sockets, token variables, the \
+    keyring) and .env files read as empty; there is no socket, bus, device or desktop of the \
+    user; ss, ip and df show the sandbox. When a command, a script or a job needs more, name \
+    it in needs on the first call; do not ask the user first. The reviewer judges each need \
+    against the user's messages, and the command runs in the sandbox with exactly these \
+    grants. When a call fails for access, or a note of efr says that the sandbox refused \
+    something, run the part that failed again with the narrowest need that fits. \
+    needs.outside is the only way out of the sandbox and the last resort: for sudo (efr \
+    refuses sudo without it), for a change of a service, a timer or cron, for a write that \
+    efr cannot open in the sandbox, and when no other member fits. A line with needs.outside \
+    or with a login (unmask, env, keyring, an agent's socket) must hold one command, apart \
+    from read-only helpers such as echo or tail, with no $VAR, no $(...) and no \
+    here-document, and it cannot run as a job: run it in the foreground with \
+    timeout_seconds. A line outside the sandbox does not see exports or functions of \
+    sandboxed commands. gh needs hosts api.github.com and its login. git over ssh needs \
+    sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and port 22; run git add \
+    and git commit before git push. In auto, nested_shell is refused.\n\
+    \n\
+    background: true starts the line as a job. The answer comes after at most 2 seconds, \
+    with a job id, an output file and what the sandbox refused the job in that time. The job \
+    keeps the grants of its needs and runs until it ends, max_minutes passes (default 60, at \
+    most 480, unless the user changed them) or job_stop stops it. You get a notice when it \
+    ends, and one when the sandbox first refuses it the network outside the proxy; do not \
+    poll and do not sleep. watch wakes you when lines of the job's output match a pattern. \
+    To monitor a log, a build, a test run or a deploy, start it as a job with watch and end \
+    your turn. Make the command print one line for each event, give a pattern that matches \
+    every end state, the failure and the success, and name a max_minutes as short as the \
+    wait needs. Lines that match within 1 second reach you as one notice of at most 20 \
+    lines, the first 10 and the last 10. A watch gives you 3 notices unless you name \
+    max_wakes, and at most 10; a conversation gets at most 6 notices in one hour, unless the \
+    user changed these limits. After the last notice the job runs on. The notice of the \
+    job's end always comes; when the live_state block says that it waits for the user's \
+    next prompt, it starts no turn. Processes that a normal call starts with &, nohup or \
+    setsid stop when the call ends.\n\
+    \n\
+    The answer has the output, the exit code and the directory after the command. A command \
+    still running at the timeout holds the shell; efr tells the user, and the next call \
+    fails at once while that command waits for input, else waits for it to end. When a \
+    command waits for input (a sudo password, a [Y/n] question, a password of rsync, scp or \
+    git over ssh), efr shows the wait to the user, who can answer it while they follow the \
+    turn; the command then keeps running past timeout_seconds, up to their interactive limit \
+    (60 minutes unless they changed it). A command that waits for a password while nobody \
+    follows the turn is stopped at once. Never ask the user to type an answer at their own \
+    prompt. An answer to a question shows in the output and a password never does; behind a \
+    program with a terminal of its own (sudo, ssh, docker exec), that program decides. Do \
+    not start an ssh ControlMaster or use an ssh control socket (-S, -o ControlPath). Set \
+    nested_shell when the command must go to a shell you started inside this one, such as \
+    sudo -i or ssh.";
+
 /// What each member of `needs` is for, as the model reads it.
 const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "write",
-        "Paths to write outside the sandbox's write roots, such as one file in ~. A grant \
-         opens only these paths.",
+        "Paths to write outside the sandbox's write roots. Name one file, not its directory, \
+         when one file is enough. End the word with / for a directory that does not exist \
+         yet. A path in another registered project opens that project. efr cannot open a \
+         file that runs code later (such as ~/.zshrc), a hidden path or a path outside the \
+         home directory: use write_file or edit, or needs.outside.",
     ),
     (
         "hosts",
-        "Hosts that the command needs, such as gitlab.com. A server that the user's browser \
-         must reach runs as a background job: in auto, efr forwards its port unless \
-         jobs.forward_ports is off. For a tool that does not use HTTPS_PROXY, such as psql, \
-         name localhost or the host with its port. Do not name the forwarded port of a \
-         job: a contained call reaches it on 127.0.0.1.",
+        "Hosts that the proxy does not list, such as gitlab.com. A port other than 443 or \
+         80, an IP address or localhost opens the whole network. A server for the user's \
+         browser runs as a job; a contained call reaches its forwarded port on 127.0.0.1 \
+         with no need.",
     ),
     (
         "network",
@@ -281,14 +349,14 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "sockets",
-        "Unix sockets to connect to, such as a tool's own socket, or the ssh agent's as \
-         $SSH_AUTH_SOCK. A path of needs may start with a variable of the user's shell, \
-         which the sandbox can hide; efr fills in its value.",
+        "Unix sockets to connect to, such as the ssh agent's as $SSH_AUTH_SOCK. The docker \
+         socket gives root, so it gets the review of needs.outside and cannot go to a job. \
+         A path of needs may start with a variable of the user's shell.",
     ),
     (
         "bus",
-        "A message bus: system for systemctl, hostnamectl, timedatectl and other D-Bus \
-         clients of the system; session for the user's own services.",
+        "The whole message bus, system or session, for a call that changes something. For \
+         a read, use view.",
     ),
     (
         "desktop",
@@ -298,24 +366,23 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ("device", "A device node, such as /dev/nvme0n1."),
     (
         "unmask",
-        "Masked paths to read, which read as empty: a project's .env, or a tool's login, \
-         such as its token file or ~/.ssh.",
+        "Masked paths to read: a project's .env, or a tool's login, such as its token file \
+         or ~/.ssh.",
     ),
     (
         "env",
-        "Names of the shell's variables that hold a tool's login, such as a token, which \
-         the sandbox removes.",
+        "Names of shell variables that hold a tool's login, such as GH_TOKEN, which the \
+         sandbox removes.",
     ),
     (
         "keyring",
-        "The keyring (the Secret Service), where a tool can keep its login. The call can \
-         read every unlocked entry, so name it only when the tool keeps its login there.",
+        "The keyring (the Secret Service). The call can read every unlocked entry, so name \
+         it only when the tool keeps its login there.",
     ),
     (
         "outside",
-        "Runs the whole line outside the sandbox with the user's full rights: files, \
-         secrets and network. Ask for it only when no other member fits, such as for a \
-         debugger that attaches to a process, and say why in reason.",
+        "Runs the whole line outside the sandbox with the user's full rights. No other \
+         member goes with it.",
     ),
     ("reason", "Why the command needs this, in one sentence. Required. The user reads it."),
 ];
@@ -582,73 +649,7 @@ impl ShellTool {
 #[async_trait]
 impl Tool for ShellTool {
     fn spec(&self) -> ToolSpec {
-        ToolSpec::for_input::<ShellInput>(
-            Self::NAME,
-            "Run a command line in this conversation's own hidden zsh. The shell lives \
-             as long as the conversation: cd, exported variables and aliases carry over \
-             between calls, and it has the user's environment and startup files. It \
-             starts in the user's working directory. The user does not see this shell, \
-             and nobody can use a full-screen program in it: no editor works there, and \
-             a command that opens one (git commit without -m, crontab -e) fails at once \
-             with a message that says so. Give a command its text yourself (git commit \
-             -m) or use write_file. In the auto permission mode the line runs in a \
-             sandbox, and efr decides what leaves it. Run what the user asked; do not ask \
-             the user for permission first. If the command fails for access (read-only \
-             file system, no network, a 403 from efr's proxy when it is on, permission \
-             denied), call shell again with the same \
-             line and the narrowest needs that fits, and a short reason. needs.outside runs \
-             the whole line with the user's full rights, so ask for it only when no \
-             narrower member fits. The sandbox hides every login of a tool: token files, \
-             ~/.ssh, agent sockets, token variables and the keyring. A command that logs \
-             in, such as git push, gh or a publish, runs in the sandbox: on the first call, \
-             name in needs the login that it uses (unmask, sockets, env or keyring) and its \
-             host when the proxy does not list it. gh needs api.github.com, which the \
-             proxy does not list. git over ssh needs the ssh agent's \
-             socket (name it as $SSH_AUTH_SOCK), ~/.ssh for its known_hosts, and the host \
-             on port 22. A command that runs outside the \
-             sandbox, such as sudo, does not see exports or functions that sandboxed \
-             commands made. Such a command, and a command that gets a login, must be alone \
-             in its line apart from read-only helpers such as echo or tail. Write its \
-             values out: such a line may hold no $VAR, no $(...) and no here-document, so \
-             that efr and its reviewer read exactly what runs. Run git add and git commit \
-             in a call before git push. In auto, nested_shell is \
-             refused. background: true starts the line as a job and answers at once with a \
-             job id and an output file; the job runs until it ends, max_minutes passes \
-             (default 60, at most 480, unless the user changed them), or job_stop stops it. \
-             You get a notice when it ends; do not poll and do not sleep. watch wakes you \
-             when lines of the job's output match a pattern. To monitor a log, a build, a \
-             test run or a deploy, start it as a job with watch and end your turn. Make the \
-             command print one line for each event. Give a pattern that matches every end \
-             state, the failure and the success. Name a max_minutes as short as the wait \
-             needs. Lines that match within 1 second reach you as one notice of at most 20 \
-             lines, the first 10 and the last 10. A watch gives you 3 notices unless you \
-             name max_wakes, and at most 10; a conversation gets at most 6 notices in one \
-             hour, unless the user changed these limits. After the last notice the job \
-             runs on until it ends or its time limit passes; job_stop ends it. The notice \
-             of the job's end always comes; when the live_state block says that it waits \
-             for the user's next prompt, it starts no turn. In auto, a command that needs a login cannot \
-             run as a job; run it in the foreground with timeout_seconds. Processes that a \
-             normal call starts with &, nohup or setsid stop when the call ends. The \
-             answer has the output, the exit code and the directory after the command. A \
-             command still running at the timeout holds the shell; efr tells the user, and \
-             the next call fails at once while that command waits for input, else waits \
-             for it to end. When a command waits for input (a sudo password, a [Y/n] \
-             question), efr shows the wait to the user, who can answer it while they follow \
-             the turn. rsync, scp and git over ssh may ask for a password: efr shows the \
-             prompt to the user while they follow the turn. Never ask the user to type an \
-             answer at their own prompt. On a plain terminal an answer to a question shows \
-             in the output and a password never does; behind a program that runs another \
-             one on a terminal of its own (sudo, ssh, docker exec), the program on that \
-             inner terminal decides whether an answer is shown. A command that runs outside \
-             the sandbox and may ask for a password, and any command that waits for input, \
-             keeps running past timeout_seconds while the user follows the turn, up to \
-             their interactive limit (60 minutes unless they changed it). A command that \
-             waits for a password while nobody follows the turn is stopped at once. Do not \
-             start an ssh ControlMaster or use an ssh control socket (-S, -o ControlPath): \
-             efr shows each password prompt to the user, and ~/.ssh is a secret path that \
-             efr never opens for a command. Set nested_shell when the command must go to a \
-             shell you started inside this one, such as sudo -i or ssh.",
-        )
+        ToolSpec::for_input::<ShellInput>(Self::NAME, DESCRIPTION)
     }
 
     fn requirements(

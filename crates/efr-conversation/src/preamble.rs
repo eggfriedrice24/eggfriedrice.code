@@ -439,34 +439,35 @@ fn mode_line(mode: Mode) -> String {
     }
 }
 
-/// The rule of `auto` up to its sentence about access failures (efr's auto spec, 13.7),
-/// without its leading "In auto, ", because the list prints `- auto: <rule>`.
+/// The rule of `auto` up to its sentence about the network (efr's r014 plan, 3.6),
+/// without its leading "In auto, ", because the list prints `- auto: <rule>`. Every
+/// shell command runs in the sandbox and gets more only through `needs`: efr reads no
+/// line to find a need, so the model names each need on the first call.
 const AUTO_RULE_HEAD: &str = "do what the user asks. The request is the permission. Never \
-                              tell the user that you lack permission before you try. Run the \
-                              command, and efr decides: it runs it in a sandbox, or it asks \
-                              its reviewer or the user. efr reads sudo, a push or systemctl \
-                              in the line itself, so run such commands as they are. Shell \
-                              commands read files as the user does, and secrets read as \
+                              tell the user that you lack permission before you try. Every \
+                              shell command runs in a sandbox, and it gets more only through \
+                              needs: efr does not read the command to find what it needs. \
+                              Shell commands read files as the user does, and secrets read as \
                               empty. They write in the turn's project (when there is one), \
                               $SCRATCH, /tmp and tool caches; /tmp and the caches are private \
                               to this conversation, so share files with the user through \
-                              $SCRATCH. When a command fails for access, call shell again \
-                              with the narrowest needs and a short reason.";
+                              $SCRATCH. When you know what a command, a script or a job \
+                              needs, name it in needs on the first call.";
 
 /// The sentence of the rule of `auto` when contained commands reach the network
 /// through efr's proxy (phase D2, DP28).
 const AUTO_RULE_PROXY: &str = " Shell commands reach package registries and GitHub through \
-                               efr's proxy; for another host, efr asks its reviewer.";
+                               efr's proxy; name every other host in needs.hosts.";
 
 /// The rest of the rule of `auto`.
-const AUTO_RULE_TAIL: &str = " A command that logs in, such as git push, runs in the \
-                              sandbox: name the login that it uses in needs on the first \
-                              call. A command that gets a login, or that runs outside the \
-                              sandbox, such as sudo, must be alone in its call, with its \
-                              values written out (no $VAR or $(...)). For long work, such as a \
-                              server or a monitor, call shell with background: true; you get \
-                              a notice when it ends, so do not poll. If efr refuses an \
-                              action, do not try it another way. In the sandbox, tty and $$ \
+const AUTO_RULE_TAIL: &str = " A command that gets a login, or that runs outside the sandbox \
+                              (needs.outside, the last resort, such as for sudo), must be \
+                              alone in its call, with its values written out (no $VAR or \
+                              $(...)). For long work, such as a server or a monitor, call \
+                              shell with background: true; you get a notice when it ends, so \
+                              do not poll. If efr refuses a call, do not get the same result \
+                              in another way: use a narrower need, or finish the other work \
+                              and tell the user what is blocked. In the sandbox, tty and $$ \
                               can differ from the host.";
 
 /// The rule of full mode (efr's full mode, DF18): what runs, and what efr still denies or

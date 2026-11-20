@@ -337,12 +337,12 @@ fn the_auto_rule_promises_nothing_of_a_later_phase() {
 #[test]
 fn auto_rule_has_proxy_sentence_only_with_proxy() {
     let sentence = "Shell commands reach package registries and GitHub through efr's proxy; \
-                    for another host, efr asks its reviewer.";
+                    name every other host in needs.hosts.";
     let proxy = LiveState { egress: Egress::Proxy, ..minimal() }.render();
     assert!(proxy.contains(sentence), "{proxy}");
     assert!(
-        proxy.contains("a short reason. Shell commands reach package registries"),
-        "after the sentence about access failures: {proxy}"
+        proxy.contains("name it in needs on the first call. Shell commands reach package"),
+        "after the sentence about the first call: {proxy}"
     );
     let none = minimal().render();
     assert!(!none.contains("proxy"), "{none}");
@@ -362,13 +362,20 @@ fn prompt_auto_says_do_what_the_user_asks() {
         "do what the user asks.",
         "The request is the permission.",
         "Never tell the user that you lack permission before you try.",
-        "efr decides: it runs it in a sandbox, or it asks its reviewer or the user.",
-        "so run such commands as they are.",
-        "call shell again with the narrowest needs and a short reason.",
-        "must be alone in its call, with its values written out (no $VAR or $(...)).",
-        "If efr refuses an action, do not try it another way.",
+        "Every shell command runs in a sandbox, and it gets more only through needs: efr does \
+         not read the command to find what it needs.",
+        "When you know what a command, a script or a job needs, name it in needs on the first \
+         call.",
+        "(needs.outside, the last resort, such as for sudo), must be alone in its call, with \
+         its values written out (no $VAR or $(...)).",
+        "If efr refuses a call, do not get the same result in another way: use a narrower \
+         need, or finish the other work and tell the user what is blocked.",
     ] {
         assert!(rule.contains(says), "{says:?} in {rule}");
+    }
+    // The rule of efr's r014 plan, 3.6: efr reads no line, so nothing says that it does.
+    for gone in ["efr decides", "efr reads sudo", "run such commands as they are"] {
+        assert!(!rule.contains(gone), "{gone:?} in {rule}");
     }
     assert!(!rule.starts_with("In auto"), "the list names the mode already: {rule}");
 }

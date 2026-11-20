@@ -100,24 +100,20 @@ fn hosts_member_text_holds_in_both_modes() {
     let (_, text) = NEEDS_MEMBERS.iter().find(|(name, _)| *name == "hosts").unwrap();
     // NOTE: the tool spec is static and part of the cache prefix, so the text must hold
     // with the proxy and without it: it names no allow list and promises no proxy.
-    assert!(text.contains("localhost"), "{text}");
-    assert!(text.contains("HTTPS_PROXY"), "{text}");
     // A dev server for the browser runs as a job, whose port efr forwards (DL16 of the
-    // v0.0.4 live items plan); `localhost` stays for a client of a service of the host.
-    // A contained call reaches the forwarded port of a job with no entry (DS45 of the
-    // v0.0.4 shell items plan).
+    // v0.0.4 live items plan). A contained call reaches the forwarded port of a job with
+    // no entry (DS45 of the v0.0.4 shell items plan). A port other than 443 or 80 opens
+    // the whole network in both modes (efr's r014 plan, 3.6).
     assert_eq!(
         *text,
-        "Hosts that the command needs, such as gitlab.com. A server that the user's browser \
-         must reach runs as a background job: in auto, efr forwards its port unless \
-         jobs.forward_ports is off. For a tool that does not use HTTPS_PROXY, such as psql, \
-         name localhost or the host with its port. Do not name the forwarded port of a job: \
-         a contained call reaches it on 127.0.0.1."
+        "Hosts that the proxy does not list, such as gitlab.com. A port other than 443 or 80, \
+         an IP address or localhost opens the whole network. A server for the user's browser \
+         runs as a job; a contained call reaches its forwarded port on 127.0.0.1 with no need."
     );
     for word in ["allow list", "efr's proxy", "phase"] {
         assert!(!text.contains(word), "{word:?} in {text}");
     }
     let spec = super::tool().spec();
     let description = spec.description;
-    assert!(description.contains("a 403 from efr's proxy when it is on"), "{description}");
+    assert!(description.contains("through efr's proxy, when it is on"), "{description}");
 }

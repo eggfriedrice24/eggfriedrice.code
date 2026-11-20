@@ -160,13 +160,12 @@ async fn the_timeout_texts_send_the_user_to_shell_and_mark_the_command_left_runn
 fn the_description_names_the_soft_list_the_busy_shell_and_the_ssh_hint() {
     let description = tool().spec().description;
     for needle in [
-        "rsync, scp and git over ssh may ask for a password: efr shows the prompt to the user \
-         while they follow the turn.",
+        "When a command waits for input (a sudo password, a [Y/n] question, a password of \
+         rsync, scp or git over ssh), efr shows the wait to the user, who can answer it while \
+         they follow the turn",
         "A command still running at the timeout holds the shell; efr tells the user, and the \
          next call fails at once while that command waits for input",
-        "Do not start an ssh ControlMaster or use an ssh control socket (-S, -o ControlPath): \
-         efr shows each password prompt to the user, and ~/.ssh is a secret path that efr \
-         never opens for a command.",
+        "Do not start an ssh ControlMaster or use an ssh control socket (-S, -o ControlPath).",
         "Never ask the user to type an answer at their own prompt.",
     ] {
         assert!(description.contains(needle), "{needle:?} in {description}");

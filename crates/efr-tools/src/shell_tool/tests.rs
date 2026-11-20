@@ -484,10 +484,16 @@ fn the_description_promises_no_screen_the_user_cannot_see() {
     assert!(description.contains("while they follow the turn"), "{description}");
     assert!(description.contains("a password never does"), "{description}");
     assert!(description.contains("stopped at once"), "{description}");
-    assert!(description.contains("the program on that inner terminal decides"), "{description}");
+    assert!(
+        description.contains(
+            "behind a program with a terminal of its own (sudo, ssh, docker \
+             exec), that program decides"
+        ),
+        "{description}"
+    );
     assert!(description.contains("up to their interactive limit"), "{description}");
-    assert!(description.contains("no editor works there"), "{description}");
-    assert!(description.contains("fails at once with a message"), "{description}");
+    assert!(description.contains("no full-screen program works in it"), "{description}");
+    assert!(description.contains("(git commit without -m, crontab -e) fails at once"));
 }
 
 #[tokio::test]

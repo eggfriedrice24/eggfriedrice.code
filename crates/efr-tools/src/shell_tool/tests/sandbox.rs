@@ -44,16 +44,58 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
             "{member} has no description"
         );
     }
-    assert!(text(&needs["properties"]["bus"]["description"]).contains("systemctl"));
+    assert!(text(&needs["properties"]["bus"]["description"]).contains("For a read, use view"));
     assert!(text(&needs["properties"]["write"]["description"]).contains("one file"));
     let outside = text(&needs["properties"]["outside"]["description"]);
-    assert!(outside.contains("full rights") && outside.contains("only when"), "{outside}");
+    assert!(outside.contains("full rights") && outside.contains("No other member"), "{outside}");
     // The descriptions add to the protocol's schema; the limits stay its own.
     assert_eq!(needs["properties"]["bus"]["enum"], json!(["system", "session"]));
     let description = text(&schema["properties"]["needs"]["description"]);
-    assert!(description.contains("systemctl"), "{description}");
+    assert!(description.contains("efr reads no line to find a need"), "{description}");
     let tool_text = tool().spec().description;
-    assert!(tool_text.contains("narrowest needs"), "{tool_text}");
+    assert!(tool_text.contains("the narrowest need that fits"), "{tool_text}");
+}
+
+/// The texts hold to the schema (efr's r014 plan, 3.6; Codex's prompt and parser
+/// disagree, `codex.md` 4.3): each member of `needs` has exactly one text, each text is
+/// of a member that exists, and each `needs.<member>` that the tool text or a member
+/// text names is a member.
+#[test]
+fn the_texts_of_needs_hold_to_the_schema() {
+    let schema = Needs::input_schema();
+    let members: Vec<&str> =
+        schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+    let mut texts: Vec<&str> = super::super::NEEDS_MEMBERS.iter().map(|(name, _)| *name).collect();
+    texts.sort_unstable();
+    let mut sorted = members.clone();
+    sorted.sort_unstable();
+    assert_eq!(texts, sorted, "one text for each member, and no other");
+    let named = |text: &str| -> Vec<String> {
+        text.match_indices("needs.")
+            .map(|(at, _)| {
+                text[at + "needs.".len()..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_lowercase() || *c == '_')
+                    .collect::<String>()
+            })
+            // NOTE: "in needs." ends a sentence; it names no member.
+            .filter(|member| !member.is_empty())
+            .collect()
+    };
+    let description = tool().spec().description;
+    let mut sources: Vec<&str> = vec![description.as_str()];
+    sources.extend(super::super::NEEDS_MEMBERS.iter().map(|(_, text)| *text));
+    let input = tool().spec().input_schema;
+    let needs_text = input["properties"]["needs"]["description"].as_str().unwrap().to_owned();
+    sources.push(&needs_text);
+    let mut found = 0;
+    for source in sources {
+        for member in named(source) {
+            assert!(members.contains(&member.as_str()), "needs.{member} in {source}");
+            found += 1;
+        }
+    }
+    assert!(found > 0, "the texts name members as needs.<member>");
 }
 
 #[test]
@@ -265,63 +307,67 @@ async fn a_run_that_is_still_going_gets_no_sandbox_note() {
 #[test]
 fn shell_tool_auto_text_says_try_first() {
     let description = tool().spec().description;
+    // NOTE: the rule of `auto` of efr's r014 plan, 3.6: the whole floor, then that a call
+    // gets more only through needs, declared on the first call.
     for sentence in [
-        "In the auto permission mode the line runs in a sandbox, and efr decides what leaves it",
-        "Run what the user asked; do not ask the user for permission first",
-        "If the command fails for access (read-only file system, no network, a 403 from \
-         efr's proxy when it is on, permission denied), call shell again with the same line and the narrowest needs that fits, and \
-         a short reason",
-        "needs.outside runs the whole line with the user's full rights, so ask for it only \
-         when no narrower member fits",
-        "A command that logs in, such as git push, gh or a publish, runs in the sandbox: on \
-         the first call, name in needs the login that it uses (unmask, sockets, env or \
-         keyring)",
-        "gh needs api.github.com, which the proxy does not list",
-        "git over ssh needs the ssh agent's socket (name it as $SSH_AUTH_SOCK), ~/.ssh for \
-         its known_hosts, and the host on port 22",
-        "A command that runs outside the sandbox, such as sudo, does not see exports or \
-         functions that sandboxed commands made",
-        "Such a command, and a command that gets a login, must be alone in its line apart \
-         from read-only helpers such as echo or tail",
-        "Write its values out: such a line may hold no $VAR, no $(...) and no \
-         here-document, so that efr and its reviewer read exactly what runs",
-        "Run git add and git commit in a call before git push",
-        "In auto, nested_shell is refused",
-        "background: true starts the line as a job and answers at once with a job id and an \
-         output file; the job runs until it ends, max_minutes passes (default 60, at most \
-         480, unless the user changed them), or job_stop stops it",
-        "You get a notice when it ends; do not poll and do not sleep",
+        "In the auto permission mode, every call runs in a sandbox and gets more only when you \
+         name it in needs. efr does not read the line, a script or the output to find what a \
+         command needs.",
+        "All else fails or shows the sandbox: ping, UDP and tools that ignore the proxy have no \
+         network; logins (token files, ~/.ssh, agent sockets, token variables, the keyring) and \
+         .env files read as empty; there is no socket, bus, device or desktop of the user; ss, \
+         ip and df show the sandbox.",
+        "When a command, a script or a job needs more, name it in needs on the first call; do \
+         not ask the user first.",
+        "The reviewer judges each need against the user's messages, and the command runs in the \
+         sandbox with exactly these grants.",
+        "When a call fails for access, or a note of efr says that the sandbox refused \
+         something, run the part that failed again with the narrowest need that fits.",
+        "needs.outside is the only way out of the sandbox and the last resort: for sudo (efr \
+         refuses sudo without it), for a change of a service, a timer or cron, for a write that \
+         efr cannot open in the sandbox, and when no other member fits.",
+        "A line with needs.outside or with a login (unmask, env, keyring, an agent's socket) \
+         must hold one command, apart from read-only helpers such as echo or tail, with no \
+         $VAR, no $(...) and no here-document, and it cannot run as a job: run it in the \
+         foreground with timeout_seconds.",
+        "gh needs hosts api.github.com and its login.",
+        "git over ssh needs sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and \
+         port 22; run git add and git commit before git push.",
+        "In auto, nested_shell is refused.",
+        "background: true starts the line as a job. The answer comes after at most 2 seconds, \
+         with a job id, an output file and what the sandbox refused the job in that time.",
+        "You get a notice when it ends, and one when the sandbox first refuses it the network \
+         outside the proxy; do not poll and do not sleep.",
         "watch wakes you when lines of the job's output match a pattern",
         "To monitor a log, a build, a test run or a deploy, start it as a job with watch and \
          end your turn",
-        "Lines that match within 1 second reach you as one notice of at most 20 lines, the \
-         first 10 and the last 10",
         "A watch gives you 3 notices unless you name max_wakes, and at most 10",
-        "After the last notice the job runs on until it ends or its time limit passes; \
-         job_stop ends it",
-        "In auto, a command that needs a login cannot run as a job; run it in the foreground \
-         with timeout_seconds",
+        "After the last notice the job runs on.",
         "Processes that a normal call starts with &, nohup or setsid stop when the call ends",
     ] {
         assert!(description.contains(sentence), "{sentence:?} in {description}");
     }
-    // The text names no limit that the model could read as a refusal, and the user no
-    // longer decides every step: efr does.
+    // The text says nothing of what efr reads in the line, and names no limit that the
+    // model could read as a refusal.
     // NOTE: no close method ends a conversation yet (phase C), so the text names no such
     // end of a job.
     for old in [
+        "efr decides",
         "the user decides",
         "cannot use",
-        "has no network",
         "it can write only",
         "conversation ends",
         "its background processes stop",
+        "the same line",
+        "answers at once",
     ] {
         assert!(!description.contains(old), "{old:?} in {description}");
     }
+    assert_eq!(description.split("\n\n").count(), 4, "four paragraphs");
     let schema = tool().spec().input_schema;
     let needs = schema["properties"]["needs"]["description"].as_str().unwrap();
-    assert!(needs.contains("efr decides") && !needs.contains("the user decides"), "{needs}");
+    assert!(needs.contains("the reviewer judges each need"), "{needs}");
+    assert!(!needs.contains("efr already reads"), "{needs}");
 }
 
 #[test]
