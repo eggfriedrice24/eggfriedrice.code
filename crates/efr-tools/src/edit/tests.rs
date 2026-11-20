@@ -1,5 +1,4 @@
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -7,15 +6,11 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use super::EditTool;
-use crate::testing::Fixture;
+use crate::testing::{Fixture, read};
 use crate::{
     AccessMode, JournalEntry, NoOutput, Original, PathAccess, Tool as _, ToolError, WriteJournal,
     WrittenKind,
 };
-
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap()
-}
 
 fn edit(path: &str, old: &str, new: &str) -> Value {
     json!({"path": path, "old_string": old, "new_string": new})

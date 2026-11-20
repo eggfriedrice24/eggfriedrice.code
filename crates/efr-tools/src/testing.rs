@@ -12,7 +12,18 @@ use efr_scope::Home;
 use efr_shell::{CommandResult, CommandRunner, OutputUpdate, RunProgress, RunRequest, ShellError};
 use efr_test_support::TestClock;
 
+use crate::patch::NearLine;
 use crate::{CallIds, JournalEntry, ToolContext, ToolError, ToolOutputSink, WriteJournal};
+
+/// The text of the file at `path`.
+pub(crate) fn read(path: &Path) -> String {
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// The near lines of a failed seek, each as its number and text.
+pub(crate) fn near(lines: &[(usize, &str)]) -> Vec<NearLine> {
+    lines.iter().map(|&(number, text)| NearLine { number, text: text.to_owned() }).collect()
+}
 
 /// A journal in memory.
 #[derive(Debug, Default)]

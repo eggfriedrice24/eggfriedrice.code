@@ -1,5 +1,5 @@
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -10,7 +10,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use super::{ApplyPatchTool, Originals, failure, restore_all, written};
-use crate::testing::Fixture;
+use crate::testing::{Fixture, read};
 use crate::{
     AccessMode, FileSnapshot, JournalEntry, NoOutput, Original, PathAccess, Tool as _, ToolError,
     ToolGrammar, WriteJournal, WrittenKind,
@@ -22,10 +22,6 @@ fn tool() -> ApplyPatchTool {
 
 fn patch(body: &str) -> Value {
     Value::String(format!("*** Begin Patch\n{body}*** End Patch\n"))
-}
-
-fn read(path: &Path) -> String {
-    std::fs::read_to_string(path).unwrap()
 }
 
 /// `a.txt`, `d.txt` and `e.txt` in the working directory.
