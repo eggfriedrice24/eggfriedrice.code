@@ -429,17 +429,23 @@ pub(crate) struct WithAssets<'a> {
     pub(crate) assets: Vec<PathBuf>,
     /// Directories that exist.
     pub(crate) dirs: Vec<PathBuf>,
+    /// The proxy socket of a call that efrd has not prepared, which exists.
+    pub(crate) socket: Option<PathBuf>,
 }
 
 impl FsView for WithAssets<'_> {
     fn lstat(&self, path: &Path) -> io::Result<FileKind> {
+        if self.socket.as_deref() == Some(path) {
+            return Ok(FileKind::Other);
+        }
         if self.assets.iter().any(|asset| asset == path) {
             return Ok(FileKind::File);
         }
+        let mut made = self.assets.iter().chain(&self.dirs).chain(&self.socket);
         match self.inner.lstat(path) {
             Err(error)
                 if error.kind() == io::ErrorKind::NotFound
-                    && self.assets.iter().chain(&self.dirs).any(|made| made.starts_with(path)) =>
+                    && made.any(|made| made.starts_with(path)) =>
             {
                 Ok(FileKind::Dir)
             }
