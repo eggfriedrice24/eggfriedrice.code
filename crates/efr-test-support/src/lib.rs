@@ -83,7 +83,7 @@ pub use ndjson::{Entry, Inbound, Outbound, Record, Transcript};
 pub use paced_model::{PacedCall, PacedDelta, PacedModel};
 pub use perf_corpus::{
     PERF_CORPUS_VERSION, PERF_MODEL, PERF_PROVIDER, PerfCorpus, PerfShape, PerfSize, PerfTurn,
-    PerfWritten, open_store_file,
+    PerfWritten, copy_store_file, open_store_file,
 };
 pub use redact::Redactor;
 pub use replay_provider::ReplayProvider;

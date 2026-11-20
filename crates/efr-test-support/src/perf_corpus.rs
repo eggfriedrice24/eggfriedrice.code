@@ -301,13 +301,7 @@ impl PerfCorpus {
         dir: &Path,
     ) -> Result<(TempDir, PathBuf), TestSupportError> {
         let source = PerfCorpus::file(shape, seed, dir).await?;
-        let copy = tempfile::tempdir_in(dir)
-            .map_err(|source| TestSupportError::CreateTempDir { source })?;
-        let path = copy.path().join("efr.sqlite");
-        fs::copy(&source, &path)
-            .and_then(|_| fs::File::open(&path)?.sync_all())
-            .map_err(|source| TestSupportError::StoreFile { path: path.clone(), source })?;
-        Ok((copy, path))
+        copy_store_file(&source, dir)
     }
 
     fn below(&self, n: u64) -> u64 {
@@ -593,6 +587,19 @@ pub async fn open_store_file(path: &Path, clock: &TestClock) -> Result<Store, Te
     Store::open(config, clock.shared())
         .await
         .map_err(|source| TestSupportError::OpenStore { source })
+}
+
+/// A copy of the store file `source` in a new temp dir below `dir`: the dir, removed on
+/// drop, and the database file in it. The disk writes the copy at once, so its
+/// writeback does not land in the timed writes of a bench.
+pub fn copy_store_file(source: &Path, dir: &Path) -> Result<(TempDir, PathBuf), TestSupportError> {
+    let copy =
+        tempfile::tempdir_in(dir).map_err(|source| TestSupportError::CreateTempDir { source })?;
+    let path = copy.path().join("efr.sqlite");
+    fs::copy(source, &path)
+        .and_then(|_| fs::File::open(&path)?.sync_all())
+        .map_err(|source| TestSupportError::StoreFile { path: path.clone(), source })?;
+    Ok((copy, path))
 }
 
 #[cfg(test)]

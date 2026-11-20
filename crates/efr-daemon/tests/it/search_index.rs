@@ -8,7 +8,6 @@
 //! secrets there.
 
 use std::fs;
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -25,9 +24,12 @@ use efr_provider::{
 use efr_stdx::rng::Rng as _;
 use efr_stdx::time::{Clock, SystemClock};
 use efr_store::search::DocKind;
-use efr_store::{Batch, Migrations, Readers, Store, StoreConfig};
+use efr_store::{Batch, Readers, Store};
 use efr_test_daemon::{Replay, TTY, TestDaemon, events_until};
-use efr_test_support::{CORPUS_VERSION, CorpusSize, SearchCorpus, TestClock, TestRng};
+use efr_test_support::bench::{Stats, print_lines as report};
+use efr_test_support::{
+    CorpusSize, SearchCorpus, TestClock, TestRng, copy_store_file, open_store_file,
+};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use serde_json::json;
@@ -327,33 +329,9 @@ fn cache_dir() -> PathBuf {
     Path::new(env!("CARGO_TARGET_TMPDIR")).join("search-corpus")
 }
 
-fn temp_dir() -> TempDir {
-    fs::create_dir_all(cache_dir()).unwrap();
-    tempfile::tempdir_in(cache_dir()).unwrap()
-}
-
-/// A hash of the SQL of every migration, as the benches of efr-store make it.
-fn schema_hash() -> u64 {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../efr-store/src/migrations");
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
-        .collect();
-    files.sort();
-    let mut hasher = DefaultHasher::new();
-    for file in files {
-        fs::read(file).unwrap().hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
 /// A store on the database file `path`, with no backups.
 async fn open(path: &Path, clock: &TestClock) -> Store {
-    let mut config = StoreConfig::in_data_dir(path.parent().unwrap());
-    config.path = path.to_path_buf();
-    config.backups = None;
-    Store::open(config, clock.shared()).await.unwrap()
+    open_store_file(path, clock).await.unwrap()
 }
 
 /// Appends one turn as one batch, a minute after the one before; the time it took.
@@ -373,49 +351,19 @@ async fn append_turn(
 /// The corpus file of `size` with the events only (no index), built when it is
 /// missing; the same file as the store's benches.
 pub(crate) async fn corpus_file(size: CorpusSize) -> PathBuf {
-    let name = format!(
-        "{}-seed{SEED}-schema{}-{:016x}-gen{CORPUS_VERSION}-log.sqlite",
-        size.name(),
-        Migrations::new().latest(),
-        schema_hash(),
-    );
-    let target = cache_dir().join(name);
-    if target.exists() {
-        return target;
-    }
-    let dir = temp_dir();
-    let path = dir.path().join("efr.sqlite");
-    let clock = TestClock::new();
-    let store = open(&path, &clock).await;
-    for conversation in SearchCorpus::new(size, SEED) {
-        for turn in conversation.turns {
-            append_turn(&store, &clock, conversation.id, turn).await;
-        }
-    }
-    store.close().await;
-    fs::rename(&path, &target).unwrap();
-    target
+    SearchCorpus::file(size, SEED, &cache_dir()).await.unwrap()
 }
 
 /// A copy of the corpus file of `size` in a new temp dir.
 async fn corpus_copy(size: CorpusSize) -> (TempDir, PathBuf) {
     let source = corpus_file(size).await;
-    let dir = temp_dir();
-    let path = dir.path().join("efr.sqlite");
-    fs::copy(source, &path).unwrap();
-    fs::File::open(&path).unwrap().sync_all().unwrap();
-    (dir, path)
+    copy_store_file(&source, &cache_dir()).unwrap()
 }
 
 /// The p50, p95 and max of `times`.
 fn percentiles(times: &[Duration]) -> (Duration, Duration, Duration) {
-    if times.is_empty() {
-        return (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    }
-    let mut sorted = times.to_vec();
-    sorted.sort();
-    let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
-    (at(0.5), at(0.95), sorted[sorted.len() - 1])
+    let stats = Stats::of(times);
+    (stats.p50, stats.p95, stats.max)
 }
 
 fn ms(time: Duration) -> f64 {
@@ -432,18 +380,6 @@ fn line(label: &str, times: &[Duration]) -> String {
         ms(max),
         times.len()
     )
-}
-
-#[expect(clippy::print_stderr, reason = "a bench reports what it measured")]
-fn report(bench: &str, lines: &[String]) {
-    let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
-    eprintln!(
-        "{bench}: load average {}",
-        load.split_whitespace().take(3).collect::<Vec<_>>().join(" ")
-    );
-    for line in lines {
-        eprintln!("{bench}: {line}");
-    }
 }
 
 /// The most characters of a text that leave the store (`SOURCE_CHARS`).

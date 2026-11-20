@@ -2,7 +2,8 @@
 //!
 //! It makes only text and event shapes: the events of each turn of each conversation,
 //! as `efr_protocol::Event` values, and no type of `efr-store`. The caller appends
-//! them to its own store. The same size and seed give the same events on every run and
+//! them to its own store, or takes the cached store file of the events that
+//! [`SearchCorpus::file`] builds. The same size and seed give the same events on every run and
 //! every machine; a change of what it makes increases [`CORPUS_VERSION`], so a cache
 //! of an older corpus is not used again.
 //!
@@ -22,6 +23,8 @@ use serde_json::json;
 
 use crate::TestRng;
 use crate::seeded::{self, chunks};
+
+mod file;
 
 /// The version of what the generator makes. Increase it with every change of the
 /// output, so a cached corpus of an older generator is built again.

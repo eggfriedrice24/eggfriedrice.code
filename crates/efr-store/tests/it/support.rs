@@ -8,14 +8,17 @@
 //! after the backfill, then one round of the indexer after each turn of the rest.
 
 use std::fs;
-use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use efr_protocol::{ConversationId, Event};
 use efr_store::search::{self, DocKind, SearchApplied, SearchPage, SourceRow};
-use efr_store::{Batch, Migrations, Store, StoreConfig};
-use efr_test_support::{CORPUS_VERSION, CorpusConversation, CorpusSize, SearchCorpus, TestClock};
+use efr_store::{Batch, Store};
+use efr_test_support::bench::Stats;
+pub(crate) use efr_test_support::bench::print_lines as report;
+use efr_test_support::{
+    CorpusConversation, CorpusSize, SearchCorpus, TestClock, copy_store_file, open_store_file,
+};
 use tempfile::TempDir;
 
 /// The seed of every corpus of the benches.
@@ -90,10 +93,7 @@ fn cut(text: &str, cap: usize) -> &str {
 
 /// A store on the database file `path`, with no backups and a test clock.
 pub(crate) async fn open(path: &Path, clock: &TestClock) -> Store {
-    let mut config = StoreConfig::in_data_dir(path.parent().unwrap());
-    config.path = path.to_path_buf();
-    config.backups = None;
-    Store::open(config, clock.shared()).await.unwrap()
+    open_store_file(path, clock).await.unwrap()
 }
 
 /// Appends each turn of `conversation` as one batch, a minute apart; after each turn
@@ -204,37 +204,13 @@ pub(crate) async fn merge_all(store: &Store) -> Vec<Duration> {
     }
 }
 
-/// A hash of the SQL of every migration, so a cached corpus of a schema whose newest
-/// file changed before its release is built again. The std hasher may change with the
-/// toolchain; that only builds a corpus again.
-fn schema_hash() -> u64 {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/migrations");
-    let mut files: Vec<PathBuf> = fs::read_dir(dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "sql"))
-        .collect();
-    files.sort();
-    let mut hasher = DefaultHasher::new();
-    for file in files {
-        fs::read(file).unwrap().hash(&mut hasher);
-    }
-    hasher.finish()
-}
-
-/// The corpus file of `size` in `shape`, built when it is missing.
+/// The corpus file of `size` in `shape`, built when it is missing. The `Log` file is
+/// the one of efrd's benches too.
 pub(crate) async fn corpus_file(size: CorpusSize, shape: Shape) -> PathBuf {
-    let name = format!(
-        "{}-seed{SEED}-schema{}-{:016x}-gen{CORPUS_VERSION}-{}.sqlite",
-        size.name(),
-        Migrations::new().latest(),
-        schema_hash(),
-        match shape {
-            Shape::Log => "log",
-            Shape::Indexed => "indexed",
-        }
-    );
-    let target = cache_dir().join(name);
+    if shape == Shape::Log {
+        return SearchCorpus::file(size, SEED, &cache_dir()).await.unwrap();
+    }
+    let target = cache_dir().join(SearchCorpus::file_name(size, SEED, "indexed").unwrap());
     if target.exists() {
         return target;
     }
@@ -245,20 +221,14 @@ pub(crate) async fn corpus_file(size: CorpusSize, shape: Shape) -> PathBuf {
     let clock = TestClock::new();
     let store = open(&path, &clock).await;
     let conversations = size.conversations() as usize;
-    let backfilled = match shape {
-        Shape::Log => conversations,
-        Shape::Indexed => conversations - conversations / 10,
-    };
     let mut corpus = SearchCorpus::new(size, SEED);
-    for conversation in corpus.by_ref().take(backfilled) {
+    for conversation in corpus.by_ref().take(conversations - conversations / 10) {
         append(&store, &clock, conversation, false).await;
     }
-    if shape == Shape::Indexed {
-        backfill(&store).await;
-        merge_all(&store).await;
-        for conversation in corpus {
-            append(&store, &clock, conversation, true).await;
-        }
+    backfill(&store).await;
+    merge_all(&store).await;
+    for conversation in corpus {
+        append(&store, &clock, conversation, true).await;
     }
     store.close().await;
     fs::rename(&path, &target).unwrap();
@@ -268,23 +238,13 @@ pub(crate) async fn corpus_file(size: CorpusSize, shape: Shape) -> PathBuf {
 /// A copy of the corpus file in a new temp dir: the dir and the database file in it.
 pub(crate) async fn corpus_copy(size: CorpusSize, shape: Shape) -> (TempDir, PathBuf) {
     let source = corpus_file(size, shape).await;
-    let dir = temp_dir();
-    let path = dir.path().join("efr.sqlite");
-    fs::copy(source, &path).unwrap();
-    // The disk writes the copy now, so its writeback does not land in the timed writes.
-    fs::File::open(&path).unwrap().sync_all().unwrap();
-    (dir, path)
+    copy_store_file(&source, &cache_dir()).unwrap()
 }
 
 /// The p50, p95 and max of `times`.
 pub(crate) fn percentiles(times: &[Duration]) -> (Duration, Duration, Duration) {
-    if times.is_empty() {
-        return (Duration::ZERO, Duration::ZERO, Duration::ZERO);
-    }
-    let mut sorted = times.to_vec();
-    sorted.sort();
-    let at = |q: f64| sorted[((sorted.len() - 1) as f64 * q).round() as usize];
-    (at(0.5), at(0.95), sorted[sorted.len() - 1])
+    let stats = Stats::of(times);
+    (stats.p50, stats.p95, stats.max)
 }
 
 /// One line of a table: `label  p50 p95 max  (n)` in milliseconds, then the five
@@ -304,20 +264,6 @@ pub(crate) fn line(label: &str, times: &[Duration]) -> String {
         times.len(),
         longest.join(" ")
     )
-}
-
-/// Writes the lines of a bench to stderr, after the load average of the machine: the
-/// numbers of a busy machine are not valid.
-#[expect(clippy::print_stderr, reason = "a bench reports what it measured")]
-pub(crate) fn report(bench: &str, lines: &[String]) {
-    let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
-    eprintln!(
-        "{bench}: load average {}",
-        load.split_whitespace().take(3).collect::<Vec<_>>().join(" ")
-    );
-    for line in lines {
-        eprintln!("{bench}: {line}");
-    }
 }
 
 /// The frames of the write-ahead log of `path` and the frames that a checkpoint copied,

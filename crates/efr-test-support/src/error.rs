@@ -86,6 +86,17 @@ pub enum TestSupportError {
         source: io::Error,
     },
 
+    /// The migrations of `efr-store`, whose hash names a cached corpus file, could not
+    /// be read.
+    #[error("could not read the migrations {}", .path.display())]
+    ReadMigrations {
+        /// The migration dir or file.
+        path: PathBuf,
+        /// The error from the file system.
+        #[source]
+        source: io::Error,
+    },
+
     /// A read from the store failed.
     #[error("could not read the store")]
     ReadStore {

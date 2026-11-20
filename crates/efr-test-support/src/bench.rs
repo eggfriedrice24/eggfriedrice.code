@@ -340,5 +340,20 @@ impl Report {
     }
 }
 
+/// Prints the lines of a search bench to stderr, each as `<bench>: <line>`, after the
+/// load average of the machine: the numbers of a busy machine are not valid. Unlike
+/// [`Report::finish`], it writes no JSON lines.
+#[expect(clippy::print_stderr, reason = "a bench reports what it measured")]
+pub fn print_lines(bench: &str, lines: &[String]) {
+    let load = fs::read_to_string("/proc/loadavg").unwrap_or_default();
+    eprintln!(
+        "{bench}: load average {}",
+        load.split_whitespace().take(3).collect::<Vec<_>>().join(" ")
+    );
+    for line in lines {
+        eprintln!("{bench}: {line}");
+    }
+}
+
 #[cfg(test)]
 mod tests;

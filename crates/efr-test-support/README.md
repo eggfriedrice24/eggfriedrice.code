@@ -126,6 +126,10 @@ directories, a store and provider traffic from one place and never from the mach
   (`word(rank)` gives one), with paths, identifiers and numbers. The corpus makes each
   conversation when asked, so corpus XL never sits in memory. A change of the output
   increases `CORPUS_VERSION`, which names the cached corpus files.
+  `SearchCorpus::file` builds the store file of the events once per size, seed, schema
+  and `CORPUS_VERSION` below a dir that the caller names, the one file of the search
+  benches of `efr-store` and efrd; `SearchCorpus::file_name` gives the name of a file
+  of another shape, such as the indexed file of the store's benches.
 - `perf_corpus`: `PerfCorpus::new(size, seed)`, a seeded corpus of long conversations
   for the `bench_perf_*` benches, as `PerfTurn`s with their events and their saved
   messages. `PerfSize::S` is one conversation of 20 turns, `M` one of 200, `L` one of
@@ -140,7 +144,8 @@ directories, a store and provider traffic from one place and never from the mach
   as in efrd. `write` and `write_turns` append the corpus to a store.
   `PerfCorpus::file` builds a store file once per shape, seed, schema and
   `PERF_CORPUS_VERSION` below a dir that the caller names, and `copy` gives a copy of
-  it for a test that writes. `open_store_file` opens a store file without backups. The
+  it for a test that writes. `open_store_file` opens a store file without backups, and
+  `copy_store_file` copies a store file of either corpus into a new temp dir. The
   L file holds about 50 MB of events; the XL file is about 2 GB and takes about
   90 s to build once.
 - `bench`: the shared parts of the `bench_perf_*` benches. `bench::run(warmup, runs,
@@ -151,7 +156,8 @@ directories, a store and provider traffic from one place and never from the mach
   peak back through `/proc/self/clear_refs`, so memory needs no counting allocator and
   no allocator hook. `Report` collects the lines of one bench: `finish()` prints them to
   stderr after the load average and the CPU governor, and, when `EFR_BENCH_OUT` names a
-  directory, appends one JSON object per line to `<dir>/<bench>.jsonl`.
+  directory, appends one JSON object per line to `<dir>/<bench>.jsonl`. The search
+  benches print their own lines with `print_lines`, after the load average.
 - `wait`: `Wait`, a poll of a condition that another task or thread makes true:
   `Wait::new("the notice").until(|| ...)`, `until_some` for a value, `until_some_async`
   for a check that awaits, `until_ready` for one future such as a read from a socket,
