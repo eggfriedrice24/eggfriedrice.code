@@ -1029,28 +1029,8 @@ async fn file_tool_write_has_target_kind_facts() {
     std::fs::create_dir_all(home.join("dotfiles/zsh")).unwrap();
     std::fs::write(home.join("dotfiles/zsh/.zshrc"), "# zsh\n").unwrap();
     std::os::unix::fs::symlink(home.join("dotfiles/zsh/.zshrc"), home.join(".zshrc")).unwrap();
-    let clock = TestClock::new();
-    let store = efr_test_support::TestStore::open(clock.shared()).await.unwrap();
-    let dirs =
-        efr_stdx::paths::Dirs::new(root.join("c"), root.join("d"), root.join("s"), root.join("r"))
-            .unwrap();
-    let sandbox = crate::sandbox::SandboxService::new(crate::sandbox::ServiceParts {
-        dirs: dirs.clone(),
-        home: Home::new(&home).unwrap(),
-        host: crate::sandbox::HostFacts::default(),
-        source: None,
-        seams: crate::sandbox::Seams::default(),
-        registry: dirs.config().join("projects.toml"),
-        writer: store.writer().clone(),
-        clock: clock.shared(),
-        rng: Arc::new(TestRng::new(3)),
-        git: efr_scope::Git::new(clock.shared()).isolated(),
-        programs: Default::default(),
-    })
-    .await;
-    let engine = Engine::with_defaults(Locations::new(&home).unwrap());
-    let (_engine, engine) = tokio::sync::watch::channel(Arc::new(engine));
-    let toolbox = toolbox(&home).with_sandbox(sandbox, engine);
+    let (sandbox, engine, _clock, _store) = sandbox_in(&root, &root.join("d"), &home).await;
+    let toolbox = toolbox(&home).with_sandbox(sandbox, engine.subscribe());
     let facts = async |name: &str, input: serde_json::Value, auto: bool| {
         let mut tool_call = call(name, input, &app);
         tool_call.context = tool_call
@@ -1175,19 +1155,25 @@ async fn the_plan_names_come_from_the_declared_needs() {
     assert_eq!(named, (vec![app, home.join("p/other/df.txt")], true));
 }
 
-/// A toolbox with a sandbox service in `root`, whose home is `root/home`, and the
-/// default engine of that home.
-async fn sandboxed(root: &Path, settings: Settings) -> DaemonToolbox {
-    let home = root.join("home");
-    std::fs::create_dir_all(&home).unwrap();
+/// The parts of [`sandbox_in`]: the service, the sender of the default engine of its
+/// home, its clock and its store.
+type SandboxParts = (
+    crate::sandbox::SandboxService,
+    tokio::sync::watch::Sender<Arc<Engine>>,
+    TestClock,
+    efr_test_support::TestStore,
+);
+
+/// A sandbox service with its dirs in `root` and efr's data root at `data`, whose home
+/// is `home`, with the default engine of that home.
+async fn sandbox_in(root: &Path, data: &Path, home: &Path) -> SandboxParts {
     let clock = TestClock::new();
     let store = efr_test_support::TestStore::open(clock.shared()).await.unwrap();
     let dirs =
-        efr_stdx::paths::Dirs::new(root.join("c"), root.join("d"), root.join("s"), root.join("r"))
-            .unwrap();
+        efr_stdx::paths::Dirs::new(root.join("c"), data, root.join("s"), root.join("r")).unwrap();
     let sandbox = crate::sandbox::SandboxService::new(crate::sandbox::ServiceParts {
         dirs: dirs.clone(),
-        home: Home::new(&home).unwrap(),
+        home: Home::new(home).unwrap(),
         host: crate::sandbox::HostFacts::default(),
         source: None,
         seams: crate::sandbox::Seams::default(),
@@ -1199,10 +1185,18 @@ async fn sandboxed(root: &Path, settings: Settings) -> DaemonToolbox {
         programs: Default::default(),
     })
     .await;
-    let engine = Engine::with_defaults(Locations::new(&home).unwrap());
-    let (_engine, engine) = tokio::sync::watch::channel(Arc::new(engine));
+    let engine = Engine::with_defaults(Locations::new(home).unwrap());
+    (sandbox, tokio::sync::watch::Sender::new(Arc::new(engine)), clock, store)
+}
+
+/// A toolbox with a sandbox service in `root`, whose home is `root/home`, and the
+/// default engine of that home.
+async fn sandboxed(root: &Path, settings: Settings) -> DaemonToolbox {
+    let home = root.join("home");
+    std::fs::create_dir_all(&home).unwrap();
+    let (sandbox, engine, _clock, _store) = sandbox_in(root, &root.join("d"), &home).await;
     let (toolbox, _settings) = toolbox_with(&home, settings);
-    toolbox.with_sandbox(sandbox, engine)
+    toolbox.with_sandbox(sandbox, engine.subscribe())
 }
 
 /// A temp dir and its path with every link resolved.
@@ -1340,26 +1334,8 @@ pub(super) async fn kept(root: &Path, settings: Settings) -> Kept {
 pub(super) async fn kept_in(root: &Path, data: &Path, settings: Settings) -> Kept {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let clock = TestClock::new();
-    let store = efr_test_support::TestStore::open(clock.shared()).await.unwrap();
-    let dirs =
-        efr_stdx::paths::Dirs::new(root.join("c"), data, root.join("s"), root.join("r")).unwrap();
-    let sandbox = crate::sandbox::SandboxService::new(crate::sandbox::ServiceParts {
-        dirs: dirs.clone(),
-        home: Home::new(&home).unwrap(),
-        host: crate::sandbox::HostFacts::default(),
-        source: None,
-        seams: crate::sandbox::Seams::default(),
-        registry: dirs.config().join("projects.toml"),
-        writer: store.writer().clone(),
-        clock: clock.shared(),
-        rng: Arc::new(TestRng::new(3)),
-        git: efr_scope::Git::new(clock.shared()).isolated(),
-        programs: Default::default(),
-    })
-    .await;
-    let engine = Engine::with_defaults(Locations::new(&home).unwrap());
-    let (_engine, engine) = tokio::sync::watch::channel(Arc::new(engine));
+    let (sandbox, engines, clock, _store) = sandbox_in(root, data, &home).await;
+    let engine = engines.subscribe();
     let (toolbox, sender) = toolbox_with(&home, settings);
     let snapshots = efr_snapshot::Snapshots::new(efr_snapshot::SnapshotParts {
         dir: data.join("snapshots"),
