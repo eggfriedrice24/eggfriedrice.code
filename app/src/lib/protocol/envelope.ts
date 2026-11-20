@@ -25,10 +25,8 @@ import {
   conversationHistoryResultSchema,
   conversationIdSchema,
   conversationSnapshotSchema,
-  conversationSummarySchema,
   draftPartSchema,
   draftSchema,
-  errorBodySchema,
   errorFrameSchema,
   eventEnvelopeSchema,
   eventSchema,
@@ -40,7 +38,6 @@ import {
 import type {
   Draft,
   DraftPart,
-  ErrorBody,
   Event,
   EventEnvelope,
   EventKind,
@@ -108,16 +105,6 @@ export function decodeHistoryPage(value: unknown): Decoded<HistoryPage> {
 /** Decodes the `item` of a `conversations.watch` item frame. */
 export function decodeWatchItem(item: unknown): Decoded<WatchItem> {
   return guard(() => watchItem(item));
-}
-
-/** Decodes the body of an error frame. */
-export function decodeErrorBody(value: unknown): Decoded<ErrorBody> {
-  return guard(() => check(errorBodySchema, value, "error"));
-}
-
-/** Decodes a conversation summary, as `conversations.list` and a snapshot carry it. */
-export function decodeConversationSummary(value: unknown): Decoded<ConversationSummary> {
-  return guard(() => check(conversationSummarySchema, value, "conversation"));
 }
 
 /** True for a kind that the generated types list. */

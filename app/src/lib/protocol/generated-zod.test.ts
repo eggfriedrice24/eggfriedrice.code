@@ -247,6 +247,34 @@ describe("the generated zod schemas", () => {
     expect(parsed(schemaOf("HeldReason"), "rate_limit")).toBe("unknown");
   });
 
+  it("refuse a code that the protocol does not have, and keep error data of any shape", () => {
+    const body = schemaOf("ErrorBody");
+    expect(body.safeParse({ code: "teapot", message: "x" }).error?.issues[0]?.path).toEqual([
+      "code",
+    ]);
+    expect(parsed(body, { code: "busy", message: "x", data: 3 })).toEqual({
+      code: "busy",
+      message: "x",
+      data: 3,
+    });
+  });
+
+  it("read the summary of a list result and refuse a malformed one", () => {
+    const summary = schemaOf("ConversationSummary");
+    const value = {
+      id: "019a9b1c-3d00-7a10-8b20-000000000001",
+      status: "idle",
+      created_at: "2026-10-03T12:00:05Z",
+      updated_at: "2026-10-03T12:00:05Z",
+      last_seq: 3,
+      title: null,
+    };
+    expect(parsed(summary, value)).toEqual(value);
+    expect(summary.safeParse({ ...value, last_seq: 2 ** 53 }).error?.issues[0]?.path).toEqual([
+      "last_seq",
+    ]);
+  });
+
   it("make a drift between a schema and its type a type error", () => {
     const withoutId = generated.conversationSummarySchema.omit({ id: true });
     // @ts-expect-error: without `id` the schema does not satisfy the type of a summary.

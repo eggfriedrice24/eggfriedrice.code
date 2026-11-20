@@ -3,14 +3,12 @@ import { describe, expect, it } from "vitest";
 
 import { EMPTY_STREAM, reduce } from "@/lib/stream/reducer";
 import {
-  decodeConversationSummary,
-  decodeErrorBody,
   decodeEventEnvelope,
   decodeServerFrame,
   decodeSubscribeItem,
   isJsonObject,
 } from "./envelope";
-import { CALL, TURN } from "./testing";
+import { TURN } from "./testing";
 
 // The frozen fixtures of efr-protocol: the same JSON that the Rust tests read.
 const FIXTURES = "../../../../crates/efr-protocol/fixtures/v1";
@@ -324,36 +322,5 @@ describe("decodeSubscribeItem", () => {
         draft: { kind: "compacting", trigger: "auto" },
       }),
     ).toMatchObject({ ok: true, value: { draft: { kind: "compacting", trigger: "auto" } } });
-  });
-});
-
-describe("decodeErrorBody", () => {
-  it("refuses a code that the protocol does not have and keeps data of any shape", () => {
-    expect(decodeErrorBody({ code: "teapot", message: "x" })).toMatchObject({
-      ok: false,
-      reason: /^error\.code/,
-    });
-    expect(decodeErrorBody({ code: "busy", message: "x", data: 3 })).toEqual({
-      ok: true,
-      value: { code: "busy", message: "x", data: 3 },
-    });
-  });
-});
-
-describe("decodeConversationSummary", () => {
-  it("decodes the summaries of a list result and refuses a malformed one", () => {
-    const summary = {
-      id: CALL,
-      status: "idle",
-      created_at: AT,
-      updated_at: AT,
-      last_seq: 3,
-      title: null,
-    };
-    expect(decodeConversationSummary(summary)).toEqual({ ok: true, value: summary });
-    expect(decodeConversationSummary({ ...summary, last_seq: 2 ** 53 })).toMatchObject({
-      ok: false,
-      reason: /^conversation\.last_seq/,
-    });
   });
 });
