@@ -19,7 +19,7 @@
 //! - [`FakeProcView`]: the process facts that routing reads (which shell runs, which
 //!   terminal a peer runs on), set by the test; [`TestDaemonBuilder::proc_view`].
 //! - [`FakePtyHolder`]: a `PtyHolder` over socketpairs, whose shell the test plays
-//!   with scripted bytes ([`PtyScript`], [`FakeTerminal`]).
+//!   with scripted bytes through a [`FakeTerminal`].
 //! - [`FakePhone`]: the phone app on efrd's remote listener, a WebSocket on a real
 //!   loopback TCP stream, with a software P-256 [`PhoneKey`];
 //!   [`TestDaemonBuilder::remote`] turns the listener on with a fake tailscaled.
@@ -65,9 +65,7 @@ pub use fake_phone::{FakePhone, PairedPhone, PhoneKey};
 pub use fake_procs::FakeProcView;
 pub use fake_reach::{FakeReach, Told};
 pub use provider_server::{ModelsRule, PROVIDER_TEXT, ProviderServer, Saw, Seen, ServerKnobs};
-pub use pty_script::{
-    FakePtyHolder, FakeTerminal, PROMPT, PtyScript, PtyStep, command_output, typed_command,
-};
+pub use pty_script::{FakePtyHolder, FakeTerminal, PROMPT, command_output, typed_command};
 pub use replay::{
     Bindings, REFRESHED_ACCESS_TOKEN, REFRESHED_REFRESH_TOKEN, Replay, SCENARIOS, Scenario,
     ScenarioSpec,

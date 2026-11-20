@@ -6,11 +6,8 @@
 //! recording, the screen and `pty.attach` runs, without a zsh and without real time.
 //! The test reads what the session types (a command is a bracketed paste and Enter) and
 //! prints what a zsh with the efr integration would: OSC 133 marks around prompts and
-//! commands.
-//!
-//! [`PtyScript`] is a list of [`PtyStep`]s, prints and expected input, that a
-//! [`FakeTerminal`] plays; the scenario replay turns `pty_bytes` records into the same
-//! steps.
+//! commands, through a [`FakeTerminal`]; the scenario replay plays `pty_bytes` records
+//! the same way.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -54,61 +51,6 @@ pub fn command_output(output: &[u8], status: i32) -> Vec<u8> {
     bytes
 }
 
-/// One step of a script.
-#[derive(Debug, Clone, PartialEq, Eq)]
-#[non_exhaustive]
-pub enum PtyStep {
-    /// The shell prints these bytes.
-    Print(Vec<u8>),
-    /// The session must type exactly these bytes next.
-    Expect(Vec<u8>),
-}
-
-/// What a fake shell does, in order.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct PtyScript {
-    steps: Vec<PtyStep>,
-}
-
-impl PtyScript {
-    /// An empty script.
-    pub fn new() -> Self {
-        PtyScript::default()
-    }
-
-    /// The shell prints `bytes`.
-    #[must_use]
-    pub fn print(mut self, bytes: impl Into<Vec<u8>>) -> Self {
-        self.steps.push(PtyStep::Print(bytes.into()));
-        self
-    }
-
-    /// The shell prints a marked prompt.
-    #[must_use]
-    pub fn prompt(self) -> Self {
-        self.print(PROMPT)
-    }
-
-    /// The session must type exactly `bytes` next.
-    #[must_use]
-    pub fn expect(mut self, bytes: impl Into<Vec<u8>>) -> Self {
-        self.steps.push(PtyStep::Expect(bytes.into()));
-        self
-    }
-
-    /// The session types `command`, and the shell runs it: `output`, then `status`,
-    /// then the next prompt.
-    #[must_use]
-    pub fn command(self, command: &str, output: &[u8], status: i32) -> Self {
-        self.expect(typed_command(command)).print(command_output(output, status))
-    }
-
-    /// The steps, in order.
-    pub fn steps(&self) -> &[PtyStep] {
-        &self.steps
-    }
-}
-
 /// A [`PtyHolder`] whose masters are socketpairs.
 ///
 /// Each spawn hands the daemon one end and keeps the other for the test, which takes
@@ -127,16 +69,12 @@ struct State {
     terminals: Vec<Option<(PtyId, UnixStream)>>,
     signals: Vec<(PtyId, Signal, SignalTarget)>,
     resizes: Vec<(PtyId, Size)>,
-    released: Vec<PtyId>,
 }
 
 struct FakePty {
     pid: u32,
     size: Size,
     status: watch::Sender<ChildStatus>,
-    /// What [`PtyHolder::foreground`] answers, when the test set it; the shell's own
-    /// pid while it runs otherwise.
-    foreground: Option<Option<u32>>,
 }
 
 impl FakePtyHolder {
@@ -186,31 +124,12 @@ impl FakePtyHolder {
         self.lock().resizes.clone()
     }
 
-    /// Every PTY the daemon released, in order.
-    pub fn released(&self) -> Vec<PtyId> {
-        self.lock().released.clone()
-    }
-
     /// Ends the child of `pty_id` with `status`, as if the shell exited. Returns false
     /// when the holder does not hold that PTY.
     pub fn end(&self, pty_id: PtyId, status: ChildStatus) -> bool {
         match self.lock().ptys.get(&pty_id) {
             Some(pty) => {
                 pty.status.send_replace(status);
-                true
-            }
-            None => false,
-        }
-    }
-
-    /// Makes [`PtyHolder::foreground`] answer `group` for `pty_id`, as when a job holds
-    /// the terminal (`Some` of another number) or nobody does (`None`). Until a test
-    /// calls it, the shell itself holds its terminal while it runs. Returns false when
-    /// the holder does not hold that PTY.
-    pub fn set_foreground(&self, pty_id: PtyId, group: Option<u32>) -> bool {
-        match self.lock().ptys.get_mut(&pty_id) {
-            Some(pty) => {
-                pty.foreground = Some(group);
                 true
             }
             None => false,
@@ -247,12 +166,7 @@ impl PtyHolder for FakePtyHolder {
         let pty_id = spec.pty_id;
         state.ptys.insert(
             pty_id,
-            FakePty {
-                pid,
-                size: spec.size,
-                status: watch::Sender::new(ChildStatus::Running),
-                foreground: None,
-            },
+            FakePty { pid, size: spec.size, status: watch::Sender::new(ChildStatus::Running) },
         );
         state.terminals.push(Some((pty_id, theirs)));
         state.specs.push(spec);
@@ -313,10 +227,8 @@ impl PtyHolder for FakePtyHolder {
     async fn foreground(&self, pty_id: PtyId) -> Result<Option<u32>, HolderError> {
         let state = self.lock();
         let pty = state.ptys.get(&pty_id).ok_or(HolderError::NotFound { pty_id })?;
-        if !pty.status.borrow().is_running() {
-            return Ok(None);
-        }
-        Ok(pty.foreground.unwrap_or(Some(pty.pid)))
+        // The shell itself holds its terminal while it runs.
+        Ok(pty.status.borrow().is_running().then_some(pty.pid))
     }
 
     async fn wait(&self, pty_id: PtyId) -> Result<ChildStatus, HolderError> {
@@ -336,9 +248,7 @@ impl PtyHolder for FakePtyHolder {
 
     async fn release(&self, pty_id: PtyId) -> Result<(), HolderError> {
         let mut state = self.lock();
-        state.ptys.remove(&pty_id).ok_or(HolderError::NotFound { pty_id })?;
-        state.released.push(pty_id);
-        Ok(())
+        state.ptys.remove(&pty_id).map(drop).ok_or(HolderError::NotFound { pty_id })
     }
 }
 
@@ -418,28 +328,6 @@ impl FakeTerminal {
     /// Reads one typed line, up to and including the Enter (`\r`) that ends it.
     pub async fn typed_line(&mut self) -> Result<Vec<u8>, TestDaemonError> {
         self.typed_until(b"\r").await
-    }
-
-    /// Plays `script`: prints its prints and checks that the session types what it
-    /// expects, in order. A difference fails with [`TestDaemonError::Mismatch`].
-    pub async fn play(&mut self, script: &PtyScript) -> Result<(), TestDaemonError> {
-        for (index, step) in script.steps().iter().enumerate() {
-            match step {
-                PtyStep::Print(bytes) => self.print(bytes).await?,
-                PtyStep::Expect(expected) => {
-                    let typed = self.typed_against(expected).await?;
-                    if &typed != expected {
-                        return Err(TestDaemonError::Mismatch {
-                            line: index + 1,
-                            kind: "pty_bytes",
-                            expected: bytes_json(expected),
-                            actual: bytes_json(&typed),
-                        });
-                    }
-                }
-            }
-        }
-        Ok(())
     }
 
     async fn fill(&mut self) -> Result<(), TestDaemonError> {
