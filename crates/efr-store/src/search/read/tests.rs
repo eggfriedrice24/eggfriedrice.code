@@ -11,7 +11,7 @@ use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
-use crate::search::{DocKind, SearchApplied, SearchPage, SourceRow, pending};
+use crate::search::{DocKind, SearchApplied, SearchPage, SourceRow};
 use crate::testing::{self, TestClock};
 use crate::{Batch, Migrations, Store, StoreWriter, WriterHandle, conversations, db};
 
@@ -79,21 +79,7 @@ impl Fixture {
 
     /// Indexes every event, with text rules that keep the text as it is.
     async fn index(&self) {
-        loop {
-            let current = self.read(state).await;
-            if current.indexed_seq == current.newest_seq {
-                return;
-            }
-            let page = self.read(move |conn| pending(conn, current.indexed_seq)).await;
-            let page = SearchPage {
-                after: current.indexed_seq,
-                through: page.through,
-                redaction: current.redaction,
-                docs: page.rows,
-                drops: page.drops,
-            };
-            assert_eq!(self.writer.search_apply(page).await.unwrap(), SearchApplied::Applied);
-        }
+        testing::index_all(&self.writer).await;
     }
 
     async fn read<T: Send + 'static>(
@@ -507,17 +493,7 @@ async fn a_long_prefix_expands_to_the_words_of_the_index() {
         batch = batch.event(id, testing::queued(n as u64 + 1, text));
     }
     store.writer().append(batch).await.unwrap();
-    let current = store.index_reader().with(state).await.unwrap();
-    let page =
-        store.index_reader().with(move |conn| pending(conn, current.indexed_seq)).await.unwrap();
-    let page = SearchPage {
-        after: Seq::ZERO,
-        through: page.through,
-        redaction: 0,
-        docs: page.rows,
-        drops: page.drops,
-    };
-    store.writer().search_apply(page).await.unwrap();
+    testing::index_all(store.writer()).await;
     let lanes = store.search_lanes().clone();
     let (expanded, found, plain) = lanes
         .with(&SearchStop::new(), std::time::Duration::from_millis(200), |conn| {
@@ -563,17 +539,7 @@ async fn file_store(dir: &std::path::Path, texts: &[&str]) -> Store {
             .event(id, testing::queued(n as u64 + 1, text));
         store.writer().append(batch).await.unwrap();
     }
-    let current = store.index_reader().with(state).await.unwrap();
-    let page =
-        store.index_reader().with(move |conn| pending(conn, current.indexed_seq)).await.unwrap();
-    let page = SearchPage {
-        after: Seq::ZERO,
-        through: page.through,
-        redaction: 0,
-        docs: page.rows,
-        drops: page.drops,
-    };
-    store.writer().search_apply(page).await.unwrap();
+    testing::index_all(store.writer()).await;
     store
 }
 
@@ -626,17 +592,7 @@ async fn a_long_prefix_finds_an_older_doc_behind_four_that_do_not_hold_it() {
         batch = batch.event(id, testing::queued(turn, "the worse case"));
     }
     store.writer().append(batch).await.unwrap();
-    let current = store.index_reader().with(state).await.unwrap();
-    let page =
-        store.index_reader().with(move |conn| pending(conn, current.indexed_seq)).await.unwrap();
-    let page = SearchPage {
-        after: current.indexed_seq,
-        through: page.through,
-        redaction: 0,
-        docs: page.rows,
-        drops: page.drops,
-    };
-    store.writer().search_apply(page).await.unwrap();
+    testing::index_all(store.writer()).await;
     let found = store
         .search_lanes()
         .with(&SearchStop::new(), std::time::Duration::from_millis(200), |conn| {
@@ -685,17 +641,7 @@ async fn an_in_memory_store_searches_through_its_lanes() {
         .event(id, testing::created(Some("pts-1")))
         .event(id, testing::queued(1, "find the heron"));
     store.writer().append(batch).await.unwrap();
-    let current = store.index_reader().with(state).await.unwrap();
-    let page =
-        store.index_reader().with(move |conn| pending(conn, current.indexed_seq)).await.unwrap();
-    let page = SearchPage {
-        after: current.indexed_seq,
-        through: page.through,
-        redaction: 0,
-        docs: page.rows,
-        drops: page.drops,
-    };
-    store.writer().search_apply(page).await.unwrap();
+    testing::index_all(store.writer()).await;
     let found = store
         .search_lanes()
         .with(&SearchStop::new(), std::time::Duration::from_millis(200), |conn| {

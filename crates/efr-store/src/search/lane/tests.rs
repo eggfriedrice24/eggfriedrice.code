@@ -8,9 +8,8 @@ use pretty_assertions::assert_eq;
 use tokio::sync::{Notify, mpsc, watch};
 
 use super::*;
+use crate::StoreWriter;
 use crate::testing::{self, TestClock};
-use crate::writer::DEFAULT_BROADCAST_CAPACITY;
-use crate::{Migrations, StoreWriter};
 
 /// A clock whose sleeps end only when the test fires it, and that counts the sleeps
 /// that it was asked for.
@@ -80,10 +79,7 @@ const WAIT: Duration = Duration::from_millis(200);
 /// A migrated database file in `dir`, with its writer.
 fn file_store(dir: &Path) -> (PathBuf, WriterHandle, StoreWriter) {
     let path = dir.join("efr.sqlite");
-    let mut conn = db::open(&path).unwrap();
-    Migrations::new().migrate(&mut conn, None).unwrap();
-    let (writer, thread) =
-        StoreWriter::spawn(conn, TestClock::new(), DEFAULT_BROADCAST_CAPACITY).unwrap();
+    let (writer, thread) = testing::file_writer(&path);
     (path, writer, thread)
 }
 

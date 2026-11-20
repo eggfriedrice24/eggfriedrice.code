@@ -1,16 +1,10 @@
 use std::time::Duration;
 
-use efr_protocol::Event;
 use pretty_assertions::assert_eq;
 use tokio::sync::broadcast::error::TryRecvError;
 
 use super::*;
-use crate::testing::{self, TestClock};
-use crate::{Migrations, db};
-
-fn login(provider: &str) -> Event {
-    Event::LoginCompleted { provider: provider.to_owned() }
-}
+use crate::testing::{self, TestClock, login};
 
 fn seqs(committed: &Committed) -> Vec<u64> {
     committed.events().iter().map(|envelope| envelope.seq.get()).collect()
@@ -79,18 +73,12 @@ async fn events_of_a_batch_share_the_clock_time_to_the_microsecond() {
 async fn the_writer_continues_after_the_newest_event_when_reopened() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("efr.sqlite");
-    let spawn = || {
-        let mut conn = db::open(&path).unwrap();
-        Migrations::new().migrate(&mut conn, None).unwrap();
-        StoreWriter::spawn(conn, TestClock::new(), DEFAULT_BROADCAST_CAPACITY).unwrap()
-    };
-
-    let (writer, thread) = spawn();
+    let (writer, thread) = testing::file_writer(&path);
     writer.append(Batch::new().global_event(login("a")).global_event(login("b"))).await.unwrap();
     drop(writer);
     thread.join().await;
 
-    let (writer, _thread) = spawn();
+    let (writer, _thread) = testing::file_writer(&path);
     let committed = writer.append(Batch::new().global_event(login("c"))).await.unwrap();
     assert_eq!(seqs(&committed), [3]);
 }

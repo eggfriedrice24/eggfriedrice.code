@@ -1,4 +1,4 @@
-use efr_protocol::{ApprovalDecision, Event, Origin, Usage};
+use efr_protocol::{ApprovalDecision, Event, Origin};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
@@ -6,7 +6,7 @@ use super::*;
 use crate::outbox::NewOutboxItem;
 use crate::receipts::NewReceipt;
 use crate::search::{SearchApplied, SearchPage};
-use crate::testing::{self, TestClock};
+use crate::testing::{self, TestClock, completed, index_all};
 use crate::turn_messages::NewTurnMessages;
 use crate::{Batch, WriterHandle, conversations, events, search};
 
@@ -40,49 +40,6 @@ fn shell_call(turn: u64, call: u64, command: &str) -> Event {
         freeform: false,
         manual_input: false,
         launch: None,
-    }
-}
-
-fn completed(turn: u64) -> Event {
-    Event::TurnCompleted {
-        turn_id: testing::turn(turn),
-        usage: Some(Usage::new(10, 2)),
-        changes: None,
-        context: None,
-        stop: None,
-        undo: None,
-    }
-}
-
-fn job_started(conversation: u64, turn: u64) -> Event {
-    let job = efr_protocol::JobInfo {
-        id: efr_protocol::JobId::nth(1),
-        conversation_id: id(conversation),
-        turn_id: testing::turn(turn),
-        call_id: testing::call(conversation * 100 + 90),
-        command: "journalctl -f".to_owned(),
-        launch: efr_protocol::Launch::contained(),
-        state: efr_protocol::JobState::Running,
-        started_at: sql::truncate_to_micros(testing::start()),
-        ends_by: sql::truncate_to_micros(testing::start()),
-        ended_at: None,
-        exit_code: None,
-        stopped_by: None,
-        output: "/d/scratch/x/jobs/j1.out".into(),
-        output_bytes: 0,
-        watch: None,
-        wakes: 0,
-        forwards: Vec::new(),
-        moved_from: None,
-        waits_input: false,
-        cgroup: None,
-    };
-    Event::JobStarted {
-        turn_id: job.turn_id,
-        call_id: job.call_id,
-        job,
-        launcher_pid: 4343,
-        launcher_start: 99,
     }
 }
 
@@ -128,7 +85,7 @@ async fn fill(writer: &WriterHandle, n: u64, words: &str) {
             origin: Origin::Shell,
         },
         answer(first, &format!("{words} answer")),
-        job_started(n, first),
+        testing::job_started(id(n), first, n * 100 + 90),
         completed(first),
     ];
     let mut batch = Batch::new();
@@ -174,27 +131,6 @@ async fn fill(writer: &WriterHandle, n: u64, words: &str) {
     })
     .await
     .unwrap();
-}
-
-/// Rounds of an indexer that keeps each text as it is, until the index has every event.
-async fn index_all(writer: &WriterHandle) {
-    loop {
-        let current = testing::on_writer(writer, search::state).await.unwrap();
-        if current.indexed_seq == current.newest_seq {
-            return;
-        }
-        let after = current.indexed_seq;
-        let page =
-            testing::on_writer(writer, move |conn| search::pending(conn, after)).await.unwrap();
-        let page = SearchPage {
-            after,
-            through: page.through,
-            redaction: current.redaction,
-            docs: page.rows,
-            drops: page.drops,
-        };
-        assert_eq!(writer.search_apply(page).await.unwrap(), SearchApplied::Applied);
-    }
 }
 
 /// The rows of every table that keep something of conversation `n`, by table.
@@ -515,12 +451,7 @@ async fn writer_steps(writer: &WriterHandle, n: u64) -> usize {
 }
 
 async fn integrity_check(writer: &WriterHandle) {
-    testing::on_writer(writer, |conn| {
-        conn.execute("INSERT INTO search_fts (search_fts) VALUES ('integrity-check')", [])?;
-        Ok(())
-    })
-    .await
-    .unwrap();
+    testing::on_writer(writer, testing::fts_integrity_check).await.unwrap();
 }
 
 /// Decision 5: the delete of a conversation removes its words from the FTS5 segments,

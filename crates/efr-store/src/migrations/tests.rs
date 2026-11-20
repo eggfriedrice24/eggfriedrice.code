@@ -352,7 +352,7 @@ fn a_new_database_starts_an_empty_search_index() {
 }
 
 fn integrity_check(conn: &Connection) {
-    conn.execute("INSERT INTO search_fts (search_fts) VALUES ('integrity-check')", []).unwrap();
+    crate::testing::fts_integrity_check(conn).unwrap();
 }
 
 /// Writes a doc, a title and a cursor to the search tables with plain SQL.

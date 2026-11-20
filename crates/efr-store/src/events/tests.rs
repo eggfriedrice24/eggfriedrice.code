@@ -3,7 +3,7 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{self, TestClock, on_writer};
+use crate::testing::{self, TestClock, login, on_writer};
 use crate::{Batch, WriterHandle};
 
 /// The page of [`read_turn_history_without`] that leaves out no bodies.
@@ -13,10 +13,6 @@ fn read_turn_history(
     limit: u32,
 ) -> Result<Vec<EventEnvelope>, StoreError> {
     read_turn_history_without(conn, conversation_id, limit, &HashSet::new()).map(|page| page.events)
-}
-
-fn login(provider: &str) -> Event {
-    Event::LoginCompleted { provider: provider.to_owned() }
 }
 
 fn prompt(turn: u64, text: &str) -> Event {

@@ -1,10 +1,10 @@
-use efr_protocol::{Event, Origin, QuestionOption, QuestionReply, Usage, UserAnswer};
+use efr_protocol::{Event, Origin, QuestionOption, QuestionReply, UserAnswer};
 use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use serde_json::json;
 
 use super::*;
-use crate::testing::{self, TestClock};
+use crate::testing::{self, TestClock, completed, fts_integrity_check, index_all};
 use crate::{Batch, Migrations, Readers, StoreWriter, WriterHandle, db};
 
 fn conversation() -> ConversationId {
@@ -39,49 +39,6 @@ fn shell(turn: u64, n: u64, command: &str) -> Event {
     call(turn, n, "shell", json!({ "command": command }), false)
 }
 
-fn completed(turn: u64) -> Event {
-    Event::TurnCompleted {
-        turn_id: testing::turn(turn),
-        usage: Some(Usage::new(10, 2)),
-        changes: None,
-        context: None,
-        stop: None,
-        undo: None,
-    }
-}
-
-fn job_started(turn: u64) -> Event {
-    let job = efr_protocol::JobInfo {
-        id: efr_protocol::JobId::nth(1),
-        conversation_id: conversation(),
-        turn_id: testing::turn(turn),
-        call_id: testing::call(90),
-        command: "journalctl -f".to_owned(),
-        launch: efr_protocol::Launch::contained(),
-        state: efr_protocol::JobState::Running,
-        started_at: sql::truncate_to_micros(testing::start()),
-        ends_by: sql::truncate_to_micros(testing::start()),
-        ended_at: None,
-        exit_code: None,
-        stopped_by: None,
-        output: "/d/scratch/x/jobs/j1.out".into(),
-        output_bytes: 0,
-        watch: None,
-        wakes: 0,
-        forwards: Vec::new(),
-        moved_from: None,
-        waits_input: false,
-        cgroup: None,
-    };
-    Event::JobStarted {
-        turn_id: job.turn_id,
-        call_id: job.call_id,
-        job,
-        launcher_pid: 4343,
-        launcher_start: 99,
-    }
-}
-
 /// A writer over a new in-memory store.
 fn writer() -> (WriterHandle, StoreWriter) {
     testing::memory_writer(TestClock::new())
@@ -110,31 +67,6 @@ async fn read<T: Send + 'static>(
 
 async fn pending_after(writer: &WriterHandle, after: u64) -> Pending {
     read(writer, move |conn| pending(conn, Seq::new(after))).await
-}
-
-/// One round of an indexer whose text rules keep the text as it is.
-async fn round(writer: &WriterHandle) -> SearchApplied {
-    let current = read(writer, state).await;
-    let page = read(writer, move |conn| pending(conn, current.indexed_seq)).await;
-    let page = SearchPage {
-        after: current.indexed_seq,
-        through: page.through,
-        redaction: current.redaction,
-        docs: page.rows,
-        drops: page.drops,
-    };
-    writer.search_apply(page).await.unwrap()
-}
-
-/// Rounds until the index has every event.
-async fn index_all(writer: &WriterHandle) {
-    loop {
-        let current = read(writer, state).await;
-        if current.indexed_seq == current.newest_seq {
-            return;
-        }
-        assert_eq!(round(writer).await, SearchApplied::Applied);
-    }
 }
 
 /// The docs of the index as (seq, kind, text).
@@ -180,11 +112,6 @@ fn title(text: &str, first_seq: u64) -> (String, String, u64) {
     (conversation().to_string(), text.to_owned(), first_seq)
 }
 
-fn integrity_check(conn: &Connection) -> Result<(), StoreError> {
-    conn.execute("INSERT INTO search_fts (search_fts) VALUES ('integrity-check')", [])?;
-    Ok(())
-}
-
 #[tokio::test]
 async fn pending_reads_the_four_kinds_and_skips_others() {
     let (writer, _thread) = writer();
@@ -207,7 +134,7 @@ async fn pending_reads_the_four_kinds_and_skips_others() {
             call(1, 3, "shell", json!("rsync as freeform text"), true),
             call(1, 4, "shell", json!({ "command": 42 }), false),
             steered(1, "use --delete too"),
-            job_started(1),
+            testing::job_started(conversation(), 1, 90),
             completed(1),
         ],
     )
@@ -333,10 +260,7 @@ async fn pending_reads_the_question_and_a_typed_reply() {
 async fn pending_never_passes_the_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("efr.sqlite");
-    let mut conn = db::open(&path).unwrap();
-    Migrations::new().migrate(&mut conn, None).unwrap();
-    let (writer, _thread) =
-        StoreWriter::spawn(conn, TestClock::new(), crate::DEFAULT_BROADCAST_CAPACITY).unwrap();
+    let (writer, _thread) = testing::file_writer(&path);
     create(&writer).await;
     append(&writer, vec![testing::queued(1, "first")]).await;
 
@@ -428,7 +352,7 @@ async fn withdrawn_prompt_is_dropped() {
 
     assert_eq!(found(&writer, "zebra").await, Vec::<u64>::new());
     assert_eq!(docs(&writer).await, [(2, 0, "keep this".to_owned())]);
-    read(&writer, integrity_check).await;
+    read(&writer, fts_integrity_check).await;
 }
 
 #[tokio::test]
@@ -461,7 +385,7 @@ async fn withdrawn_steers_are_dropped() {
 
     assert_eq!(found(&writer, "zebra").await, Vec::<u64>::new());
     assert_eq!(found(&writer, "kept").await, [6]);
-    read(&writer, integrity_check).await;
+    read(&writer, fts_integrity_check).await;
 }
 
 #[tokio::test]
@@ -590,7 +514,7 @@ async fn reset_clears_every_search_table() {
     assert_eq!(found(&writer, "rsync").await, Vec::<u64>::new());
     let current = read(&writer, state).await;
     assert_eq!((current.indexed_seq, current.redaction), (Seq::ZERO, 7));
-    read(&writer, integrity_check).await;
+    read(&writer, fts_integrity_check).await;
     // The backfill fills it again with the new version.
     index_all(&writer).await;
     assert_eq!(found(&writer, "rsync").await, [2, 3]);
@@ -633,7 +557,7 @@ async fn merge_reports_its_work() {
     assert!(merges >= 1);
     assert!(!writer.search_merge(64).await.unwrap());
     assert_eq!(found(&writer, "number").await, [2, 3, 4, 5, 6, 7]);
-    read(&writer, integrity_check).await;
+    read(&writer, fts_integrity_check).await;
 }
 
 #[tokio::test]
@@ -762,7 +686,7 @@ proptest! {
                 }
             }
             tx.commit().unwrap();
-            integrity_check(&conn).unwrap();
+            fts_integrity_check(&conn).unwrap();
             let rows: i64 =
                 conn.query_row("SELECT COUNT(*) FROM search_docs", [], |row| row.get(0)).unwrap();
             prop_assert_eq!(fts_docs(&conn), rows);

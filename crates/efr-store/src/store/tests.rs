@@ -1,15 +1,11 @@
 use std::os::unix::fs::PermissionsExt as _;
 
-use efr_protocol::{Event, Seq};
+use efr_protocol::Seq;
 use pretty_assertions::assert_eq;
 
 use super::*;
-use crate::testing::TestClock;
+use crate::testing::{TestClock, login};
 use crate::{Batch, events};
-
-fn login(provider: &str) -> Event {
-    Event::LoginCompleted { provider: provider.to_owned() }
-}
 
 #[test]
 fn the_data_dir_layout_is_the_database_and_its_backups() {

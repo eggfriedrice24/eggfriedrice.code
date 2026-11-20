@@ -1,23 +1,10 @@
-use std::path::Path;
-
-use efr_protocol::{Event, Seq};
+use efr_protocol::Seq;
 use pretty_assertions::assert_eq;
 use tokio::sync::oneshot;
 
 use super::*;
-use crate::testing::{self, TestClock};
-use crate::writer::DEFAULT_BROADCAST_CAPACITY;
-use crate::{Batch, Migrations, StoreWriter, events};
-
-fn login(provider: &str) -> Event {
-    Event::LoginCompleted { provider: provider.to_owned() }
-}
-
-fn file_writer(path: &Path) -> (WriterHandle, StoreWriter) {
-    let mut conn = db::open(path).unwrap();
-    Migrations::new().migrate(&mut conn, None).unwrap();
-    StoreWriter::spawn(conn, TestClock::new(), DEFAULT_BROADCAST_CAPACITY).unwrap()
-}
+use crate::testing::{self, TestClock, file_writer, login};
+use crate::{Batch, events};
 
 fn idle_connections(readers: &Readers) -> usize {
     let Backend::Pool(pool) = &readers.backend else { panic!("not a pool") };

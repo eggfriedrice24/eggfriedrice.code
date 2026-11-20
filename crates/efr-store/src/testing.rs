@@ -5,21 +5,22 @@
 
 use std::fmt::Debug;
 use std::future::ready;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use efr_protocol::{
     CallId, CommandId, ConversationId, DeviceId, ErrorBody, ErrorCode, Event, InputWait, Origin,
-    PtyId, QuestionId, Scope, ShellContext, TurnId, TurnSettings,
+    PtyId, QuestionId, Scope, ShellContext, TurnId, TurnSettings, Usage,
 };
 use efr_stdx::time::{Clock, Sleep};
 use jiff::{SignedDuration, Timestamp};
 use rusqlite::Connection;
 
+use crate::search::{SearchApplied, SearchPage};
 use crate::writer::DEFAULT_BROADCAST_CAPACITY;
-use crate::{Migrations, StoreError, StoreWriter, WriterHandle, db};
+use crate::{Migrations, StoreError, StoreWriter, WriterHandle, db, search, sql};
 
 /// The instant every test clock starts at: 2026-10-04T12:00:00Z, plus a nanosecond
 /// part that the store must drop.
@@ -178,11 +179,95 @@ pub(crate) fn created(tty: Option<&str>) -> Event {
     Event::ConversationCreated { origin: Origin::Shell, tty: tty.map(str::to_owned), route: None }
 }
 
+pub(crate) fn login(provider: &str) -> Event {
+    Event::LoginCompleted { provider: provider.to_owned() }
+}
+
+/// Turn `turn` completes with a usage of 10 tokens in and 2 out.
+pub(crate) fn completed(turn: u64) -> Event {
+    Event::TurnCompleted {
+        turn_id: self::turn(turn),
+        usage: Some(Usage::new(10, 2)),
+        changes: None,
+        context: None,
+        stop: None,
+        undo: None,
+    }
+}
+
+/// Job 1 of `conversation`, a contained `journalctl -f` that call `call` of turn `turn`
+/// started.
+pub(crate) fn job_started(conversation: ConversationId, turn: u64, call: u64) -> Event {
+    let job = efr_protocol::JobInfo {
+        id: efr_protocol::JobId::nth(1),
+        conversation_id: conversation,
+        turn_id: self::turn(turn),
+        call_id: self::call(call),
+        command: "journalctl -f".to_owned(),
+        launch: efr_protocol::Launch::contained(),
+        state: efr_protocol::JobState::Running,
+        started_at: sql::truncate_to_micros(start()),
+        ends_by: sql::truncate_to_micros(start()),
+        ended_at: None,
+        exit_code: None,
+        stopped_by: None,
+        output: "/d/scratch/x/jobs/j1.out".into(),
+        output_bytes: 0,
+        watch: None,
+        wakes: 0,
+        forwards: Vec::new(),
+        moved_from: None,
+        waits_input: false,
+        cgroup: None,
+    };
+    Event::JobStarted {
+        turn_id: job.turn_id,
+        call_id: job.call_id,
+        job,
+        launcher_pid: 4343,
+        launcher_start: 99,
+    }
+}
+
 /// A writer over a migrated in-memory database.
 pub(crate) fn memory_writer(clock: Arc<TestClock>) -> (WriterHandle, StoreWriter) {
     let mut conn = db::open_in_memory().unwrap();
     Migrations::new().migrate(&mut conn, None).unwrap();
     StoreWriter::spawn(conn, clock, DEFAULT_BROADCAST_CAPACITY).unwrap()
+}
+
+/// A writer over a migrated database file at `path`.
+pub(crate) fn file_writer(path: &Path) -> (WriterHandle, StoreWriter) {
+    let mut conn = db::open(path).unwrap();
+    Migrations::new().migrate(&mut conn, None).unwrap();
+    StoreWriter::spawn(conn, TestClock::new(), DEFAULT_BROADCAST_CAPACITY).unwrap()
+}
+
+/// Rounds of an indexer whose text rules keep each text as it is, until the index has
+/// every event.
+pub(crate) async fn index_all(writer: &WriterHandle) {
+    loop {
+        let current = on_writer(writer, search::state).await.unwrap();
+        if current.indexed_seq == current.newest_seq {
+            return;
+        }
+        let after = current.indexed_seq;
+        let page = on_writer(writer, move |conn| search::pending(conn, after)).await.unwrap();
+        let page = SearchPage {
+            after,
+            through: page.through,
+            redaction: current.redaction,
+            docs: page.rows,
+            drops: page.drops,
+        };
+        assert_eq!(writer.search_apply(page).await.unwrap(), SearchApplied::Applied);
+    }
+}
+
+/// Runs the integrity check of the full text index, which fails on a damaged index.
+pub(crate) fn fts_integrity_check(conn: &Connection) -> Result<(), StoreError> {
+    conn.execute("INSERT INTO search_fts (search_fts) VALUES ('integrity-check')", [])?;
+    Ok(())
 }
 
 pub(crate) fn path(text: &str) -> PathBuf {
