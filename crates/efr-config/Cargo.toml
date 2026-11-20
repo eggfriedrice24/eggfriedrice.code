@@ -18,7 +18,6 @@ efr-stdx.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-# The content hash the writer compares right before it writes.
 thiserror.workspace = true
 toml.workspace = true
 toml_edit.workspace = true

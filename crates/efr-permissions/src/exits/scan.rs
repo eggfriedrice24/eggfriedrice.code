@@ -1,8 +1,11 @@
-//! A lenient split of a command line for the exit prediction.
+//! A lenient split of a command line.
 //!
 //! [`analyze`](crate::command::analyze) fails closed: a line with a substitution, a
-//! group or a redirection to a file is one opaque construct. The prediction must still
-//! find the exits it can, so this split reads every line: it takes quotes and escapes
+//! group or a redirection to a file is one opaque construct. Some readers must still
+//! see the commands of such a line: the user's rules that ask or deny and the rows of
+//! full mode (through [`lenient_commands`](super::lenient_commands)), the names of the
+//! declared writes of full mode, and the delete guard of full mode. So this split reads
+//! every line: it takes quotes and escapes
 //! as zsh does, splits on `;`, `&`, `|`, newlines, parentheses and braces that stand
 //! alone, scans the text of every substitution as commands of its own, records the
 //! targets of output redirections, and skips the body of a here-document. A `<` or `>`
