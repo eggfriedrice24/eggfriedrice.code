@@ -7,13 +7,11 @@
 // changed event that failed here would not break the app, but the app would lose it:
 // a prompt with attachments would not show. This test decodes each result and event
 // that 0.0.13 changed, with the schemas of 0.0.12, and each must pass.
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import { fixture, isObject, problem } from "../testing";
+import { isJsonObject } from "../../envelope";
+import { protocolFixture } from "../../testing";
+import { frozenSha256, problem } from "../testing";
 import { EVENT_KINDS } from "./generated";
 import {
   METHOD_RESULT_SCHEMAS,
@@ -39,39 +37,31 @@ const FROZEN_SHA256: Readonly<Record<string, string>> = {
 
 describe("the app of 0.0.12", () => {
   it("keeps the files of tag v0.0.12 as they are", () => {
-    const found = Object.fromEntries(
-      Object.keys(FROZEN_SHA256).map((name) => [
-        name,
-        createHash("sha256")
-          .update(readFileSync(join(import.meta.dirname, name)))
-          .digest("hex"),
-      ]),
-    );
-    expect(found).toEqual(FROZEN_SHA256);
+    expect(frozenSha256(import.meta.dirname, Object.keys(FROZEN_SHA256))).toEqual(FROZEN_SHA256);
   });
 
   it("reads the hello results with the capabilities of attachments and push", () => {
     const cases = ["hello_result", "hello_result_remote_attach"].map(
-      (name) => [name, problem(METHOD_RESULT_SCHEMAS.hello, fixture(name))] as const,
+      (name) => [name, problem(METHOD_RESULT_SCHEMAS.hello, protocolFixture(name))] as const,
     );
     expect(cases.filter(([, found]) => found !== undefined)).toEqual([]);
-    const remote = fixture("hello_result_remote_attach");
-    const capabilities = isObject(remote) ? remote["capabilities"] : undefined;
+    const remote = protocolFixture("hello_result_remote_attach");
+    const capabilities = isJsonObject(remote) ? remote["capabilities"] : undefined;
     expect(problem(capabilitiesSchema, capabilities)).toBeUndefined();
   });
 
   it.each(CHANGED_EVENTS)("reads %s as the event that it knows with no new member", (name) => {
-    const value = fixture(name);
-    expect(OLD_EVENT_KINDS.has(isObject(value) ? String(value["kind"]) : "")).toBe(true);
+    const value = protocolFixture(name);
+    expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(true);
     expect(problem(eventSchema, value)).toBeUndefined();
     const event: unknown = eventSchema.parse(value);
-    expect(isObject(event) && "attachments" in event).toBe(false);
-    expect(isObject(event) && "unread_attachments" in event).toBe(false);
+    expect(isJsonObject(event) && "attachments" in event).toBe(false);
+    expect(isJsonObject(event) && "unread_attachments" in event).toBe(false);
   });
 
   it("skips the withheld attachments as an event of a kind that it does not know", () => {
-    const value = fixture("events/attachments_withheld");
-    expect(OLD_EVENT_KINDS.has(isObject(value) ? String(value["kind"]) : "")).toBe(false);
+    const value = protocolFixture("events/attachments_withheld");
+    expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(false);
   });
 
   it("reads the attachments of the context as a part of a kind that it does not know", () => {

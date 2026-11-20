@@ -1,27 +1,18 @@
-/// <reference types="vite/client" />
 import { describe, expect, it } from "vitest";
 
 import { hex } from "./bytes";
+import { isJsonObject, type Json } from "./envelope";
 import type { HelloResult } from "./generated";
 import { PROVE_DOMAIN, proveFields, proveMessage, type ProveFields } from "./prove";
+import { protocolFixture } from "./testing";
 
-// The frozen fixtures of efr-protocol: the same JSON that the Rust tests read.
-const fixtures = import.meta.glob<unknown>(
-  [
-    "../../../../crates/efr-protocol/fixtures/v1/device_prove_message.json",
-    "../../../../crates/efr-protocol/fixtures/v1/hello_result_remote.json",
-    "../../../../crates/efr-protocol/fixtures/v1/hello_result.json",
-  ],
-  { eager: true, import: "default" },
-);
-
-function fixture(name: string): Record<string, unknown> {
-  const path = Object.keys(fixtures).find((key) => key.endsWith(`/${name}.json`));
-  const value = path === undefined ? undefined : fixtures[path];
-  if (typeof value !== "object" || value === null) {
-    throw new Error(`no fixture ${name}`);
+/** The fixture `name` of efr-protocol, which is a JSON object. */
+function fixture(name: string): Json {
+  const value = protocolFixture(name);
+  if (!isJsonObject(value)) {
+    throw new Error(`fixture ${name} is not an object`);
   }
-  return { ...value };
+  return value;
 }
 
 function helloResult(name: string): HelloResult {

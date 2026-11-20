@@ -1,20 +1,13 @@
 /// <reference types="vite/client" />
-// Helpers for the tests of the store: the event fixtures of efr-protocol as envelopes and
-// subscribe items. Only test files import this module.
+// Helpers for the tests: the fixtures of efr-protocol by name, and the event fixtures as
+// envelopes and subscribe items. Only test files import this module.
 
 import { decodeEventEnvelope, decodeSubscribeItem } from "./envelope";
 import type { EventEnvelope, SubscribeItem } from "./wire";
 
-const events = import.meta.glob<unknown>(
-  "../../../../crates/efr-protocol/fixtures/v1/events/*.json",
-  {
-    eager: true,
-    import: "default",
-  },
-);
-
-const items = import.meta.glob<unknown>(
-  "../../../../crates/efr-protocol/fixtures/v1/conversation_subscribe_item_*.json",
+// The frozen fixtures of efr-protocol: the same JSON that the Rust tests read.
+const FIXTURES = import.meta.glob<unknown>(
+  "../../../../crates/efr-protocol/fixtures/v1/**/*.json",
   { eager: true, import: "default" },
 );
 
@@ -22,17 +15,18 @@ export const CONVERSATION = "019a9b1c-3d00-7a10-8b20-000000000001";
 export const TURN = "019a9b1c-3d00-7a10-8b20-000000000002";
 export const CALL = "019a9b1c-3d00-7a10-8b20-000000000004";
 
-function find(table: Record<string, unknown>, name: string): unknown {
-  const path = Object.keys(table).find((key) => key.endsWith(`/${name}.json`));
+/** The fixture `name` under fixtures/v1/ of efr-protocol, without `.json`. */
+export function protocolFixture(name: string): unknown {
+  const path = Object.keys(FIXTURES).find((key) => key.endsWith(`/v1/${name}.json`));
   if (path === undefined) {
     throw new Error(`no fixture ${name}`);
   }
-  return table[path];
+  return FIXTURES[path];
 }
 
 /** The raw event item of fixture `events/<name>.json` at sequence number `seq`. */
 export function rawEvent(name: string, seq: number, overrides: object = {}): unknown {
-  const body = find(events, name);
+  const body = protocolFixture(`events/${name}`);
   return {
     kind: "event",
     seq,
@@ -62,5 +56,5 @@ export function item(raw: unknown): SubscribeItem {
 
 /** The raw subscribe item fixture `conversation_subscribe_item_<name>.json`. */
 export function rawItem(name: string): unknown {
-  return find(items, `conversation_subscribe_item_${name}`);
+  return protocolFixture(`conversation_subscribe_item_${name}`);
 }

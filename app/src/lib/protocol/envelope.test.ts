@@ -8,20 +8,11 @@ import {
   decodeSubscribeItem,
   isJsonObject,
 } from "./envelope";
-import { TURN } from "./testing";
-
-// The frozen fixtures of efr-protocol: the same JSON that the Rust tests read.
-const FIXTURES = "../../../../crates/efr-protocol/fixtures/v1";
+import { protocolFixture, TURN } from "./testing";
 
 const AT = "2026-10-03T12:00:05Z";
 
-const frames = import.meta.glob<unknown>(
-  "../../../../crates/efr-protocol/fixtures/v1/frames/*.json",
-  {
-    eager: true,
-    import: "default",
-  },
-);
+// The event fixtures of efr-protocol: the same JSON that the Rust tests read.
 const events = import.meta.glob<unknown>(
   "../../../../crates/efr-protocol/fixtures/v1/events/*.json",
   {
@@ -29,34 +20,22 @@ const events = import.meta.glob<unknown>(
     import: "default",
   },
 );
-const items = import.meta.glob<unknown>(
-  "../../../../crates/efr-protocol/fixtures/v1/conversation_subscribe_item_*.json",
-  { eager: true, import: "default" },
-);
-
-function fixture(table: Record<string, unknown>, name: string): unknown {
-  const path = Object.keys(table).find((key) => key.endsWith(`/${name}.json`));
-  if (path === undefined) {
-    throw new Error(`no fixture ${name} under ${FIXTURES}`);
-  }
-  return table[path];
-}
 
 describe("decodeServerFrame", () => {
   it("decodes every server frame fixture", () => {
-    expect(decodeServerFrame(JSON.stringify(fixture(frames, "server_item")))).toMatchObject({
+    expect(decodeServerFrame(JSON.stringify(protocolFixture("frames/server_item")))).toMatchObject({
       ok: true,
       value: { type: "item", id: 7 },
     });
-    expect(decodeServerFrame(JSON.stringify(fixture(frames, "server_end")))).toEqual({
+    expect(decodeServerFrame(JSON.stringify(protocolFixture("frames/server_end")))).toEqual({
       ok: true,
       value: { type: "end", id: 7 },
     });
-    expect(decodeServerFrame(JSON.stringify(fixture(frames, "server_ack")))).toEqual({
+    expect(decodeServerFrame(JSON.stringify(protocolFixture("frames/server_ack")))).toEqual({
       ok: true,
       value: { type: "ack", id: 7 },
     });
-    expect(decodeServerFrame(JSON.stringify(fixture(frames, "server_error")))).toEqual({
+    expect(decodeServerFrame(JSON.stringify(protocolFixture("frames/server_error")))).toEqual({
       ok: true,
       value: {
         type: "error",
@@ -69,13 +48,13 @@ describe("decodeServerFrame", () => {
       },
     });
     expect(
-      decodeServerFrame(JSON.stringify(fixture(frames, "server_error_without_id"))),
+      decodeServerFrame(JSON.stringify(protocolFixture("frames/server_error_without_id"))),
     ).toMatchObject({ ok: true, value: { type: "error", id: null } });
   });
 
   it("refuses client frames and malformed envelopes", () => {
     for (const name of ["client_cancel", "client_request"]) {
-      expect(decodeServerFrame(JSON.stringify(fixture(frames, name))).ok).toBe(false);
+      expect(decodeServerFrame(JSON.stringify(protocolFixture(`frames/${name}`))).ok).toBe(false);
     }
     for (const text of [
       "not json",
@@ -110,7 +89,7 @@ describe("decodeEventEnvelope", () => {
   });
 
   it("keeps every member of a known event and drops a member that it does not know", () => {
-    const body = fixture(events, "approval_requested_local_only");
+    const body = protocolFixture("events/approval_requested_local_only");
     const decoded = decodeEventEnvelope({ seq: 5, at: AT, event: body });
     expect(decoded).toEqual({ ok: true, value: { seq: 5, at: AT, event: body } });
     const newer = isJsonObject(body) ? { ...body, from_a_newer_efrd: 1 } : body;
@@ -169,7 +148,7 @@ describe("decodeEventEnvelope", () => {
   });
 
   it("reads an id of version 0, as the tests of efrd make them", () => {
-    const body = fixture(events, "turn_started");
+    const body = protocolFixture("events/turn_started");
     const turnId = "019a9b1c-3d00-0a10-0b20-000000000002";
     const event = isJsonObject(body) ? { ...body, turn_id: turnId } : body;
     expect(decodeEventEnvelope({ seq: 2, at: AT, event })).toMatchObject({
@@ -179,7 +158,7 @@ describe("decodeEventEnvelope", () => {
   });
 
   it("decodes a known kind with an enum value from a newer efrd to an invalid wrapper", () => {
-    const body = fixture(events, "tool_call_started");
+    const body = protocolFixture("events/tool_call_started");
     const launch = isJsonObject(body) ? { ...body, launch: { kind: "from_the_future" } } : body;
     expect(decodeEventEnvelope({ seq: 4, at: AT, event: launch })).toEqual({
       ok: true,
@@ -200,7 +179,7 @@ describe("decodeSubscribeItem", () => {
       "conversation_subscribe_item_event",
       "conversation_subscribe_item_draft",
     ]) {
-      const decoded = decodeSubscribeItem(fixture(items, name));
+      const decoded = decodeSubscribeItem(protocolFixture(name));
       expect({ name, ok: decoded.ok }).toEqual({ name, ok: true });
       if (decoded.ok) {
         state = reduce(state, decoded.value);
@@ -268,7 +247,7 @@ describe("decodeSubscribeItem", () => {
 
   it("decodes the live part of a snapshot", () => {
     const decoded = decodeSubscribeItem(
-      fixture(items, "conversation_subscribe_item_snapshot_live"),
+      protocolFixture("conversation_subscribe_item_snapshot_live"),
     );
     expect(decoded).toMatchObject({
       ok: true,
@@ -290,7 +269,7 @@ describe("decodeSubscribeItem", () => {
   });
 
   it("refuses a snapshot whose live part or conversation is malformed", () => {
-    const base = fixture(items, "conversation_subscribe_item_snapshot_live");
+    const base = protocolFixture("conversation_subscribe_item_snapshot_live");
     const snapshot = isJsonObject(base) ? base : {};
     const live = isJsonObject(snapshot["live"]) ? snapshot["live"] : {};
     expect(decodeSubscribeItem({ ...snapshot, live: { ...live, text_bytes: -1 } }).ok).toBe(false);
@@ -303,7 +282,7 @@ describe("decodeSubscribeItem", () => {
   });
 
   it("keeps the events of a snapshot that it can read, and skips an invalid one", () => {
-    const base = fixture(items, "conversation_subscribe_item_snapshot");
+    const base = protocolFixture("conversation_subscribe_item_snapshot");
     const snapshot = isJsonObject(base) ? base : {};
     const bad = { seq: 41, at: AT, event: { kind: "turn_started", turn_id: 7 } };
     const decoded = decodeSubscribeItem({ ...snapshot, events: [bad] });

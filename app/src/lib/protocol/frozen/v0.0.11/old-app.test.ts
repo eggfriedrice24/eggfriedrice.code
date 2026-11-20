@@ -7,13 +7,11 @@
 // of the protocol must stay additive for these schemas: this test decodes each fixture
 // that such an app can receive, with the rules of its decoder (envelope.ts of v0.0.11),
 // and it must pass with no error.
-import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
-import { fixture, isObject, problem } from "../testing";
+import { isJsonObject } from "../../envelope";
+import { protocolFixture } from "../../testing";
+import { frozenSha256, problem } from "../testing";
 import { EVENT_KINDS } from "./generated";
 import {
   METHOD_RESULT_SCHEMAS,
@@ -29,7 +27,7 @@ const OLD_EVENT_KINDS: ReadonlySet<string> = new Set<string>(EVENT_KINDS);
  * event, which it skips; a kind that it knows must pass its schema.
  */
 function eventProblem(value: unknown): string | undefined {
-  const kind = isObject(value) ? value["kind"] : undefined;
+  const kind = isJsonObject(value) ? value["kind"] : undefined;
   if (typeof kind !== "string") {
     return "an event with no kind";
   }
@@ -38,7 +36,7 @@ function eventProblem(value: unknown): string | undefined {
 
 /** A subscribe item as the old decoder reads it: a snapshot checks each event alone. */
 function subscribeItemProblem(value: unknown): string | undefined {
-  if (!isObject(value)) {
+  if (!isJsonObject(value)) {
     return "an item that is not an object";
   }
   if (value["kind"] === "event") {
@@ -49,14 +47,14 @@ function subscribeItemProblem(value: unknown): string | undefined {
   }
   const events = Array.isArray(value["events"]) ? value["events"] : [];
   const bad = events
-    .map((envelope: unknown) => eventProblem(isObject(envelope) ? envelope["event"] : undefined))
+    .map((envelope: unknown) => eventProblem(isJsonObject(envelope) ? envelope["event"] : undefined))
     .find((found) => found !== undefined);
   return bad ?? problem(conversationSummarySchema, value["conversation"]);
 }
 
 /** A watch item as the old decoder reads it: each row alone. */
 function watchItemProblem(value: unknown): string | undefined {
-  if (!isObject(value)) {
+  if (!isJsonObject(value)) {
     return "an item that is not an object";
   }
   const rows = value["kind"] === "snapshot" ? value["conversations"] : [value["conversation"]];
@@ -73,64 +71,56 @@ const FROZEN_SHA256: Readonly<Record<string, string>> = {
 
 describe("the app of 0.0.11", () => {
   it("keeps the files of tag v0.0.11 as they are", () => {
-    const found = Object.fromEntries(
-      Object.keys(FROZEN_SHA256).map((name) => [
-        name,
-        createHash("sha256")
-          .update(readFileSync(join(import.meta.dirname, name)))
-          .digest("hex"),
-      ]),
-    );
-    expect(found).toEqual(FROZEN_SHA256);
+    expect(frozenSha256(import.meta.dirname, Object.keys(FROZEN_SHA256))).toEqual(FROZEN_SHA256);
   });
 
   it("reads each summary, list, snapshot and watch item of this efrd with no error", () => {
     const cases: readonly (readonly [string, string | undefined])[] = [
-      ["hello_result", problem(METHOD_RESULT_SCHEMAS.hello, fixture("hello_result"))],
+      ["hello_result", problem(METHOD_RESULT_SCHEMAS.hello, protocolFixture("hello_result"))],
       [
         "conversations_list_result",
-        problem(METHOD_RESULT_SCHEMAS["conversations.list"], fixture("conversations_list_result")),
+        problem(METHOD_RESULT_SCHEMAS["conversations.list"], protocolFixture("conversations_list_result")),
       ],
       [
         "conversations_recent_result",
         problem(
           METHOD_RESULT_SCHEMAS["conversations.recent"],
-          fixture("conversations_recent_result"),
+          protocolFixture("conversations_recent_result"),
         ),
       ],
       [
         "conversations_search_result",
         problem(
           METHOD_RESULT_SCHEMAS["conversations.search"],
-          fixture("conversations_search_result"),
+          protocolFixture("conversations_search_result"),
         ),
       ],
       [
         "conversation_subscribe_item_snapshot",
-        subscribeItemProblem(fixture("conversation_subscribe_item_snapshot")),
+        subscribeItemProblem(protocolFixture("conversation_subscribe_item_snapshot")),
       ],
       [
         "conversation_subscribe_item_snapshot_live",
-        subscribeItemProblem(fixture("conversation_subscribe_item_snapshot_live")),
+        subscribeItemProblem(protocolFixture("conversation_subscribe_item_snapshot_live")),
       ],
       [
         "conversation_subscribe_item_event",
-        subscribeItemProblem(fixture("conversation_subscribe_item_event")),
+        subscribeItemProblem(protocolFixture("conversation_subscribe_item_event")),
       ],
       [
         "conversations_watch_item_snapshot",
-        watchItemProblem(fixture("conversations_watch_item_snapshot")),
+        watchItemProblem(protocolFixture("conversations_watch_item_snapshot")),
       ],
       [
         "conversations_watch_item_changed",
-        watchItemProblem(fixture("conversations_watch_item_changed")),
+        watchItemProblem(protocolFixture("conversations_watch_item_changed")),
       ],
     ];
     expect(cases.filter(([, found]) => found !== undefined)).toEqual([]);
   });
 
   it("reads a summary of each attention and drops the member", () => {
-    const summaries = fixture("conversation_attention");
+    const summaries = protocolFixture("conversation_attention");
     expect(Array.isArray(summaries) && summaries.length).toBe(5);
     for (const summary of Array.isArray(summaries) ? summaries : []) {
       const result = conversationSummarySchema.safeParse(summary);
@@ -141,16 +131,16 @@ describe("the app of 0.0.11", () => {
 
   it("reads the job events with a batch as the events that it knows", () => {
     for (const name of ["events/job_watch_matched", "events/job_ended"]) {
-      const value = fixture(name);
-      expect(OLD_EVENT_KINDS.has(isObject(value) ? String(value["kind"]) : "")).toBe(true);
+      const value = protocolFixture(name);
+      expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(true);
       expect(eventProblem(value)).toBeUndefined();
     }
   });
 
   it("skips the events of the model's question as events of a kind that it does not know", () => {
     for (const name of ["events/user_question_requested", "events/user_question_answered"]) {
-      const value = fixture(name);
-      const kind = isObject(value) ? String(value["kind"]) : "";
+      const value = protocolFixture(name);
+      const kind = isJsonObject(value) ? String(value["kind"]) : "";
       expect(OLD_EVENT_KINDS.has(kind)).toBe(false);
       expect(eventProblem(value)).toBeUndefined();
     }

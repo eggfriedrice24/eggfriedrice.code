@@ -1,30 +1,23 @@
-/// <reference types="vite/client" />
-// Helpers for the tests of the frozen decoders of released apps: the fixtures of
-// efr-protocol by name, and the first problem of a schema with a value. Only test files
-// import this module.
+// Helpers for the tests of the frozen decoders of released apps: the SHA-256 of the frozen
+// files, and the first problem of a schema with a value. Only test files import this
+// module.
+
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 import type { z } from "zod";
 
-const FIXTURES = import.meta.glob<unknown>(
-  "../../../../../crates/efr-protocol/fixtures/v1/**/*.json",
-  { eager: true, import: "default" },
-);
-
-/** A JSON object of a fixture. */
-export type Json = Readonly<Record<string, unknown>>;
-
-/** True when `value` is a JSON object, not an array or null. */
-export function isObject(value: unknown): value is Json {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** The fixture `name` under fixtures/v1/, without `.json`. */
-export function fixture(name: string): unknown {
-  const entry = Object.entries(FIXTURES).find(([path]) => path.endsWith(`/v1/${name}.json`));
-  if (entry === undefined) {
-    throw new Error(`no fixture ${name}`);
-  }
-  return entry[1];
+/** The SHA-256 of each file of `names` in `dir`, by name. */
+export function frozenSha256(dir: string, names: readonly string[]): Record<string, string> {
+  return Object.fromEntries(
+    names.map((name) => [
+      name,
+      createHash("sha256")
+        .update(readFileSync(join(dir, name)))
+        .digest("hex"),
+    ]),
+  );
 }
 
 /** The first problem of `schema` with `value`, or undefined when it passes. */
