@@ -35,9 +35,6 @@ use crate::live::effective_width;
 use crate::output::Output;
 use crate::settings;
 
-/// How often `remove` plans its change again when the file changed while it wrote.
-const ATTEMPTS: usize = 3;
-
 /// `efr sandbox allow`: every rule of the file with its number, and the ones that efrd
 /// disabled.
 pub(super) async fn list(ctx: &Context, out: &mut Output) -> Result<(), CliError> {
@@ -90,6 +87,18 @@ async fn disabled_rules(ctx: &Context, out: &mut Output, path: &Path) -> Vec<(us
     status.sandbox.map(|sandbox| always::disabled(&sandbox.warnings)).unwrap_or_default()
 }
 
+/// Shows `question` and reads the answer with one key, as `efr undo` does; any answer
+/// but yes says on stderr that nothing changed.
+async fn confirmed(ctx: &Context, out: &mut Output, question: &str) -> Result<bool, CliError> {
+    let options = ctx.render_options(effective_width(ctx.screen.size()));
+    out.out(&format!("{}\n", format::paint(question, Tone::Attention, &options)))?;
+    if undo::answer(ctx).await? {
+        return Ok(true);
+    }
+    out.err(&format!("{}\n", format::paint("nothing changed", Tone::Dim, &options)));
+    Ok(false)
+}
+
 /// `efr sandbox allow remove N`: removes rule `index` after a question.
 pub(super) async fn remove(ctx: &Context, out: &mut Output, index: usize) -> Result<(), CliError> {
     let path = config_path(ctx);
@@ -100,35 +109,21 @@ pub(super) async fn remove(ctx: &Context, out: &mut Output, index: usize) -> Res
     if !ctx.keys.available() {
         return Err(CliError::AllowRemoveNeedsTerminal);
     }
-    let options = ctx.render_options(effective_width(ctx.screen.size()));
-    let question = always::remove_question(index, &rule.describe());
-    out.out(&format!("{}\n", format::paint(&question, Tone::Attention, &options)))?;
-    if !undo::answer(ctx).await? {
-        out.err(&format!("{}\n", format::paint("nothing changed", Tone::Dim, &options)));
+    if !confirmed(ctx, out, &always::remove_question(index, &rule.describe())).await? {
         return Ok(());
     }
-    let mut attempt = 0;
-    let target = loop {
-        attempt += 1;
-        let (owned_path, owned_rule) = (path.clone(), rule.clone());
-        let removed =
-            tokio::task::spawn_blocking(move || remove_rule(&owned_path, index, &owned_rule))
-                .await
-                .unwrap_or_else(|join| {
-                    Err(Removal::Config(ConfigError::Read {
-                        path: path.clone(),
-                        source: io::Error::other(join),
-                    }))
-                });
-        match removed {
-            Ok(target) => break target,
-            Err(Removal::Config(ConfigError::Changed { .. })) if attempt < ATTEMPTS => {}
-            Err(Removal::Moved) => return Err(CliError::AllowRuleMoved { index }),
-            Err(Removal::Config(error)) => {
-                out.err(&format!("efr: {}: {}\n", path.display(), settings::describe(&error)));
-                return Err(CliError::ConfigInvalid);
-            }
+    let (owned_path, owned_rule) = (path.clone(), rule.clone());
+    // NOTE: a rule that moved fails at once; only a file that changed is tried again.
+    let removed = config::write_retrying(out, &path, move || {
+        match remove_rule(&owned_path, index, &owned_rule) {
+            Ok(target) => Ok(Some(target)),
+            Err(Removal::Moved) => Ok(None),
+            Err(Removal::Config(error)) => Err(error),
         }
+    })
+    .await?;
+    let Some(target) = removed else {
+        return Err(CliError::AllowRuleMoved { index });
     };
     out.out(&format!(
         "{}: removed {}[{index}]: {}\n",
@@ -202,32 +197,13 @@ pub(super) async fn add(
         if !ctx.keys.available() {
             return Err(CliError::AllowAddNeedsTerminal);
         }
-        let options = ctx.render_options(effective_width(ctx.screen.size()));
-        let question = always::add_question(&rule.describe());
-        out.out(&format!("{}\n", format::paint(&question, Tone::Attention, &options)))?;
-        if !undo::answer(ctx).await? {
-            out.err(&format!("{}\n", format::paint("nothing changed", Tone::Dim, &options)));
+        if !confirmed(ctx, out, &always::add_question(&rule.describe())).await? {
             return Ok(());
         }
     }
-    let mut attempt = 0;
-    let (target, index) = loop {
-        attempt += 1;
-        let (owned_path, owned_rule) = (path.clone(), rule.clone());
-        let added = tokio::task::spawn_blocking(move || add_rule(&owned_path, &owned_rule))
-            .await
-            .unwrap_or_else(|join| {
-                Err(ConfigError::Read { path: path.clone(), source: io::Error::other(join) })
-            });
-        match added {
-            Ok(added) => break added,
-            Err(ConfigError::Changed { .. }) if attempt < ATTEMPTS => {}
-            Err(error) => {
-                out.err(&format!("efr: {}: {}\n", path.display(), settings::describe(&error)));
-                return Err(CliError::ConfigInvalid);
-            }
-        }
-    };
+    let (owned_path, owned_rule) = (path.clone(), rule.clone());
+    let (target, index) =
+        config::write_retrying(out, &path, move || add_rule(&owned_path, &owned_rule)).await?;
     out.out(&format!(
         "{}: added {}[{index}]: {}\n",
         target.display(),

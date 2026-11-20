@@ -48,8 +48,8 @@ use crate::live::effective_width;
 use crate::output::Output;
 use crate::settings::{self, Source};
 
-/// How often `set` and `unset` plan their change again when the file changed while
-/// they prepared it.
+/// How often a change of the file is planned again when the file changed while it was
+/// prepared.
 const ATTEMPTS: usize = 3;
 
 /// The editor when neither `VISUAL` nor `EDITOR` names one.
@@ -473,27 +473,12 @@ async fn change(
         return Err(CliError::ConfigInvalid);
     }
     let path = config_path(ctx);
-    let mut attempt = 0;
-    let (target, removed) = loop {
-        attempt += 1;
-        let (owned_path, owned_key, owned_value) =
-            (path.clone(), key.to_owned(), value.map(str::to_owned));
-        let written = tokio::task::spawn_blocking(move || {
-            write_change(&owned_path, &owned_key, owned_value.as_deref())
-        })
-        .await
-        .unwrap_or_else(|join| {
-            Err(ConfigError::Read { path: path.clone(), source: io::Error::other(join) })
-        });
-        match written {
-            Ok(done) => break done,
-            Err(ConfigError::Changed { .. }) if attempt < ATTEMPTS => {}
-            Err(error) => {
-                out.err(&format!("efr: {}: {}\n", path.display(), settings::describe(&error)));
-                return Err(CliError::ConfigInvalid);
-            }
-        }
-    };
+    let (owned_path, owned_key, owned_value) =
+        (path.clone(), key.to_owned(), value.map(str::to_owned));
+    let (target, removed) = write_retrying(out, &path, move || {
+        write_change(&owned_path, &owned_key, owned_value.as_deref())
+    })
+    .await?;
     let line = match (value, removed) {
         (Some(value), _) => {
             format!("{}: set {key} = {}\n", target.display(), format::one_line(value))
@@ -509,6 +494,32 @@ async fn change(
         out.out(billing)?;
     }
     reload_after_change(ctx, out).await
+}
+
+/// Runs `write`, a change of the file at `path`, on a blocking thread, and again while
+/// it fails because the file changed since it read it, [`ATTEMPTS`] times at most. Any
+/// other failure says what failed on stderr and is [`CliError::ConfigInvalid`].
+pub(crate) async fn write_retrying<T: Send + 'static>(
+    out: &mut Output,
+    path: &Path,
+    write: impl Fn() -> Result<T, ConfigError> + Clone + Send + 'static,
+) -> Result<T, CliError> {
+    let mut attempt = 0;
+    loop {
+        attempt += 1;
+        let write = write.clone();
+        let written = tokio::task::spawn_blocking(write).await.unwrap_or_else(|join| {
+            Err(ConfigError::Read { path: path.to_path_buf(), source: io::Error::other(join) })
+        });
+        match written {
+            Ok(done) => return Ok(done),
+            Err(ConfigError::Changed { .. }) if attempt < ATTEMPTS => {}
+            Err(error) => {
+                out.err(&format!("efr: {}: {}\n", path.display(), settings::describe(&error)));
+                return Err(CliError::ConfigInvalid);
+            }
+        }
+    }
 }
 
 /// Applies one change to the file at `path`: the file written and whether a key was
