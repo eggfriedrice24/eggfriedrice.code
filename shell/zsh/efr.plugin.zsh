@@ -1429,7 +1429,10 @@ _efr_read_projects() {
   fi
   file=$REPLY/projects.tsv
   local stamp="$file:$stat[inode]:$stat[mtime]:$stat[size]"
-  [[ $stamp == "$_efr_projects_seen" ]] && return 0
+  # NOTE: a plugin from before the icon, sourced again in a running shell, read the
+  # file without the icons; the count tells that, so it reads the file once more.
+  [[ $stamp == "$_efr_projects_seen" ]] && (( $#_efr_project_icons == $#_efr_project_roots )) &&
+    return 0
   _efr_projects_seen=$stamp
   _efr_project_roots=()
   _efr_project_names=()
