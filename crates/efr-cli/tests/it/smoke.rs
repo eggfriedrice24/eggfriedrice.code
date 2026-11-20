@@ -291,7 +291,7 @@ async fn a_turn_uses_its_prompts_settings_and_after_a_reload_the_new_defaults() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn project_add_list_and_remove_change_the_registry_through_the_daemon() {
+async fn project_add_list_rename_and_remove_change_the_registry_through_the_daemon() {
     let daemon = TestDaemon::start().await.unwrap();
     let app = daemon.dirs().home().join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -323,9 +323,26 @@ async fn project_add_list_and_remove_change_the_registry_through_the_daemon() {
     assert_eq!(again.status.code(), Some(1));
     assert!(text(&again.stderr).contains("registered twice"), "{}", text(&again.stderr));
 
+    let renamed = run(efr_with(&["project", "rename", "app 🍳", app_arg])).await;
+    assert!(renamed.status.success(), "{}", text(&renamed.stderr));
+    assert_eq!(text(&renamed.stdout), format!("renamed the project app 🍳  {shown}\n"));
+    let listed = run(efr_with(&["project", "list"])).await;
+    assert_eq!(text(&listed.stdout), format!("app 🍳  {}\n", real.display()));
+    let corner = daemon.dirs().dirs().runtime().join("projects.tsv");
+    assert_eq!(std::fs::read_to_string(corner).unwrap(), format!("{}\tapp 🍳\n", real.display()));
+    let elsewhere = daemon.dirs().home().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere).unwrap();
+    let unknown = run(efr_with(&["project", "rename", "x", elsewhere.to_str().unwrap()])).await;
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(
+        text(&unknown.stderr).contains("efr project list shows the roots"),
+        "{}",
+        text(&unknown.stderr)
+    );
+
     let removed = run(efr_with(&["project", "remove", app_arg])).await;
     assert!(removed.status.success(), "{}", text(&removed.stderr));
-    assert_eq!(text(&removed.stdout), format!("removed the project app  {shown}\n"));
+    assert_eq!(text(&removed.stdout), format!("removed the project app 🍳  {shown}\n"));
     let empty = run(efr_with(&["project", "list"])).await;
     assert!(text(&empty.stdout).starts_with("no project is registered"), "{}", text(&empty.stdout));
     daemon.stop().await.unwrap();

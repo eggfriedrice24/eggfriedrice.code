@@ -130,7 +130,7 @@ pub(crate) enum Command {
     /// Show, check, edit and change config.toml.
     #[command(subcommand)]
     Config(ConfigCommand),
-    /// List, add and remove the projects that the permission modes trust.
+    /// List, add, rename and remove the projects that the permission modes trust.
     #[command(subcommand)]
     Project(ProjectCommand),
     /// Show where efr keeps its files, and where the daemon keeps them.
@@ -790,6 +790,15 @@ fn account_parser(name: &str) -> Result<String, String> {
     }
 }
 
+/// Reads a project name: any text that is not empty or only blanks, as the daemon
+/// takes it.
+fn project_name_parser(name: &str) -> Result<String, String> {
+    if name.trim().is_empty() {
+        return Err("the name is empty; give a name such as app".to_owned());
+    }
+    Ok(name.to_owned())
+}
+
 /// A model provider by the name that a user types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ProviderName {
@@ -847,6 +856,17 @@ pub(crate) enum ProjectCommand {
         /// A name for the project; the last part of the root by default.
         #[arg(long, value_name = "NAME")]
         name: Option<String>,
+    },
+    /// Give a project a new name: the project with the root PATH, or without one the
+    /// project of the git work tree that holds the current directory (else of the
+    /// directory itself).
+    Rename {
+        /// The new name; any text that is not empty.
+        #[arg(value_name = "NAME", value_parser = project_name_parser)]
+        name: String,
+        /// The project's root directory; relative to the current directory.
+        #[arg(value_name = "PATH")]
+        path: Option<PathBuf>,
     },
     /// Take the project with this root out of the registry.
     Remove {

@@ -427,6 +427,37 @@ fn project_add_help_is_a_snapshot() {
 }
 
 #[test]
+fn project_rename_help_is_a_snapshot() {
+    let mut cli = Cli::command();
+    cli.build();
+    let project = cli.find_subcommand_mut("project").unwrap();
+    project.build();
+    let rename = project.find_subcommand_mut("rename").unwrap();
+    insta::assert_snapshot!(rename.render_help().to_string());
+}
+
+#[test]
+fn project_rename_needs_a_name_that_is_not_empty() {
+    let parse = |args: &[&str]| {
+        let mut argv = vec!["efr", "project", "rename"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv).map(|cli| cli.command)
+    };
+    assert!(matches!(
+        parse(&["app 🍳"]),
+        Ok(Command::Project(ProjectCommand::Rename { name, path: None })) if name == "app 🍳"
+    ));
+    assert!(matches!(
+        parse(&["site", "../site"]),
+        Ok(Command::Project(ProjectCommand::Rename { path: Some(_), .. }))
+    ));
+    assert_eq!(parse(&[]).unwrap_err().kind(), ErrorKind::MissingRequiredArgument);
+    let empty = parse(&[" "]).unwrap_err();
+    assert_eq!(empty.kind(), ErrorKind::ValueValidation);
+    assert!(empty.to_string().contains("the name is empty"), "{empty}");
+}
+
+#[test]
 fn project_paths_parse_and_remove_needs_one() {
     let parse = |args: &[&str]| {
         let mut argv = vec!["efr", "project"];

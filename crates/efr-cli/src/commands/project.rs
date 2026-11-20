@@ -1,5 +1,5 @@
-//! `efr project`: list, add and remove the projects of the registry, `projects.toml` in
-//! the config root, through the daemon.
+//! `efr project`: list, add, rename and remove the projects of the registry,
+//! `projects.toml` in the config root, through the daemon.
 //!
 //! A registered project is where the `auto` mode writes freely and runs the project's
 //! build, test and git commands, and where `cautious` writes freely. The daemon owns the
@@ -11,6 +11,10 @@
 //!   root of the git work tree that holds the current directory, or the directory
 //!   itself; the daemon then refuses the home directory and `/`, which only a named
 //!   PATH registers.
+//! - `rename NAME [PATH]` gives the project with the root PATH the name NAME. Without
+//!   PATH, it finds the root as `add` does. The project keeps its id, and the reload
+//!   after the change writes the projects file of the prompt corner, so the corner
+//!   shows the new name at the next prompt line.
 //! - `list` prints one line per project: its name and its root.
 //! - `remove PATH` takes the project with that root out.
 
@@ -19,7 +23,8 @@ use std::path::{Path, PathBuf};
 
 use efr_protocol::{
     AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove,
-    AdminProjectRemoveResult, Method, Origin, ProjectInfo, ProjectsList, ProjectsListResult,
+    AdminProjectRemoveResult, AdminProjectRename, AdminProjectRenameResult, Method, Origin,
+    ProjectInfo, ProjectsList, ProjectsListResult,
 };
 use efr_render::RenderOptions;
 use unicode_width::UnicodeWidthStr as _;
@@ -48,16 +53,24 @@ pub(crate) async fn run(
             out.out(&listing(&list))
         }
         ProjectCommand::Add { path, name } => {
-            let (path, git_root) = match path {
-                Some(path) => (absolute(ctx, path)?, false),
-                None => (ctx.cwd.clone().ok_or(CliError::NoWorkingDirectory)?, true),
-            };
+            let (path, git_root) = target(ctx, path.as_deref())?;
             let client = ctx.connect(Origin::Cli, None).await?;
             let params = AdminProjectAdd { path, name: name.clone(), git_root };
             let added: AdminProjectAddResult = client.call(Method::AdminProjectAdd(params)).await?;
             let options = ctx.render_options(effective_width(ctx.screen.size()));
             out.out(&changed_line("added", &added.project, ctx.home.as_deref(), &options))?;
             reload_outcome(out, &added.reload);
+            Ok(())
+        }
+        ProjectCommand::Rename { name, path } => {
+            let (path, git_root) = target(ctx, path.as_deref())?;
+            let client = ctx.connect(Origin::Cli, None).await?;
+            let params = AdminProjectRename { path, name: name.clone(), git_root };
+            let renamed: AdminProjectRenameResult =
+                client.call(Method::AdminProjectRename(params)).await?;
+            let options = ctx.render_options(effective_width(ctx.screen.size()));
+            out.out(&changed_line("renamed", &renamed.project, ctx.home.as_deref(), &options))?;
+            reload_outcome(out, &renamed.reload);
             Ok(())
         }
         ProjectCommand::Remove { path } => {
@@ -70,6 +83,16 @@ pub(crate) async fn run(
             reload_outcome(out, &removed.reload);
             Ok(())
         }
+    }
+}
+
+/// The directory that `add` and `rename` send, and whether the daemon takes the git
+/// work tree that holds it: `path` against the current directory, or without one the
+/// current directory with the work tree.
+fn target(ctx: &Context, path: Option<&Path>) -> Result<(PathBuf, bool), CliError> {
+    match path {
+        Some(path) => Ok((absolute(ctx, path)?, false)),
+        None => Ok((ctx.cwd.clone().ok_or(CliError::NoWorkingDirectory)?, true)),
     }
 }
 

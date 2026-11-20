@@ -1,0 +1,14 @@
+---
+source: crates/efr-cli/src/cli/tests.rs
+expression: rename.render_help().to_string()
+---
+Give a project a new name: the project with the root PATH, or without one the project of the git work tree that holds the current directory (else of the directory itself)
+
+Usage: efr project rename <NAME> [PATH]
+
+Arguments:
+  <NAME>  The new name; any text that is not empty
+  [PATH]  The project's root directory; relative to the current directory
+
+Options:
+  -h, --help  Print help

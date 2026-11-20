@@ -2,8 +2,8 @@ use std::path::PathBuf;
 
 use efr_protocol::{
     AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove,
-    AdminProjectRemoveResult, ConfigFileError, ErrorBody, ErrorCode, Method, Origin, ProjectInfo,
-    ProjectsListResult,
+    AdminProjectRemoveResult, AdminProjectRename, AdminProjectRenameResult, ConfigFileError,
+    ErrorBody, ErrorCode, Method, Origin, ProjectInfo, ProjectsListResult,
 };
 use pretty_assertions::assert_eq;
 
@@ -173,6 +173,52 @@ async fn remove_names_the_project_it_took_out() {
 }
 
 #[tokio::test]
+async fn rename_without_a_path_names_the_project_of_the_current_directory() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let expected = Method::AdminProjectRename(AdminProjectRename {
+        path: "/home/user/project".into(),
+        name: "harness 🍳".into(),
+        git_root: true,
+    });
+    let answer = AdminProjectRenameResult {
+        project: ProjectInfo { name: Some("harness 🍳".into()), ..app() },
+        file: "/home/user/.config/efr/projects.toml".into(),
+        reload: applied(),
+    };
+
+    let args = ["project", "rename", "harness 🍳"];
+    let (exit, stdout, stderr) = against(&ctx, &env, &args, expected, Ok(answer)).await;
+
+    assert_eq!(exit, Exit::Success, "{stderr}");
+    assert_eq!(stdout, "renamed the project harness 🍳  ~/project\n");
+    assert_eq!(stderr, "");
+}
+
+#[tokio::test]
+async fn rename_with_a_path_sends_it_against_the_current_directory() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let expected = Method::AdminProjectRename(AdminProjectRename {
+        path: "/home/user/project/../site".into(),
+        name: "site".into(),
+        git_root: false,
+    });
+    let body = ErrorBody::new(
+        ErrorCode::NotFound,
+        "no project has the root /home/user/project/../site; efr project list shows the roots",
+    );
+
+    let args = ["project", "rename", "site", "../site"];
+    let (exit, stdout, stderr) =
+        against::<AdminProjectRenameResult>(&ctx, &env, &args, expected, Err(body)).await;
+
+    assert_eq!(exit, Exit::DaemonError);
+    assert_eq!(stdout, "");
+    assert!(stderr.contains("efr project list shows the roots"), "{stderr}");
+}
+
+#[tokio::test]
 async fn a_refusal_of_the_daemon_is_its_message_and_exit_one() {
     let env = TestEnv::new();
     let ctx = env.context();
@@ -193,7 +239,9 @@ async fn a_refusal_of_the_daemon_is_its_message_and_exit_one() {
 async fn without_a_current_directory_a_relative_path_is_a_usage_error() {
     let env = TestEnv::new();
     let ctx = Context { cwd: None, ..env.context() };
-    for args in [&["project", "add"][..], &["project", "remove", "sub"]] {
+    for args in
+        [&["project", "add"][..], &["project", "remove", "sub"], &["project", "rename", "x"]]
+    {
         let (mut out, captured) = capture();
         let exit = run::run(&command(args), &ctx, &mut out).await;
         assert_eq!(exit, Exit::Usage, "{args:?}");
