@@ -53,17 +53,14 @@ pub(crate) async fn run(
 ) -> Result<(), CliError> {
     let focus = focus(ctx, &args.focus)?;
     let client = ctx.connect(Origin::Cli, None).await?;
-    let (conversation_id, picked) = match &args.conversation {
-        Some(query) => (super::history::resolve(&client, query).await?, None),
-        None => match super::history::pick(&client, ctx.tty.as_deref()).await? {
-            Some((id, picked)) => (id, Some(picked)),
-            None => return Err(CliError::NothingToCompact),
-        },
+    let chosen =
+        super::history::choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
+        return Err(CliError::NothingToCompact);
     };
     let options = ctx.render_options(effective_width(ctx.screen.size()));
     if let Some(picked) = picked {
-        let line = format!("{}; efr compact --conversation <id> compacts another", picked.words());
-        out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+        out.err(&picked.note("efr compact --conversation <id> compacts another", &options));
     }
     let method = Method::ConversationCompact(ConversationCompact {
         command_id: ctx.command_id(),

@@ -96,12 +96,9 @@ pub(crate) async fn run(
     }
     // NOTE: the bare command shows the conversation that the user most likely means
     // (TM-Commands 4); `--list` lists them.
-    let (conversation_id, picked) = match &args.conversation {
-        Some(query) => (resolve(&client, query).await?, None),
-        None => match pick(&client, ctx.tty.as_deref()).await? {
-            Some((id, picked)) => (id, Some(picked)),
-            None => return out.out("no conversations yet\n"),
-        },
+    let chosen = choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
+        return out.out("no conversations yet\n");
     };
     let method = Method::ConversationHistory(ConversationHistory {
         conversation_id,
@@ -122,8 +119,7 @@ pub(crate) async fn run(
     };
     let mut text = String::new();
     if let Some(picked) = Picked::said(picked) {
-        let line = format!("{}; efr history --list lists them all", picked.words());
-        let _ = writeln!(text, "{}", format::paint(&line, Tone::Dim, &options));
+        text.push_str(&picked.note("efr history --list lists them all", &options));
     }
     text.push_str(&transcript(conversation_id, &page, &shown));
     out.out(&text)
@@ -192,6 +188,25 @@ impl Picked {
             Picked::Terminal => "the newest conversation of this terminal",
             Picked::Newest => "the newest conversation",
         }
+    }
+
+    /// The muted line that says which conversation a command picked, then `hint`.
+    pub(crate) fn note(self, hint: &str, options: &RenderOptions) -> String {
+        let line = format!("{}; {hint}", self.words());
+        format!("{}\n", format::paint(&line, Tone::Dim, options))
+    }
+}
+
+/// The conversation that `query` names, else the one that [`pick`] picks, with the
+/// pick; `None` when there is none to pick.
+pub(crate) async fn choose(
+    client: &Client,
+    query: Option<&str>,
+    tty: Option<&str>,
+) -> Result<Option<(ConversationId, Option<Picked>)>, CliError> {
+    match query {
+        Some(query) => Ok(Some((resolve(client, query).await?, None))),
+        None => Ok(pick(client, tty).await?.map(|(id, picked)| (id, Some(picked)))),
     }
 }
 

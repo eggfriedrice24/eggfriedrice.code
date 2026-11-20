@@ -26,17 +26,14 @@ use crate::output::Output;
 
 pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &AwayArgs) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
-    let (conversation_id, picked) = match &args.conversation {
-        Some(query) => (super::history::resolve(&client, query).await?, None),
-        None => match super::history::pick(&client, ctx.tty.as_deref()).await? {
-            Some((id, picked)) => (id, Some(picked)),
-            None => return Err(CliError::NobodyToBeAwayFrom),
-        },
+    let chosen =
+        super::history::choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
+        return Err(CliError::NobodyToBeAwayFrom);
     };
     let options = ctx.render_options(effective_width(ctx.screen.size()));
     if let Some(picked) = picked {
-        let line = format!("{}; efr away --conversation <id> sets another", picked.words());
-        out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+        out.err(&picked.note("efr away --conversation <id> sets another", &options));
     }
     let method = Method::PresenceSet(PresenceSet {
         command_id: ctx.command_id(),

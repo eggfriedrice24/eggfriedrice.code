@@ -29,11 +29,10 @@ use efr_protocol::{
 use efr_transport::client::Client;
 
 use crate::cli::{JobsArgs, JobsCommand, JobsListArgs, JobsStopArgs};
-use crate::commands::history::{Picked, pick, resolve};
+use crate::commands::history::{Picked, choose};
 use crate::context::Context;
 use crate::error::CliError;
 use crate::format::jobs::{self as job_lines, Ended, ListRow};
-use crate::format::{self, Tone};
 use crate::live::effective_width;
 use crate::output::Output;
 
@@ -52,26 +51,12 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &JobsArgs) -> Res
     }
 }
 
-/// The conversation that `query` names, else this terminal's, else the newest; with
-/// how it was picked, for the muted line. `None` when there is no conversation.
-async fn conversation(
-    ctx: &Context,
-    client: &Client,
-    query: Option<&str>,
-) -> Result<Option<(ConversationId, Option<Picked>)>, CliError> {
-    match query {
-        Some(query) => Ok(Some((resolve(client, query).await?, None))),
-        None => Ok(pick(client, ctx.tty.as_deref()).await?.map(|(id, picked)| (id, Some(picked)))),
-    }
-}
-
 /// Writes the muted line on stderr that says which conversation the command picked,
 /// when it is not this terminal's ([`Picked::said`]).
 fn picked_line(ctx: &Context, out: &mut Output, picked: Option<Picked>, another: &str) {
     if let Some(picked) = Picked::said(picked) {
         let options = ctx.render_options(effective_width(ctx.screen.size()));
-        let line = format!("{}; {another}", picked.words());
-        out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+        out.err(&picked.note(another, &options));
     }
 }
 
@@ -101,8 +86,8 @@ async fn list(ctx: &Context, out: &mut Output, args: &JobsListArgs) -> Result<()
     let conversation_id = if args.all {
         None
     } else {
-        let Some((id, picked)) = conversation(ctx, &client, args.conversation.as_deref()).await?
-        else {
+        let chosen = choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+        let Some((id, picked)) = chosen else {
             return out.out("no conversations yet\n");
         };
         picked_line(ctx, out, picked, "efr jobs list --conversation <id> lists another");
@@ -161,9 +146,8 @@ async fn titles(client: &Client) -> Result<HashMap<ConversationId, String>, CliE
 
 async fn stop(ctx: &Context, out: &mut Output, args: &JobsStopArgs) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
-    let Some((conversation_id, picked)) =
-        conversation(ctx, &client, args.conversation.as_deref()).await?
-    else {
+    let chosen = choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
         return Err(CliError::NoConversationForJobs);
     };
     picked_line(ctx, out, picked, "efr jobs stop --conversation <id> stops a job of another");

@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::cli::ContextArgs;
 use crate::context::Context;
 use crate::error::CliError;
-use crate::format::{self, Tone, context_report};
+use crate::format::context_report;
 use crate::live::effective_width;
 use crate::output::Output;
 
@@ -26,17 +26,14 @@ pub(crate) async fn run(
     args: &ContextArgs,
 ) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
-    let (conversation_id, picked) = match &args.conversation {
-        Some(query) => (super::history::resolve(&client, query).await?, None),
-        None => match super::history::pick(&client, ctx.tty.as_deref()).await? {
-            Some((id, picked)) => (id, Some(picked)),
-            None => return out.out("no conversations yet\n"),
-        },
+    let chosen =
+        super::history::choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
+        return out.out("no conversations yet\n");
     };
     let options = ctx.render_options(effective_width(ctx.screen.size()));
     if let Some(picked) = picked {
-        let line = format!("{}; efr context <id> shows another", picked.words());
-        out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+        out.err(&picked.note("efr context <id> shows another", &options));
     }
     let model = args.model.clone().filter(|model| !model.trim().is_empty());
     let method = Method::ConversationContext(ConversationContext { conversation_id, model });

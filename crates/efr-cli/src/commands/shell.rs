@@ -40,12 +40,12 @@ use serde_json::Value;
 
 use crate::answer::{AnswerLine, Edit};
 use crate::cli::ShellArgs;
-use crate::commands::history::{Picked, pick, resolve};
+use crate::commands::history::{Picked, choose};
 use crate::context::Context;
 use crate::error::CliError;
 use crate::follow::since_then;
 use crate::format::hidden_shell::{self, approver, secret_wait};
-use crate::format::{self, Tone, jobs};
+use crate::format::{self, jobs};
 use crate::keys::{ESC, Key, KeyReader};
 use crate::live::effective_width;
 use crate::output::Output;
@@ -124,11 +124,8 @@ impl Busy {
 
 pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ShellArgs) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
-    let picked = match args.conversation.as_deref() {
-        Some(query) => Some((resolve(&client, query).await?, None)),
-        None => pick(&client, ctx.tty.as_deref()).await?.map(|(id, picked)| (id, Some(picked))),
-    };
-    let Some((conversation_id, picked)) = picked else {
+    let chosen = choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
+    let Some((conversation_id, picked)) = chosen else {
         return out.out("no conversations yet\n");
     };
     picked_line(ctx, out, picked);
@@ -177,8 +174,7 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ShellArgs) -> Re
 fn picked_line(ctx: &Context, out: &mut Output, picked: Option<Picked>) {
     if let Some(picked) = picked {
         let options = ctx.render_options(effective_width(ctx.screen.size()));
-        let line = format!("{}; efr shell <id> shows another", picked.words());
-        out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+        out.err(&picked.note("efr shell <id> shows another", &options));
     }
 }
 

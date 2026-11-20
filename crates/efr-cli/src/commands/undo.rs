@@ -48,9 +48,7 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &UndoArgs) -> Res
         (None, Some(_)) => None,
         (None, None) => match super::history::pick(&client, ctx.tty.as_deref()).await? {
             Some((id, picked)) => {
-                let line =
-                    format!("{}; efr undo --conversation <id> undoes in another", picked.words());
-                out.err(&format!("{}\n", format::paint(&line, Tone::Dim, &options)));
+                out.err(&picked.note("efr undo --conversation <id> undoes in another", &options));
                 Some(id)
             }
             None => return Err(CliError::NothingToUndo),
