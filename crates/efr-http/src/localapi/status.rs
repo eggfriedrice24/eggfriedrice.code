@@ -47,19 +47,6 @@ impl TailscaleStatus {
         })
     }
 
-    /// True when the backend runs with a kernel TUN device: the only state in which a
-    /// listener on the tailnet address can work.
-    pub fn is_running_with_tun(&self) -> bool {
-        self.backend_state == BackendState::Running && self.tun
-    }
-
-    /// True when `ip` is one of this node's own tailnet addresses. A connection from one
-    /// of them comes from a process on this machine.
-    pub fn is_own_ip(&self, ip: IpAddr) -> bool {
-        let ip = unmapped(ip);
-        self.tailscale_ips.iter().any(|own| unmapped(*own) == ip)
-    }
-
     /// The stable id of this node (`Self.ID`), when tailscaled has a node.
     pub fn self_stable_id(&self) -> Option<&str> {
         self.self_node.as_ref().map(|node| node.stable_id.as_str()).filter(|id| !id.is_empty())

@@ -70,7 +70,7 @@ where
                     _ => websocket_accept("another key"),
                 };
                 format!(
-                    "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-accept: {accept}\r\nx-test: yes\r\n\r\n"
+                    "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-accept: {accept}\r\n\r\n"
                 )
             }
             Answer::Status(status) => {
@@ -129,7 +129,6 @@ async fn a_handshake_sends_the_request_headers_and_messages_go_both_ways() {
 
     assert_eq!(socket.next().await.unwrap().unwrap(), WsMessage::Text("echo: hello".to_owned()));
     assert_eq!(socket.next().await.unwrap().unwrap(), WsMessage::Text("second".to_owned()));
-    assert_eq!(socket.response_headers().get("x-test").unwrap(), "yes");
     let head = head.await.unwrap();
     assert_eq!(head.line, "GET /socket HTTP/1.1");
     assert_eq!(head.headers["x-trace"], "abc");

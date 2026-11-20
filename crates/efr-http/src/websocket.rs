@@ -80,7 +80,6 @@ pub enum WsMessage {
 /// [`send_text`](WebSocket::send_text). Dropping it closes the connection.
 pub struct WebSocket {
     url: String,
-    headers: HeaderMap,
     /// The recorder of a socket that a recorded request opened, with the socket's
     /// exchange: it hears each text message that goes or comes.
     recorder: Option<(Arc<dyn Recorder>, ExchangeId)>,
@@ -211,11 +210,6 @@ impl WebSocket {
         self.reader.is_finished()
     }
 
-    /// The headers of the server's `101 Switching Protocols` answer.
-    pub fn response_headers(&self) -> &HeaderMap {
-        &self.headers
-    }
-
     /// The redacted URL of the connection.
     pub fn url(&self) -> &str {
         &self.url
@@ -318,7 +312,6 @@ pub(crate) fn check_answer(
 /// messages when it is given.
 pub(crate) fn start(
     url: String,
-    headers: HeaderMap,
     upgraded: Upgraded,
     recorder: Option<(Arc<dyn Recorder>, ExchangeId)>,
 ) -> WebSocket {
@@ -338,7 +331,7 @@ pub(crate) fn start(
         }
     });
     let writer = tokio::spawn(write_loop(write, outgoing_rx));
-    WebSocket { url, headers, recorder, incoming, outgoing, pings, reader, writer }
+    WebSocket { url, recorder, incoming, outgoing, pings, reader, writer }
 }
 
 async fn read_loop(

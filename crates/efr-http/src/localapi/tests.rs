@@ -1,7 +1,7 @@
 //! The LocalAPI client against a fake tailscaled on a Unix socket in a temporary
 //! directory. Nothing reaches the real tailscaled.
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -128,7 +128,6 @@ async fn status_asks_without_peers_and_reads_the_fields_efrd_checks() {
 
     assert_eq!(status.backend_state, BackendState::Running);
     assert!(status.tun);
-    assert!(status.is_running_with_tun());
     assert_eq!(status.tailnet_ipv4(), Some(Ipv4Addr::new(100, 101, 102, 103)));
     assert_eq!(status.self_stable_id(), Some("nSELFxxCNTRL"));
     assert_eq!(status.tailnet_stable_id(), Some("T1234CNTRL"));
@@ -150,18 +149,6 @@ async fn status_asks_without_peers_and_reads_the_fields_efrd_checks() {
 }
 
 #[tokio::test]
-async fn own_addresses_match_also_when_mapped_into_ipv6() {
-    let fake = FakeTailscaled::start(|_| reply("200 OK", None, STATUS));
-    let status = fake.client().status().await.unwrap();
-
-    assert!(status.is_own_ip("100.101.102.103".parse().unwrap()));
-    assert!(status.is_own_ip("::ffff:100.101.102.103".parse().unwrap()));
-    assert!(status.is_own_ip("fd7a:115c:a1e0::1234:5678".parse().unwrap()));
-    assert!(!status.is_own_ip("100.101.102.104".parse().unwrap()));
-    assert!(!status.is_own_ip(IpAddr::V4(Ipv4Addr::LOCALHOST)));
-}
-
-#[tokio::test]
 async fn without_the_header_the_version_comes_from_the_body() {
     let fake = FakeTailscaled::start(|_| reply("200 OK", None, STATUS));
     let status = fake.client().status().await.unwrap();
@@ -174,7 +161,7 @@ async fn userspace_networking_and_a_stopped_backend_are_not_running() {
         "TailscaleIPs":null,"Self":null,"CurrentTailnet":{"Name":"old"}}"#;
     let fake = FakeTailscaled::start(move |_| reply("200 OK", None, body));
     let status = fake.client().status().await.unwrap();
-    assert!(!status.is_running_with_tun());
+    assert!(!status.tun);
     assert_eq!(status.tailnet_ipv4(), None);
     assert_eq!(status.self_stable_id(), None);
     assert_eq!(status.tailnet_stable_id(), None, "an old tailscaled sends no StableID");
@@ -184,7 +171,6 @@ async fn userspace_networking_and_a_stopped_backend_are_not_running() {
     let fake = FakeTailscaled::start(move |_| reply("200 OK", None, body));
     let status = fake.client().status().await.unwrap();
     assert_eq!(status.backend_state, BackendState::Stopped);
-    assert!(!status.is_running_with_tun());
     assert_eq!(status.version, None);
 
     let body = r#"{"TUN":true,"BackendState":"SomethingNew"}"#;
@@ -255,7 +241,6 @@ async fn whois_sends_the_peer_and_tcp_and_reads_the_identity() {
     assert_eq!(identity.host_name, "iPhone");
     assert!(identity.tags.is_empty());
     assert!(!identity.sharee_node);
-    assert!(!identity.is_tagged_or_shared());
     assert_eq!(identity.user_id, 9_007_199_254_740_993);
     assert_eq!(identity.login_name, "user@example.com");
     assert_eq!(identity.display_name, "A User");
@@ -301,10 +286,8 @@ async fn whois_reads_tags_and_sharee_nodes() {
     let client = fake.client();
     let tagged = client.whois("100.70.0.1:1".parse().unwrap()).await.unwrap().unwrap();
     assert_eq!(tagged.tags, ["tag:ci"]);
-    assert!(tagged.is_tagged_or_shared());
     let shared = client.whois("100.70.0.2:1".parse().unwrap()).await.unwrap().unwrap();
     assert!(shared.sharee_node && shared.tags.is_empty());
-    assert!(shared.is_tagged_or_shared());
 }
 
 #[tokio::test]

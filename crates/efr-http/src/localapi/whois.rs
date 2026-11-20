@@ -32,14 +32,6 @@ pub struct PeerIdentity {
     pub display_name: String,
 }
 
-impl PeerIdentity {
-    /// True when the node has tags or is a sharee node: a node that does not belong to
-    /// a person of this tailnet.
-    pub fn is_tagged_or_shared(&self) -> bool {
-        !self.tags.is_empty() || self.sharee_node
-    }
-}
-
 /// The reply as tailscaled sends it. `Node` and `UserProfile` are required, so a reply
 /// without them fails to parse.
 #[derive(Debug, Deserialize)]

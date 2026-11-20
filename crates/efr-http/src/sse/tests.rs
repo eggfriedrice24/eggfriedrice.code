@@ -209,15 +209,6 @@ async fn stream_ends_after_an_inner_error() {
     assert!(sse.next().await.is_none());
 }
 
-#[tokio::test]
-async fn stream_reports_the_decoder_state() {
-    let inner = byte_stream(vec![Ok(b"id: 9\nretry: 10\ndata: a\n\n")]);
-    let mut sse = SseStream::new(inner);
-    assert_eq!(sse.next().await.unwrap().unwrap(), event("message", "a", Some("9")));
-    assert_eq!(sse.decoder().last_event_id(), Some("9"));
-    assert_eq!(sse.decoder().retry(), Some(Duration::from_millis(10)));
-}
-
 /// A stream built from lines with every kind of terminator, comments, ids and events.
 fn sse_text() -> impl Strategy<Value = Vec<u8>> {
     let field = prop::sample::select(vec!["data", "event", "id", "retry", ":", "x"]);

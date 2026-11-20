@@ -217,17 +217,7 @@ pub struct SseStream<S> {
 impl<S> SseStream<S> {
     /// Events of `inner` with a default [`SseDecoder`].
     pub fn new(inner: S) -> Self {
-        SseStream::with_decoder(inner, SseDecoder::new())
-    }
-
-    /// Events of `inner` parsed by `decoder`, for a custom size limit.
-    pub fn with_decoder(inner: S, decoder: SseDecoder) -> Self {
-        SseStream { inner, decoder, pending: VecDeque::new(), done: false }
-    }
-
-    /// The decoder, for [`SseDecoder::last_event_id`] and [`SseDecoder::retry`].
-    pub fn decoder(&self) -> &SseDecoder {
-        &self.decoder
+        SseStream { inner, decoder: SseDecoder::new(), pending: VecDeque::new(), done: false }
     }
 }
 

@@ -30,18 +30,10 @@ pub struct JsonLines {
 }
 
 impl JsonLines {
-    /// The default for the line cap.
-    pub const DEFAULT_MAX_LINE_BYTES: usize = 1024 * 1024;
-
     /// A reader of `body`, a response from the redacted `url`, that refuses a line
     /// longer than `max_line_bytes` (without its line end).
     pub(crate) fn new(body: ByteStream, url: String, max_line_bytes: usize) -> Self {
         JsonLines { body, url, buffer: BytesMut::new(), scanned: 0, max_line_bytes, ended: false }
-    }
-
-    /// The largest line this reader accepts, in bytes.
-    pub fn max_line_bytes(&self) -> usize {
-        self.max_line_bytes
     }
 
     /// The next line without its line end, or `None` at the end of the body.

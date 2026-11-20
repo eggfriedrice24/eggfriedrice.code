@@ -184,8 +184,7 @@ impl HttpClient {
             builder = builder.timeout(deadline);
         }
         let response = builder.send().await.map_err(|source| send_error(url.clone(), source))?;
-        let headers = response.headers().clone();
-        websocket::check_answer(&url, response.status(), &headers, &key)?;
+        websocket::check_answer(&url, response.status(), response.headers(), &key)?;
         let upgraded = response.upgrade().await.map_err(|source| HttpError::Upgrade {
             url: url.clone(),
             source: source.without_url(),
@@ -194,7 +193,7 @@ impl HttpClient {
             let exchange = ExchangeId(self.next_exchange.fetch_add(1, Ordering::Relaxed));
             (Arc::clone(recorder), exchange)
         });
-        Ok(websocket::start(url, headers, upgraded, recorder))
+        Ok(websocket::start(url, upgraded, recorder))
     }
 
     /// Sends `request` and sends it again while `policy` says so, waiting on the
