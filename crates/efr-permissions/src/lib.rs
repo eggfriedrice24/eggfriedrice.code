@@ -27,7 +27,7 @@
 //!   decides whether a user message names it.
 //!   [`exits::unsandboxed_line_problem`] is the one-command rule of an exit that runs
 //!   outside the sandbox. [`secret_paths`], [`SANDBOX_MASKS`], [`PROTECTED_NAMES`],
-//!   [`PERSISTENCE_FLOORS`] and [`ZSH_STARTUP_FILES`] are the tables the engine and the
+//!   [`PERSISTENCE_FLOOR_GROUPS`] and [`ZSH_STARTUP_FILES`] are the tables the engine and the
 //!   sandbox share.
 //! - Full mode: [`Engine::decide`] judges a full call by the rules of `auto` with
 //!   [`AutoSupport::for_full`], then lets it run with no sandbox and no question where
@@ -99,6 +99,6 @@ pub use request::{
 };
 pub use support::{AutoSupport, Egress};
 pub use tables::{
-    FloorGroup, PERSISTENCE_FLOOR_GROUPS, PERSISTENCE_FLOORS, PROTECTED_NAMES, SANDBOX_MASKS,
-    ZSH_STARTUP_FILES, persistence_floors, protected_names, sandbox_masks,
+    FloorGroup, PERSISTENCE_FLOOR_GROUPS, PROTECTED_NAMES, SANDBOX_MASKS, ZSH_STARTUP_FILES,
+    persistence_floors, protected_names, sandbox_masks,
 };

@@ -478,7 +478,7 @@ impl Locations {
     /// contained call, in no group (`sandbox.protect`, or a floor whose use the daemon
     /// does not know): in `auto` a write at or below it is a `persistence` exit that only
     /// the user approves. The built-in ones are
-    /// [`PERSISTENCE_FLOORS`](crate::PERSISTENCE_FLOORS).
+    /// [`PERSISTENCE_FLOOR_GROUPS`](crate::PERSISTENCE_FLOOR_GROUPS).
     pub fn with_floor_root(mut self, root: impl Into<PathBuf>) -> Result<Self, PermissionsError> {
         let root = self.absolute_root(root.into())?;
         self.floor_roots.push(AddedFloor { root, group: None, link: None });

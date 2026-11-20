@@ -6,9 +6,8 @@ use std::path::{Path, PathBuf};
 use pretty_assertions::assert_eq;
 
 use super::{
-    FloorGroup, PERSISTENCE_FLOOR_GROUPS, PERSISTENCE_FLOORS, PROTECTED_NAMES, SANDBOX_MASKS,
-    ZSH_STARTUP_FILES, floor_group, is_env_file, persistence_floors, protected_names,
-    sandbox_masks,
+    FloorGroup, PERSISTENCE_FLOOR_GROUPS, PROTECTED_NAMES, SANDBOX_MASKS, ZSH_STARTUP_FILES,
+    floor_group, is_env_file, persistence_floors, protected_names, sandbox_masks,
 };
 use crate::{Locations, PathClass, secret_paths};
 
@@ -62,7 +61,7 @@ fn the_protected_names_mark_directories_with_a_slash() {
 #[test]
 fn the_persistence_floors_cover_startup_files_services_and_tool_config() {
     let floors = persistence_floors(Path::new("/home/u"));
-    assert_eq!(floors.len(), PERSISTENCE_FLOORS.len());
+    assert_eq!(floors.len(), PERSISTENCE_FLOOR_GROUPS.len());
     for floor in
         [".zshrc", ".bashrc", ".config/systemd", ".config/autostart", ".gitconfig", ".local/bin"]
     {
@@ -71,9 +70,7 @@ fn the_persistence_floors_cover_startup_files_services_and_tool_config() {
 }
 
 #[test]
-fn every_persistence_floor_has_one_group_in_the_same_order() {
-    let grouped: Vec<&str> = PERSISTENCE_FLOOR_GROUPS.iter().map(|(path, _)| *path).collect();
-    assert_eq!(grouped, PERSISTENCE_FLOORS);
+fn a_path_at_or_below_a_persistence_floor_gets_its_group() {
     let home = Path::new("/home/u");
     assert_eq!(floor_group(home, &home.join(".zshrc")), Some(FloorGroup::Zsh));
     assert_eq!(floor_group(home, &home.join(".config/hypr/hyprland.conf")), Some(FloorGroup::Hypr));
@@ -85,7 +82,7 @@ fn every_persistence_floor_has_one_group_in_the_same_order() {
 #[test]
 fn every_zsh_startup_file_is_a_floor_in_the_home_directory_too() {
     for name in ZSH_STARTUP_FILES {
-        assert!(PERSISTENCE_FLOORS.contains(name), "{name}");
+        assert!(PERSISTENCE_FLOOR_GROUPS.iter().any(|(floor, _)| floor == name), "{name}");
     }
 }
 

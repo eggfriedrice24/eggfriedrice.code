@@ -1730,7 +1730,8 @@ fn socket_service_paths_are_privilege(#[case] socket: &str) {
 #[case::dir("/home/u/.local/share/dbus-1/services")]
 #[case::the_floor("/home/u/.local/share/dbus-1")]
 fn dbus_service_dir_is_a_floor(#[case] path: &str) {
-    assert!(crate::PERSISTENCE_FLOORS.contains(&".local/share/dbus-1"));
+    let floor = (".local/share/dbus-1", crate::FloorGroup::Autostart);
+    assert!(crate::PERSISTENCE_FLOOR_GROUPS.contains(&floor));
     let floors = crate::persistence_floors("/home/u".as_ref());
     assert!(floors.contains(&PathBuf::from("/home/u/.local/share/dbus-1")));
     let decision = decide(Requirements::none().with_write(path));

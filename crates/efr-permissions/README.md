@@ -438,8 +438,8 @@ Modules:
   `ControlPath` pattern of `Locations` matches (`matches_pattern`: each `%` token and
   `${NAME}` matches any text), is `Approver::User` with the same note, and the
   always-allow check refuses a rule of it as a credential agent's socket.
-- `tables`: `SANDBOX_MASKS`, `PROTECTED_NAMES` and `PERSISTENCE_FLOORS`, which the
-  engine and the daemon's sandbox planner share, as they share the secrets
+- `tables`: `SANDBOX_MASKS`, `PROTECTED_NAMES` and `PERSISTENCE_FLOOR_GROUPS`, which
+  the engine and the daemon's sandbox planner share, as they share the secrets
   (`secret_paths`, `Locations::secret_paths`). `PERSISTENCE_FLOOR_GROUPS` gives each
   floor its `FloorGroup`, which decides the phrases that name its files. From phase E
   `~/.local/share/dbus-1` is a floor (group `Autostart`): the bus starts the program of

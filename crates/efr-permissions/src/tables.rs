@@ -99,57 +99,6 @@ pub fn protected_names() -> &'static [&'static str] {
     PROTECTED_NAMES
 }
 
-/// Paths, relative to the home directory, that run code later outside the sandbox:
-/// shell startup files, autostart and services, and tool config that names programs.
-/// They stay read-only in a contained call, and in `auto` a write to one is a
-/// `persistence` exit. Only the user approves it, except a file edit that a user
-/// message names while efrd keeps a backup, which the classifier judges (spec 9.1);
-/// [`PERSISTENCE_FLOOR_GROUPS`] gives the group of each entry.
-///
-/// The daemon adds what depends on the machine: `$ZDOTDIR`, the `PATH` dirs inside a
-/// write root, the targets of dotfile links and `sandbox.protect`
-/// ([`Locations::with_floor_root`](crate::Locations::with_floor_root)).
-pub const PERSISTENCE_FLOORS: &[&str] = &[
-    // Shell startup.
-    ".zshenv",
-    ".zprofile",
-    ".zshrc",
-    ".zlogin",
-    ".zlogout",
-    ".bashrc",
-    ".bash_profile",
-    ".bash_login",
-    ".bash_logout",
-    ".profile",
-    ".config/fish",
-    ".config/environment.d",
-    ".pam_environment",
-    ".xprofile",
-    ".xinitrc",
-    // Autostart and services.
-    ".config/systemd",
-    ".config/autostart",
-    ".local/share/systemd",
-    ".local/share/applications",
-    // NOTE: the bus starts the `Exec=` of a service file here, outside the sandbox, when
-    // a client calls its name, and the filtered bus proxy lets a call reach a listed
-    // name (phase E).
-    ".local/share/dbus-1",
-    ".config/hypr",
-    ".config/sway",
-    ".config/i3",
-    // Tool config that runs code.
-    ".gitconfig",
-    ".config/git",
-    ".cargo/config.toml",
-    ".cargo/config",
-    ".cargo/bin",
-    ".local/bin",
-    ".config/nvim",
-    ".vimrc",
-    ".config/direnv",
-];
-
 /// What a floor is for: the program or the place that runs its files later. In `auto`,
 /// a file edit of a floor in a group may go to the classifier when a user message names
 /// it and efrd keeps a backup (spec 9.1); a floor in no group, such as
@@ -191,8 +140,17 @@ pub enum FloorGroup {
     Agent,
 }
 
-/// The group of each entry of [`PERSISTENCE_FLOORS`], in the same order.
+/// Paths, relative to the home directory, that run code later outside the sandbox:
+/// shell startup files, autostart and services, and tool config that names programs,
+/// each with its group. They stay read-only in a contained call, and in `auto` a write
+/// to one is a `persistence` exit. Only the user approves it, except a file edit that a
+/// user message names while efrd keeps a backup, which the classifier judges (spec 9.1).
+///
+/// The daemon adds what depends on the machine: `$ZDOTDIR`, the `PATH` dirs inside a
+/// write root, the targets of dotfile links and `sandbox.protect`
+/// ([`Locations::with_floor_root`](crate::Locations::with_floor_root)).
 pub const PERSISTENCE_FLOOR_GROUPS: &[(&str, FloorGroup)] = &[
+    // Shell startup.
     (".zshenv", FloorGroup::Zsh),
     (".zprofile", FloorGroup::Zsh),
     (".zshrc", FloorGroup::Zsh),
@@ -208,14 +166,19 @@ pub const PERSISTENCE_FLOOR_GROUPS: &[(&str, FloorGroup)] = &[
     (".pam_environment", FloorGroup::Session),
     (".xprofile", FloorGroup::Session),
     (".xinitrc", FloorGroup::Session),
+    // Autostart and services.
     (".config/systemd", FloorGroup::Systemd),
     (".config/autostart", FloorGroup::Autostart),
     (".local/share/systemd", FloorGroup::Systemd),
     (".local/share/applications", FloorGroup::Autostart),
+    // NOTE: the bus starts the `Exec=` of a service file here, outside the sandbox, when
+    // a client calls its name, and the filtered bus proxy lets a call reach a listed
+    // name (phase E).
     (".local/share/dbus-1", FloorGroup::Autostart),
     (".config/hypr", FloorGroup::Hypr),
     (".config/sway", FloorGroup::Sway),
     (".config/i3", FloorGroup::I3),
+    // Tool config that runs code.
     (".gitconfig", FloorGroup::Git),
     (".config/git", FloorGroup::Git),
     (".cargo/config.toml", FloorGroup::Cargo),
@@ -227,7 +190,7 @@ pub const PERSISTENCE_FLOOR_GROUPS: &[(&str, FloorGroup)] = &[
     (".config/direnv", FloorGroup::Direnv),
 ];
 
-/// The group of the built-in floor of [`PERSISTENCE_FLOORS`] that `path`, a path in
+/// The group of the built-in floor of [`PERSISTENCE_FLOOR_GROUPS`] that `path`, a path in
 /// normal form, lies at or below in the home directory `home`.
 pub(crate) fn floor_group(home: &Path, path: &Path) -> Option<FloorGroup> {
     // NOTE: each floor of the table is relative, so the rest of `path` below `home` is
@@ -241,12 +204,12 @@ pub(crate) fn floor_group(home: &Path, path: &Path) -> Option<FloorGroup> {
 }
 
 /// The zsh startup files that `$ZDOTDIR` holds. The daemon makes each a floor in the
-/// hidden shell's `$ZDOTDIR`, as [`PERSISTENCE_FLOORS`] does in the home directory.
+/// hidden shell's `$ZDOTDIR`, as [`PERSISTENCE_FLOOR_GROUPS`] does in the home directory.
 pub const ZSH_STARTUP_FILES: &[&str] = &[".zshenv", ".zprofile", ".zshrc", ".zlogin", ".zlogout"];
 
-/// The floors of [`PERSISTENCE_FLOORS`] under `home`.
+/// The floors of [`PERSISTENCE_FLOOR_GROUPS`] under `home`.
 pub fn persistence_floors(home: &Path) -> Vec<PathBuf> {
-    PERSISTENCE_FLOORS.iter().map(|relative| home.join(relative)).collect()
+    PERSISTENCE_FLOOR_GROUPS.iter().map(|(relative, _)| home.join(relative)).collect()
 }
 
 /// Files of a repository's git dir that name programs git runs: they stay read-only
