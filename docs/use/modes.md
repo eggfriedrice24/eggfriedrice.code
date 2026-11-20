@@ -94,6 +94,7 @@ efr project add                     # the git work tree of the current directory
 efr project add ~/dotfiles          # a directory that you name
 efr project list
 efr project rename dots ~/dotfiles  # a new name, which the prompt corner shows
+efr project icon 🔧 ~/dotfiles      # an icon, which the corner shows in place of the name
 efr project remove ~/dotfiles
 ```
 

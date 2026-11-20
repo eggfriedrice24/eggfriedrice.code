@@ -1300,3 +1300,17 @@ No protocol version has shipped yet.
   that changed during the write is `conflict`. A project that has the name already is
   no error. New fixtures `admin_project_rename_params.json` and
   `admin_project_rename_result.json`.
+- Version 1, additive (unreleased): new method `admin.project_icon` (scope `admin`,
+  unary, no command id) for `efr project icon`. Params: `path`, an optional `icon` (a
+  string; absent or null takes the icon away) and a `git_root` flag, false when
+  absent, as `admin.project_rename` takes them. The result carries the `project`, the
+  `file` and the `reload`, as the result of `admin.project_rename`. The icon is one
+  plain emoji or symbol: one grapheme cluster, 1 or 2 columns wide, with no control
+  character, no zero width joiner, no regional indicator or tag character (a flag), no
+  skin tone and no variation selector. An icon that breaks this rule is `invalid`, and
+  its message names the icon and says what to use. The same icon again, or a clear
+  without an icon, is no error. The project info (`projects.list` and the results of
+  the `admin.project_*` methods) gets an optional `icon`, which a hand edit of the
+  registry may give in any form. New fixtures `admin_project_icon_params.json` and
+  `admin_project_icon_result.json`; the project of the other project fixtures now has
+  an `icon`. A reader that does not know `icon` ignores it.

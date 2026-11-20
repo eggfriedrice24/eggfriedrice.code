@@ -14,6 +14,8 @@ into the GitHub release notes, and it stops when the section is missing.
 
 - `efr project rename NAME [PATH]` gives a project a new name, and the prompt corner
   shows it at once. Without PATH, it renames the project that you are in.
+- `efr project icon 🍳 [PATH]` gives a project an icon, which the prompt corner shows
+  in place of its name; `--clear` takes it away.
 
 ### Fixed
 

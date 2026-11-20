@@ -81,6 +81,31 @@ efr_corner
   `full` is bold.
 - In a locale that is not UTF-8, `⌂` is `~` and `·` is `-`.
 
+A project can have an icon. The corner then shows the icon in place of the name:
+
+```text
+~/p/app main ❯ , why does parse_empty fail?                      🍳 · auto
+~/src/tool main ❯ , add a CI job for just build                tool · auto
+```
+
+```sh
+efr project icon 🍳           # the project that you are in
+efr project icon 🍳 ~/p/app   # the project with this root
+efr project icon --clear      # the corner shows the name again
+```
+
+- The icon is one emoji or symbol, 1 or 2 columns wide. A Nerd Font glyph is also
+  correct. efr refuses joined emoji (such as 👩‍💻), flags, skin tones and variation
+  selectors, because zsh and the terminal count their width differently. Then the
+  corner would not end at the right edge.
+- Only the corner shows the icon. The marker of sticky mode, `efr_prompt_info`,
+  `$efr_scope`, the status rows, the lines of a change of conversation, `efr history`
+  and the list of `,resume` show the name.
+- In a locale that is not UTF-8, the corner shows the name.
+- `efr project list` shows the icons in a column before the names.
+- The icon is `icon = "🍳"` in the entry of the project in `projects.toml`, apart from
+  its name. `efr project rename` keeps the icon.
+
 The corner starts no program: efrd writes the registered projects to `projects.tsv`
 and the default mode and its colours to `prompt.tsv` in its runtime directory, and the
 plugin reads them again only when they change. Without the corner, you get the lines

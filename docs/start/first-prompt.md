@@ -114,7 +114,9 @@ efr project add
 This registers the git work tree that holds the current directory, or the directory
 itself. `efr project add PATH` registers PATH,
 `efr project list` shows the projects and `efr project remove PATH` removes one.
-`efr project rename NAME` gives the project that you are in a new name.
+`efr project rename NAME` gives the project that you are in a new name, and
+`efr project icon 🍳` gives it an icon, which the prompt corner shows in place of the
+name.
 
 A prompt in a git repository that is not registered shows a hint, at most one time each
 day for each repository. `conversation.repo_hint = false` turns it off:

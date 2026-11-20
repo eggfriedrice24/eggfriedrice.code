@@ -39,7 +39,11 @@ that holds the current directory (or the directory itself), `efr project add PAT
 registers PATH, `efr project list` shows the projects and `efr project remove PATH`
 takes one out. `efr project rename NAME [PATH]` gives a project a new name. Without
 PATH, it finds the project as `efr project add` does. The project keeps its id, and the
-prompt corner shows the new name at once. The daemon makes the change: it keeps the
+prompt corner shows the new name at once. `efr project icon ICON [PATH]` gives a
+project an icon, which the prompt corner shows in place of its name, and
+`efr project icon --clear [PATH]` takes it away. The icon is one emoji or symbol;
+efr refuses joined emoji, flags, skin tones and variation selectors. An icon changes
+no permission. The daemon makes the change: it keeps the
 comments of the file and a link to it, and the next tool call uses the new set of
 projects. A change of `projects.toml` by hand shows in the prompt corner after the
 next reload: efrd reloads soon after the file changes, and `efr config reload`
