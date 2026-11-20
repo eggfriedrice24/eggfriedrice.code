@@ -18,6 +18,7 @@
 
 import { ConnectionError, ServerError } from "@/lib/net/errors";
 import type { ApprovalView } from "@/lib/stream/reducer";
+import { isHighSurrogate, isLowSurrogate } from "@/lib/stream/utf8";
 import { shortPath } from "@/features/conversations/model/list-format";
 import { isApprovalAnswer, type PhoneDecision } from "../conversation-queries";
 import { localReason } from "./approval";
@@ -212,14 +213,6 @@ function split(text: string, start: number, end: number): DiffRun[] {
     runs.push({ at: text.length - end, text: text.slice(text.length - end), strong: false });
   }
   return runs;
-}
-
-function isHighSurrogate(code: number): boolean {
-  return code >= 0xd800 && code <= 0xdbff;
-}
-
-function isLowSurrogate(code: number): boolean {
-  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 /** One answer of this phone, as `useMutationState` gives it. */

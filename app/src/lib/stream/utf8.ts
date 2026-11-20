@@ -68,10 +68,12 @@ export function isCodePointBoundary(text: string, index: number): boolean {
   return !(isLowSurrogate(text.charCodeAt(index)) && isHighSurrogate(text.charCodeAt(index - 1)));
 }
 
-function isHighSurrogate(unit: number): boolean {
+/** True for a UTF-16 unit that starts a surrogate pair. */
+export function isHighSurrogate(unit: number): boolean {
   return unit >= 0xd800 && unit <= 0xdbff;
 }
 
-function isLowSurrogate(unit: number): boolean {
+/** True for a UTF-16 unit that ends a surrogate pair. */
+export function isLowSurrogate(unit: number): boolean {
   return unit >= 0xdc00 && unit <= 0xdfff;
 }
