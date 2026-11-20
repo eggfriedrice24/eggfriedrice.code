@@ -16,26 +16,43 @@ into the GitHub release notes, and it stops when the section is missing.
   shows it at once. Without PATH, it renames the project that you are in.
 - `efr project icon 🍳 [PATH]` gives a project an icon, which the prompt corner shows
   in place of its name; `--clear` takes it away.
-- In `auto`, the agent can name three more needs: `network` (the whole network, for
-  `ping` and other tools that do not use the proxy), `view` (read-only views of your
-  network, mounts and buses) and `desktop` (the control sockets of your desktop).
 
 ### Changed
 
-- In `auto`, a need that the agent names with no reason, or a need that cannot go
-  with the others (`outside` with another need, the network view with a need that
-  sends), is an error that tells the agent what to change. Before, efr took it as it
-  was.
-- When a contained command tries to reach the network outside the proxy, efr tells
-  the agent, also when the command hides the error: the kernel counts each send that
-  finds no route, and efr reads that count. A name lookup and `ping` count too, also
-  with a stub resolver on loopback. A failed command now names the grants that it
-  really had, and a `df` or `findmnt` that showed the mounts of the sandbox says so.
-- A background job answers after at most 2 seconds: with what the sandbox refused it
-  in that time, or with its first lines when it ended. Each watch notice and the end
-  notice say how often the job tried to reach the network outside the proxy, and the
-  agent gets one notice when that happens later. npm's update notifier goes off with
-  `sandbox.offline_hints`.
+- In `auto`, efr no longer reads a command line to find what the command needs. Each
+  command runs in the sandbox. It gets more only when the agent names it in `needs`, and
+  the reviewer judges each need. Before, efr read needs such as a host, a write or `sudo`
+  from the text of the line, and a script hid them.
+- Only `needs.outside` runs a command outside the sandbox: alone in the line, and never
+  as a background job. Before, a write to a new file in your home directory or the docker
+  socket also ran the whole line outside the sandbox.
+- The agent can name three more needs: `network` (the whole network, for `ping` and other
+  tools that do not use the proxy), `view` (read-only views of your network, mounts and
+  buses, with no review) and `desktop`.
+- A need that efr cannot use, such as a word that is no host, is an error now. Before, efr
+  dropped it and ran the command.
+- When the reviewer refuses a call, the agent reads which need it refused, and can ask
+  again with a narrower need.
+- When a contained command tries to reach the network outside the proxy, efr tells the
+  agent, also when the command hides the error. A background job answers after at most 2
+  seconds with what the sandbox refused it, and the agent gets one notice when that
+  happens later.
+- `ss`, `ip`, `df`, `findmnt` and the read forms of `systemctl` show your machine only
+  when the agent asks with `needs.view`.
+- efr refuses a delete of your home directory and of other large trees in `auto` before
+  any review, also in a command outside the sandbox.
+- In `auto`, efr refuses a command with `sudo` and no `needs.outside` at once, and the
+  agent reads that it must name `needs.outside`. Before, efr found `sudo` in the line
+  and gave it to the reviewer.
+- With `sandbox.write_projects = "named"`, a call writes the registered project of the
+  hidden shell's directory and a project that `needs.write` names. Before, efr read the
+  projects from the paths of the line.
+- The kernel counts each send of a contained command that finds no route, and efr reads
+  that count, so a name lookup and `ping` count too, also with a stub resolver on
+  loopback. A failed command now names the grants that it really had, and a `df` or
+  `findmnt` that showed the mounts of the sandbox says so. Each watch notice and the end
+  notice of a job say how often the job tried to reach the network outside the proxy.
+  npm's update notifier goes off with `sandbox.offline_hints`.
 - Full mode no longer reads hosts, uploads, buses or deletes from a command line. It
   asks before `sudo` and the like, before a fixed list of programs that give more
   rights or make a change that runs later (such as `docker`, `yay`, `systemctl restart`,
@@ -51,8 +68,18 @@ into the GitHub release notes, and it stops when the section is missing.
 - `sed -i` and `dd of=` now count as writes of their files in every mode, so efr's
   config stays closed to them also in full mode.
 
+### Removed
+
+- The review of a delete inside the write roots. `efr undo` brings the files back.
+  `sandbox.ask_destructive` has no effect. With `undo.enabled = false`, nothing brings
+  them back, and efr warns you.
+- The named route and the undo of a unit link, a crontab or a linger change that a shell
+  command makes in `auto`.
+
 ### Fixed
 
+- A script that a job runs no longer gives false results in silence when it needs the
+  network: the agent names the need, or efr tells it at the first refused send.
 - A change of `projects.toml` by hand now shows in the prompt corner when efrd
   reloads: soon after you save the file, or at once with `efr config reload`. Before,
   the corner showed it only after your next prompt or a restart of efrd.
