@@ -92,13 +92,6 @@ impl ConnectOptions {
         self
     }
 
-    /// Announces what the client supports.
-    #[must_use]
-    pub fn with_capabilities(mut self, capabilities: Capabilities) -> Self {
-        self.hello.capabilities = capabilities;
-        self
-    }
-
     /// Sets the timeout for connecting and, separately, for hello.
     #[must_use]
     pub fn with_timeout(mut self, timeout: Duration) -> Self {

@@ -16,7 +16,8 @@ use tokio::sync::oneshot;
 
 use super::{Client, ConnectOptions, STREAM_QUEUE_FRAMES};
 use crate::client::ClientError;
-use crate::client::testing::{FakeServer, InstantClock, StoppedClock, hello_result};
+use crate::client::testing::{FakeServer, hello_result};
+use crate::testing::{InstantClock, StoppedClock};
 
 fn options(clock: Arc<dyn Clock>) -> ConnectOptions {
     ConnectOptions::new(Origin::Cli, clock).with_client("efr-test").with_tty("/dev/pts/3")

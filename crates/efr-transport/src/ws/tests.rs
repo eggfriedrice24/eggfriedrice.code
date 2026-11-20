@@ -25,8 +25,8 @@ use super::{WebSocketOptions, frames, serve_websocket};
 use crate::codec::EncodedFrame;
 use crate::connection::{self, ConnectionParams, FrameSink as _, FrameSource as _};
 use crate::testing::{
-    FakeDispatcher, InstantClock, StoppedClock, TestClient, cancel_frame, hello_frame, internal,
-    list_frame, subscribe_frame,
+    FakeDispatcher, InstantClock, StoppedClock, TestClient, answering, cancel_frame, hello_frame,
+    id, internal, list_frame, subscribe_frame,
 };
 use crate::{
     ConnId, PeerCred, RemotePeer, Request, TransportError, WebSocketCloseReason, WebSocketRefusal,
@@ -210,17 +210,6 @@ async fn connected(dispatcher: Arc<FakeDispatcher>, clock: Arc<dyn Clock>) -> (C
     let (status, head) = response_head(&mut stream).await;
     assert_eq!(status, 101, "{head}");
     (Client { stream }, served)
-}
-
-/// Answers a unary request with `{"ok": true}`.
-fn answering() -> Arc<FakeDispatcher> {
-    FakeDispatcher::new(|request: Request| async move {
-        request.responder.item(&json!({ "ok": true })).await.map_err(internal)
-    })
-}
-
-fn id(value: u64) -> RequestId {
-    RequestId::new(value)
 }
 
 #[tokio::test]

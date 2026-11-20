@@ -30,8 +30,8 @@ fn start() -> Timestamp {
     Timestamp::from_second(1_791_115_200).unwrap()
 }
 
-/// A clock whose sleeps never finish, so a grace period or a retry never ends on its
-/// own.
+/// A clock whose sleeps never finish, so a grace period, a retry or a timeout never
+/// ends on its own.
 #[derive(Debug)]
 pub(crate) struct StoppedClock;
 
@@ -45,7 +45,7 @@ impl Clock for StoppedClock {
     }
 }
 
-/// A clock whose sleeps finish at once.
+/// A clock whose sleeps finish at once, so a timeout fires at its first chance.
 #[derive(Debug)]
 pub(crate) struct InstantClock;
 
@@ -223,6 +223,17 @@ pub(crate) fn subscribe_frame(id: u64) -> ClientFrame {
 
 pub(crate) fn cancel_frame(id: u64) -> ClientFrame {
     ClientFrame::Cancel { id: RequestId::new(id) }
+}
+
+/// Answers a unary request with `{"ok": true}`.
+pub(crate) fn answering() -> Arc<FakeDispatcher> {
+    FakeDispatcher::new(|request: Request| async move {
+        request.responder.item(&serde_json::json!({ "ok": true })).await.map_err(internal)
+    })
+}
+
+pub(crate) fn id(value: u64) -> RequestId {
+    RequestId::new(value)
 }
 
 /// Maps a transport error inside a fake handler to a wire error.

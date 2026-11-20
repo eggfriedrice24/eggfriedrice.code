@@ -8,7 +8,7 @@ use efr_stdx::time::Clock;
 
 use super::{classify, connect};
 use crate::client::ClientError;
-use crate::client::testing::StoppedClock;
+use crate::testing::StoppedClock;
 
 const TIMEOUT: Duration = Duration::from_secs(5);
 

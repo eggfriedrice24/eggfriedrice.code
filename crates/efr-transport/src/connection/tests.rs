@@ -21,8 +21,8 @@ use super::{ConnectionParams, PrefixedSink, RequestTable, run, write_frames};
 use crate::codec::EncodedFrame;
 use crate::subscriptions::{Offer, subscription};
 use crate::testing::{
-    Closed, FakeDispatcher, InstantClock, StoppedClock, TestClient, cancel_frame, drop_signal,
-    hello_frame, internal, list_frame, subscribe_frame,
+    Closed, FakeDispatcher, InstantClock, StoppedClock, TestClient, answering, cancel_frame,
+    drop_signal, hello_frame, id, internal, list_frame, subscribe_frame,
 };
 use crate::{ConnId, ConnectionContext, PeerCred, Request, TransportError};
 
@@ -57,22 +57,11 @@ fn start_with(
     Running { client: TestClient::new(client), task, shutdown }
 }
 
-fn id(value: u64) -> RequestId {
-    RequestId::new(value)
-}
-
 fn error_code(frame: Option<ServerFrame>) -> (Option<RequestId>, ErrorCode) {
     match frame {
         Some(ServerFrame::Error(frame)) => (frame.id, frame.error.code),
         other => panic!("expected an error frame, got {other:?}"),
     }
-}
-
-/// Answers a unary request with `{"ok": true}`.
-fn answering() -> Arc<FakeDispatcher> {
-    FakeDispatcher::new(|request: Request| async move {
-        request.responder.item(&json!({ "ok": true })).await.map_err(internal)
-    })
 }
 
 /// Answers unary requests with `{"ok": true}`. A streaming request reports that it

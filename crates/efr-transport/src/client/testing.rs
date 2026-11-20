@@ -1,56 +1,13 @@
-//! Fakes shared by the unit tests of this crate: clocks and a fake daemon built from
-//! the transport's server codec.
-//!
-//! The clocks stay here instead of coming from `efr-test-support`: its `TestClock` can
-//! stand in only for `StoppedClock` (a clock that nobody moves), not for a clock whose
-//! sleeps end at once, and `efr-test-support` brings `efr-store` with its bundled SQLite
-//! build, which about triples the time to build these tests from clean.
-
-use std::future::{pending, ready};
-use std::time::Duration;
+//! A fake daemon built from the transport's server codec, for the unit tests of the
+//! client. The clocks come from `crate::testing`.
 
 use crate::ServerCodec;
 use efr_protocol::{
     Capabilities, ClientFrame, DaemonPaths, Hello, HelloResult, Method, RequestId, ServerFrame,
 };
-use efr_stdx::time::{Clock, Sleep};
 use futures::{SinkExt as _, StreamExt as _};
-use jiff::Timestamp;
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio_util::codec::Framed;
-
-/// The instant every fake clock reads: 2026-10-04T12:00:00Z.
-fn start() -> Timestamp {
-    Timestamp::from_second(1_791_115_200).unwrap()
-}
-
-/// A clock whose sleeps never finish, so no timeout fires.
-#[derive(Debug)]
-pub(crate) struct StoppedClock;
-
-impl Clock for StoppedClock {
-    fn now(&self) -> Timestamp {
-        start()
-    }
-
-    fn sleep(&self, _duration: Duration) -> Sleep {
-        Box::pin(pending())
-    }
-}
-
-/// A clock whose sleeps finish at once, so a timeout fires at its first chance.
-#[derive(Debug)]
-pub(crate) struct InstantClock;
-
-impl Clock for InstantClock {
-    fn now(&self) -> Timestamp {
-        start()
-    }
-
-    fn sleep(&self, _duration: Duration) -> Sleep {
-        Box::pin(ready(()))
-    }
-}
 
 /// What the fake daemon answers to hello.
 pub(crate) fn hello_result(protocol: u32) -> HelloResult {
