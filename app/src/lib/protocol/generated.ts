@@ -5635,9 +5635,8 @@ export interface ActionFacts {
   /**
    * The payload of a `write_file`, `edit` or `apply_patch` call that edits a floor
    * file, which efr copies to its home store first: the new content, the old and
-   * the new strings, or the hunks of that file. For a named persistence form of a
-   * shell line that installs another file, such as a link into a unit dir: the path
-   * and the text of that file, which efrd read outside every write root. At most
+   * the new strings, or the hunks of that file. Before 0.0.15 also the path and the
+   * text of a file that a named persistence form of a shell line installed. At most
    * [`MAX_EDIT_BYTES`](Self::MAX_EDIT_BYTES): of a longer payload the record holds
    * the start and a note at the cut, and no reviewer judges it. While the reviewer
    * decides alone, such a call does not run; with the reviewer off, the user decides
