@@ -27,8 +27,9 @@ libc.workspace = true
 # `pipe` for the launch pipes, `stdio` for dup2 onto stderr in the inner stage, `net`
 # for the self-test's vsock socket and the socket pair that brings the layer helper's
 # upper dirs back, `thread` for its unshare and the layer helper's setns, `mount` for
-# the layer helper's overlays.
-rustix = { workspace = true, features = ["pipe", "stdio", "net", "thread", "mount"] }
+# the layer helper's overlays, `event` for the poll of the inner stage's ready line
+# beside bwrap's end.
+rustix = { workspace = true, features = ["pipe", "stdio", "net", "thread", "mount", "event"] }
 seccompiler.workspace = true
 serde.workspace = true
 serde_json.workspace = true

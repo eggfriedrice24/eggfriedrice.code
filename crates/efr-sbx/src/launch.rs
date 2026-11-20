@@ -35,12 +35,14 @@ use efr_sandbox::{
     CacheLayers, FdTable, InnerPolicy, LaunchFds, LaunchTiming, LayersSync, MountPlan, SandboxSpec,
     encode_args,
 };
+use rustix::event::{PollFd, PollFlags};
 use rustix::fs::{MemfdFlags, Mode, OFlags};
 use rustix::io::FdFlags;
 use rustix::net::{
     AddressFamily, RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SocketFlags, SocketType,
 };
 use rustix::pipe::PipeFlags;
+use rustix::process::{Pid, PidfdFlags};
 
 pub(crate) use self::status::{BwrapExit, Ending, ending, parse_status};
 use crate::error::SbxError;
@@ -196,8 +198,13 @@ pub(crate) fn run(
     let mut mounts = None;
     let mut uppers = Vec::new();
     let mut counter = None;
+    // NOTE: bwrap's end, beside the ready line: when Ctrl+C ends bwrap before it set
+    // the init's parent-death signal, the init lives on with the write end of `ready`,
+    // and a plain read would wait for it forever (see `end_orphans`).
+    let bwrap = Pid::from_raw(i32::try_from(child.id()).unwrap_or(0))
+        .and_then(|pid| rustix::process::pidfd_open(pid, PidfdFlags::empty()).ok());
     let layers_failed = helper.and_then(|(layers, own_network, ready, go)| {
-        let pid = read_line(ready);
+        let pid = ready_line(ready, bwrap.as_ref());
         timings.lap("bwrap_setup");
         let pid = pid?;
         if own_network {
@@ -394,6 +401,30 @@ fn receive_uppers(socket: &OwnedFd) -> Vec<OwnedFd> {
             _ => return uppers,
         }
     }
+}
+
+/// The inner stage's ready line on `ready`, as [`read_line`] reads it; `None` when
+/// bwrap, whose pidfd is `bwrap`, ended before the line came. Without a pidfd it is a
+/// plain read.
+fn ready_line(ready: OwnedFd, bwrap: Option<&OwnedFd>) -> Option<String> {
+    if let Some(bwrap) = bwrap {
+        loop {
+            let mut fds = [PollFd::new(&ready, PollFlags::IN), PollFd::new(bwrap, PollFlags::IN)];
+            match rustix::event::poll(&mut fds, None) {
+                Ok(_) => {}
+                Err(rustix::io::Errno::INTR) => continue,
+                Err(_) => break,
+            }
+            // NOTE: the line wins when both came: bwrap ends only after the call.
+            if !fds[0].revents().is_empty() {
+                break;
+            }
+            if !fds[1].revents().is_empty() {
+                return None;
+            }
+        }
+    }
+    read_line(ready)
 }
 
 /// The first line on `fd` without its newline, at most 64 bytes; `None` when the pipe
