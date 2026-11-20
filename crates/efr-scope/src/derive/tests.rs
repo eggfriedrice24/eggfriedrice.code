@@ -1,15 +1,11 @@
 use std::path::Path;
 
-use efr_protocol::{ProjectId, Scope};
+use efr_protocol::Scope;
 use pretty_assertions::assert_eq;
 
 use super::{Basis, Derivation, derive};
-use crate::testing::{Sandbox, git};
+use crate::testing::{Sandbox, git, id};
 use crate::{Registry, Repo, ScopeError};
-
-fn id(n: u8) -> ProjectId {
-    format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap()
-}
 
 async fn scope_of(sandbox: &Sandbox, registry: &Registry, cwd: &Path) -> Derivation {
     derive(cwd, sandbox.home(), registry, &git()).await.unwrap()

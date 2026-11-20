@@ -14,9 +14,15 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
+use efr_protocol::ProjectId;
 use efr_stdx::time::{Clock, Sleep};
 
 use crate::{Git, Home};
+
+/// The project id that ends in `n`.
+pub(crate) fn id(n: u8) -> ProjectId {
+    format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap()
+}
 
 /// A clock whose sleeps never finish, so a git timeout never fires and no test waits
 /// on real time.

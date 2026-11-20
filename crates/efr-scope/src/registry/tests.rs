@@ -2,18 +2,14 @@ use std::ffi::OsString;
 use std::os::unix::ffi::OsStringExt as _;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::ProjectId;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::{REGISTRY_FILE, Registry, RegistryProblem};
 use crate::ScopeError;
+use crate::testing::id;
 
 const FILE: &str = "/home/u/.config/efr/projects.toml";
-
-fn id(n: u8) -> ProjectId {
-    format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap()
-}
 
 fn parse(text: &str) -> Result<Registry, ScopeError> {
     Registry::from_toml(text, Path::new(FILE))

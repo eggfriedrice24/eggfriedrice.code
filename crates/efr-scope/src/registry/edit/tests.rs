@@ -1,14 +1,10 @@
 use std::path::{Path, PathBuf};
 
-use efr_protocol::ProjectId;
 use pretty_assertions::assert_eq;
 
 use super::RegistryEdit;
+use crate::testing::id;
 use crate::{Registry, RegistryProblem, ScopeError};
-
-fn id(n: u8) -> ProjectId {
-    format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap()
-}
 
 const COMMENTED: &str = r#"# My projects.
 
