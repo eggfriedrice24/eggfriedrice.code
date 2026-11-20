@@ -680,7 +680,10 @@ async fn whole_session_bus_grant_reaches_the_secret_service() {
     let open = "busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
                 org.freedesktop.Secret.Service OpenSession sv plain s ''";
     script(&dirs, "secret.sh", open);
-    let call = json!({ "command": "./secret.sh", "needs": { "bus": "session" } });
+    let call = json!({
+        "command": "./secret.sh",
+        "needs": { "bus": "session", "reason": "the script talks to the session bus" },
+    });
     let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(setup) = bus_daemon(test, &dirs, provider).await else { return };
@@ -731,7 +734,10 @@ async fn a_keyring_grant_reaches_the_secret_service_through_the_filter() {
     let open = "busctl --user call org.freedesktop.secrets /org/freedesktop/secrets \
                 org.freedesktop.Secret.Service OpenSession sv plain s ''";
     script(&dirs, "secret.sh", open);
-    let call = json!({ "command": "./secret.sh", "needs": { "keyring": true } });
+    let call = json!({
+        "command": "./secret.sh",
+        "needs": { "keyring": true, "reason": "the script reads its login from the keyring" },
+    });
     let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(setup) = bus_daemon(test, &dirs, provider).await else { return };
@@ -766,7 +772,13 @@ async fn shell_dbus_bus_exit_runs_real_bus_once() {
     let filtered_line = json!({ "command": "systemctl --failed --no-pager; ./start.sh" });
     let calls = vec![
         ("shell", filtered_line.clone()),
-        ("shell", json!({ "command": "./start.sh", "needs": { "bus": "system" } })),
+        (
+            "shell",
+            json!({
+                "command": "./start.sh",
+                "needs": { "bus": "system", "reason": "the script starts a service" },
+            }),
+        ),
         ("shell", filtered_line),
     ];
     let model = ScriptedModel::reviewed(calls, REVIEWER_ALLOWS);

@@ -138,6 +138,9 @@ pub enum NoticeKind {
     Exited,
     /// A batch of lines of the job's output matched its `watch` pattern.
     Watch,
+    /// The sandbox first refused the job a send to the network outside efr's proxy
+    /// (v0.0.15, `job_refused`).
+    Refused,
     /// A kind that this build does not know.
     #[serde(other)]
     Unknown,
@@ -145,7 +148,8 @@ pub enum NoticeKind {
 
 impl NoticeKind {
     /// Every kind, in the order of the enum.
-    pub const ALL: [NoticeKind; 3] = [NoticeKind::Exited, NoticeKind::Watch, NoticeKind::Unknown];
+    pub const ALL: [NoticeKind; 4] =
+        [NoticeKind::Exited, NoticeKind::Watch, NoticeKind::Refused, NoticeKind::Unknown];
 }
 
 /// Why a job notice did not start a turn of its own: it waits for the next turn that a

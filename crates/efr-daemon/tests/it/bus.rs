@@ -306,7 +306,10 @@ async fn shell_real_bus_grant_wins_over_bus_filter() {
         return;
     }
     let setup = Setup::new();
-    let input = json!({ "command": "systemctl --failed --no-pager", "needs": { "bus": "system" } });
+    let input = json!({
+        "command": "systemctl --failed --no-pager",
+        "needs": { "bus": "system", "reason": "systemctl reads the system's units" },
+    });
     let (daemon, model) = setup.daemon(input, true).await;
 
     let (_, events) =

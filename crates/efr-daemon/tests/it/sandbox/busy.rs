@@ -184,7 +184,11 @@ fn call(line: &str, seconds: u64) -> serde_json::Value {
 /// [`call`], run outside the sandbox at the model's request: since phase 3 an upload
 /// such as `scp` runs in the sandbox, so only `needs.outside` puts it in the exit child.
 fn call_outside(line: &str, seconds: u64) -> serde_json::Value {
-    json!({ "command": line, "timeout_seconds": seconds, "needs": { "outside": true } })
+    json!({
+        "command": line,
+        "timeout_seconds": seconds,
+        "needs": { "outside": true, "reason": "the command runs outside the sandbox" },
+    })
 }
 
 /// Sends the prompt from the test's terminal in `auto`, follows it on the same client,

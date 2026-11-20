@@ -112,6 +112,10 @@
           "description": "True when the call starts a background job: its grants then last for the whole\njob, up to [`max_minutes`](Self::max_minutes), while nobody watches it. False\nwhen absent.",
           "type": "boolean"
         },
+        "contained": {
+          "description": "True when the call stays in the sandbox and gets only the grants of\n[`needs`](Self::needs); false for a run outside the sandbox (v0.0.15). False\nwhen absent, as in records of earlier builds.",
+          "type": "boolean"
+        },
         "cwd": {
           "description": "The working directory of the call.",
           "type": "string"
@@ -149,6 +153,13 @@
             "integer",
             "null"
           ]
+        },
+        "needs": {
+          "description": "The needs that the model declared for the call, one entry for each exit, in the\norder of [`exits`](Self::exits) (v0.0.15). The reviewer judges each entry and\nnames the entries that it refuses by their `id`. Absent when the call declared\nnone, and in records of earlier builds.",
+          "items": {
+            "$ref": "#/$defs/NeedFact"
+          },
+          "type": "array"
         },
         "scope": {
           "$ref": "#/$defs/Scope",
@@ -6093,6 +6104,13 @@
                 "null"
               ]
             },
+            "refused": {
+              "description": "The ids of the record's needs that the reviewer refused, such as `n2`\n(v0.0.15): the `id` of each entry of the record's `action.needs`. Absent when\nit refused none or the whole call, and from an earlier daemon.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "risk": {
               "anyOf": [
                 {
@@ -6865,6 +6883,12 @@
               },
               "type": "array"
             },
+            "no_route": {
+              "description": "How often the kernel found no route for a send of the job so far: the\n`no_route` of [`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when\nabsent, and for a job with the machine's network.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "wakes_left": {
               "description": "How many more notices may wake the model.",
               "format": "uint8",
@@ -6997,6 +7021,12 @@
               "minimum": 0,
               "type": "integer"
             },
+            "no_route": {
+              "description": "How often the kernel found no route for a send of the job: the `no_route` of\n[`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when absent, and for a\njob with the machine's network.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
             "output_bytes": {
               "description": "The bytes that the job wrote to its output.",
               "format": "uint64",
@@ -7062,6 +7092,38 @@
           "type": "object"
         },
         {
+          "description": "The sandbox refused a running job a send to the network outside efr's proxy for\nthe first time after the job's start answer (v0.0.15): the kernel found no route\nfor it. efr records it at most once for a job, and the job runs on. It belongs to\nthe conversation, not to a turn. Its notice is of the kind `refused`.",
+          "properties": {
+            "after_secs": {
+              "description": "The seconds from the job's start to the read that found the refusal.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "job_refused",
+              "type": "string"
+            },
+            "no_route": {
+              "description": "How often the kernel found no route for a send of the job up to that read.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "job_id",
+            "after_secs",
+            "no_route"
+          ],
+          "type": "object"
+        },
+        {
           "description": "A job notice entered the conversation: a turn took it into its first message.\nThe notice is never the user's input. The turn records it before its\n`turn_started`.",
           "properties": {
             "conversation_id": {
@@ -7086,7 +7148,7 @@
             },
             "source_seq": {
               "$ref": "#/$defs/Seq",
-              "description": "The sequence number of the `job_ended` or `job_watch_matched` event that the\nnotice tells about."
+              "description": "The sequence number of the `job_ended`, `job_watch_matched` or (v0.0.15)\n`job_refused` event that the notice tells about."
             },
             "text": {
               "description": "The text of the notice, as the model read it.",
@@ -8733,6 +8795,13 @@
         "rationale": {
           "description": "Why, at most 300 characters.",
           "type": "string"
+        },
+        "refused": {
+          "description": "The ids of the record's needs ([`NeedFact::id`]) that the reviewer refuses\n(v0.0.15). An `allow` with a refused id counts as a denial of those needs.\nAbsent when the reviewer refuses none, or the whole call.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "risk": {
           "$ref": "#/$defs/Risk",
@@ -10778,6 +10847,36 @@
       ],
       "type": "object"
     },
+    "NeedFact": {
+      "description": "One need of a call in its exit record (v0.0.15): what the model declared and what\nit really opens. Never the model's reason.",
+      "properties": {
+        "grants": {
+          "description": "What the entry really opens, such as the directory of a named file, so that a\nprogram can replace the file. Empty for an entry that opens no grant, such as a\nrun outside the sandbox.",
+          "items": {
+            "$ref": "#/$defs/Grant"
+          },
+          "type": "array"
+        },
+        "id": {
+          "description": "The entry's id in this record, `n1`, `n2` and so on in the order of the record.\nA verdict names a refused entry by it ([`Judgement::refused`]).",
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ExitKind",
+          "description": "The kind of the exit that the need makes."
+        },
+        "name": {
+          "description": "The need as efr names it from the model's words, such as\n`needs.hosts gitlab.com`. The model chose it, so the reviewer judges the width\nof the request by it.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind"
+      ],
+      "type": "object"
+    },
     "NetworkMode": {
       "description": "What network a contained call has.",
       "oneOf": [
@@ -10915,6 +11014,11 @@
         {
           "const": "watch",
           "description": "A batch of lines of the job's output matched its `watch` pattern.",
+          "type": "string"
+        },
+        {
+          "const": "refused",
+          "description": "The sandbox first refused the job a send to the network outside efr's proxy\n(v0.0.15, `job_refused`).",
           "type": "string"
         },
         {
@@ -12803,6 +12907,16 @@
             "type": "string"
           },
           "type": "array"
+        },
+        "mounts_hidden": {
+          "description": "True when efr's own `df` or `findmnt` ran in the call with no mount view, so it\nshowed the mounts of the sandbox, not of the machine (v0.0.15). The hidden\nshell reports it; a program of the call can set it too, so it only steers a\nnote for the model. False when absent.",
+          "type": "boolean"
+        },
+        "no_route": {
+          "description": "How often the kernel found no route for a send of the call (v0.0.15): the sum of\n`OutNoRoutes` and `Ip6OutNoRoutes` of the call's own network namespace, which\nefr reads from outside it. Each send to an address outside the namespace, such\nas a lookup, a ping or a tool that does not use efr's proxy, adds to it. The\ncall's program cannot hide it. 0 when absent, and for a call with the machine's\nnetwork.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
         },
         "promoted": {
           "description": "Exported names that reached the hidden shell.",

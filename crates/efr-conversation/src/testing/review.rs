@@ -83,6 +83,7 @@ pub(crate) fn judged(
             user_authorization: authorization,
             category: "fits the request".to_owned(),
             rationale: "the user asked for it".to_owned(),
+            refused: Vec::new(),
         }),
         model: Some("small-model".to_owned()),
         chain_step: ChainStep::ClassifierModel,

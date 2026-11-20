@@ -1,0 +1,10 @@
+{
+  "kind": "job_ended",
+  "job_id": "j3",
+  "state": "exited",
+  "exit_code": 0,
+  "output_bytes": 96,
+  "ran_secs": 60,
+  "tail": "DISCONNECTED\n",
+  "no_route": 60
+}

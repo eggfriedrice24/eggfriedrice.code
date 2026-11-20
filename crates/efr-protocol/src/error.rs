@@ -213,6 +213,31 @@ pub enum ProtocolError {
         max: usize,
     },
 
+    /// The model's `needs` asks for something with no reason.
+    #[error("needs.reason is missing. Say in one sentence why the command needs this.")]
+    NeedsNoReason,
+
+    /// The model's `needs` names `outside` with another member.
+    #[error(
+        "needs.outside runs the whole line outside the sandbox, so no other member goes with \
+         it. Name only outside and reason, or remove outside."
+    )]
+    NeedsOutsideNotAlone,
+
+    /// The model's `needs` names the network view with a member that needs a socket.
+    #[error(
+        "needs.view network sends nothing, so it cannot go with a member that needs a socket. \
+         Use two calls."
+    )]
+    NeedsNetViewWithSocket,
+
+    /// A word of the model's `needs.env` is no shell variable name.
+    #[error("needs.env {word:?} is no variable name.")]
+    NeedsNoVariable {
+        /// The word as the model wrote it.
+        word: String,
+    },
+
     /// A string is not the name of a permission mode.
     #[error("{value:?} is not a permission mode")]
     UnknownMode {

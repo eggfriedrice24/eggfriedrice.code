@@ -209,6 +209,18 @@ impl DesktopKind {
         DesktopKind::Niri,
     ];
 
+    /// The wire form, such as `hyprland` or `x11`, which `needs.desktop` names.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            DesktopKind::Wayland => "wayland",
+            DesktopKind::X11 => "x11",
+            DesktopKind::Hyprland => "hyprland",
+            DesktopKind::Sway => "sway",
+            DesktopKind::I3 => "i3",
+            DesktopKind::Niri => "niri",
+        }
+    }
+
     /// The environment variable that names the desktop's socket, such as
     /// `HYPRLAND_INSTANCE_SIGNATURE`. A contained call gets this one variable with a
     /// grant.

@@ -1389,6 +1389,8 @@ pub(crate) fn record(action: Action<'_>, messages: &UserMessages, turn: &TurnExi
             max_minutes: job_minutes(action.requirements),
             watch: action.requirements.watch,
             wake_turn: turn.wake_turn,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts {
             targets,

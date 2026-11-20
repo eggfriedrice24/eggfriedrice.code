@@ -176,10 +176,11 @@ fn event_index(event: &Event) -> usize {
         Event::UserQuestionRequested { .. } => 60,
         Event::UserQuestionAnswered { .. } => 61,
         Event::AttachmentsWithheld { .. } => 62,
+        Event::JobRefused { .. } => 63,
     }
 }
 
-const EVENT_COUNT: usize = 63;
+const EVENT_COUNT: usize = 64;
 
 /// The position of a reply to the model's question in the enum, for the same purpose
 /// as `method_index`.

@@ -296,6 +296,7 @@ async fn a_batch_notice_after_a_restart_has_its_lines() {
         more,
         dropped: 80,
         wakes_left: 0,
+        no_route: 0,
     };
     scene.store.writer().append(Batch::new().event(info.conversation_id, event)).await.unwrap();
 

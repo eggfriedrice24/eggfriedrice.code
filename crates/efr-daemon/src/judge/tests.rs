@@ -177,6 +177,8 @@ fn record() -> ExitRecord {
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts::default(),
     }
@@ -223,6 +225,7 @@ fn allowed() -> Judgement {
         user_authorization: UserAuthorization::High,
         category: "fits the request".to_owned(),
         rationale: "the user asked to copy the report".to_owned(),
+        refused: Vec::new(),
     }
 }
 

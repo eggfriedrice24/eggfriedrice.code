@@ -69,6 +69,20 @@ pub struct SandboxSummary {
     /// The refusals that `bus_refused` leaves out (phase E).
     #[serde(default, skip_serializing_if = "is_zero")]
     pub bus_refused_more: u32,
+    /// How often the kernel found no route for a send of the call (v0.0.15): the sum of
+    /// `OutNoRoutes` and `Ip6OutNoRoutes` of the call's own network namespace, which
+    /// efr reads from outside it. Each send to an address outside the namespace, such
+    /// as a lookup, a ping or a tool that does not use efr's proxy, adds to it. The
+    /// call's program cannot hide it. 0 when absent, and for a call with the machine's
+    /// network.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub no_route: u32,
+    /// True when efr's own `df` or `findmnt` ran in the call with no mount view, so it
+    /// showed the mounts of the sandbox, not of the machine (v0.0.15). The hidden
+    /// shell reports it; a program of the call can set it too, so it only steers a
+    /// note for the model. False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub mounts_hidden: bool,
 }
 
 impl SandboxSummary {

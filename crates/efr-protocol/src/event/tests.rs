@@ -395,6 +395,7 @@ fn job_ended_has_no_turn_id() {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     };
     assert_eq!(ended.turn_id(), None);
     assert_eq!(
@@ -410,6 +411,7 @@ fn job_ended_has_no_turn_id() {
         more: Vec::new(),
         dropped: 0,
         wakes_left: 0,
+        no_route: 0,
     };
     assert_eq!(matched.turn_id(), None);
     assert_eq!(
@@ -423,6 +425,12 @@ fn job_ended_has_no_turn_id() {
         reason: HeldReason::NotAuto,
     };
     assert_eq!(held.turn_id(), None);
+    let refused = Event::JobRefused { job_id: JobId::nth(2), after_secs: 40, no_route: 5 };
+    assert_eq!(refused.turn_id(), None);
+    assert_eq!(
+        serde_json::to_value(&refused).unwrap(),
+        json!({ "kind": "job_refused", "job_id": "j2", "after_secs": 40, "no_route": 5 })
+    );
     let later = json!({
         "kind": "job_ended", "job_id": "j2", "state": "paused", "output_bytes": 0, "tail": ""
     });

@@ -60,6 +60,7 @@ fn covered() -> Event {
         chain_step: None,
         skipped: Vec::new(),
         reasked: false,
+        refused: Vec::new(),
     }
 }
 

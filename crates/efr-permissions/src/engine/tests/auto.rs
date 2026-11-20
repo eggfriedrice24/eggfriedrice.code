@@ -2904,6 +2904,7 @@ fn auto_needs_become_exits() {
         keyring: true,
         outside: true,
         reason: Some("the build needs them".to_owned()),
+        ..Needs::default()
     };
     let decision = decide(shell("make").with_needs(needs));
     assert_eq!(decision.effect(), Effect::Ask, "a key of a tool is a grant, not a floor");

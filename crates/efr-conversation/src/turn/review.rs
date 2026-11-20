@@ -121,6 +121,7 @@ impl Turn {
                     chain_step: None,
                     skipped: Vec::new(),
                     reasked: false,
+                    refused: Vec::new(),
                 },
             ])
             .await?;
@@ -235,6 +236,7 @@ impl Turn {
                 chain_step: None,
                 skipped: Vec::new(),
                 reasked: false,
+                refused: Vec::new(),
             });
             self.exits.judged(&kinds, Verdict::Deny);
             let mut message = refusal.for_model();
@@ -326,6 +328,7 @@ impl Turn {
             chain_step: Some(outcome.chain_step),
             skipped: outcome.skipped.clone(),
             reasked: outcome.reasked,
+            refused: judgement.map(|judgement| judgement.refused.clone()).unwrap_or_default(),
         }];
         let authorization = match applied {
             Some((_, Ok(()))) => {

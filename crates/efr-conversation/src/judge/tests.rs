@@ -30,6 +30,8 @@ fn record() -> ExitRecord {
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts::default(),
     }
@@ -49,6 +51,7 @@ impl ExitJudge for TurnModelAllows {
                 user_authorization: UserAuthorization::High,
                 category: "fits the request".to_owned(),
                 rationale: input.record.action.line.clone(),
+                refused: Vec::new(),
             }),
             model: Some(input.turn_model.to_owned()),
             chain_step: ChainStep::TurnModel,

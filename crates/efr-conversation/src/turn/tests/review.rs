@@ -475,7 +475,7 @@ async fn strict(
     let setup = reviewed(Some(Arc::clone(&judge)));
     let declared = declared(&setup);
     let declared = declared.as_ref().map(|(key, needs)| (key.as_str(), needs.clone()));
-    let (h, question) = decided(setup, call, said, declared).await;
+    let (h, question) = Box::pin(decided(setup, call, said, declared)).await;
     assert!(!question, "nobody asks the user");
     assert_eq!(judge.calls(), 1, "the reviewer judges it");
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Deny)]);

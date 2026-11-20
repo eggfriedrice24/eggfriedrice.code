@@ -351,6 +351,7 @@ fn job_ended(state: JobState, exit_code: Option<i32>, stopped_by: Option<JobStop
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     }
 }
 
@@ -397,6 +398,7 @@ fn job_ended_notice_line() {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     };
     assert_eq!(
         line(&lost, title, None).as_deref(),
@@ -441,6 +443,7 @@ fn a_job_that_ended_by_itself_is_the_line_of_the_design() {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     };
     let known = |command| Known { command: Some(command), ..Known::default() };
     assert_eq!(

@@ -118,7 +118,7 @@ fn host_job() -> Value {
         "command": "true",
         "background": true,
         "max_minutes": 1,
-        "needs": { "hosts": ["extra.test"] },
+        "needs": { "hosts": ["extra.test"], "reason": "the job reaches extra.test" },
     })
 }
 

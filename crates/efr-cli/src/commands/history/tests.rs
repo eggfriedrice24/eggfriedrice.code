@@ -590,6 +590,7 @@ fn sandbox_events() -> Vec<EventEnvelope> {
             chain_step: None,
             skipped: Vec::new(),
             reasked: false,
+            refused: Vec::new(),
         },
         Event::SandboxSurfaceChanged {
             turn_id: turn(),
@@ -1283,6 +1284,7 @@ fn reviewer_events() -> Vec<EventEnvelope> {
         chain_step: Some(ChainStep::ClassifierModel),
         skipped: vec!["claude-haiku-5-5: missing".to_owned()],
         reasked: false,
+        refused: Vec::new(),
     };
     let events = vec![
         Event::ExitRequested {
@@ -1425,6 +1427,7 @@ fn history_shows_a_floor_refusal_in_one_row() {
             chain_step: None,
             skipped: Vec::new(),
             reasked: false,
+            refused: Vec::new(),
         },
         Event::ToolCallCompleted {
             turn_id: turn(),
@@ -1512,6 +1515,7 @@ fn always_events() -> Vec<EventEnvelope> {
             chain_step: None,
             skipped: Vec::new(),
             reasked: false,
+            refused: Vec::new(),
         },
     ];
     events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect()
@@ -1588,6 +1592,7 @@ fn history_verbose_shows_exit_allowed_by_full_mode() {
             chain_step: None,
             skipped: Vec::new(),
             reasked: false,
+            refused: Vec::new(),
         },
     ];
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
@@ -1843,6 +1848,7 @@ fn job_events() -> Vec<EventEnvelope> {
             blocked_more: 0,
             bus_refused: Vec::new(),
             bus_refused_more: 0,
+            no_route: 0,
         },
         notice(4),
         notice(4),
@@ -2091,6 +2097,7 @@ fn history_verbose_shows_the_reask() {
         chain_step: Some(ChainStep::ClassifierModel),
         skipped: Vec::new(),
         reasked,
+        refused: Vec::new(),
     };
 
     let verbose = plain(&page_of(vec![judged(true)]), true);

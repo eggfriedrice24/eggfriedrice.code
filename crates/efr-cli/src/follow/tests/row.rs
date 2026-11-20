@@ -1521,6 +1521,7 @@ async fn view_stop_key_stops_job() {
             blocked_more: 0,
             bus_refused: Vec::new(),
             bus_refused_more: 0,
+            no_route: 0,
         };
         conn.item(sub, &item(11, end)).await;
         let mut stopped = job(3, "npm run dev");

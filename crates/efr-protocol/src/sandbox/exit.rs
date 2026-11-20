@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::{BusKind, Grant, Judgement, Launch, ProtocolError};
+use crate::{BusKind, DesktopKind, Grant, Judgement, Launch, ProtocolError};
 
 /// The kind of an exit: an action that the sandbox does not allow on its own.
 ///
@@ -162,13 +162,14 @@ pub enum ExitSource {
     CacheDelete,
 }
 
-/// What the model asks for with the shell tool's optional `needs` input, after a call
-/// failed in the sandbox. The entries are the model's words: efr normalizes them,
-/// merges them with its own prediction and asks the user. `needs` is ignored outside
-/// `auto`.
+/// What the model declares with the shell tool's optional `needs` input: what one call
+/// needs beyond the `auto` sandbox. The entries are the model's words: efr checks them
+/// ([`Needs::check`]), normalizes them, and the reviewer or the user judges them.
+/// `needs` is ignored outside `auto`.
 ///
 /// Empty members are left out on the wire. [`Needs::check`] holds the limits of
-/// [`Needs::input_schema`], which the tool's input schema embeds.
+/// [`Needs::input_schema`], which the tool's input schema embeds, and the rules of a
+/// declaration that need no fact of the machine.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
 pub struct Needs {
     /// Paths to write, at most [`Needs::MAX_WRITE`].
@@ -177,12 +178,24 @@ pub struct Needs {
     /// Hosts to reach, at most [`Needs::MAX_HOSTS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hosts: Vec<String>,
+    /// The machine's whole network with no proxy, for `ping`, DNS, UDP and the LAN
+    /// (v0.0.15). False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub network: bool,
+    /// Read-only views of the machine, which no review judges, at most
+    /// [`Needs::MAX_VIEW`] (v0.0.15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub view: Vec<NeedView>,
     /// Unix sockets to connect to, at most [`Needs::MAX_SOCKETS`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub sockets: Vec<String>,
     /// A message bus.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bus: Option<BusKind>,
+    /// The control sockets of the user's desktop, by name, at most
+    /// [`Needs::MAX_DESKTOP`] (v0.0.15).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub desktop: Vec<DesktopKind>,
     /// A device node.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub device: Option<String>,
@@ -218,29 +231,63 @@ impl Needs {
     pub const MAX_UNMASK: usize = 4;
     /// The most names in `env`.
     pub const MAX_ENV: usize = 4;
+    /// The most views in `view`: one of each.
+    pub const MAX_VIEW: usize = 4;
+    /// The most names in `desktop`: one of each.
+    pub const MAX_DESKTOP: usize = 6;
     /// The most characters in `reason`.
     pub const MAX_REASON: usize = 300;
 
     /// True when the model asks for nothing; a reason alone asks for nothing.
     pub fn is_empty(&self) -> bool {
-        self.write.is_empty()
-            && self.hosts.is_empty()
-            && self.sockets.is_empty()
-            && self.bus.is_none()
-            && self.device.is_none()
-            && self.unmask.is_empty()
-            && self.env.is_empty()
-            && !self.keyring
-            && !self.outside
+        !self.outside && !self.has_more_than_outside()
     }
 
-    /// Checks the limits of the input schema, for input that did not come through a
-    /// validating client.
+    /// The variable name of a word of `env`: the word with no blanks around it and no
+    /// leading `$`, when it is a shell variable name (a letter or `_`, then letters,
+    /// digits and `_`, in ASCII). `None` for a word that is no variable name.
+    pub fn variable_name(word: &str) -> Option<&str> {
+        let name = word.trim().trim_start_matches('$');
+        let valid = !name.is_empty()
+            && !name.starts_with(|c: char| c.is_ascii_digit())
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+        valid.then_some(name)
+    }
+
+    /// True when a member other than `outside` and `reason` asks for something.
+    fn has_more_than_outside(&self) -> bool {
+        !self.write.is_empty()
+            || !self.view.is_empty()
+            || !self.unmask.is_empty()
+            || self.needs_a_socket()
+    }
+
+    /// True when a member needs a socket that the call opens to the outside, which the
+    /// network view cannot hold: the view keeps the machine's network namespace, in
+    /// which the call may send nothing.
+    fn needs_a_socket(&self) -> bool {
+        !self.hosts.is_empty()
+            || self.network
+            || !self.sockets.is_empty()
+            || self.bus.is_some()
+            || self.device.is_some()
+            || !self.env.is_empty()
+            || self.keyring
+            || !self.desktop.is_empty()
+    }
+
+    /// Checks a declaration before efr uses it: the limits of the input schema, for
+    /// input that did not come through a validating client, then the rules that need no
+    /// fact of the machine. Each error's text tells the model what to change. The rules
+    /// that need facts, such as whether a path can open in the sandbox, are efr's
+    /// engine's.
     pub fn check(&self) -> Result<(), ProtocolError> {
         let lists = [
             ("write", self.write.len(), Self::MAX_WRITE),
             ("hosts", self.hosts.len(), Self::MAX_HOSTS),
+            ("view", self.view.len(), Self::MAX_VIEW),
             ("sockets", self.sockets.len(), Self::MAX_SOCKETS),
+            ("desktop", self.desktop.len(), Self::MAX_DESKTOP),
             ("unmask", self.unmask.len(), Self::MAX_UNMASK),
             ("env", self.env.len(), Self::MAX_ENV),
         ];
@@ -252,6 +299,19 @@ impl Needs {
         if self.reason.as_deref().is_some_and(|reason| reason.chars().count() > Self::MAX_REASON) {
             return Err(ProtocolError::InvalidNeeds { field: "reason", max: Self::MAX_REASON });
         }
+        if self.outside && self.has_more_than_outside() {
+            return Err(ProtocolError::NeedsOutsideNotAlone);
+        }
+        if self.view.contains(&NeedView::Network) && self.needs_a_socket() {
+            return Err(ProtocolError::NeedsNetViewWithSocket);
+        }
+        if let Some(word) = self.env.iter().find(|word| Self::variable_name(word).is_none()) {
+            return Err(ProtocolError::NeedsNoVariable { word: word.clone() });
+        }
+        let reason = self.reason.as_deref().map(str::trim).unwrap_or_default();
+        if !self.is_empty() && reason.is_empty() {
+            return Err(ProtocolError::NeedsNoReason);
+        }
         Ok(())
     }
 
@@ -260,14 +320,20 @@ impl Needs {
     pub fn input_schema() -> Value {
         let paths =
             |max: usize| json!({ "type": "array", "items": { "type": "string" }, "maxItems": max });
+        let names = |names: &[&str], max: usize| json!({ "type": "array", "items": { "enum": names }, "maxItems": max });
+        let view = names(&NeedView::ALL.map(NeedView::as_str), Self::MAX_VIEW);
+        let desktop = names(&DesktopKind::ALL.map(DesktopKind::as_str), Self::MAX_DESKTOP);
         json!({
             "type": "object",
             "additionalProperties": false,
             "properties": {
                 "write": paths(Self::MAX_WRITE),
                 "hosts": paths(Self::MAX_HOSTS),
+                "network": { "type": "boolean" },
+                "view": view,
                 "sockets": paths(Self::MAX_SOCKETS),
                 "bus": { "enum": ["system", "session"] },
+                "desktop": desktop,
                 "device": { "type": "string" },
                 "unmask": paths(Self::MAX_UNMASK),
                 "env": paths(Self::MAX_ENV),
@@ -276,6 +342,48 @@ impl Needs {
                 "reason": { "type": "string", "maxLength": Self::MAX_REASON },
             },
         })
+    }
+}
+
+/// A read-only view of the machine that a call declares with `needs.view` (v0.0.15).
+/// A view gives no exit and no review: it shows the machine, and the call can change
+/// nothing through it.
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum NeedView {
+    /// The machine's network namespace (`Grant::NetView`): `ss`, `ip` and `/proc/net`
+    /// show the machine, and the call sends nothing.
+    Network,
+    /// The machine's mounts for `df` and `findmnt` on the line itself.
+    Mounts,
+    /// The filtered system bus (`Grant::BusFilter`): status and list queries.
+    SystemBus,
+    /// The filtered session bus (`Grant::BusFilter`): status and list queries.
+    SessionBus,
+}
+
+impl NeedView {
+    /// Every view, in declaration order.
+    pub const ALL: [NeedView; 4] =
+        [NeedView::Network, NeedView::Mounts, NeedView::SystemBus, NeedView::SessionBus];
+
+    /// The wire form, such as `system_bus`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            NeedView::Network => "network",
+            NeedView::Mounts => "mounts",
+            NeedView::SystemBus => "system_bus",
+            NeedView::SessionBus => "session_bus",
+        }
+    }
+}
+
+impl fmt::Display for NeedView {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
     }
 }
 

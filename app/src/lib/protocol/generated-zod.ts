@@ -205,6 +205,7 @@ import type {
   ModelsList,
   ModelsListResult,
   MovedCall,
+  NeedFact,
   NetworkMode,
   NewReason,
   NotSavedReason,
@@ -452,6 +453,13 @@ export const grantSchema = z
   ])
   .catch({ kind: "unknown" }) satisfies z.ZodType<Grant>;
 
+export const needFactSchema = z.object({
+  grants: z.array(grantSchema).exactOptional(),
+  id: z.string(),
+  kind: exitKindSchema,
+  name: z.string(),
+}) satisfies z.ZodType<NeedFact>;
+
 export const projectIdSchema = z.guid() satisfies z.ZodType<ProjectId>;
 
 export const scopeSchema = z.discriminatedUnion("kind", [
@@ -462,12 +470,14 @@ export const scopeSchema = z.discriminatedUnion("kind", [
 
 export const actionFactsSchema = z.object({
   background: z.boolean().exactOptional(),
+  contained: z.boolean().exactOptional(),
   cwd: z.string(),
   edit: z.string().nullable().exactOptional(),
   exits: z.array(exitKindSchema),
   grants: z.array(grantSchema).exactOptional(),
   line: z.string(),
   max_minutes: z.uint32().nullable().exactOptional(),
+  needs: z.array(needFactSchema).exactOptional(),
   scope: scopeSchema,
   source: exitSourceSchema,
   tool: z.string(),
@@ -965,6 +975,7 @@ export const verdictSchema = z.enum(["allow", "deny", "ask_user"]) satisfies z.Z
 export const judgementSchema = z.object({
   category: z.string(),
   rationale: z.string(),
+  refused: z.array(z.string()).exactOptional(),
   risk: riskSchema,
   user_authorization: userAuthorizationSchema,
   verdict: verdictSchema,
@@ -1807,7 +1818,7 @@ export const judgeKindSchema = z.enum([
 ]) satisfies z.ZodType<JudgeKind>;
 
 export const noticeKindSchema = z
-  .enum(["exited", "watch", "unknown"])
+  .enum(["exited", "watch", "refused", "unknown"])
   .catch("unknown") satisfies z.ZodType<NoticeKind>;
 
 export const pauseReasonSchema = z.enum(["in_a_row", "per_turn"]) satisfies z.ZodType<PauseReason>;
@@ -1887,6 +1898,8 @@ export const sandboxSummarySchema = z.object({
   cwd_changed: z.boolean().exactOptional(),
   dropped: z.array(z.string()).exactOptional(),
   kept_out: z.array(z.string()).exactOptional(),
+  mounts_hidden: z.boolean().exactOptional(),
+  no_route: z.uint32().exactOptional(),
   promoted: z.array(z.string()).exactOptional(),
   proxied: z.boolean().exactOptional(),
   setup_error: z.string().nullable().exactOptional(),
@@ -2210,6 +2223,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     rationale: z.string().nullable().exactOptional(),
     reasked: z.boolean().exactOptional(),
     record_sha256: z.string().nullable().exactOptional(),
+    refused: z.array(z.string()).exactOptional(),
     risk: riskSchema.nullable().exactOptional(),
     skipped: z.array(z.string()).exactOptional(),
     turn_id: turnIdSchema,
@@ -2350,6 +2364,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("job_watch_matched"),
     line: z.string(),
     more: z.array(z.string()).exactOptional(),
+    no_route: z.uint32().exactOptional(),
     wakes_left: z.int().min(0).max(255),
   }),
   z.object({
@@ -2372,6 +2387,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     launcher_lost: z.boolean().exactOptional(),
     matched: z.array(z.string()).exactOptional(),
     matched_dropped: z.uint32().exactOptional(),
+    no_route: z.uint32().exactOptional(),
     output_bytes: z.int().nonnegative(),
     output_truncated: z.boolean().exactOptional(),
     quarantined: z.boolean().exactOptional(),
@@ -2381,6 +2397,12 @@ export const eventSchema = z.discriminatedUnion("kind", [
     surface_changes: z.array(surfaceChangeSchema).exactOptional(),
     survivors: z.array(z.string()).exactOptional(),
     tail: z.string(),
+  }),
+  z.object({
+    after_secs: z.int().nonnegative(),
+    job_id: jobIdSchema,
+    kind: z.literal("job_refused"),
+    no_route: z.uint32(),
   }),
   z.object({
     conversation_id: conversationIdSchema,

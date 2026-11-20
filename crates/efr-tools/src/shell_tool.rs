@@ -263,6 +263,17 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
          job: a contained call reaches it on 127.0.0.1.",
     ),
     (
+        "network",
+        "The machine's whole network with no proxy: ping, traceroute, a Wi-Fi or DNS check, \
+         UDP, the LAN.",
+    ),
+    (
+        "view",
+        "Read-only views of the machine, with no review: network (ss, ip, /proc/net; the \
+         call sends nothing), mounts (df and findmnt on the line itself), system_bus and \
+         session_bus (status and list queries, such as systemctl status).",
+    ),
+    (
         "sockets",
         "Unix sockets to connect to, such as a tool's own socket, or the ssh agent's as \
          $SSH_AUTH_SOCK. A path of needs may start with a variable of the user's shell, \
@@ -272,6 +283,11 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "bus",
         "A message bus: system for systemctl, hostnamectl, timedatectl and other D-Bus \
          clients of the system; session for the user's own services.",
+    ),
+    (
+        "desktop",
+        "The control sockets of the user's desktop, by name: hyprland (hyprctl), sway \
+         (swaymsg), i3, niri, wayland (wl-copy, wl-paste), x11 (xdotool, xclip).",
     ),
     ("device", "A device node, such as /dev/nvme0n1."),
     (
@@ -295,7 +311,7 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
          secrets and network. Ask for it only when no other member fits, such as for a \
          debugger that attaches to a process, and say why in reason.",
     ),
-    ("reason", "Why the command needs this, in one sentence. The user reads it."),
+    ("reason", "Why the command needs this, in one sentence. Required. The user reads it."),
 ];
 
 impl JsonSchema for NeedsInput {

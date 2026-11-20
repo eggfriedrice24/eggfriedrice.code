@@ -69,7 +69,11 @@ impl Place {
     /// phase 3 an upload such as `scp` runs in the sandbox, so only `needs.outside` puts
     /// it in the exit child, where a program may ask for a password.
     fn call_outside(line: &str) -> serde_json::Value {
-        json!({ "command": line, "timeout_seconds": TIMEOUT, "needs": { "outside": true } })
+        json!({
+            "command": line,
+            "timeout_seconds": TIMEOUT,
+            "needs": { "outside": true, "reason": "the command runs outside the sandbox" },
+        })
     }
 
     /// A daemon over a real zsh in this tree.

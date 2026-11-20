@@ -1,0 +1,6 @@
+{
+  "kind": "job_refused",
+  "job_id": "j3",
+  "after_secs": 40,
+  "no_route": 5
+}

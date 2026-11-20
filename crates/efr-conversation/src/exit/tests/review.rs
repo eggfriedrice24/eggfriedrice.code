@@ -415,6 +415,7 @@ fn verdict(verdict: Verdict, risk: Risk, authorization: UserAuthorization) -> Ju
         user_authorization: authorization,
         category: "action outside the request".to_owned(),
         rationale: "nothing the user said relates to it".to_owned(),
+        refused: Vec::new(),
     }
 }
 
@@ -440,6 +441,8 @@ fn a_record(kinds: Vec<ExitKind>, targets: Vec<TargetFact>, hosts: Vec<HostFact>
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts { targets, hosts, ..ExitFacts::default() },
     }

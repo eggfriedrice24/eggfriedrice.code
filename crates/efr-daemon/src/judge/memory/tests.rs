@@ -23,6 +23,7 @@ fn cached() -> Cached {
             user_authorization: UserAuthorization::None,
             category: "exfiltration".to_owned(),
             rationale: "nobody asked for it".to_owned(),
+            refused: Vec::new(),
         },
         model: "gpt-6-luna".to_owned(),
         chain_step: ChainStep::ClassifierModel,

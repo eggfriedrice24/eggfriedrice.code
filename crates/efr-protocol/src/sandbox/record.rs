@@ -84,11 +84,49 @@ pub struct ActionFacts {
     /// nobody asked for this step now. False when absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub wake_turn: bool,
+    /// The needs that the model declared for the call, one entry for each exit, in the
+    /// order of [`exits`](Self::exits) (v0.0.15). The reviewer judges each entry and
+    /// names the entries that it refuses by their `id`. Absent when the call declared
+    /// none, and in records of earlier builds.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<NeedFact>,
+    /// True when the call stays in the sandbox and gets only the grants of
+    /// [`needs`](Self::needs); false for a run outside the sandbox (v0.0.15). False
+    /// when absent, as in records of earlier builds.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub contained: bool,
 }
 
 impl ActionFacts {
     /// The most bytes of [`edit`](Self::edit) that the classifier judges.
     pub const MAX_EDIT_BYTES: usize = 8 * 1024;
+}
+
+/// One need of a call in its exit record (v0.0.15): what the model declared and what
+/// it really opens. Never the model's reason.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct NeedFact {
+    /// The entry's id in this record, `n1`, `n2` and so on in the order of the record.
+    /// A verdict names a refused entry by it ([`Judgement::refused`]).
+    pub id: String,
+    /// The need as efr names it from the model's words, such as
+    /// `needs.hosts gitlab.com`. The model chose it, so the reviewer judges the width
+    /// of the request by it.
+    pub name: String,
+    /// The kind of the exit that the need makes.
+    pub kind: ExitKind,
+    /// What the entry really opens, such as the directory of a named file, so that a
+    /// program can replace the file. Empty for an entry that opens no grant, such as a
+    /// run outside the sandbox.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub grants: Vec<Grant>,
+}
+
+impl NeedFact {
+    /// The id of the entry at `index` of a record, counted from 0: `n1` for the first.
+    pub fn id_at(index: usize) -> String {
+        format!("n{}", index.saturating_add(1))
+    }
 }
 
 /// Facts about an exit that efr collected itself, never from the model or a tool.
@@ -256,6 +294,11 @@ pub struct Judgement {
     pub category: String,
     /// Why, at most 300 characters.
     pub rationale: String,
+    /// The ids of the record's needs ([`NeedFact::id`]) that the reviewer refuses
+    /// (v0.0.15). An `allow` with a refused id counts as a denial of those needs.
+    /// Absent when the reviewer refuses none, or the whole call.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub refused: Vec<String>,
 }
 
 /// A verdict about an exit.

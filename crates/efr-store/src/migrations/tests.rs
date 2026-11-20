@@ -966,6 +966,7 @@ async fn write_latest_fixture(path: &Path, recordings: &Path) {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     };
     store.writer().append(Batch::new().event(id, job_started).event(id, job_ended)).await.unwrap();
     // NOTE: a second conversation whose delete stopped after its tombstone, from version

@@ -1073,6 +1073,7 @@ fn reviewed(n: u8, verdict: Verdict, risk: Option<Risk>, rationale: &str) -> Eve
         chain_step: Some(ChainStep::ClassifierModel),
         skipped: Vec::new(),
         reasked: false,
+        refused: Vec::new(),
     }
 }
 
@@ -1145,6 +1146,7 @@ fn a_refusal_of_the_floor_leads_with_efr() {
         chain_step: None,
         skipped: Vec::new(),
         reasked: false,
+        refused: Vec::new(),
     };
     let facts = ExitFacts {
         targets: vec![TargetFact {
@@ -1274,6 +1276,7 @@ fn a_question_that_no_reviewer_judged_says_so() {
         chain_step: Some(ChainStep::User),
         skipped: vec!["gpt-6-luna: parse error".to_owned(), "gpt-6.1-sol: refused".to_owned()],
         reasked: false,
+        refused: Vec::new(),
     };
     insta::assert_snapshot!(every_way(&[
         Sent(0, turn_started()),
@@ -1759,6 +1762,7 @@ fn view_shows_job_start_and_end() {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     };
     let matched = Event::JobWatchMatched {
         job_id: job.id.clone(),
@@ -1766,6 +1770,7 @@ fn view_shows_job_start_and_end() {
         more: Vec::new(),
         dropped: 0,
         wakes_left: 2,
+        no_route: 0,
     };
     let held = Event::JobNoticeHeld {
         job_id: job.id.clone(),

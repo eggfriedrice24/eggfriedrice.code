@@ -758,7 +758,7 @@ async fn shell_dev_server_job_is_reachable_on_host_loopback() {
         "command": line,
         "background": true,
         "max_minutes": 1,
-        "needs": { "hosts": [format!("localhost:{port}")] },
+        "needs": { "hosts": [format!("localhost:{port}")], "reason": "the job serves the browser" },
     });
     let model = Recorder::reviewed(
         vec![Some(("shell", job)), None, Some(("job_stop", json!({ "id": "j1" }))), None],

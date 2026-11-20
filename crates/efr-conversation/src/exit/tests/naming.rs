@@ -82,6 +82,7 @@ fn allow(user_authorization: UserAuthorization) -> Judgement {
         user_authorization,
         category: "fits the request".to_owned(),
         rationale: "the user asked for it".to_owned(),
+        refused: Vec::new(),
     }
 }
 

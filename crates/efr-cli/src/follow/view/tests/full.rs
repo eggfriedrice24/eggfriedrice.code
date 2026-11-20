@@ -86,6 +86,7 @@ fn judged(call_id: CallId, judge: JudgeKind, verdict: Verdict) -> Event {
         chain_step: None,
         skipped: Vec::new(),
         reasked: false,
+        refused: Vec::new(),
     }
 }
 

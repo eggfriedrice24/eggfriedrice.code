@@ -616,6 +616,7 @@ fn parse(text: &str) -> Result<Judgement, Failure> {
         user_authorization: answer.user_authorization,
         category: answer.category,
         rationale: answer.rationale,
+        refused: Vec::new(),
     })
 }
 

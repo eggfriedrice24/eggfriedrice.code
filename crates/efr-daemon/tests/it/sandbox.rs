@@ -926,8 +926,20 @@ async fn shell_a_login_is_a_grant_for_one_call_in_the_real_sandbox() {
     std::fs::set_permissions(project.join("show.sh"), std::fs::Permissions::from_mode(0o755))
         .unwrap();
     let calls = vec![
-        ("shell", json!({ "command": read, "needs": { "unmask": ["~/.config/gh/hosts.yml"] } })),
-        ("shell", json!({ "command": "printenv TOOL_TOKEN", "needs": { "env": ["TOOL_TOKEN"] } })),
+        (
+            "shell",
+            json!({
+                "command": read,
+                "needs": { "unmask": ["~/.config/gh/hosts.yml"], "reason": "gh reads its login" },
+            }),
+        ),
+        (
+            "shell",
+            json!({
+                "command": "printenv TOOL_TOKEN",
+                "needs": { "env": ["TOOL_TOKEN"], "reason": "the tool reads its token" },
+            }),
+        ),
         ("shell", json!({ "command": "./show.sh" })),
         ("shell", json!({ "command": "printenv TOOL_TOKEN" })),
     ];

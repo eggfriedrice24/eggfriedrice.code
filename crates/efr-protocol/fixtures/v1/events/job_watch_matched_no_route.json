@@ -1,0 +1,7 @@
+{
+  "kind": "job_watch_matched",
+  "job_id": "j3",
+  "line": "DISCONNECTED",
+  "wakes_left": 2,
+  "no_route": 12
+}

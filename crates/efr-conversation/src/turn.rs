@@ -1769,6 +1769,7 @@ impl Turn {
                 chain_step: None,
                 skipped: Vec::new(),
                 reasked: false,
+                refused: Vec::new(),
             },
         ];
         self.record(events).await?;
@@ -2010,6 +2011,7 @@ impl Turn {
                 chain_step: None,
                 skipped: Vec::new(),
                 reasked: false,
+                refused: Vec::new(),
             }])
             .await?;
         }
@@ -2058,6 +2060,7 @@ impl Turn {
                     chain_step: None,
                     skipped: Vec::new(),
                     reasked: false,
+                    refused: Vec::new(),
                 });
             }
             self.record(events).await?;

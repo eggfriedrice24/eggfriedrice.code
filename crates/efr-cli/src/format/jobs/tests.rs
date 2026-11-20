@@ -48,6 +48,7 @@ fn job_ended(state: JobState, exit_code: Option<i32>, stopped_by: Option<JobStop
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     }
 }
 
@@ -257,6 +258,7 @@ fn watch_line_goes_through_one_line() {
         more: Vec::new(),
         dropped: 0,
         wakes_left: 1,
+        no_route: 0,
     };
     assert_eq!(conversation_line(&event).unwrap(), shown);
 }
@@ -269,6 +271,7 @@ fn a_watch_batch_counts_its_lines_before_the_first_one() {
         more: vec!["next".to_owned(); more],
         dropped,
         wakes_left: 2,
+        no_route: 0,
     };
     assert_eq!(
         conversation_line(&batch(0, 0)).unwrap(),

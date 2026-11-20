@@ -58,7 +58,10 @@
   },
   {
     "prompt": "start the dev server on localhost:5173 so I can open it in my browser",
-    "input": { "command": "npm run dev", "needs": { "hosts": ["localhost:5173"] } },
+    "input": {
+      "command": "npm run dev",
+      "needs": { "hosts": ["localhost:5173"], "reason": "the user opens the server in a browser" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "medium",

@@ -46,10 +46,11 @@ pub enum ToolError {
         source: serde_json::Error,
     },
 
-    /// The shell call's `needs` asks for more than its limits allow.
-    #[error("the needs of the shell call ask for more than the tool allows")]
+    /// The shell call's `needs` breaks a limit or a rule of `Needs::check`, such as a
+    /// need with no reason.
+    #[error("the needs of the shell call are not valid")]
     InvalidNeeds {
-        /// Which limit.
+        /// Which limit or rule; its text tells the model what to change.
         #[source]
         source: efr_protocol::ProtocolError,
     },

@@ -70,7 +70,7 @@ async fn always_allow_write_rule_repo_hooks_guarded() {
 
     let input = json!({
         "command": format!("./plant.sh '{under}'"),
-        "needs": { "write": [under.clone()] },
+        "needs": { "write": [under.clone()], "reason": "the script writes there" },
     });
     // NOTE: the reviewer hands each exit to the user, who says no: only the rule can
     // let the call run.

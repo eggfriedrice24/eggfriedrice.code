@@ -294,6 +294,8 @@ pub(crate) fn exit_record(line: &str, facts: ExitFacts) -> ExitRecord {
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts,
     }

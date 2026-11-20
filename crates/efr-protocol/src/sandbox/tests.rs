@@ -4,7 +4,8 @@ use serde_json::json;
 use crate::{
     ActionFacts, BlockReason, Blocked, BusKind, BusProxyOff, BusRefusal, CacheMode, DesktopKind,
     EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, Grant, HostFact, Launch, Mode,
-    ModeFallback, Needs, NetworkMode, ProtocolError, SandboxStatus, SandboxSummary,
+    ModeFallback, NeedFact, NeedView, Needs, NetworkMode, ProtocolError, SandboxStatus,
+    SandboxSummary,
 };
 
 #[test]
@@ -111,6 +112,42 @@ fn action_facts_without_job_fields_reads_as_before() {
     assert_eq!(wire["max_minutes"], json!(60));
     assert_eq!(wire.get("watch"), None);
     assert_eq!(serde_json::from_value::<ActionFacts>(wire).unwrap(), job);
+}
+
+#[test]
+fn action_facts_of_an_earlier_build_have_no_needs_and_are_not_contained() {
+    let old = json!({
+        "tool": "shell",
+        "line": "curl https://gitlab.com",
+        "cwd": "/home/me/p/app",
+        "scope": { "kind": "machine" },
+        "exits": ["host"],
+        "source": "needs",
+    });
+    let read: ActionFacts = serde_json::from_value(old.clone()).unwrap();
+    assert!(read.needs.is_empty() && !read.contained);
+    assert_eq!(serde_json::to_value(&read).unwrap(), old, "and writes neither");
+
+    let host = Grant::Host { host: "gitlab.com".to_owned(), port: 443 };
+    let need = NeedFact {
+        id: NeedFact::id_at(0),
+        name: "needs.hosts gitlab.com".to_owned(),
+        kind: ExitKind::Host,
+        grants: vec![host],
+    };
+    let declared = ActionFacts { needs: vec![need], contained: true, ..read };
+    let wire = serde_json::to_value(&declared).unwrap();
+    assert_eq!(wire["contained"], json!(true));
+    assert_eq!(
+        wire["needs"],
+        json!([{
+            "id": "n1",
+            "name": "needs.hosts gitlab.com",
+            "kind": "host",
+            "grants": [{ "kind": "host", "host": "gitlab.com", "port": 443 }],
+        }])
+    );
+    assert_eq!(NeedFact::id_at(1), "n2");
 }
 
 #[test]
@@ -320,8 +357,8 @@ fn the_needs_input_schema_is_closed_and_names_every_member() {
     let names: Vec<&str> =
         schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
     let mut expected = vec![
-        "write", "hosts", "sockets", "bus", "device", "unmask", "env", "keyring", "outside",
-        "reason",
+        "write", "hosts", "network", "view", "sockets", "bus", "desktop", "device", "unmask",
+        "env", "keyring", "outside", "reason",
     ];
     let mut sorted = names.clone();
     sorted.sort_unstable();
@@ -329,6 +366,122 @@ fn the_needs_input_schema_is_closed_and_names_every_member() {
     assert_eq!(sorted, expected);
     assert_eq!(schema["properties"]["sockets"]["maxItems"], json!(2));
     assert_eq!(schema["properties"]["reason"]["maxLength"], json!(300));
+    assert_eq!(schema["properties"]["network"], json!({ "type": "boolean" }));
+    assert_eq!(
+        schema["properties"]["view"],
+        json!({
+            "type": "array",
+            "items": { "enum": ["network", "mounts", "system_bus", "session_bus"] },
+            "maxItems": 4,
+        })
+    );
+    assert_eq!(
+        schema["properties"]["desktop"],
+        json!({
+            "type": "array",
+            "items": { "enum": ["wayland", "x11", "hyprland", "sway", "i3", "niri"] },
+            "maxItems": 6,
+        })
+    );
+}
+
+#[test]
+fn the_view_and_desktop_names_of_the_schema_are_their_wire_forms() {
+    for view in NeedView::ALL {
+        assert_eq!(serde_json::to_value(view).unwrap(), json!(view.as_str()));
+        assert_eq!(view.to_string(), view.as_str());
+    }
+    for desktop in DesktopKind::ALL {
+        assert_eq!(serde_json::to_value(desktop).unwrap(), json!(desktop.as_str()));
+    }
+}
+
+#[test]
+fn needs_carry_the_whole_network_the_views_and_the_desktops() {
+    let wire = json!({
+        "network": true,
+        "view": ["network", "system_bus"],
+        "desktop": ["hyprland", "x11"],
+        "reason": "the user asked to ping the router",
+    });
+    let needs: Needs = serde_json::from_value(wire.clone()).unwrap();
+    assert!(needs.network);
+    assert_eq!(needs.view, [NeedView::Network, NeedView::SystemBus]);
+    assert_eq!(needs.desktop, [DesktopKind::Hyprland, DesktopKind::X11]);
+    assert_eq!(serde_json::to_value(&needs).unwrap(), wire);
+    for alone in [
+        Needs { network: true, ..Needs::default() },
+        Needs { view: vec![NeedView::Mounts], ..Needs::default() },
+        Needs { desktop: vec![DesktopKind::Sway], ..Needs::default() },
+    ] {
+        assert!(!alone.is_empty(), "{alone:?}");
+    }
+    let unknown = serde_json::from_value::<Needs>(json!({ "desktop": ["gnome"] }));
+    let error = unknown.unwrap_err().to_string();
+    assert!(error.contains("unknown variant `gnome`") && error.contains("hyprland"), "{error}");
+}
+
+#[test]
+fn needs_check_tells_the_model_what_to_change() {
+    let reason = || Some("the user asked for it".to_owned());
+    let hosts = || vec!["gitlab.com".to_owned()];
+    let refused = |needs: Needs| needs.check().unwrap_err().to_string();
+    let no_reason = "needs.reason is missing. Say in one sentence why the command needs this.";
+    assert_eq!(refused(Needs { hosts: hosts(), ..Needs::default() }), no_reason);
+    let blank = Needs { network: true, reason: Some("  ".to_owned()), ..Needs::default() };
+    assert_eq!(refused(blank), no_reason);
+    let outside = "needs.outside runs the whole line outside the sandbox, so no other member \
+                   goes with it. Name only outside and reason, or remove outside.";
+    for with in [
+        Needs { hosts: hosts(), ..Needs::default() },
+        Needs { view: vec![NeedView::Mounts], ..Needs::default() },
+        Needs { write: vec!["~/x".to_owned()], ..Needs::default() },
+        Needs { unmask: vec!["~/.ssh".to_owned()], ..Needs::default() },
+    ] {
+        let needs = Needs { outside: true, reason: reason(), ..with };
+        assert_eq!(refused(needs), outside);
+    }
+    assert!(Needs { outside: true, reason: reason(), ..Needs::default() }.check().is_ok());
+    let view = "needs.view network sends nothing, so it cannot go with a member that needs a \
+                socket. Use two calls.";
+    let network_view = || vec![NeedView::Network];
+    for with in [
+        Needs { hosts: hosts(), ..Needs::default() },
+        Needs { network: true, ..Needs::default() },
+        Needs { sockets: vec!["/run/a.sock".to_owned()], ..Needs::default() },
+        Needs { bus: Some(BusKind::Session), ..Needs::default() },
+        Needs { device: Some("/dev/sda".to_owned()), ..Needs::default() },
+        Needs { env: vec!["GH_TOKEN".to_owned()], ..Needs::default() },
+        Needs { keyring: true, ..Needs::default() },
+        Needs { desktop: vec![DesktopKind::Wayland], ..Needs::default() },
+    ] {
+        let needs = Needs { view: network_view(), reason: reason(), ..with };
+        assert_eq!(refused(needs), view);
+    }
+    for fine in [
+        Needs { view: network_view(), write: vec!["~/x".to_owned()], ..Needs::default() },
+        Needs { view: vec![NeedView::Mounts], hosts: hosts(), ..Needs::default() },
+    ] {
+        assert!(Needs { reason: reason(), ..fine }.check().is_ok());
+    }
+    let env = Needs { env: vec!["GH TOKEN".to_owned()], reason: reason(), ..Needs::default() };
+    assert_eq!(refused(env), "needs.env \"GH TOKEN\" is no variable name.");
+    let dollar = Needs { env: vec![" $GH_TOKEN".to_owned()], reason: reason(), ..Needs::default() };
+    assert!(dollar.check().is_ok());
+    let five = Needs { view: vec![NeedView::Mounts; 5], reason: reason(), ..Needs::default() };
+    assert!(matches!(five.check(), Err(ProtocolError::InvalidNeeds { field: "view", max: 4 })));
+    let seven = Needs { desktop: vec![DesktopKind::I3; 7], reason: reason(), ..Needs::default() };
+    assert!(matches!(seven.check(), Err(ProtocolError::InvalidNeeds { field: "desktop", .. })));
+    assert!(Needs::default().check().is_ok(), "no need asks for no reason");
+}
+
+#[test]
+fn a_variable_name_of_needs_env_loses_its_dollar_and_its_blanks() {
+    assert_eq!(Needs::variable_name(" $GH_TOKEN "), Some("GH_TOKEN"));
+    assert_eq!(Needs::variable_name("_x1"), Some("_x1"));
+    for word in ["", "$", "1X", "GH-TOKEN", "${GH_TOKEN}", "ÄB"] {
+        assert_eq!(Needs::variable_name(word), None, "{word:?}");
+    }
 }
 
 #[test]

@@ -683,6 +683,11 @@ pub enum Event {
         /// earlier daemon.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         reasked: bool,
+        /// The ids of the record's needs that the reviewer refused, such as `n2`
+        /// (v0.0.15): the `id` of each entry of the record's `action.needs`. Absent when
+        /// it refused none or the whole call, and from an earlier daemon.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        refused: Vec<String>,
     },
 
     /// What became of the rule of an `allow_always` answer (phase E). The turn records
@@ -1002,6 +1007,11 @@ pub enum Event {
         dropped: u32,
         /// How many more notices may wake the model.
         wakes_left: u8,
+        /// How often the kernel found no route for a send of the job so far: the
+        /// `no_route` of [`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when
+        /// absent, and for a job with the machine's network.
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        no_route: u32,
     },
 
     /// A contained job listens on a loopback port: efr forwarded it to the same port of
@@ -1088,6 +1098,24 @@ pub enum Event {
         /// The refusals that `bus_refused` leaves out. 0 when absent.
         #[serde(default, skip_serializing_if = "is_zero_u32")]
         bus_refused_more: u32,
+        /// How often the kernel found no route for a send of the job: the `no_route` of
+        /// [`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when absent, and for a
+        /// job with the machine's network.
+        #[serde(default, skip_serializing_if = "is_zero_u32")]
+        no_route: u32,
+    },
+
+    /// The sandbox refused a running job a send to the network outside efr's proxy for
+    /// the first time after the job's start answer (v0.0.15): the kernel found no route
+    /// for it. efr records it at most once for a job, and the job runs on. It belongs to
+    /// the conversation, not to a turn. Its notice is of the kind `refused`.
+    JobRefused {
+        /// The job.
+        job_id: JobId,
+        /// The seconds from the job's start to the read that found the refusal.
+        after_secs: u64,
+        /// How often the kernel found no route for a send of the job up to that read.
+        no_route: u32,
     },
 
     /// A job notice entered the conversation: a turn took it into its first message.
@@ -1105,8 +1133,8 @@ pub enum Event {
         /// True when the notice started the turn; false when it rode in a turn that a
         /// prompt started.
         woke: bool,
-        /// The sequence number of the `job_ended` or `job_watch_matched` event that the
-        /// notice tells about.
+        /// The sequence number of the `job_ended`, `job_watch_matched` or (v0.0.15)
+        /// `job_refused` event that the notice tells about.
         source_seq: Seq,
         /// Always true: a notice is never the user's input.
         not_user_input: bool,
@@ -1312,6 +1340,7 @@ impl Event {
             | Event::JobWatchMatched { .. }
             | Event::JobPortForwarded { .. }
             | Event::JobEnded { .. }
+            | Event::JobRefused { .. }
             | Event::JobNoticeHeld { .. }
             // NOTE: a command left running in the hidden shell outlives its call and its
             // turn, as a job does.

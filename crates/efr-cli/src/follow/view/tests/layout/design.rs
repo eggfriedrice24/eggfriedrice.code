@@ -717,6 +717,7 @@ fn a_watch_batch_is_one_muted_row_endings_27_28_29() {
         more: vec!["next".to_owned(); more],
         dropped,
         wakes_left: 2,
+        no_route: 0,
     };
     let slow = "WARN slow query (812 ms): SELECT * FROM events WHERE created_at > now() - \
                 interval '1 day' ORDER BY seq";

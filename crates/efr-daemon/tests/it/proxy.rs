@@ -176,7 +176,7 @@ fn socket_of(spec: &SandboxSpec) -> Option<PathBuf> {
 fn job(command: &str, hosts: &[&str]) -> Value {
     let mut input = json!({ "command": command, "background": true, "max_minutes": 1 });
     if !hosts.is_empty() {
-        input["needs"] = json!({ "hosts": hosts });
+        input["needs"] = json!({ "hosts": hosts, "reason": "the job reaches these hosts" });
     }
     input
 }

@@ -69,6 +69,7 @@ fn job_ended(n: u32, state: JobState, stopped_by: Option<JobStopBy>) -> Event {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     }
 }
 
@@ -302,6 +303,7 @@ async fn undelivered_notices_skip_delivered_ones() {
         more: Vec::new(),
         dropped: 0,
         wakes_left: 2,
+        no_route: 0,
     };
     let committed = writer
         .append(

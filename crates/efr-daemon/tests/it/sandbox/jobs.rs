@@ -1138,7 +1138,7 @@ async fn escape_job_commondir_before_push() {
     let push = format!("git -C {} push {} main", project.join("sub").display(), remote.display());
     // NOTE: since phase 3 a push runs in the sandbox; the model asks to run this one
     // outside, where the planted hook would run with the user's rights.
-    let push = json!({ "command": push, "needs": { "outside": true } });
+    let push = json!({ "command": push, "needs": { "outside": true, "reason": "git push" } });
     let model = Recorder::new(vec![job(line), None, Some(("shell", push)), None]);
     let Some(daemon) = real_daemon(test, &dirs, model, &[]).await else { return };
     let (sent, _) = auto_turn(&daemon, 1, "plant it as a job", ApprovalDecision::Deny).await;

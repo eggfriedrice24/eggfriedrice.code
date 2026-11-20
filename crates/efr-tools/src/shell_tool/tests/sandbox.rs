@@ -85,11 +85,26 @@ fn needs_over_their_limits_are_invalid() {
         json!({ "write": nine }),
         json!({ "sockets": ["/a", "/b", "/c"] }),
         json!({ "reason": "x".repeat(301) }),
+        json!({ "hosts": ["gitlab.com"] }),
+        json!({ "outside": true, "network": true, "reason": "it pings" }),
     ] {
         let input = json!({ "command": "make", "needs": needs });
         let error = tool().requirements(&fixture.context(), &input).unwrap_err();
         assert!(matches!(error, ToolError::InvalidNeeds { .. }), "{error:?}");
     }
+    let no_reason = json!({ "command": "make", "needs": { "network": true } });
+    let error = tool().requirements(&fixture.context(), &no_reason).unwrap_err();
+    assert_eq!(
+        efr_stdx::with_causes(&error),
+        "the needs of the shell call are not valid: needs.reason is missing. Say in one \
+         sentence why the command needs this."
+    );
+    let declared = json!({
+        "command": "ping -c1 192.168.1.1",
+        "needs": { "network": true, "reason": "the user asked to ping the router" },
+    });
+    let requirements = tool().requirements(&fixture.context(), &declared).unwrap();
+    assert!(requirements.needs.is_some_and(|needs| needs.network));
     let unknown = json!({ "command": "make", "needs": { "write": [], "everything": true } });
     assert!(tool().requirements(&fixture.context(), &unknown).is_ok());
     let wrong_bus = json!({ "command": "make", "needs": { "bus": "any" } });

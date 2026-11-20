@@ -64,6 +64,8 @@ fn record(line: &str) -> ExitRecord {
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts::default(),
     }
@@ -969,6 +971,7 @@ fn a_handed_over_question_says_what_the_reviewer_thought() {
         user_authorization: UserAuthorization::Low,
         category: "network".to_owned(),
         rationale: "no message of yours names this host".to_owned(),
+        refused: Vec::new(),
     };
     let info = ExitInfo {
         judged: Some(judged),

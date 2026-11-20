@@ -75,6 +75,7 @@ impl Turn {
                 chain_step: None,
                 skipped: Vec::new(),
                 reasked: false,
+                refused: Vec::new(),
             },
         ])
         .await?;

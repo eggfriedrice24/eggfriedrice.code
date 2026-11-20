@@ -447,7 +447,7 @@ async fn moved_exit_child_call_is_swept_at_stop() {
     let model = ScriptedModel::new(vec![json!({
         "command": "scp notes.txt h:notes.txt",
         "timeout_seconds": 600,
-        "needs": { "outside": true },
+        "needs": { "outside": true, "reason": "the command runs outside the sandbox" },
     })]);
     // NOTE: the clock starts after the files of the test were written, so the fake
     // `scp` does not count as a program that changed in the turn.

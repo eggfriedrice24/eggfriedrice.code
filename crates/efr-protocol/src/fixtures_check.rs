@@ -48,28 +48,28 @@ use crate::{
     InputWait, JobCgroup, JobId, JobInfo, JobState, JobStopBy, JobsList, JobsListResult, JobsStop,
     JobsStopResult, JudgeKind, Judgement, LateSteer, Launch, LeaseReport, LeaseReportResult,
     LimitKind, LimitReached, LimitWindow, LiveTurn, LoginKind, Method, MissingUploads, Mode,
-    ModeFallback, ModelInfo, ModelSource, ModelsList, ModelsListResult, MovedCall, NetworkMode,
-    NewReason, NotSavedReason, NoticeKind, Origin, OtherAccount, OthersFull, OverriddenSettings,
-    PROTOCOL_VERSION, PageCursor, PairEnd, PairingId, PairingQr, PathClassName, PauseReason,
-    PortForward, Presence, PresenceSet, PresenceSetResult, PresenceSource, ProgramFact, ProjectId,
-    ProjectInfo, ProjectsList, ProjectsListResult, PromptSend, PromptSendResult, PromptWithdraw,
-    PromptWithdrawResult, ProveContext, ProveMessage, ProviderStatus, ProviderWarm,
-    ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize, PtyResizeResult, PtyWrite,
-    PtyWriteResult, PushTestResult, PushTestRow, QuestionId, QuestionOption, QuestionReply,
-    QuestionRespond, QuestionRespondResult, RecentCommand, RecentConversation, RefChange, RepoHint,
-    ReportedFile, RequestId, ResentSteers, Risk, RootDir, RootFiles, RootSource, RouteLabel,
-    RouteScope, Routed, RowCells, SandboxCheck, SandboxExplain, SandboxExplainResult,
-    SandboxPathRole, SandboxPaths, SandboxStatus, SandboxSummary, SandboxSurfaceRespond,
-    SandboxSurfaceRespondResult, Scope, ScopeName, ScreenSnapshot, SearchHit, SearchIndexState,
-    SearchKind, SearchLine, SearchPartial, SearchRow, SearchStats, SecretFile, SecretText,
-    SentForm, Seq, ServerFrame, ShellCommandEnd, ShellContext, ShellInterrupt,
-    ShellInterruptResult, ShellStatus, ShellStatusResult, Size, SnapshotPhase, StopReason,
-    StoredCopyReason, SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact, TextRange,
-    TurnId, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, TurnStop,
-    TurnUndo, TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused,
-    UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer, UserAuthorization, Verdict, Watch,
-    WebAction, WebError, WebResult, WebSource, WithdrawTarget, WithdrawnPrompt, WithdrawnSteer,
-    WithheldReason,
+    ModeFallback, ModelInfo, ModelSource, ModelsList, ModelsListResult, MovedCall, NeedFact,
+    NetworkMode, NewReason, NotSavedReason, NoticeKind, Origin, OtherAccount, OthersFull,
+    OverriddenSettings, PROTOCOL_VERSION, PageCursor, PairEnd, PairingId, PairingQr, PathClassName,
+    PauseReason, PortForward, Presence, PresenceSet, PresenceSetResult, PresenceSource,
+    ProgramFact, ProjectId, ProjectInfo, ProjectsList, ProjectsListResult, PromptSend,
+    PromptSendResult, PromptWithdraw, PromptWithdrawResult, ProveContext, ProveMessage,
+    ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize,
+    PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult, PushTestRow, QuestionId,
+    QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult, RecentCommand,
+    RecentConversation, RefChange, RepoHint, ReportedFile, RequestId, ResentSteers, Risk, RootDir,
+    RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck, SandboxExplain,
+    SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus, SandboxSummary,
+    SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScreenSnapshot,
+    SearchHit, SearchIndexState, SearchKind, SearchLine, SearchPartial, SearchRow, SearchStats,
+    SecretFile, SecretText, SentForm, Seq, ServerFrame, ShellCommandEnd, ShellContext,
+    ShellInterrupt, ShellInterruptResult, ShellStatus, ShellStatusResult, Size, SnapshotPhase,
+    StopReason, StoredCopyReason, SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact,
+    TextRange, TurnId, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
+    TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry,
+    UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer,
+    UserAuthorization, Verdict, Watch, WebAction, WebError, WebResult, WebSource, WithdrawTarget,
+    WithdrawnPrompt, WithdrawnSteer, WithheldReason,
 };
 
 /// The directory of the frozen fixtures.
@@ -129,6 +129,9 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.push(fixture("events/tool_call_started_freeform.json", &freeform_call_sample()));
     fixtures.push(fixture("events/exit_requested_floor_edit.json", &floor_edit_exit_sample()));
     fixtures.push(fixture("events/exit_judged_full.json", &full_judged_sample()));
+    fixtures.push(fixture("events/exit_requested_needs.json", &needs_exit_sample()));
+    fixtures.push(fixture("events/exit_judged_refused.json", &refused_judged_sample()));
+    fixtures.extend(no_route_samples().iter().map(|(path, event)| fixture(*path, event)));
     fixtures.push(fixture("events/job_started_moved.json", &moved_job_sample()));
     fixtures
         .push(fixture("events/approval_requested_local_only.json", &local_only_approval_sample()));
@@ -947,6 +950,8 @@ fn exit_record() -> ExitRecord {
             max_minutes: Some(180),
             watch: true,
             wake_turn: true,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts {
             targets: vec![TargetFact {
@@ -1007,6 +1012,8 @@ fn floor_edit_record() -> ExitRecord {
             max_minutes: None,
             watch: false,
             wake_turn: false,
+            needs: Vec::new(),
+            contained: false,
         },
         facts: ExitFacts {
             targets: vec![TargetFact {
@@ -1044,7 +1051,161 @@ pub(crate) fn full_judged_sample() -> Event {
         chain_step: None,
         skipped: Vec::new(),
         reasked: false,
+        refused: Vec::new(),
     }
+}
+
+/// The record of a contained shell call with two declared needs (v0.0.15): each need
+/// has its id, its name and what it opens. The record of `exit_record` comes from an
+/// earlier build and has no `needs`.
+fn needs_record() -> ExitRecord {
+    let host = Grant::Host { host: "gitlab.com".into(), port: 443 };
+    let write = Grant::Write { path: "/home/me".into() };
+    ExitRecord {
+        version: ExitRecord::VERSION,
+        user_messages: vec!["clone app from gitlab.com and put its notes in ~/notes.txt".into()],
+        action: ActionFacts {
+            tool: "shell".into(),
+            line: "git clone https://gitlab.com/me/app && cp app/NOTES ~/notes.txt".into(),
+            cwd: "/home/me/p".into(),
+            scope: Scope::Project(project_id()),
+            exits: vec![ExitKind::Host, ExitKind::Write],
+            grants: vec![host.clone(), write.clone()],
+            source: ExitSource::Needs,
+            edit: None,
+            background: false,
+            max_minutes: None,
+            watch: false,
+            wake_turn: false,
+            needs: vec![
+                NeedFact {
+                    id: NeedFact::id_at(0),
+                    name: "needs.hosts gitlab.com".into(),
+                    kind: ExitKind::Host,
+                    grants: vec![host],
+                },
+                NeedFact {
+                    id: NeedFact::id_at(1),
+                    name: "needs.write /home/me/notes.txt".into(),
+                    kind: ExitKind::Write,
+                    grants: vec![write],
+                },
+            ],
+            contained: true,
+        },
+        facts: ExitFacts {
+            hosts: vec![HostFact {
+                host: "gitlab.com".into(),
+                on_allow_list: false,
+                named_in_user_messages: true,
+                refused_by_proxy: false,
+                project_remote: false,
+            }],
+            ..ExitFacts::default()
+        },
+    }
+}
+
+/// An `exit_requested` of a contained call with declared needs (v0.0.15).
+pub(crate) fn needs_exit_sample() -> Event {
+    Event::ExitRequested {
+        turn_id: turn_id(),
+        call_id: call_id(),
+        kinds: vec![ExitKind::Host, ExitKind::Write],
+        grants: vec![
+            Grant::Host { host: "gitlab.com".into(), port: 443 },
+            Grant::Write { path: "/home/me".into() },
+        ],
+        source: ExitSource::Needs,
+        record: Box::new(needs_record()),
+    }
+}
+
+/// An `exit_judged` whose reviewer refused one need of the record and not the other
+/// (v0.0.15).
+pub(crate) fn refused_judged_sample() -> Event {
+    Event::ExitJudged {
+        turn_id: turn_id(),
+        call_id: call_id(),
+        judge: JudgeKind::Classifier,
+        verdict: Verdict::Deny,
+        model: Some("claude-sonnet".into()),
+        latency_ms: Some(1210),
+        risk: Some(Risk::Medium),
+        user_authorization: Some(UserAuthorization::Low),
+        category: Some("wider than the request".into()),
+        rationale: Some("the user named one file, not the home directory".into()),
+        record_sha256: None,
+        cached: false,
+        chain_step: Some(ChainStep::ClassifierModel),
+        skipped: Vec::new(),
+        reasked: false,
+        refused: vec![NeedFact::id_at(1)],
+    }
+}
+
+/// The forms of v0.0.15 that count the sends for which the kernel found no route: a
+/// call whose `df` showed the sandbox's mounts, a watch notice and the end of a job.
+pub(crate) fn no_route_samples() -> Vec<(&'static str, Event)> {
+    vec![
+        (
+            "events/tool_call_completed_no_route.json",
+            Event::ToolCallCompleted {
+                turn_id: turn_id(),
+                call_id: call_id(),
+                output: "connect: Network is unreachable\n".into(),
+                truncated: false,
+                is_error: false,
+                exit_code: Some(2),
+                sandbox: Some(SandboxSummary {
+                    confined: true,
+                    no_route: 2,
+                    mounts_hidden: true,
+                    ..SandboxSummary::default()
+                }),
+                refusal: None,
+                changes: None,
+                diff: None,
+                left_running: false,
+                attachments: Vec::new(),
+            },
+        ),
+        (
+            "events/job_watch_matched_no_route.json",
+            Event::JobWatchMatched {
+                job_id: JobId::nth(3),
+                line: "DISCONNECTED".into(),
+                more: Vec::new(),
+                dropped: 0,
+                wakes_left: 2,
+                no_route: 12,
+            },
+        ),
+        (
+            "events/job_ended_no_route.json",
+            Event::JobEnded {
+                job_id: JobId::nth(3),
+                state: JobState::Exited,
+                exit_code: Some(0),
+                stopped_by: None,
+                output_bytes: 96,
+                ran_secs: 60,
+                tail: "DISCONNECTED\n".into(),
+                matched: Vec::new(),
+                matched_dropped: 0,
+                surface_changes: Vec::new(),
+                quarantined: false,
+                survivors: Vec::new(),
+                launcher_lost: false,
+                output_truncated: false,
+                blocked: Vec::new(),
+                blocked_more: 0,
+                bus_refused: Vec::new(),
+                bus_refused_more: 0,
+                no_route: 60,
+            },
+        ),
+    ]
 }
 
 /// An `exit_requested` of a floor file edit through a file tool. The sample of
@@ -1067,6 +1228,7 @@ fn judgement() -> Judgement {
         user_authorization: UserAuthorization::Medium,
         category: "action outside the user's request".into(),
         rationale: "no user message names ~/Documents".into(),
+        refused: Vec::new(),
     }
 }
 
@@ -2798,6 +2960,8 @@ pub(crate) fn event_samples() -> Vec<Event> {
                 cache_deletes_more: 2,
                 bus_refused: bus_refused(),
                 bus_refused_more: 3,
+                no_route: 0,
+                mounts_hidden: false,
             }),
             refusal: Some("efr's config (floor)".into()),
             changes: Some(file_changes()),
@@ -2910,6 +3074,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             chain_step: Some(ChainStep::TurnModel),
             skipped: vec!["gpt-6-luna: missing".into()],
             reasked: true,
+            refused: Vec::new(),
         },
         Event::AlwaysRuleSaved {
             turn_id: turn_id(),
@@ -3084,6 +3249,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             more: vec!["error: build failed".into(), "done in 4.2s".into()],
             dropped: 31,
             wakes_left: 2,
+            no_route: 0,
         },
         Event::JobPortForwarded {
             job_id: JobId::nth(3),
@@ -3117,7 +3283,9 @@ pub(crate) fn event_samples() -> Vec<Event> {
             blocked_more: 1,
             bus_refused: bus_refused(),
             bus_refused_more: 1,
+            no_route: 0,
         },
+        Event::JobRefused { job_id: JobId::nth(3), after_secs: 40, no_route: 5 },
         Event::JobNotice {
             conversation_id: conversation_id(),
             turn_id: queued_turn_id(),

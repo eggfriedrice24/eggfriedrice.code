@@ -33,6 +33,7 @@ fn job_ended(stopped_by: Option<JobStopBy>, survivors: &[&str]) -> Event {
         blocked_more: 0,
         bus_refused: Vec::new(),
         bus_refused_more: 0,
+        no_route: 0,
     }
 }
 
@@ -115,6 +116,7 @@ fn watch_line_shows_on_one_line() {
         more: Vec::new(),
         dropped: 0,
         wakes_left: 0,
+        no_route: 0,
     };
     let (_, err, _) = feed(&mut view, &[matched], true);
     assert_eq!(err, "job j3 matched: error\u{241b}[31m in \u{fffd}main.rs\n");

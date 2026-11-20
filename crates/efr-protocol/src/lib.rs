@@ -182,10 +182,11 @@ pub use question::{
     QuestionReply, UserAnswer,
 };
 pub use route::{AttachHow, NewReason, RepoHint, RouteLabel, RouteScope, Routed, Switch};
-pub use sandbox::exit::{ExitInfo, ExitKind, ExitSource, Needs};
+pub use sandbox::exit::{ExitInfo, ExitKind, ExitSource, NeedView, Needs};
 pub use sandbox::record::{
     ActionFacts, ChainStep, ExitFacts, ExitRecord, GitCounts, HostFact, JudgeKind, Judgement,
-    PathClassName, PauseReason, ProgramFact, Risk, TargetFact, UserAuthorization, Verdict,
+    NeedFact, PathClassName, PauseReason, ProgramFact, Risk, TargetFact, UserAuthorization,
+    Verdict,
 };
 pub use sandbox::status::{BusProxyOff, CheckOutcome, SandboxCheck, SandboxPaths, SandboxStatus};
 pub use sandbox::summary::{

@@ -1294,6 +1294,12 @@ export type Event =
        */
       record_sha256?: string | null;
       /**
+       * The ids of the record's needs that the reviewer refused, such as `n2`
+       * (v0.0.15): the `id` of each entry of the record's `action.needs`. Absent when
+       * it refused none or the whole call, and from an earlier daemon.
+       */
+      refused?: string[];
+      /**
        * The classifier's risk.
        */
       risk?: Risk | null;
@@ -1732,6 +1738,12 @@ export type Event =
        */
       more?: string[];
       /**
+       * How often the kernel found no route for a send of the job so far: the
+       * `no_route` of [`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when
+       * absent, and for a job with the machine's network.
+       */
+      no_route?: number;
+      /**
        * How many more notices may wake the model.
        */
       wakes_left: number;
@@ -1810,6 +1822,12 @@ export type Event =
        */
       matched_dropped?: number;
       /**
+       * How often the kernel found no route for a send of the job: the `no_route` of
+       * [`SandboxSummary`](crate::SandboxSummary) (v0.0.15). 0 when absent, and for a
+       * job with the machine's network.
+       */
+      no_route?: number;
+      /**
        * The bytes that the job wrote to its output.
        */
       output_bytes: number;
@@ -1853,6 +1871,21 @@ export type Event =
     }
   | {
       /**
+       * The seconds from the job's start to the read that found the refusal.
+       */
+      after_secs: number;
+      /**
+       * The job.
+       */
+      job_id: JobId;
+      kind: "job_refused";
+      /**
+       * How often the kernel found no route for a send of the job up to that read.
+       */
+      no_route: number;
+    }
+  | {
+      /**
        * The conversation.
        */
       conversation_id: ConversationId;
@@ -1870,8 +1903,8 @@ export type Event =
        */
       notice_kind: NoticeKind;
       /**
-       * The sequence number of the `job_ended` or `job_watch_matched` event that the
-       * notice tells about.
+       * The sequence number of the `job_ended`, `job_watch_matched` or (v0.0.15)
+       * `job_refused` event that the notice tells about.
        */
       source_seq: Seq;
       /**
@@ -2477,7 +2510,7 @@ export type ForwardOutcome = "forwarded" | "in_use" | "refused" | "limit" | "sto
 /**
  * What a job notice tells the model.
  */
-export type NoticeKind = "exited" | "watch" | "unknown";
+export type NoticeKind = "exited" | "watch" | "refused" | "unknown";
 /**
  * Why a job notice did not start a turn of its own: it waits for the next turn that a
  * prompt starts.
@@ -5115,6 +5148,22 @@ export interface SandboxSummary {
    */
   kept_out?: string[];
   /**
+   * True when efr's own `df` or `findmnt` ran in the call with no mount view, so it
+   * showed the mounts of the sandbox, not of the machine (v0.0.15). The hidden
+   * shell reports it; a program of the call can set it too, so it only steers a
+   * note for the model. False when absent.
+   */
+  mounts_hidden?: boolean;
+  /**
+   * How often the kernel found no route for a send of the call (v0.0.15): the sum of
+   * `OutNoRoutes` and `Ip6OutNoRoutes` of the call's own network namespace, which
+   * efr reads from outside it. Each send to an address outside the namespace, such
+   * as a lookup, a ping or a tool that does not use efr's proxy, adds to it. The
+   * call's program cannot hide it. 0 when absent, and for a call with the machine's
+   * network.
+   */
+  no_route?: number;
+  /**
    * Exported names that reached the hidden shell.
    */
   promoted?: string[];
@@ -5276,6 +5325,12 @@ export interface Judgement {
    * Why, at most 300 characters.
    */
   rationale: string;
+  /**
+   * The ids of the record's needs ([`NeedFact::id`]) that the reviewer refuses
+   * (v0.0.15). An `allow` with a refused id counts as a denial of those needs.
+   * Absent when the reviewer refuses none, or the whole call.
+   */
+  refused?: string[];
   /**
    * How risky the action is.
    */
@@ -5568,6 +5623,12 @@ export interface ActionFacts {
    */
   background?: boolean;
   /**
+   * True when the call stays in the sandbox and gets only the grants of
+   * [`needs`](Self::needs); false for a run outside the sandbox (v0.0.15). False
+   * when absent, as in records of earlier builds.
+   */
+  contained?: boolean;
+  /**
    * The working directory of the call.
    */
   cwd: string;
@@ -5603,6 +5664,13 @@ export interface ActionFacts {
    */
   max_minutes?: number | null;
   /**
+   * The needs that the model declared for the call, one entry for each exit, in the
+   * order of [`exits`](Self::exits) (v0.0.15). The reviewer judges each entry and
+   * names the entries that it refuses by their `id`. Absent when the call declared
+   * none, and in records of earlier builds.
+   */
+  needs?: NeedFact[];
+  /**
    * The turn's scope.
    */
   scope: Scope;
@@ -5624,6 +5692,33 @@ export interface ActionFacts {
    * of its output. False when absent.
    */
   watch?: boolean;
+}
+/**
+ * One need of a call in its exit record (v0.0.15): what the model declared and what
+ * it really opens. Never the model's reason.
+ */
+export interface NeedFact {
+  /**
+   * What the entry really opens, such as the directory of a named file, so that a
+   * program can replace the file. Empty for an entry that opens no grant, such as a
+   * run outside the sandbox.
+   */
+  grants?: Grant[];
+  /**
+   * The entry's id in this record, `n1`, `n2` and so on in the order of the record.
+   * A verdict names a refused entry by it ([`Judgement::refused`]).
+   */
+  id: string;
+  /**
+   * The kind of the exit that the need makes.
+   */
+  kind: ExitKind;
+  /**
+   * The need as efr names it from the model's words, such as
+   * `needs.hosts gitlab.com`. The model chose it, so the reviewer judges the width
+   * of the request by it.
+   */
+  name: string;
 }
 /**
  * Facts about an exit that efr collected itself, never from the model or a tool.
@@ -8638,6 +8733,7 @@ export const EVENT_KINDS = [
   "job_watch_matched",
   "job_port_forwarded",
   "job_ended",
+  "job_refused",
   "job_notice",
   "job_notice_held",
   "shell_command_detached",

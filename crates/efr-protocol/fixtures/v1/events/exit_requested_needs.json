@@ -1,0 +1,92 @@
+{
+  "kind": "exit_requested",
+  "turn_id": "019a9b1c-3d00-7a10-8b20-000000000002",
+  "call_id": "019a9b1c-3d00-7a10-8b20-000000000004",
+  "kinds": [
+    "host",
+    "write"
+  ],
+  "grants": [
+    {
+      "kind": "host",
+      "host": "gitlab.com",
+      "port": 443
+    },
+    {
+      "kind": "write",
+      "path": "/home/me"
+    }
+  ],
+  "source": "needs",
+  "record": {
+    "version": 1,
+    "user_messages": [
+      "clone app from gitlab.com and put its notes in ~/notes.txt"
+    ],
+    "action": {
+      "tool": "shell",
+      "line": "git clone https://gitlab.com/me/app && cp app/NOTES ~/notes.txt",
+      "cwd": "/home/me/p",
+      "scope": {
+        "kind": "project",
+        "value": "019a9b1c-3d00-7a10-8b20-000000000008"
+      },
+      "exits": [
+        "host",
+        "write"
+      ],
+      "grants": [
+        {
+          "kind": "host",
+          "host": "gitlab.com",
+          "port": 443
+        },
+        {
+          "kind": "write",
+          "path": "/home/me"
+        }
+      ],
+      "source": "needs",
+      "needs": [
+        {
+          "id": "n1",
+          "name": "needs.hosts gitlab.com",
+          "kind": "host",
+          "grants": [
+            {
+              "kind": "host",
+              "host": "gitlab.com",
+              "port": 443
+            }
+          ]
+        },
+        {
+          "id": "n2",
+          "name": "needs.write /home/me/notes.txt",
+          "kind": "write",
+          "grants": [
+            {
+              "kind": "write",
+              "path": "/home/me"
+            }
+          ]
+        }
+      ],
+      "contained": true
+    },
+    "facts": {
+      "hosts": [
+        {
+          "host": "gitlab.com",
+          "on_allow_list": false,
+          "named_in_user_messages": true,
+          "refused_by_proxy": false,
+          "project_remote": false
+        }
+      ],
+      "refusals_in_a_row": 0,
+      "denials_in_a_row": 0,
+      "denials_this_turn": 0
+    }
+  }
+}

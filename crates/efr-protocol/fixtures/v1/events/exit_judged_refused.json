@@ -1,0 +1,17 @@
+{
+  "kind": "exit_judged",
+  "turn_id": "019a9b1c-3d00-7a10-8b20-000000000002",
+  "call_id": "019a9b1c-3d00-7a10-8b20-000000000004",
+  "judge": "classifier",
+  "verdict": "deny",
+  "model": "claude-sonnet",
+  "latency_ms": 1210,
+  "risk": "medium",
+  "user_authorization": "low",
+  "category": "wider than the request",
+  "rationale": "the user named one file, not the home directory",
+  "chain_step": "classifier_model",
+  "refused": [
+    "n2"
+  ]
+}

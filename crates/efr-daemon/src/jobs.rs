@@ -964,6 +964,7 @@ impl JobTable {
                 more,
                 dropped,
                 wakes_left: wakes,
+                no_route: 0,
             };
             let committed =
                 self.inner.writer.append(Batch::new().event(key.conversation, event)).await;
@@ -1297,6 +1298,7 @@ impl JobTable {
                 blocked_more: 0,
                 bus_refused: Vec::new(),
                 bus_refused_more: 0,
+                no_route: 0,
             };
             let batch = Batch::new().event(info.conversation_id, event.clone());
             self.inner.writer.append(batch).await?;
@@ -1769,6 +1771,7 @@ impl JobTask {
             blocked_more,
             bus_refused: bus.refused,
             bus_refused_more: bus.more,
+            no_route: 0,
         };
         // NOTE: the launcher ended, so its pid leaves the model-side list before the
         // record: a reader that sees `JobEnded` sees the list without it. A session that

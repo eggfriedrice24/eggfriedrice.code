@@ -101,7 +101,9 @@ The tools:
   `command`, `timeout_seconds` (default 30, at most 600), `nested_shell` (sentinel
   mode, for a `sudo -i`, `bash` or `ssh` started inside the hidden shell; the `auto`
   mode refuses it), `needs` (what a command needs beyond the `auto` sandbox, with
-  the limits of `Needs::check`; a call over them is `ToolError::InvalidNeeds`; the text
+  the limits and the rules of `Needs::check`, such as a reason for each declaration; a
+  call that breaks one is `ToolError::InvalidNeeds`, whose source tells the model what
+  to change; the text
   of `needs.hosts` sends a server that the user's browser must reach to a background
   job, whose port efr forwards, and keeps `localhost` for a tool that does not use
   `HTTPS_PROXY`, such as psql, but tells the model not to name the forwarded port of a
