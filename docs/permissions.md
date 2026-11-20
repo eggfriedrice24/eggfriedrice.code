@@ -19,8 +19,8 @@ every mode.
 |---|---|
 | `manual` | Nothing, except what your rules allow. Every read, write, command and network access asks; secrets are denied. |
 | `cautious` | The default: reading outside secrets, writing in `$SCRATCH` and in the turn's registered project, and the read-only commands of the table below. |
-| `auto` | Every shell command, in a kernel sandbox: it writes only in the turn's project, the registered projects that it names, `$SCRATCH`, a private `/tmp` and private tool caches, and it has no network. An action that leaves the sandbox (an exit) asks. The file tools follow `cautious`. See "The auto sandbox". |
-| `full` | Every command and file tool call, as you, with no sandbox and no question, after you allow the mode with `permissions.allow_full = true`. efr still reads each line: it denies secrets and its own config, and asks before `sudo`, before a process that outlives the turn and before a delete of `~`, `/`, a system dir or a project. A script or a program that a line starts is not read. See "Full mode". |
+| `auto` | Every shell command, in a kernel sandbox: it writes only in the turn's project, the registered project of the shell's directory, `$SCRATCH`, a private `/tmp` and private tool caches, and it reaches only the hosts of your allow list through efr's proxy. It gets more only for a need that the model declares (an exit), which the reviewer judges. The file tools follow `cautious`. See "The auto sandbox". |
+| `full` | Every command and file tool call, as you, with no sandbox and no question, after you allow the mode with `permissions.allow_full = true`. efr still reads each line: it denies secrets and its own config, and asks before `sudo`, before a fixed list of programs that give more rights or outlive the turn, before a write of a file that runs code later and before a delete of `~`, `/`, a system dir or a project. A script or a program that a line starts is not read. See "Full mode". |
 
 `permissions.mode` in `config.toml` sets the mode of a turn when the prompt names none.
 It can be `full` only next to `permissions.allow_full = true`; see "Full mode". A turn
@@ -89,7 +89,9 @@ only for what the command line shows; see "Full mode":
   you, your rule, the reviewer or full mode. Any command that waits for input when its
   timeout passes goes on the same way. A call in the sandbox never gets this limit;
 - a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
-  `run0`) asks, and only your own machine answers the question, never a phone;
+  `run0`) asks, and only your own machine answers the question, never a phone; in
+  `auto` it needs `needs.outside`, and a contained line with such a program is
+  refused at once;
 - a turn from the phone never runs in full mode, and in `cautious` it asks outside
   `$SCRATCH`;
 - in full mode, a delete of `~`, `/`, a system dir, a project or a dir that holds
@@ -104,10 +106,11 @@ only for what the command line shows; see "Full mode":
 - a change of efr's settings through the settings tool asks, and a turn from the
   phone cannot make one; see "The settings tool";
 - a background job asks before it starts in `manual` and `cautious`, and its question
-  is local only; in `auto` and full mode it starts with no question; privilege, masked
-  reads, persistence, desktop commands that type or start programs, the bus and
-  container engine or service manager sockets never run as a job; see "Background
-  jobs";
+  is local only; in `auto` and full mode it starts with no question; in `auto`,
+  `outside`, a login or an unmask, the whole bus, the desktop and container engine or
+  service manager sockets never run as a job; in every other mode, a privileged
+  program, a write of a file that runs code later and a program that outlives the job
+  never run as a job; see "Background jobs";
 - a delete or a move of a file through `apply_patch` asks in `manual` and `cautious`;
   in `auto` and full mode it runs when efr's snapshot holds each file, so `efr undo`
   brings it back; see "Edits with apply_patch".
@@ -291,39 +294,53 @@ Landlock and seccomp. The sandbox holds the command and every program that it st
 [`docs/sandbox.md`](sandbox.md) tells what the sandbox allows, the exits, the
 fallback and the limits. This section tells how the engine decides in `auto`.
 
+The rule of `auto`: every shell call runs in the sandbox, and the sandbox alone
+decides what the call can do. efr gives a call more only for a need that the model
+declared for that call in the shell tool's `needs`. The reviewer judges each declared
+need against your messages. The call runs only when every need passes, and then it
+runs in the sandbox with exactly those grants. Only `needs.outside` leaves the
+sandbox. efr never reads the line, a script or the output to find a need. When the
+sandbox refuses something, efr reports what its own parts counted, and the model
+declares. [ADR 0029](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0029-declared-needs-only.md)
+records the decision.
+
 - A command line gets the effect `contain`, between `allow` and `ask`: it runs at
-  once, in the sandbox, with no question. The engine reads the line only to find
-  exits; text analysis never lifts the sandbox.
+  once, in the sandbox, with no question. Text analysis never lifts the sandbox.
 - No rule lifts the sandbox. A rule of yours that allows a command still contains it,
   and a rule cannot have the effect `contain`. A rule of yours that asks or denies
   keeps its effect, and the reason names your rule.
-- Before the run, efr finds the actions of the line that leave the sandbox: a write
-  outside the write roots, the network, a socket, the bus, a device, a read of a
-  sandbox mask, a destructive git or file command, `sudo` and the other programs that
-  give more rights, `git push` and other uploads, rc files, services and cron. Each one
-  is an exit with the effect `ask`, and the reason names its kind, such as `exit:
-  write`. The reviewer (below) decides each exit, and efr asks you nothing about it,
-  except for a tree such as `~` ("Exits", below). After an allow,
-  the call runs in the sandbox with exactly that path, socket, device or the network
-  opened for this one call, or, for privilege, persistence, upload and some writes,
-  outside the sandbox. The model can also ask for an exit with the shell tool's
-  `needs`.
-- A line that the engine cannot read gets only the exits that it can find. It runs in
-  the sandbox, which holds it.
-- The floors hold, as in every mode: a privileged program asks, and the reviewer
-  decides it with your clear request, as the `privilege` exit that it is, or you do
-  with `classifier.enabled = false`; a secret is denied unless a rule of yours names it; efr's config, efr's
-  own programs (`efrd`, `efr`, `efr-sbx` and its copy) and efr's own dirs
-  (`$XDG_RUNTIME_DIR/efr`, `~/.local/state/efr`, and `~/.local/share/efr` except
-  `$SCRATCH` and efr's trash) are denied; a change of the settings asks you.
+- Each declared need is an exit with the effect `ask`, and the reason names its kind,
+  such as `exit: write`. The reviewer (below) decides each exit, and efr asks you
+  nothing about it. After an allow, the call runs in the sandbox with exactly that
+  path, host, socket, device, bus or the network opened for this one call. Only
+  `needs.outside` runs the line outside the sandbox.
+- A need that efr cannot use, or cannot serve in the sandbox, is an error with a text
+  that tells the model what to change, such as a write of a file that runs code later
+  or of a path outside your home directory. docs/sandbox.md, "Exits", lists the texts.
+- A read of the line can refuse a call or make its route stricter. It never gives a
+  grant. The reads that stay: your `ask` and `deny` rules, efr's built-in deny of its
+  own secret and config, the one-command rule, the delete guard, the refusal of
+  `sudo` with no need, and two labels (`privilege` and a publish, below).
+- The floors hold, as in every mode: a secret is denied unless a rule of yours names
+  it; efr's config, efr's own programs (`efrd`, `efr`, `efr-sbx` and its copy) and
+  efr's own dirs (`$XDG_RUNTIME_DIR/efr`, `~/.local/state/efr`, and
+  `~/.local/share/efr` except `$SCRATCH` and efr's trash) are denied; a change of the
+  settings asks you.
+- A privileged program (`sudo`, `doas`, `su`, `pkexec`, `run0`) needs
+  `needs.outside`. When efr finds one as a command of a contained line, it refuses the
+  call at once: `sudo does not work in the auto sandbox. Call again with
+  needs.outside, with this command alone in the line.` A contained call never asks
+  for this cause. With `needs.outside`, the exit of that one command has the kind
+  `privilege`.
 - `nested_shell` is denied in `auto`.
 - `read_file`, `write_file`, `edit` and `apply_patch` run in efrd, outside the
   sandbox. They follow the rules of `cautious`, plus these: a read of a sandbox mask,
   such as a project `.env`, is a `masked_read` exit; a write outside the turn's project
   and `$SCRATCH` that a built-in rule asks about is an exit of its kind (`write`,
-  `synced_write`, `above_root` or `persistence`), as a shell write there is; and a
-  write to a floor path inside a write root, such as `.git/hooks`, is a `persistence`
-  exit. A rule of yours keeps its effect and makes no exit.
+  `synced_write`, `above_root` or `persistence`); and a write to a floor path, such as
+  `~/.zshrc` or `.git/hooks`, is a `persistence` exit, and the reviewer reads the new
+  text. A rule of yours keeps its effect and makes no exit. The file tools are the way
+  for a file that runs code later: a shell call cannot write one.
 
 The `auto` mode has its own table. It is not the `cautious` table: the private `/tmp`
 and the cache overlays are write roots of the sandbox, so a write there must not ask.
@@ -339,15 +356,15 @@ and the cache overlays are write roots of the sandbox, so a write there must not
 | 6 | execute | any | contain |
 
 For a shell call, a path or a network need that rule 0 makes `ask` becomes `contain`:
-the sandbox holds it, and an exit asks when the action leaves the sandbox. For
+the sandbox holds it, and only a need that the model declares is an exit. For
 `read_file`, `write_file` and `edit`, rule 4 does not match, because efrd would write
 the host's real `/tmp` and caches. So rule 0 makes such a write an exit, which the
 reviewer decides or you decide, as for the same write of a shell call.
 
-**Exits.** An action that leaves the sandbox is an exit. The engine reads the line,
-the paths that the tool declares and the facts that the daemon collects, and gives
-each exit its own reason and a class: the reviewer, the reviewer when a message of
-yours names the target, or only you. `secret` and `config` are denied.
+**Exits.** A need that the model declares is an exit. The engine reads the needs and
+the facts that the daemon collects for them, and gives each exit its own reason and a
+class: the reviewer, the reviewer when a message of yours names the target, or only
+you. `secret` and `config` are denied.
 
 The class says who answered while you answered the exits yourself, and it still does
 with `classifier.enabled = false`. While the reviewer is on, which is the default, efr
@@ -357,64 +374,71 @@ asks you nothing about an exit, and the class says how strict efr is:
 - "only you", and "the reviewer when a message names it" with no such message: the
   reviewer still decides, but its allow stands only with your clear request (the
   request rule, below).
-- Three exits of the highest risk run only by name: a package publish, the whole
-  session bus, and the socket of a credential agent that efr knows from
-  `$SSH_AUTH_SOCK` or `$GPG_AGENT_INFO` or that lies under a mask. efr refuses them
-  with no review unless a message of yours names them.
-- No exit asks you. An `above_root` write or delete of `~`, `/`, a directory above or
-  outside your home directory, and a directory that holds efr's files, a secret, a
-  file that runs code later or more than one project, which full mode asks about, is
-  refused with no review, and the model gives you the command to run yourself
-  (`Turn::refused_in_auto`). A change of efr's settings by the model is refused the
-  same way, and a git setting that the surface guard moved to quarantine stays there
-  with a note. A rule of yours with the effect `ask` still asks.
+- Two exits of the highest risk run only by name: a package publish and the whole
+  session bus. efr refuses them with no review unless a message of yours names them.
+  The publish guard holds for a call with a login grant whose one command is `npm`,
+  `pnpm` or `yarn` `publish`, `cargo` `publish`, `yank` or `owner`, `twine upload` or
+  `gem push`.
+- No exit asks you. The delete guard of full mode ("The delete guard", below) reads
+  each shell line of `auto` too. A delete of `~`, `/`, a directory above `~`, a system
+  directory, and a directory that holds efr's files, a secret, a file that runs code
+  later or more than one project is refused with no review, also in a contained call
+  and in an `outside` line, and the model gives you the command to run yourself
+  (`Turn::refused_in_auto`). A delete of one project root runs in a contained call,
+  and goes to the reviewer with a note in an `outside` line. A target that efr cannot
+  read runs in a contained call and is refused in an `outside` line. A change of efr's
+  settings by the model is refused the same way, and a git setting that the surface
+  guard moved to quarantine stays there with a note. A rule of yours with the effect
+  `ask` still asks.
+- `auto` does not review a delete inside the write roots. The snapshot before each
+  call and `efr undo` bring the files back. With `undo.enabled = false` nothing does,
+  and efr warns.
 - For an `auto` call that runs outside the sandbox, efr makes sudo forget its cached
   password before and after the call, as for a full call, whatever `shell.sudo_cache`
   says.
-- An exit that runs the whole line outside the sandbox and whose command runs project
-  code, such as `sudo ./setup.sh` or `sudo make install`, has the class "only you" by
-  its kind, so the request rule holds, and the reviewer's prompt says that such a line
-  runs code that nobody read. Project code next to the exit never runs outside: the
-  one-command rule refuses the line, and the model runs each part in its own call. The
-  rule reads the exit status words (`$?`, `${pipestatus[1]}`) as numbers.
-- An HTTP upload that carries no credential (`curl -d`, `curl -X POST`, `wget
-  --post-data`) keeps the `upload` kind and its class, but runs in the sandbox with the
-  grants that a fetch of its URLs gets (`ExitNeed::contained`). It can send only what
-  the sandbox can read. A POST to a port of the conversation's own job is no exit.
+- An `outside` line whose command runs project code, such as `sudo ./setup.sh`,
+  `sudo make install` or `bash < ./install.sh`, has the class "only you" by its kind,
+  so the request rule holds, and the reviewer's prompt says that such a line runs code
+  that nobody read. Project code next to it never runs outside: the one-command rule
+  refuses the line, and the model runs each part in its own call. The rule reads the
+  exit status words (`$?`, `${pipestatus[1]}`) as numbers.
+- An HTTP upload with no login (`curl -d`, `curl -X POST`, `wget --post-data`) to a
+  host of the allow list needs no need: it runs under the upload budget of the proxy.
+  It can send only what the sandbox can read.
 
-Each exit has a kind. In the table, "only you" names the class:
+Each declared need gives an exit of a kind. In the table, "only you" names the class:
 
-| Kind | Examples |
+| Need | Kind and class |
 |---|---|
-| `write` | a write outside the write roots: `echo x > ~/notes.txt`, `git worktree add ../wt`. A write to a node that the sandbox has, such as `2>/dev/null` or `>/dev/stderr`, is not an exit. A path below such a node, such as `/dev/fd/3/x`, goes through an open file to a place that efr cannot see, so it is a write that only you approve |
-| `host` | with `network.mode = "none"`: every network need, such as `curl`, `git fetch`, `npm ci` or `checkupdates`, with the whole network for the call. With the proxy (`network.mode = "proxy"`): a host that the line or a git remote shows and that is not on the allow list, with a grant of that one host and port (`curl https://example.com/x`); a raw network program (`nslookup`, `dig`, `host`, `ping`, `traceroute`, `nc`, `socat`, `telnet`, `ftp` and the like) and a `needs.hosts` entry of `localhost`, a private or link-local address, or a port other than 443 and 80, with the whole network. A network program whose hosts are all on the allow list, or that names no host (`cargo build`, `npm ci`), makes no exit: the proxy decides. A host that the deny list holds makes no exit either; the proxy refuses it. In both modes, a URL on `localhost`, `127.0.0.1` or `[::1]` whose port efr forwards for a running job of the conversation, and such a `needs.hosts` entry, make no exit: a contained call reaches that port in the sandbox (docs/sandbox.md, "Ports of a job") |
-| `host_view` | `iw`, `ifconfig`, `netstat`; `ss` and `ip` in a line that also does other work (`ss -tln; make test`), in a form that changes something (`ss -K`, `ip link set`), or with the network view off. A view line has no exit ("Views", below) |
-| `outside` | `df`, `findmnt` only when efrd runs in a mount namespace of its own, such as a hardened unit; else they run in the sandbox with the mount view and no exit (docs/sandbox.md, "The host's mounts"); the model asks to run outside (the reviewer; only you when a program word of the line changed in this turn or lies in a write root, or when the line runs an interpreter on code that efr cannot read, such as `python3 -c`, `sh -c` or `node build.js`); `rustup toolchain install`, `rustup install`, `rustup update`, `rustup target add`, `rustup component add` and `rustup self update` (the reviewer for a release channel such as `stable`, `beta`, `nightly` or `1.90`, with a date and a target if you like, when a message of yours names `rustup`, the toolchain or the channel; only you for a line that sets `RUSTUP_*` or `CARGO_HOME`, names a toolchain path or a custom toolchain, or runs `rustup toolchain link`, because the install puts programs on your `PATH`); with the proxy, `ssh`, `mosh`, `autossh`, and `git fetch`, `git pull` or `git clone` from an ssh remote (the record names the host; the reviewer needs a message of yours that names the host, or a remote of your project; a destination that efr cannot read, such as `$HOST`, an ssh URL of `.gitmodules`, and a line that can send ssh to another host first or run a command on your machine, such as `ssh -J`, `ssh -F`, `ssh -o ProxyCommand=...`, `mosh --ssh`, `git -c core.sshCommand=...` or `GIT_SSH_COMMAND=...`, ask only you; and so does an ssh control socket, see "ssh control sockets", below) |
-| `socket`, `bus` | a Unix socket; `busctl`, `resolvectl`, `gdbus`, `coredumpctl`, `notify-send --wait` and the `systemctl` forms that are not read forms, such as `systemctl get-default`; `hostnamectl`, `systemctl --failed`, the other read forms and `notify-send` only while the bus filter is off ("Views", below); `nmcli` and `iwctl` (the reviewer for a read form, such as `nmcli device status` or `iwctl station wlan0 show`; only you for every other form, such as `nmcli radio wifi off`, because the bus filter has no rules for NetworkManager and iwd). A `bus` exit of the session bus asks only you, never the reviewer, because the whole session bus can start programs outside the sandbox. A socket inside a secret, such as `~/.gnupg/S.gpg-agent`, is a `secret` floor, and one in efr's own dirs a `config` floor. Only you approve the socket of a credential agent (`$SSH_AUTH_SOCK`, gpg-agent, a keyring, a password manager's agent or git's credential cache), an ssh control socket ("ssh control sockets", below) and a socket under a mask. A service manager's socket, such as `$XDG_RUNTIME_DIR/systemd/private`, is a `privilege` exit. A socket grant to a bus, a service manager's socket or a desktop socket fails at the start of the call, also through a link |
-| `desktop_ipc` | the read and reload forms `hyprctl clients`, `hyprctl reload`, `swaymsg -t get_*`, `i3-msg -t get_*`, `xrandr` without a change, `wlr-randr`, `niri msg` (the reviewer); a form that types or starts programs, such as `hyprctl dispatch exec` or `xdotool type`, an unknown form and a desktop socket that the model names (only you approve). The call gets the one control socket of the program's desktop and its variable (docs/sandbox.md, "Desktop sockets") |
-| `device` | a node below `/dev` that the sandbox does not have: `nvme smart-log /dev/nvme0n1`, `cat x > /dev/sda` |
-| `masked_read` | a read of a masked path: `.env`, `~/.zsh_history`, a browser profile; a tool's login: a token file, `~/.ssh`, a variable of `needs.env`, the keyring (only you approve, or the reviewer when you asked for the action; docs/sandbox.md, "Logins") |
-| `destructive` | `git reset --hard`, `git clean -f`, `git checkout -- P`, `dd of=`, `shred`, `: > F`, `rm -r` of tracked files (no question and no review when efr's snapshot holds every file that the part can change and `sandbox.ask_destructive = "unless_undoable"`, the default, so `efr undo` brings it back; `shred`, `git clean -x` and `-X`, `git reflog expire` and `git gc --prune` are never covered; else the reviewer when every target lies in the project, `$SCRATCH` or `sandbox.write_roots`; else only you; docs/sandbox.md, "Undo") |
-| `privilege` | `sudo`, `doas`, `pkexec`, `run0`, `yay`, `paru`, `docker`, `podman`, a changing `systemctl`, `busctl call` (only you approve) |
-| `persistence` | an edit of a floor file, such as `~/.zshrc` or `~/.config/hypr/hyprland.conf` (the reviewer when a message of yours names the file, and efr copies it first, so `efr undo` reverts it; with `snapshot.enabled = false` only you); a file tool edit of such a file sends its text to the reviewer, and a text over 8 KiB asks you; a named unit change (`systemctl --user enable`, `mask` and the like of a unit that was in a unit dir before the turn), a link into a `*.wants` dir or a copy into a floor dir from a file outside every write root, `crontab <file>`, `crontab -` fed a literal, `crontab -r`, `loginctl enable-linger` and `disable-linger` (the reviewer when a message of yours names the unit, cron or linger, and efr copies the links, the crontab or the setting first and sends the installed text to the reviewer; else only you); `systemctl --user link`, `edit` and `revert`, `crontab -e`, `at`, `systemd-run --user`, another link, a dir, `.git/hooks` and `.git/config`, and `sandbox.protect` (only you approve) |
-| `upload` | `git push`, `curl -d`, `-F`, `-T` or `-X POST` (the reviewer when a message of yours names it, such as "push this branch"; else only you). The record of `git push` names every host that git pushes to behind the remote name; a `git push` whose host efr cannot tell (`--git-dir`, `-c`, a `GIT_*` variable, a `cd` first, a local path) or in a line that sets a `GIT_*` or `SSH_*` variable asks only you. `npm publish` (and `pnpm`, `yarn`, `bun`), `cargo publish` (also with `--no-verify`), `cargo yank` and `cargo owner` ask only you, because a version can never be published again, and the question says what they run. An upload runs in the sandbox with the grants of its hosts; the login that it needs is a `masked_read` or a `socket` exit of its own (docs/sandbox.md, "Logins"). gh, `gem push`, `twine upload`, `scp` and `rsync host:` are no uploads by their verb: their login is the exit |
-| `synced_write` | a write to `~/Dropbox` and the other `sandbox.synced_dirs` (only you approve) |
-| `above_root` | a write at or above a write root or efr's config: `rm -rf ..`, `rm -rf ~/p/old-app` (the reviewer for one path that a message of yours names and that holds no floor; a project's own `.git` and protected names do not count; else only you, also for `~`, `/`, a system dir and a dir that holds more than one project) |
-| `secret`, `config` | a write of a secret, a read of efr's own secrets, of the system's or of `/proc/*/environ`, a write of efr's config, of efr's own programs or of efr's own dirs: denied |
+| `write` | `write`: a bind of the declared path in the sandbox; the reviewer, or only you when no message names the target and it is no cache, build output or trash. `synced_write` in a synced folder: only you. A floor file, a mask, a path at or above a write root or outside your home directory is an error, never an exit |
+| `hosts` | `host`: one host and port through the proxy; the reviewer, or only you for a host that no message names. A port other than 443 and 80, an IP address, `localhost`, and every host with `network.mode = "none"` open the whole network: only you. A host of the allow list, of the deny list, or the forwarded port of a job of the conversation makes no exit |
+| `network` | `host` with the grant `open_network`: the whole network, no proxy; only you |
+| `view` | no exit: `Subject::View`, no review ("Views", below) |
+| `sockets` | `socket`: the reviewer; only you for a login socket, an ssh control socket or a socket under a mask. The socket of a container engine or a service manager is `privilege`: only you, never a job |
+| `bus` | `bus`: the system bus, the reviewer; the session bus only by name |
+| `desktop` | `desktop_ipc`: one grant for each name; only you |
+| `device` | `device`: the reviewer |
+| `unmask`, `env`, `keyring` | `masked_read`: only you (docs/sandbox.md, "Logins") |
+| `outside` | `outside`, or `privilege` when its one command is a privileged program: only you; one command; never a job |
+
+A path of efr's own secret or config that the line or a need names is denied
+(`secret`, `config`), as before. A script meets the floor instead: such a path reads
+as empty or is read-only. The file tools keep their exits of the kinds `write`,
+`synced_write`, `above_root` and `persistence`.
+
+Stored records of earlier releases keep the kinds that efr read from the line then
+(`ExitSource::Predicted`), such as `host_view`, `destructive` and `upload`. They read
+and show as before. Full mode still records the kinds of its declared writes and its
+policy rows ("Full mode", below).
 
 **ssh control sockets.** An ssh control socket is a logged-in session. A process that
 connects to it runs commands on the remote host with no key and no password. The host
 on the line does not choose the session: `ssh -S sock other-host cmd` runs `cmd` on the
 host of the master that made `sock`. So the reviewer cannot check such a line against
-your messages, and only you approve it:
+your messages, and only you approve a socket grant of a control socket
+(`needs.sockets`):
 
-- a line that makes or uses a control socket: `ssh` or `autossh` with `-S <path>`,
-  `-M` (a master; for `autossh`, `-M` is a port), `-O <command>`, or `-o` with
-  `ControlPath`, `ControlMaster` or `ControlPersist`; `scp`, `sftp` or `sshfs` with
-  such an `-o`; `rsync -e` or `--rsh` with such an ssh command. `-S none`,
-  `ControlPath=none` and `ControlMaster=no` make no socket. Each exit of that command
-  asks only you, and the question says why;
-- a socket grant of a control socket (`needs.sockets`): a socket that an ssh process
+- a socket that an ssh process
   listens on (efrd reads `/proc`; it never connects to the socket), or a socket at a
   `ControlPath` of your ssh config (`~/.ssh/config`, `/etc/ssh/ssh_config` and their
   `Include` files, read when efrd starts; each `%` token and `${NAME}` matches any
@@ -426,59 +450,52 @@ The shell tool still tells the model not to start an ssh ControlMaster or use a
 control socket: efr shows each password prompt to you.
 
 **Views.** A view is a read-only view of the host that a contained call gets with no
-exit, no review and no question. The engine gives it as a reason of its own
-(`Subject::View`), never as an exit. There are two views. The first is the host's
-network view (`Grant::NetView`). A line gets it when each simple command is one of these: `ss` (not
-`-K`, `-D` or `-N`), a read form of `ip` (not `-batch`, `-netns` or `-all`), `nstat`
-(not `-d`), a read of a file below `/proc/net`, or a simple text helper such as
-`grep`, `sort` or `sleep`. `watch`, `timeout` and a `while` loop around them are
-allowed. No interpreter, `find`, `git` or `xargs` can be part of such a line. The call
-then runs in the sandbox in your network namespace, where seccomp allows only Unix and
-netlink sockets (docs/sandbox.md, "The host's network view"). This rule only picks the
-lines that fit. It is not a security layer. With `network.netview = false`, or when
-the probe's self-test of the view failed, the same lines are `host_view` exits. When
-the line also has an exit, the launch keeps the view only beside `write` and `unmask`
-grants. With every other grant, such as the network, a device or a bus, the view
-drops, and the call gets only that grant.
+exit, no review and no question, when the model names it in `needs.view`. The engine
+gives it as a reason of its own (`Subject::View`), never as an exit. efr reads no line
+for a view. There are three:
 
-The second is the filtered bus (`Grant::BusFilter { bus }`, phase E). With
-`dbus.proxy = true` and a filter that passed its self-test, a line gets it when at
-least one simple command, in any place of the line, is a read form of `systemctl`,
-`systemctl --user`, `loginctl`, `hostnamectl`, `timedatectl` or `localectl` with no
-`-H`, `--host`, `-M`, `--machine`, `--root`, `--image` or `--image-policy`, or a
-`notify-send` that does not wait (no `-w`, `--wait`, `-A` or `--action`).
-docs/sandbox.md, "The bus filter", lists the forms and the methods that the filter lets
-through. The rest of the line gets the same filtered bus, so this rule too only picks
-the lines that fit. The view drops beside the network view and beside a `bus` exit of
-the same bus, which gives the whole bus. With the filter off, the same forms are `bus`
-exits. A background job with a read form gets its own filter for its whole life; the
-whole bus stays refused for jobs.
+- `network`: the host's network view (`Grant::NetView`). The call runs in the sandbox
+  in your network namespace, where seccomp allows only Unix and netlink sockets
+  (docs/sandbox.md, "The host's network view"). It cannot go with a need that sends;
+  such a declaration is an error. With `network.netview = false`, or when the probe's
+  self-test of the view failed, `needs.view network` is an error that names
+  `needs.network`.
+- `mounts`: the snapshot of your mounts for efr's `df` and `findmnt` on the line
+  (docs/sandbox.md, "The host's mounts").
+- `system_bus`, `session_bus`: the filtered bus (`Grant::BusFilter { bus }`), which
+  lets through only read methods (docs/sandbox.md, "The bus filter"). With the filter
+  off, the view is an error that names `needs.bus`.
 
-The engine reads every line, also one with a substitution or a group, and finds the
-exits that it can see. Text can only add a question; the sandbox holds what the text
-does not show. When a fact is missing, the engine assumes the stricter case: a target
-exists, and a directory holds tracked files.
+A view is the namespace or the bus of the call, so a script of the line gets it too.
+A background job keeps its views for its whole life; the whole bus stays refused for
+jobs.
 
-After a command fails in the sandbox, the model can call `shell` again with `needs`:
-paths to write, hosts, sockets, a bus, a device, masked paths to read, or `outside`.
-Each entry is an exit, which the reviewer decides or which asks you. Other modes
-ignore `needs`. With the proxy, efr reads each host of `needs.hosts` as `host:port`:
+The model names its needs in `shell`: paths to write, hosts, the whole network, views,
+sockets, a bus, the desktop, a device, masked paths, variables, the keyring, or
+`outside`. It names them on the first call when it knows them, and after a failure or
+a note of efr it calls again with the narrowest need that fits. Each entry other than
+a view is an exit, which the reviewer decides or which asks you. Other modes ignore
+`needs`. With the proxy, efr reads each host of `needs.hosts` as `host:port`:
 `http://host` means port 80 (plain `GET` and `HEAD`), else the port of the word, else
 443. A host on the allow list for that port drops out with a note, because the proxy
 already allows it; a host on the deny list drops out with the note `the user's config
 denies <host>`; a name that is not ASCII drops out with the note "write the host in
 its ASCII (xn--) form". `localhost`, a loopback, private or link-local address, and a
-port other than 443 and 80 give the whole network for the call. Every other host
-gives a grant of that one host and port.
+port other than 443 and 80 give the whole network for the call, as `needs.network`
+does, with the strict route. Every other host gives a grant of that one host and
+port.
 
 **The reviewer.** In `auto`, the user's request is the permission. A reviewer model
 decides each exit alone, so efr asks you nothing about an exit. It reads your messages
-and the facts that efr collects (the line, the targets, the hosts, the programs and
-counts), and never the output of a command, a file of the project or the model's
-reason. It allows an action that fits what you asked, and it refuses an action that
-nothing you said relates to, or that it is not sure about. The model reads each
-refusal with its reason and tells you; your next message can ask for the action. efr
-then applies two rules of its own to an allow:
+and the facts that efr collects (the line, each need with its id, its name and the
+grants that it opens, whether the call stays in the sandbox, the targets, the hosts,
+and the program of an `outside` or login line), and never the output of a command, a
+file of the project or the model's reason. It judges each need alone and allows the
+call only when it allows every need. A need that is wider than the request needs is a
+refusal. It names the ids of the needs that it refuses, and the model reads which need
+it refused, so it can ask again with a narrower need. An `allow` that names a refused
+id counts as a refusal. The model tells you what is blocked; your next message can ask
+for the action. efr then applies two rules of its own to an allow:
 
 - The allow rule: a `critical` risk never allows.
 - The request rule: with one of these marks, the allow stands only when the reviewer
@@ -487,16 +504,16 @@ then applies two rules of its own to an allow:
   The marks are a `high` risk; an exit of the class "only you"; a write to a target
   that no message of yours names, unless the target is in a tool cache, in build
   output below a registered project or in efr's trash, which a tool or efr can make
-  again; and a host that is not on the allow list and that no message names, except a
-  package fetch of a request to build, install or update. With a mark and no clear
-  request, the action does not run. A host is on
-  the allow list (`on_allow_list` in the record) only with the proxy, only for an exit
-  whose grant for that host is a grant of that one host, and only on the exit's own
-  port; an exit with the whole network, an `upload` and an `outside` exit have no such
-  name. efr knows a host from the line (the host of a URL, of a remote operand of
-  `scp`, `sftp` or `rsync`, the destination of `ssh`), and from the git remote facts
-  below. A host that a script connects to has nothing to check until the proxy refuses
-  it.
+  again; and a host of `needs.hosts` that is not on the allow list and that no message
+  names, except when every host of the need is a registry of one ecosystem and a
+  message of yours asks to build, install, update or fetch (with the proxy on, those
+  registries are on the list, so this matters only with `network.mode = "none"`). With
+  a mark and no clear request, the action does not run. A host is on the allow list
+  (`on_allow_list` in the record) only with the proxy, only for an exit whose grant for
+  that host is a grant of that one host, and only on the exit's own port; an exit with
+  the whole network and an `outside` exit have no such name. efr knows a host only
+  from `needs.hosts`. A host that a script connects to has nothing to check until the
+  proxy refuses it.
 
 A message of yours names a target, a host or an upload only when it is in the current
 turn or in your turn before it. An older message does not count, so a "now do it" three
@@ -505,23 +522,16 @@ conversation, or you resumed it, only your messages since then count. In a turn 
 job notice started, your newest turn before it and the turn before that count. The
 reviewer still reads every message of the conversation.
 
-**Git remote facts.** For `git fetch`, `git pull`, `git ls-remote`, `git remote
-update`, `git push` and `git submodule update`, efrd reads the remotes of the
-repository with one hardened `git config` run (`remote.*.url`, `remote.*.pushurl`,
-`url.*.insteadOf`, `url.*.pushInsteadOf` and `branch.*.remote`; git applies your
-global files and includes), and the URLs of `.gitmodules` for `submodule update`. The
-remote is the one that the line names, else the remote of the current branch, else
-`origin`. Every fetch and push URL of it adds its host to the record of the line's
-`host`, `upload` and `outside` exits. Under the proxy, a fetch from an https remote
-that is not listed is a `host` exit for that one host, and a fetch from an ssh remote
-is an `outside` exit with the host.
+**Git remote facts.** For a call with `needs.hosts`, efrd reads the remotes of the
+turn's project once, with one hardened `git config` run (`remote.*.url`,
+`remote.*.pushurl`, `url.*.insteadOf` and `url.*.pushInsteadOf`; git applies your
+global files and includes). efr does not read the line for a remote.
 
 - `project_remote`: the host belongs to a remote of a git dir that the plan pins (the
   top `.git` of a registered project, or a registered git dir), whose URLs are the
   ones that efrd saw at the conversation's first call. Such a host counts as named by
-  you for `host`, `upload` and `outside` exits; an `upload` still needs its verb, such
-  as "push", in a message of yours. A remote of a repository that a command made, a
-  nested repository and a URL of `.gitmodules` never count.
+  you for a `host` exit. A remote of a repository that a command made, a nested
+  repository and a URL of `.gitmodules` never count.
 - `refused_by_proxy`: the proxy refused the host in the conversation's last command or
   in one of its jobs. This is a fact for the record and the question, never a name:
   it shows only that a command tried the host, never that you want it.
@@ -537,7 +547,10 @@ and its answer shows as one line, `reviewer allowed: ...` with what the call get
 
 After 3 refusals in a row, or 10 in one turn, the reviewer pauses for the rest of the
 turn. The model can finish the work that stays in the sandbox, and its next exit stops
-the turn. An error is no refusal; an allow starts the count in a row again.
+the turn. An error is no refusal; an allow starts the count in a row again. A refusal
+counts in the row only when the call repeats a need that an earlier refusal of the
+turn refused, or when the refusal names no need. So a narrower call after a refusal
+for width does not count in the row.
 
 **Away.** efr counts you away from a conversation after `presence.away_after_minutes`
 (10) without input, or after `efr away` or `,away`. Your next input there ends it.
@@ -549,12 +562,14 @@ are away (it looks every 15 seconds). The quarantine question and the model's
 question (`ask_user`) wait in the same way: while you are away, the quarantine
 question ends after `presence.away_wait_secs`, and the change stays in quarantine.
 
-An exit of the kinds `privilege`, `persistence`, `upload`, `outside`, `synced_write`,
-`above_root`, or a write that no bind can serve, runs outside the sandbox. Such a line
-must be one command, plus read-only helpers from the table above, such as `echo` in
-`echo x | sudo tee /etc/x.conf`, and `sudo -k`, `sudo -K` or `sudo --reset-timestamp`
-alone, which only forget the cached password: `sudo -k; sudo true` asks once.
-`sudo -v && ./helper` gets an error with no question.
+Only `needs.outside` runs a line outside the sandbox. Such a line, and a line that
+gets a login, must be one command, plus read-only helpers from the table above, such
+as `echo` in `echo x | sudo tee /etc/x.conf`, and `sudo -k`, `sudo -K` or
+`sudo --reset-timestamp` alone, which only forget the cached password:
+`sudo -k; sudo true` asks once. The line holds no variable, no substitution and no
+here-document. `sudo -v && ./helper` gets an error with no question, which also says
+that a narrower need lets the whole line run in the sandbox. An `outside` line never
+runs as a job.
 
 A turn from the phone in `auto` is contained as a turn of your shell. A phone prompt
 that names no mode runs as `cautious`.
@@ -697,27 +712,31 @@ what the command line shows: a script or a program that the line starts gets pas
 | A read or write of a whole dir with a secret or efr's config below it | text | asks, as in `cautious`, because no sandbox masks the secret or keeps the config read-only: `rg TOKEN ~/.aws`, `grep -r KEY ~`, `du ~` and `cp -r x/. ~/.config/` ask |
 | A delete that full mode guards | text | asks, at your own machine, at most 2 minutes ("The delete guard", below) |
 | `sudo` and the other programs that give more rights | text | asks, and only your own machine answers. One question covers the whole line: a yes runs every command of the line, and the card says so |
-| A process that outlives the turn | text | asks: `systemd-run --user`, `at`, `batch`, `crontab`, `systemctl --user enable` and the other `persistence` forms, and a write of a file that runs code later, such as `~/.zshrc`. A phone can answer it, as in `auto` |
-| A delete that `efr undo` cannot revert | text for a shell line | asks, as in `cautious`, when the snapshot does not hold every file of the delete (over its limits, or a file that it leaves out). A job refuses it |
+| A fixed list of programs that give more rights | text | asks (`privilege`): `yay`, `paru`, `pikaur`, `aura`, `docker`, `podman`, `machinectl`, `nsenter`, `passwd`, `chsh`, `chfn`, `newgrp`, `busctl` `call`, `set-property` and `emit`, `gdbus` `call` and `emit`, a `systemctl` verb that is no read form with no `--user`, `hostnamectl`, `timedatectl` and `localectl` with a `set-` verb, a `loginctl` verb that changes a session, and `systemd-run` with no `--user`. efr reads the program by its base name, also behind a wrapper such as `nice`, and the verb after the program's own options |
+| A process or a change that outlives the turn | text | asks (`persistence`): `crontab` other than `-l`, `at`, `batch`, `systemctl --user` with a verb that enables, links or masks a unit, `loginctl enable-linger` and `disable-linger`, and `systemd-run --user`. A phone can answer it, as in `auto` |
+| A write of a file that runs code later | text | asks: each write path that the line declares, such as the target of `>`, `tee`, `cp`, `sed -i` or `dd of=`, goes through the floor check, so a write of `~/.zshrc` asks. A path that a script writes is not read |
 | A change of efr's settings through the settings tool | hard | asks, as in every mode |
 | Your own `ask` and `deny` rules | text for a shell line | keep their effect. A rule `[[permissions.rules]]` with `action = "execute"`, `resource = { command = { program = "git", args = ["push"] } }` and `effect = "ask"` keeps a question for `git push`, also `git -C <dir> push` |
 | The answer to efr's questions | text | "only your own machine" means a local process, not a person: any process that runs as you on this machine can answer, also one that a full turn left behind |
 | The environment of the hidden shell | text | the same as in `cautious`: a command can read an API key from it and send it out, with no record. efr does not clean it in full mode |
-| Undo | hard for the project, `$SCRATCH` and the named projects; text outside them | efr takes its snapshot before each call that can write, and copies a file outside the roots first when the line names it. A file that a script writes outside the roots has no copy |
-| The record | text | `exit_judged` rows with the judge `full` list what efr saw. A script's actions are not in them |
+| Undo | hard for the project, `$SCRATCH` and the named projects; text outside them | efr takes its snapshot before each call that can write, and copies a file outside the roots first when the line declares a write of it. A file that a script writes outside the roots has no copy. A delete in the write roots runs with no question, because `efr undo` brings it back |
+| The record | text | `exit_judged` rows with the judge `full` list the declared writes outside the roots, the floor edits and the rows above that efr saw. A script's actions are not in them, and neither are hosts, uploads or the bus |
 
 ### What full mode lets through
 
-- Every action that `auto` would hold in its sandbox, and every exit that a built-in
-  rule asks about, runs with no review and no question: a write outside the project,
-  an upload such as `git push` or `cat .env | curl -T - host`, a synced folder, a
-  masked read, the network and the bus. efr records each exit that it saw with the
-  judge `full`, and copies a file outside the roots first where `auto` makes a copy.
+- Every action that the sandbox of `auto` would hold runs with no review and no
+  question: a write outside the project, an upload such as `git push` or
+  `cat .env | curl -T - host`, a synced folder, a masked read, the network and the
+  bus. Full mode does not read a line for hosts, uploads or the bus. efr records each
+  declared write outside the roots with the judge `full`, and copies the file first.
 - No sandbox means no write roots, no masks, no private `/tmp`, no private caches, no
   network proxy and no bus filter. `network.*`, `[[sandbox.allow]]`, `[[dbus.allow]]`
   and `dbus.proxy` do not apply: a command uses your real network and your real bus.
-  `systemctl --user start` of a unit that exists is a recorded `bus` exit, and it
-  starts a process that outlives the turn.
+  `systemctl --user start` of a unit that exists runs with no question and no record,
+  and it starts a process that outlives the turn.
+- A delete in the write roots runs with no question, also one that `efr undo` cannot
+  revert, such as `shred` or a file over the snapshot limits. The delete guard (below)
+  still asks for the large trees.
 - No reviewer and no always rule reads a full call.
 - A call that waits for input at the terminal and needs no more rights, such as `ssh`
   that asks for a password, runs with no question. While a terminal that can type
@@ -839,8 +858,8 @@ efr config reload.`
 - A full turn has no line of its own: `,mode full` says once what full mode does. The
   status row shows `full` in red, and so does the row of a running call.
 - At its end, one dim line lists what efr saw full mode let through, such as `efr saw 2
-  actions that full mode let through: write ~/notes.txt, upload (git push)`. A turn
-  with no such action shows no line.
+  actions that full mode let through: write ~/notes.txt, persistence (crontab -e)`. A
+  turn with no such action shows no line.
 - `efr history --verbose` shows `exit allowed by full mode` for each recorded exit.
 - A turn that asked for full mode and runs with less starts with `this turn runs as
   auto: <reason>`.
@@ -850,7 +869,8 @@ efr config reload.`
   the default mode from efrd's `prompt.tsv`, and before efrd ever ran from
   `config.toml`. `efr_prompt_info` prints `full app`.
 
-`crates/efr-permissions/src/full.rs` holds the settle pass of a full call,
+`crates/efr-permissions/src/full.rs` holds the exits and the settle pass of a full
+call, `crates/efr-permissions/src/rows.rs` the rows of full mode,
 `crates/efr-permissions/src/exits/critical.rs` the delete guard, and
 `docs/adr/0015-full-mode.md` the decision.
 
@@ -866,24 +886,32 @@ ends. The engine decides a job as follows.
   decides it, and no rule of the mode skips the question. An approved job runs outside
   the sandbox, with your rights.
 - In full mode, a job starts with no question and runs with your rights, outside any
-  sandbox. The kinds below are still refused, and so are a delete that full mode
-  guards, a delete that undo cannot revert, and every use of the bus: with no sandbox,
-  efr cannot hold a job to the bus filter. While a job of a full turn runs, the config
-  hold of "Full mode" holds.
-- In `auto`, the job's line goes through the exits like any line. A line with no exit
-  runs at once in the sandbox. The record of an exit has the facts of the job:
-  `background`, `max_minutes` (always the time limit that efr uses) and `watch`. The
-  reviewer judges the line as it can run for `max_minutes`, not for its first minute,
-  and an allow opens the grants for the whole job.
-- A covered delete in a job is not routine: the start call answers at once, and the
-  undo of the start turn needs `--force`. So a delete in a job goes to the reviewer.
-- In every mode, the engine refuses these kinds as a job: `privilege`, `masked_read`,
-  `persistence` (also a change that a message of yours names), a desktop command that
-  types or starts programs, `bus`, and a `socket` of a container engine or a service
-  manager. The model gets `this cannot run as a job; run that part in the foreground,
-  and the rest as a job`. Your yes does not change this. The engine reads only the
-  line: outside `auto`, a program that an approved job starts runs with your rights
-  and can still do these things.
+  sandbox. The refusals below still hold, and so does a refusal of a delete that full
+  mode guards. While a job of a full turn runs, the config hold of "Full mode" holds.
+- In `auto`, a job declares its needs as a call does. A job with no need runs at once
+  in the sandbox. The record of an exit has the facts of the job: `background`,
+  `max_minutes` (always the time limit that efr uses) and `watch`. The reviewer judges
+  each need as the job can use it for `max_minutes`, not for its first minute, while
+  nobody watches it, and an allow opens the grants for the whole job.
+- The start of a job answers after at most 2 seconds, with what the sandbox refused
+  the job in that time. Each watch notice and the end notice hold the refusals that
+  efr counted, and a contained job gets one notice of its own for its first refused
+  network use after the start answer. efr does not stop the job (docs/sandbox.md, "The
+  start answer" and "Notices and wake turns").
+- A delete in a job gets no review: the sandbox holds it to the write roots, but the
+  undo of the start turn needs `--force`.
+- In `auto`, the engine refuses these needs as a job: `outside`, a login or an unmask
+  (`unmask`, `env`, `keyring`, an agent's socket), the whole bus, the desktop, and a
+  socket of a container engine or a service manager. Outside `auto`, the engine
+  refuses a job when the strict split finds a program that runs commands as another
+  user, when a declared write path is a file that runs code later, or when the line
+  matches a row that outlives a job: `systemd-run`, a `systemctl` start, change or
+  enable, `docker run`, `podman run`, `crontab` other than `-l`, `at`, `batch`, linger
+  and `busctl call`. The model gets `this cannot run as a job; run that part in the
+  foreground, and the rest as a job`. Your yes does not change this. The engine reads
+  only the line: outside `auto`, a program that an approved job starts runs with your
+  rights and can still do these things. A desktop program that types, a bus or a
+  masked file no longer refuses a job outside `auto`: you approve each such job.
 - A job's question is local only: a phone never answers it. While you are away, it
   expires, and no job starts. A `n` starts no job.
 - You can move the agent's running `shell` call into a job with Ctrl+B in the turn
@@ -1085,7 +1113,9 @@ With either value, every call that runs `sudo` asks for your approval first.
 
 A read-only command still reads files, and the path rules judge what it reads. The
 shell tool declares the paths that a line names, resolved against the hidden shell's
-directory:
+directory. `manual`, `cautious` and full mode read these paths. In `auto` they serve
+only your rules and efr's built-in deny of its own secret and config; they never give
+a grant:
 
 - every operand of every program is a read, and so is an option value that looks like
   a path, such as `--file=x` or `-f/x`, and the path in `HEAD:path`. `echo`, `printf`,
@@ -1111,7 +1141,7 @@ directory:
   directory is read too;
 - a glob reads everything below its fixed directory: `cat ~/.ss*/id*` reads all of `~`.
   A glob that a writer program writes writes its fixed directory, so `rm *.o` in the
-  project's root asks and `rm target/*.o` runs in `auto`;
+  project's root asks and `rm target/*.o` runs in `cautious`;
 - `< file` is a read, and `> file` or `>> file` is a write;
 - the commands inside `$(...)`, backquotes and groups declare their paths too;
 - a `cd` in the line adds its target as one more directory where the rest of the line
