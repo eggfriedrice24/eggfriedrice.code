@@ -1,9 +1,98 @@
 //! Helpers that more than one module of the test binary needs.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-use efr_protocol::{Event, EventEnvelope};
+use async_trait::async_trait;
+use efr_protocol::{ConversationId, Event, EventEnvelope, Launch};
+use efr_provider::{
+    Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
+};
+use efr_sandbox::SandboxSpec;
+use efr_test_daemon::{TestDaemon, events_until};
+use efr_test_support::TestDirs;
+
+/// The events of `conversation` from its start up to the first that `stop` accepts.
+pub(crate) async fn until(
+    daemon: &TestDaemon,
+    conversation: ConversationId,
+    stop: impl FnMut(&Event) -> bool,
+) -> Vec<EventEnvelope> {
+    let client = daemon.client().await.unwrap();
+    let mut follow = daemon.follow(&client, conversation).await.unwrap();
+    events_until(&mut follow, stop).await.unwrap()
+}
+
+/// A FIFO `name` below the test's root, which a job reads and the test writes.
+pub(crate) fn fifo(dirs: &TestDirs, name: &str) -> PathBuf {
+    let path = dirs.root().join(name);
+    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
+    path
+}
+
+/// Writes one line to `fifo`, which a job reads; it waits for the reader.
+pub(crate) async fn release(fifo: &Path) {
+    let fifo = fifo.to_path_buf();
+    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
+}
+
+/// The specs that the fake launcher kept in `dir`, one per call or job, in the order
+/// of their calls.
+pub(crate) fn launcher_specs(dir: &Path) -> Vec<SandboxSpec> {
+    let mut specs: Vec<SandboxSpec> = std::fs::read_dir(dir)
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
+        .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
+        .collect();
+    specs.sort_by_key(|spec| spec.call);
+    specs
+}
+
+/// The launch of each `tool_call_started` of `events`.
+pub(crate) fn launches(events: &[EventEnvelope]) -> Vec<Option<Launch>> {
+    events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            Event::ToolCallStarted { launch, .. } => Some(launch.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The launch of the job that `events` started.
+pub(crate) fn job_launch(events: &[EventEnvelope]) -> Option<Launch> {
+    events.iter().find_map(|envelope| match &envelope.event {
+        Event::JobStarted { job, .. } => Some(job.launch.clone()),
+        _ => None,
+    })
+}
+
+/// A model that answers every request with `text` at once and ends the turn.
+pub(crate) fn fixed_text(text: &'static str) -> Arc<dyn Provider> {
+    Arc::new(FixedText { id: ProviderId::new("test").unwrap(), text })
+}
+
+/// The model of [`fixed_text`].
+#[derive(Debug)]
+struct FixedText {
+    id: ProviderId,
+    text: &'static str,
+}
+
+#[async_trait]
+impl Provider for FixedText {
+    fn id(&self) -> &ProviderId {
+        &self.id
+    }
+
+    async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
+        Ok(Box::pin(futures::stream::iter([
+            Ok(ProviderEvent::TextDelta { text: self.text.to_owned() }),
+            Ok(ProviderEvent::Done { stop_reason: StopReason::EndTurn, provider_raw: None }),
+        ])))
+    }
+}
 
 /// The output of each finished tool call of `events`, with whether it failed.
 pub(crate) fn outputs(events: &[EventEnvelope]) -> Vec<(String, bool)> {

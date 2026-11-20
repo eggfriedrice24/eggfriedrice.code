@@ -2,44 +2,18 @@
 //! terminal, refuses a phone itself, and records nothing for a refusal or a dry run.
 //! What an undo does with the files is in `tools/undo` and `tests/it/undo.rs`.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
 use efr_protocol::{
     ConversationId, ErrorBody, ErrorCode, Event, Method, Origin, PromptSendResult, TurnId,
     TurnUndo, TurnUndoResult,
-};
-use efr_provider::{
-    Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
 };
 use efr_test_daemon::{Client, ClientError, TTY, TestDaemon, command_id, events_until};
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
-/// A model that answers each request with `ok` at once.
-#[derive(Debug)]
-struct Model {
-    id: ProviderId,
-}
-
-#[async_trait]
-impl Provider for Model {
-    fn id(&self) -> &ProviderId {
-        &self.id
-    }
-
-    async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
-        Ok(Box::pin(futures::stream::iter([
-            Ok(ProviderEvent::TextDelta { text: "ok".to_owned() }),
-            Ok(ProviderEvent::Done { stop_reason: StopReason::EndTurn, provider_raw: None }),
-        ])))
-    }
-}
+use crate::support::fixed_text;
 
 async fn start() -> (TestDaemon, Client) {
-    let model = Arc::new(Model { id: ProviderId::new("test").unwrap() });
-    let daemon =
-        TestDaemon::builder().custom_provider(model as Arc<dyn Provider>).start().await.unwrap();
+    let daemon = TestDaemon::builder().custom_provider(fixed_text("ok")).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
     (daemon, client)
 }

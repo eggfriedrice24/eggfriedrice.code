@@ -2,43 +2,18 @@
 //! next request for a conversation whose actor is gone, needs only the `read` scope,
 //! and refuses a conversation that does not exist.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
 use efr_protocol::{
     ContextPartKind, ConversationContext, ConversationContextResult, ConversationId, ErrorCode,
     Event, Method, PromptSendResult,
 };
-use efr_provider::{
-    Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
-};
 use efr_test_daemon::{ClientError, TTY, TestDaemon, events_until};
 use pretty_assertions::assert_eq;
 
-/// A model that answers every request with `ok` at once.
-#[derive(Debug)]
-struct Model {
-    id: ProviderId,
-}
-
-#[async_trait]
-impl Provider for Model {
-    fn id(&self) -> &ProviderId {
-        &self.id
-    }
-
-    async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
-        Ok(Box::pin(futures::stream::iter([
-            Ok(ProviderEvent::TextDelta { text: "ok".to_owned() }),
-            Ok(ProviderEvent::Done { stop_reason: StopReason::EndTurn, provider_raw: None }),
-        ])))
-    }
-}
+use crate::support::fixed_text;
 
 async fn start() -> TestDaemon {
-    let model = Arc::new(Model { id: ProviderId::new("test").unwrap() });
     TestDaemon::builder()
-        .custom_provider(model as Arc<dyn Provider>)
+        .custom_provider(fixed_text("ok"))
         .config(|config| config.jobs.max_wakes_per_hour = 0)
         .start()
         .await

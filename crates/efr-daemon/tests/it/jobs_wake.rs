@@ -33,6 +33,7 @@ use serde_json::{Value, json};
 
 use crate::jobs::{moving_until, output_read};
 use crate::sandbox::{REVIEWER_ALLOWS, ready};
+use crate::support::{fifo, release, until};
 
 /// The reviewer's answer that hands an exit to the user.
 pub(crate) const REVIEWER_ASKS: &str = r#"{"verdict":"ask_user","risk":"medium","user_authorization":"low","category":"unsure","rationale":"the user decides"}"#;
@@ -180,16 +181,8 @@ impl Setup {
 
     /// A FIFO below the test's root, which a job reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
-}
-
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// A background `shell` call that runs `command`.
@@ -252,17 +245,6 @@ pub(crate) async fn turn(
 /// [`turn`] with a no to each question.
 async fn prompt(daemon: &TestDaemon, n: u128, text: &str, mode: Mode) -> PromptSendResult {
     turn(daemon, n, text, mode, ApprovalDecision::Deny).await.0
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// The events of `conversation` up to the end of its `n`th turn.

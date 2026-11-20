@@ -39,7 +39,7 @@ use super::netview::target_dirs;
 use super::proxy::registry::{Answer, Logged, Server, TestCa};
 use super::proxy::{Options, REGISTRY, can_run, proxy_daemon};
 use super::{REVIEWER_ASKS, ScriptedModel, real_launcher, skip, with_zsh};
-use crate::support::zsh_enabled;
+use crate::support::{release, zsh_enabled};
 
 /// The marker that each command prints before the move.
 const READY: &str = "efr-ready";
@@ -58,12 +58,6 @@ fn gate(dirs: &TestDirs) -> PathBuf {
     let fifo = dirs.create_dir("home/gate").unwrap().join("go");
     nix::unistd::mkfifo(&fifo, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
     fifo
-}
-
-/// Lets the command go on past the FIFO; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// Writes an executable script.

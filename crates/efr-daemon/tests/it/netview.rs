@@ -10,14 +10,14 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use efr_protocol::{ApprovalDecision, Event, EventEnvelope, Grant, Launch, Mode, SandboxStatus};
-use efr_sandbox::SandboxSpec;
+use efr_protocol::{ApprovalDecision, Event, Grant, Launch, Mode, SandboxStatus};
 use efr_test_daemon::{FakeLauncher, TestDaemon};
 use efr_test_support::TestDirs;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::sandbox::{REVIEWER_ALLOWS, ScriptedModel, kinds, ready, run_turn};
+use crate::support::{job_launch, launcher_specs};
 
 /// A ready sandbox whose network view self-test passed.
 fn netview_ready() -> SandboxStatus {
@@ -52,26 +52,11 @@ async fn daemon(
     (daemon, model)
 }
 
-/// The launch of the job that `events` started.
-fn job_launch(events: &[EventEnvelope]) -> Option<Launch> {
-    events.iter().find_map(|envelope| match &envelope.event {
-        Event::JobStarted { job, .. } => Some(job.launch.clone()),
-        _ => None,
-    })
-}
-
 /// The grants of the one spec that the fake launcher kept.
 fn spec_grants(fake: &FakeLauncher) -> Vec<Grant> {
-    let specs: Vec<PathBuf> = std::fs::read_dir(fake.dir())
-        .unwrap()
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| {
-            path.file_name().is_some_and(|name| name.to_string_lossy().starts_with("spec-"))
-        })
-        .collect();
+    let specs = launcher_specs(fake.dir());
     let [spec] = specs.as_slice() else { panic!("{specs:?}") };
-    SandboxSpec::from_json(&std::fs::read(spec).unwrap()).unwrap().grants
+    spec.grants.clone()
 }
 
 #[tokio::test]

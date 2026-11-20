@@ -12,14 +12,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use async_trait::async_trait;
 use efr_daemon::{SearchIndexStatus, follow_search_index, search_index_text};
 use efr_protocol::{
     CallId, CommandId, ConversationId, Event, Origin, PromptSendResult, Scope, Seq, ShellContext,
     TurnId, TurnSettings,
-};
-use efr_provider::{
-    Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
 };
 use efr_stdx::rng::Rng as _;
 use efr_stdx::time::{Clock, SystemClock};
@@ -36,6 +32,8 @@ use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+
+use crate::support::fixed_text;
 
 /// The debounce of the indexer after a turn's end.
 const DEBOUNCE: Duration = Duration::from_millis(500);
@@ -96,31 +94,10 @@ async fn turn_is_searchable_after_its_end() {
     replay.stop().await.unwrap();
 }
 
-/// A model that answers every request with the same words.
-#[derive(Debug)]
-struct OneAnswer {
-    id: ProviderId,
-}
-
-#[async_trait]
-impl Provider for OneAnswer {
-    fn id(&self) -> &ProviderId {
-        &self.id
-    }
-
-    async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
-        let events = vec![
-            Ok(ProviderEvent::TextDelta { text: "noted zebrafinch".to_owned() }),
-            Ok(ProviderEvent::Done { stop_reason: StopReason::EndTurn, provider_raw: None }),
-        ];
-        Ok(Box::pin(futures::stream::iter(events)))
-    }
-}
-
 /// A turn of `text` on a new daemon; the daemon and the seq of the turn's end, with
 /// the indexer in the debounce after it.
 async fn one_turn(text: &str) -> (TestDaemon, Seq) {
-    let provider = Arc::new(OneAnswer { id: ProviderId::new("test").unwrap() });
+    let provider = fixed_text("noted zebrafinch");
     let daemon =
         TestDaemon::builder().persistent().custom_provider(provider).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();

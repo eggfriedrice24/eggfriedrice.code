@@ -28,7 +28,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::sandbox::{REVIEWER_ALLOWS, ready};
-use crate::support::outputs;
+use crate::support::{fifo, launcher_specs, outputs, release, until};
 
 /// A gate before a step of the model: the step waits until it says yes.
 type Gate = Arc<dyn Fn() -> bool + Send + Sync>;
@@ -153,16 +153,8 @@ impl Setup {
 
     /// A FIFO below the test's root, which a job reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
-}
-
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// A background `shell` input that runs `command`.
@@ -218,17 +210,6 @@ async fn next_turn(daemon: &TestDaemon, n: u128, text: &str) -> Vec<EventEnvelop
 /// [`turn_on`] from the test's terminal in `auto`.
 async fn auto_turn(daemon: &TestDaemon, text: &str) -> (PromptSendResult, Vec<EventEnvelope>) {
     turn_on(daemon, TTY, text, Mode::Auto, ApprovalDecision::Deny).await
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// The `job_ended` of `id` in `conversation`, once it comes.
@@ -290,25 +271,11 @@ async fn shell_background_returns_at_once_with_id_and_file() {
     assert!(!launcher_lost);
     let text = std::fs::read_to_string(&job.output).unwrap();
     assert_eq!(text, "first-line\ngot-go\n");
-    let [spec] = specs(setup.fake.dir()).try_into().unwrap();
+    let [spec] = launcher_specs(setup.fake.dir()).try_into().unwrap();
     assert!(spec.runtime.call_dir.parent().unwrap().ends_with("jobs"));
     assert!(spec.job.is_some());
     Wait::new("the job's dirs go").until(|| !spec.runtime.call_dir.exists()).await.unwrap();
     daemon.stop().await.unwrap();
-}
-
-/// The specs that the fake launcher kept, one per call or job.
-fn specs(fake: &Path) -> Vec<efr_sandbox::SandboxSpec> {
-    let mut specs: Vec<efr_sandbox::SandboxSpec> = std::fs::read_dir(fake)
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-        .map(|entry| {
-            efr_sandbox::SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap()
-        })
-        .collect();
-    specs.sort_by_key(|spec| spec.call);
-    specs
 }
 
 /// The seq of the first event of `events` that `find` accepts.
@@ -410,7 +377,7 @@ async fn job_default_limit_60_minutes() {
     let (sent, events) = auto_turn(&daemon, "start it").await;
     let [job] = started(&events).try_into().unwrap();
     assert_eq!(job.ends_by.as_second() - job.started_at.as_second(), 60 * 60);
-    let [spec] = specs(setup.fake.dir()).try_into().unwrap();
+    let [spec] = launcher_specs(setup.fake.dir()).try_into().unwrap();
     let plan = spec.job.unwrap();
     assert_eq!((plan.max_seconds, plan.backstop_secs), (3600, efr_sandbox::JOB_BACKSTOP_SECS));
     assert_eq!(plan.nice, 19);
@@ -841,7 +808,7 @@ async fn jobs_disabled_refuses_background() {
     assert!(is_error);
     assert!(output.contains("jobs.enabled = false"), "{output}");
     assert!(started(&events).is_empty());
-    assert!(specs(setup.fake.dir()).is_empty(), "no launcher ran");
+    assert!(launcher_specs(setup.fake.dir()).is_empty(), "no launcher ran");
     daemon.stop().await.unwrap();
 }
 
@@ -858,7 +825,7 @@ async fn job_in_manual_starts_after_approval_in_exit_child() {
     assert!(kinds(&events).contains(&"approval_requested"), "{:?}", kinds(&events));
     let [job] = started(&events).try_into().unwrap();
     assert_eq!(job.launch, Launch::Unsandboxed);
-    let [spec] = specs(setup.fake.dir()).try_into().unwrap();
+    let [spec] = launcher_specs(setup.fake.dir()).try_into().unwrap();
     assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Unsandboxed);
     release(&fifo).await;
     let Event::JobEnded { state, .. } = ended(&daemon, sent.conversation_id, "j1").await else {
@@ -875,7 +842,7 @@ async fn job_in_manual_denied_starts_no_job() {
     let (_, events) = turn_on(&daemon, TTY, "start it", Mode::Manual, ApprovalDecision::Deny).await;
     assert!(kinds(&events).contains(&"approval_requested"));
     assert!(started(&events).is_empty());
-    assert!(specs(setup.fake.dir()).is_empty(), "no launcher ran");
+    assert!(launcher_specs(setup.fake.dir()).is_empty(), "no launcher ran");
     daemon.stop().await.unwrap();
 }
 

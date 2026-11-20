@@ -2,17 +2,13 @@
 //! when the daemon stopped is settled at the next start, and nothing continues on its
 //! own.
 
-use std::sync::Arc;
-
-use async_trait::async_trait;
 use efr_protocol::{
     ConversationStatus, ConversationsList, ConversationsListResult, Event, Method, PromptSendResult,
 };
-use efr_provider::{
-    Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
-};
 use efr_test_daemon::{Replay, Scenario, TTY, TestDaemon, events_until};
 use pretty_assertions::assert_eq;
+
+use crate::support::fixed_text;
 
 #[tokio::test]
 async fn restart_reconcile_inflight_turn() {
@@ -61,30 +57,9 @@ async fn restart_reconcile_inflight_turn() {
     replay.stop().await.unwrap();
 }
 
-/// A model that answers every request with the same words.
-#[derive(Debug)]
-struct OneAnswer {
-    id: ProviderId,
-}
-
-#[async_trait]
-impl Provider for OneAnswer {
-    fn id(&self) -> &ProviderId {
-        &self.id
-    }
-
-    async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
-        let events = vec![
-            Ok(ProviderEvent::TextDelta { text: "noted".to_owned() }),
-            Ok(ProviderEvent::Done { stop_reason: StopReason::EndTurn, provider_raw: None }),
-        ];
-        Ok(Box::pin(futures::stream::iter(events)))
-    }
-}
-
 #[tokio::test]
 async fn a_restart_keeps_the_log_and_each_terminals_conversation() {
-    let provider = Arc::new(OneAnswer { id: ProviderId::new("test").unwrap() });
+    let provider = fixed_text("noted");
     let mut daemon =
         TestDaemon::builder().persistent().custom_provider(provider).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();

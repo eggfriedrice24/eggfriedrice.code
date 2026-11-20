@@ -18,16 +18,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use efr_protocol::{
-    ApprovalDecision, BusKind, BusRefusal, ConversationId, Event, EventEnvelope, Grant, JobId,
-    JobsStop, JobsStopResult, Launch, Method, Mode, SandboxStatus,
+    ApprovalDecision, BusKind, BusRefusal, ConversationId, Event, Grant, JobId, JobsStop,
+    JobsStopResult, Launch, Method, Mode, SandboxStatus,
 };
-use efr_sandbox::SandboxSpec;
-use efr_test_daemon::{FakeLauncher, TTY, TestDaemon, command_id, events_until};
+use efr_test_daemon::{FakeLauncher, TTY, TestDaemon, command_id};
 use efr_test_support::{TestDirs, Wait};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::sandbox::{REVIEWER_ALLOWS, ScriptedModel, kinds, ready, run_turn};
+use crate::support::{fifo, job_launch, launcher_specs, until};
 
 /// The fake `xdg-dbus-proxy`: `@FAKE@` is its dir. The fake launcher runs it with the
 /// sync pipe on fd 3 and its stdout on the stderr pipe that efrd reads.
@@ -132,9 +132,7 @@ impl Setup {
     /// A FIFO below the test's root that no one writes: a job that reads it waits
     /// until it is stopped.
     fn fifo(&self) -> PathBuf {
-        let path = self.dirs.root().join("never");
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, "never")
     }
 
     /// The pid of each fake proxy that started, in order.
@@ -148,13 +146,7 @@ impl Setup {
 
     /// The grants of each spec that the fake launcher kept.
     fn spec_grants(&self) -> Vec<Vec<Grant>> {
-        std::fs::read_dir(self.launcher.dir())
-            .unwrap()
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-            .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
-            .map(|spec| spec.grants)
-            .collect()
+        launcher_specs(self.launcher.dir()).into_iter().map(|spec| spec.grants).collect()
     }
 }
 
@@ -175,25 +167,6 @@ fn alive(pid: u32) -> bool {
         .ok()
         .and_then(|stat| stat.rsplit_once(") ").map(|(_, rest)| !rest.starts_with('Z')))
         .unwrap_or(false)
-}
-
-/// The launch of the job that `events` started.
-fn job_launch(events: &[EventEnvelope]) -> Option<Launch> {
-    events.iter().find_map(|envelope| match &envelope.event {
-        Event::JobStarted { job, .. } => Some(job.launch.clone()),
-        _ => None,
-    })
-}
-
-/// The events of `conversation` up to the first that `stop` takes.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// The `job_ended` and the text of the `job_notice` of the first job of `conversation`.

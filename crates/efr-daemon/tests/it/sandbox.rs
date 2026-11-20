@@ -40,7 +40,7 @@ use efr_protocol::{
 use efr_provider::{
     Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, StopReason,
 };
-use efr_sandbox::{ProbeFailure, ProbeReport, SandboxSpec};
+use efr_sandbox::{ProbeFailure, ProbeReport};
 use efr_stdx::time::{Clock as _, SystemClock};
 use efr_test_daemon::{
     Client, ClientError, TTY, TestDaemon, TestDaemonBuilder, command_id, events_until,
@@ -50,7 +50,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::home::home_copies;
-use crate::support::zsh_enabled;
+use crate::support::{launcher_specs, zsh_enabled};
 
 /// A sandbox that the probe found ready.
 pub(crate) fn ready() -> SandboxStatus {
@@ -529,18 +529,6 @@ fn fake_launcher(dirs: &TestDirs) -> (PathBuf, PathBuf) {
     (launcher, fake)
 }
 
-/// The specs that the fake launcher kept, one per call.
-fn specs(fake: &Path) -> Vec<SandboxSpec> {
-    let mut specs: Vec<SandboxSpec> = std::fs::read_dir(fake)
-        .unwrap()
-        .flatten()
-        .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-        .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
-        .collect();
-    specs.sort_by_key(|spec| spec.call);
-    specs
-}
-
 fn with_zsh(builder: TestDaemonBuilder) -> TestDaemonBuilder {
     builder.local_pty()
 }
@@ -585,7 +573,7 @@ async fn shell_a_routine_command_in_auto_runs_contained_without_a_question() {
         _ => None,
     });
     assert!(summary.is_some_and(|summary| summary.confined));
-    let [spec] = specs(&fake).try_into().unwrap();
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
     assert!(spec.grants.is_empty());
     assert_eq!(spec.runtime.launcher, dirs.dirs().runtime().join("bin/efr-sbx"));
     assert!(!spec.runtime.call_dir.exists(), "the dir of a call that ended is removed");
@@ -620,7 +608,7 @@ async fn shell_a_declared_write_asks_and_a_yes_runs_with_its_grant() {
     assert_eq!(kinds[asked - 1], "exit_requested", "{kinds:?}");
     assert_eq!(kinds.iter().filter(|kind| **kind == "exit_requested").count(), 1, "{kinds:?}");
     let notes = dirs.home().join("notes.txt");
-    let [spec] = specs(&fake).try_into().unwrap();
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
     assert_eq!(spec.grants, [Grant::Write { path: notes.clone() }]);
     assert_eq!(std::fs::read_to_string(&notes).unwrap(), "hi\n");
     daemon.stop().await.unwrap();
@@ -667,7 +655,7 @@ async fn shell_a_needs_write_of_a_missing_home_file_binds_the_file_that_efrd_mak
         Launch::Contained { grants: vec![Grant::Write { path: gen_txt.clone() }] }
     );
     assert!(!exit.user_only);
-    let [spec] = specs(&fake).try_into().unwrap();
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
     assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Contained);
     assert_eq!(std::fs::read_to_string(&gen_txt).unwrap(), "made\n");
     daemon.stop().await.unwrap();
@@ -1537,7 +1525,7 @@ async fn shell_a_floor_write_need_is_an_error_and_nothing_runs() {
     let [(output, _)] = completed(&events).try_into().unwrap();
     assert!(output.contains("needs.write ~/.zshrc: efr cannot open this path"), "{output}");
     assert!(output.contains("Use write_file or edit"), "{output}");
-    assert!(specs(&fake).is_empty(), "nothing ran");
+    assert!(launcher_specs(&fake).is_empty(), "nothing ran");
     assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "alias ll='ls -l'\n");
     daemon.stop().await.unwrap();
 }

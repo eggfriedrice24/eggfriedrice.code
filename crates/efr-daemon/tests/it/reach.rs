@@ -36,7 +36,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::jobs_wake::{Answer, Recorder};
 use crate::sandbox::ready;
-use crate::support::zsh_enabled;
+use crate::support::{fifo, launcher_specs, launches, release, until, zsh_enabled};
 
 mod unforwarded;
 
@@ -95,21 +95,12 @@ impl Setup {
 
     /// A FIFO below the test's root, which a job or a call reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
 
     /// The specs that the fake launcher kept, in the order of their calls.
     fn specs(&self) -> Vec<SandboxSpec> {
-        let mut specs: Vec<SandboxSpec> = std::fs::read_dir(self.fake.dir())
-            .unwrap()
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-            .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
-            .collect();
-        specs.sort_by_key(|spec| spec.call);
-        specs
+        launcher_specs(self.fake.dir())
     }
 
     /// The forwarder of the only job of `conversation`.
@@ -166,12 +157,6 @@ fn wait_on(fifo: &Path) -> String {
     format!("read answer < {}", fifo.display())
 }
 
-/// Writes one line to `fifo`, which a job or a call reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
-}
-
 /// The turn of the prompt `text` with the command id `n` from `tty`, up to its own end,
 /// with each question answered with `decision`; only the turn's own events.
 async fn turn_on(
@@ -221,17 +206,6 @@ async fn turn_on(
 /// [`turn_on`] from the test's terminal, with a no to each question.
 async fn turn(daemon: &TestDaemon, n: u128, text: &str) -> (PromptSendResult, Vec<EventEnvelope>) {
     turn_on(daemon, TTY, n, text, ApprovalDecision::Deny).await
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// Waits until `conversation` has `count` `job_port_forwarded` events.
@@ -290,17 +264,6 @@ async fn through_reach(reach: &FakeReach, port: u16, bytes: &[u8]) -> std::io::R
 /// True when efrd closed the call's connection to `port` with no byte.
 async fn refused(reach: &FakeReach, port: u16) -> bool {
     through_reach(reach, port, b"x").await.map_or(true, |back| back.is_empty())
-}
-
-/// The launch of each tool call of `events`.
-fn launches(events: &[EventEnvelope]) -> Vec<Option<Launch>> {
-    events
-        .iter()
-        .filter_map(|envelope| match &envelope.event {
-            Event::ToolCallStarted { launch, .. } => Some(launch.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 fn asked(events: &[EventEnvelope]) -> bool {

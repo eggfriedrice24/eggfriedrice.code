@@ -21,11 +21,10 @@ use efr_provider::{
 
 use efr_protocol::{
     AdminConfigReload, AdminConfigReloadResult, ApprovalDecision, BlockReason, ConversationId,
-    Event, EventEnvelope, Method, Mode, NetworkMode, SandboxExplain, SandboxExplainResult,
-    SandboxStatus,
+    Event, Method, Mode, NetworkMode, SandboxExplain, SandboxExplainResult, SandboxStatus,
 };
 use efr_sandbox::{NetworkPlan, SandboxSpec};
-use efr_test_daemon::{FakeLauncher, TestDaemon, events_until};
+use efr_test_daemon::{FakeLauncher, TestDaemon};
 use efr_test_support::{TestDirs, Wait};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -33,6 +32,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::UnixStream;
 
 use crate::sandbox::{REVIEWER_ALLOWS, kinds, ready, run_turn};
+use crate::support::{fifo, launcher_specs, release, until};
 
 /// A model that calls `shell` with each step's input in turn and ends its turn at each
 /// step that has none; the reviewer allows every exit.
@@ -141,21 +141,12 @@ impl Setup {
 
     /// A FIFO below the test's root, which a job reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
 
     /// The specs that the fake launcher kept, in the order of their calls.
     fn specs(&self) -> Vec<SandboxSpec> {
-        let mut specs: Vec<SandboxSpec> = std::fs::read_dir(self.fake.dir())
-            .unwrap()
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-            .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
-            .collect();
-        specs.sort_by_key(|spec| spec.call);
-        specs
+        launcher_specs(self.fake.dir())
     }
 
     /// The proxy socket of each spec that the fake launcher kept, in call order.
@@ -186,12 +177,6 @@ fn wait_on(fifo: &Path) -> String {
     format!("cat '{}' > /dev/null", fifo.display())
 }
 
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
-}
-
 /// Connects to `socket` through its dir's descriptor: a daemon test's call dirs make
 /// the path longer than a socket address holds.
 async fn connect(socket: &Path) -> std::io::Result<UnixStream> {
@@ -211,17 +196,6 @@ async fn status(socket: &Path, host: &str) -> String {
         answer.push(byte[0]);
     }
     String::from_utf8_lossy(&answer).trim_end().to_owned()
-}
-
-/// The events of `conversation` up to the first that `stop` takes.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// The `job_ended` of the job `id` of `conversation`, once it comes.

@@ -38,7 +38,7 @@ use serde_json::json;
 
 use super::{JOB_WORK, git, ready, real_launcher, skip, with_zsh};
 use crate::jobs_wake::{Answer, Recorder, turn};
-use crate::support::{outputs, zsh_enabled};
+use crate::support::{fifo, outputs, release, until, zsh_enabled};
 
 /// A background `shell` call that runs `command`.
 fn job(command: &str) -> Answer {
@@ -176,17 +176,6 @@ async fn manual_turn(
     text: &str,
 ) -> (PromptSendResult, Vec<EventEnvelope>) {
     turn(daemon, n, text, Mode::Manual, ApprovalDecision::Allow).await
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// How a job ended, from its `job_ended`.
@@ -816,9 +805,7 @@ impl Fake {
 
     /// A FIFO below the test's root, which a job reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
 
     /// The number of launches that the fake launcher saw.
@@ -829,12 +816,6 @@ impl Fake {
             .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
             .count()
     }
-}
-
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// A job that a question in `mode` allows: it runs in the exit child, and no review

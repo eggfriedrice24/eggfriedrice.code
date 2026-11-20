@@ -21,8 +21,8 @@ use efr_protocol::{
     AdminConfigReload, AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult,
     AdminStatus, AdminStatusResult, ApprovalDecision, ApprovalRespond, ApprovalRespondResult,
     CallId, ConversationId, EffectiveSettings, ErrorBody, ErrorCode, Event, EventEnvelope,
-    FullRefusal, JudgeKind, Launch, Method, Mode, ModeFallback, Origin, PromptSendResult,
-    SnapshotPhase, TurnId, TurnSettings, Verdict,
+    FullRefusal, JudgeKind, Method, Mode, ModeFallback, Origin, PromptSendResult, SnapshotPhase,
+    TurnId, TurnSettings, Verdict,
 };
 use efr_test_daemon::{
     Client, ClientError, FakeLauncher, TTY, TestDaemon, TestDaemonBuilder, command_id, events_until,
@@ -34,7 +34,7 @@ use serde_json::{Value, json};
 use crate::home::home_copies;
 use crate::jobs_wake::{Answer, Recorder};
 use crate::sandbox::{kinds, ready};
-use crate::support::{logged, logs, zsh_enabled};
+use crate::support::{fifo, launches, logged, logs, release, zsh_enabled};
 use crate::undo::{read, undo};
 
 /// `config.toml` with the gate key, so a reload keeps full mode allowed.
@@ -335,19 +335,6 @@ fn job_builder(
         .probe_override(ready())
         .job_env(env)
         .custom_provider(model)
-}
-
-/// A FIFO below the test's root, which a job reads and the test writes.
-fn fifo(dirs: &TestDirs, name: &str) -> PathBuf {
-    let path = dirs.root().join(name);
-    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-    path
-}
-
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// A background job that waits for `fifo`, then ends.
@@ -733,17 +720,6 @@ async fn register_cwd(daemon: &TestDaemon, client: &Client) {
         git_root: false,
     });
     let _: AdminProjectAddResult = client.call(add).await.unwrap();
-}
-
-/// The launch of each `tool_call_started` of `events`.
-fn launches(events: &[EventEnvelope]) -> Vec<Option<Launch>> {
-    events
-        .iter()
-        .filter_map(|envelope| match &envelope.event {
-            Event::ToolCallStarted { launch, .. } => Some(launch.clone()),
-            _ => None,
-        })
-        .collect()
 }
 
 /// True when python3 is on the `PATH` of the tests; otherwise `test` says on stderr

@@ -26,7 +26,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
 use crate::sandbox::{REVIEWER_ALLOWS, ScriptedModel, ready, run_turn};
-use crate::support::listens_here;
+use crate::support::{fifo, launcher_specs, listens_here, release, until};
 
 mod notes;
 
@@ -75,21 +75,12 @@ impl Setup {
 
     /// A FIFO below the test's root, which a job reads and the test writes.
     fn fifo(&self, name: &str) -> PathBuf {
-        let path = self.dirs.root().join(name);
-        nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-        path
+        fifo(&self.dirs, name)
     }
 
     /// The specs that the fake launcher kept, one per job, in the order of their calls.
     fn specs(&self) -> Vec<SandboxSpec> {
-        let mut specs: Vec<SandboxSpec> = std::fs::read_dir(self.fake.dir())
-            .unwrap()
-            .flatten()
-            .filter(|entry| entry.file_name().to_string_lossy().starts_with("spec-"))
-            .map(|entry| SandboxSpec::from_json(&std::fs::read(entry.path()).unwrap()).unwrap())
-            .collect();
-        specs.sort_by_key(|spec| spec.call);
-        specs
+        launcher_specs(self.fake.dir())
     }
 
     /// The forward socket of each job that `events` started, in the order of the jobs'
@@ -125,23 +116,6 @@ impl Setup {
 /// A line that blocks until the test writes `fifo`.
 fn wait_on(fifo: &Path) -> String {
     format!("read answer < {}", fifo.display())
-}
-
-/// Writes one line to `fifo`, which a job reads; it waits for the reader.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    efr_test_daemon::events_until(&mut follow, stop).await.unwrap()
 }
 
 /// One `job_port_forwarded`, as the test reads it.

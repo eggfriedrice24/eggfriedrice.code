@@ -31,7 +31,7 @@ use efr_protocol::{
     JobsListResult, JobsStop, JobsStopResult, Launch, Method, Mode, NetworkMode, PortForward,
     PromptSendResult,
 };
-use efr_test_daemon::{TTY, TestDaemon, command_id, events_until};
+use efr_test_daemon::{TTY, TestDaemon, command_id};
 use efr_test_support::{TestDirs, Wait};
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -40,7 +40,7 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use super::netview::target_dirs;
 use super::{real_launcher, skip, with_zsh};
 use crate::jobs_wake::{Answer, Recorder, turn};
-use crate::support::{listens_here, zsh_enabled};
+use crate::support::{listens_here, until, zsh_enabled};
 
 /// The port of the job's IPv4 server, in the job's own network namespace.
 const V4_PORT: u16 = 20080;
@@ -170,17 +170,6 @@ fn one_job(events: &[EventEnvelope]) -> JobInfo {
     let [job] = jobs.try_into().unwrap_or_else(|jobs| panic!("{jobs:?}"));
     assert!(matches!(job.launch, Launch::Contained { .. }), "{:?}", job.launch);
     job
-}
-
-/// The events of `conversation` from its start up to the first that `stop` accepts.
-async fn until(
-    daemon: &TestDaemon,
-    conversation: ConversationId,
-    stop: impl FnMut(&Event) -> bool,
-) -> Vec<EventEnvelope> {
-    let client = daemon.client().await.unwrap();
-    let mut follow = daemon.follow(&client, conversation).await.unwrap();
-    events_until(&mut follow, stop).await.unwrap()
 }
 
 /// Each `job_port_forwarded` of `events`: the job, the address, the port and the

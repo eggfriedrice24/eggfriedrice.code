@@ -5,7 +5,7 @@
 //! after the job's end, its files belong to the turn that started it.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -22,6 +22,7 @@ use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
 use crate::sandbox::{REVIEWER_ALLOWS, ready, run_turn_with};
+use crate::support::{fifo, release};
 
 /// The second terminal of a test, with a conversation of its own.
 const OTHER: &str = "/dev/pts/efr-jobs-undo";
@@ -110,19 +111,6 @@ async fn start(dirs: &Arc<TestDirs>, model: Arc<Script>) -> TestDaemon {
     });
     let _: AdminProjectAddResult = client.call(add).await.unwrap();
     daemon
-}
-
-/// A FIFO below the test's root, which a job reads and the test writes.
-fn fifo(dirs: &TestDirs, name: &str) -> PathBuf {
-    let path = dirs.root().join(name);
-    nix::unistd::mkfifo(&path, nix::sys::stat::Mode::from_bits_truncate(0o600)).unwrap();
-    path
-}
-
-/// Writes one line to `fifo`; it waits for the job that reads it.
-async fn release(fifo: &Path) {
-    let fifo = fifo.to_path_buf();
-    tokio::task::spawn_blocking(move || std::fs::write(&fifo, b"go\n")).await.unwrap().unwrap();
 }
 
 /// A background `shell` call that waits for `fifo`, then writes `job.txt` in its start

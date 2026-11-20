@@ -21,10 +21,10 @@ use serde_json::json;
 
 use super::{
     REVIEWER_ALLOWS, ScriptedModel, completed, fake_launcher, git, kinds, ready, run_turn, skip,
-    specs, with_zsh,
+    with_zsh,
 };
 use crate::home::home_copies;
-use crate::support::zsh_enabled;
+use crate::support::{launcher_specs, zsh_enabled};
 use crate::undo::{entry, files_below, read, undo};
 
 /// The launcher that runs the calls of a test.
@@ -341,7 +341,7 @@ async fn shell_home_copy_before_write_grant() {
     assert!(at("exit_judged") < at("tool_call_completed"), "{kinds:?}");
     // NOTE: the grant of an existing file opens its directory (the bind `Parent`), so
     // efrd copies what the directory holds before the call.
-    let [spec] = specs(&fake).try_into().unwrap();
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
     assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Contained);
     assert_eq!(spec.grants, [Grant::Write { path: documents.clone() }]);
     assert_eq!(read(&notes), "new notes\n");
