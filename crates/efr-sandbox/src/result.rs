@@ -6,7 +6,7 @@
 
 use std::path::PathBuf;
 
-use efr_protocol::SandboxSummary;
+use efr_protocol::{SandboxSummary, SurfaceChange};
 use serde::{Deserialize, Serialize};
 
 use crate::SandboxError;
@@ -47,8 +47,21 @@ pub const LAUNCHER_LOG_FILE: &str = "launcher.log";
 /// `$SBX/jobs/<call>/surface-before.json`: the surface guard's record of a contained
 /// job's git surface at its start, for `efr-sbx guard-check`.
 pub const SURFACE_BEFORE_FILE: &str = "surface-before.json";
-/// `$SBX/jobs/<call>/guard.json`: what `efr-sbx guard-check` found.
+/// `$SBX/jobs/<call>/guard.json`: what `efr-sbx guard-check` found ([`GuardReport`]).
 pub const GUARD_FILE: &str = "guard.json";
+
+/// The exit status of `efr-sbx guard-check` when it found a change.
+pub const GUARD_CHANGED_STATUS: u8 = 3;
+
+/// `guard.json`: what one check of `efr-sbx guard-check` found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GuardReport {
+    /// Each change that breaks a rule of the guard.
+    pub changes: Vec<SurfaceChange>,
+    /// True when an entry moved to the quarantine.
+    #[serde(default)]
+    pub quarantined: bool,
+}
 
 /// The exit status of a call whose sandbox did not start, as bwrap uses it.
 pub const SETUP_FAILURE_STATUS: i32 = 125;

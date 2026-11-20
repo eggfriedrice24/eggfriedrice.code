@@ -22,31 +22,17 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use efr_protocol::SurfaceChange;
-use efr_sandbox::GUARD_FILE;
-use serde::{Deserialize, Serialize};
+use efr_sandbox::{GUARD_CHANGED_STATUS, GUARD_FILE, GuardReport};
 
 use crate::call_dir::{CallDir, PrivateDir};
 use crate::error::{CallDirProblem, SbxError};
 use crate::guard::{self, Guard};
 
-/// The exit status when the check found a change.
-const BROKEN: u8 = 3;
-
-/// `guard.json`: what one check found.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub(crate) struct GuardReport {
-    /// Each change that breaks a rule of the guard.
-    pub(crate) changes: Vec<SurfaceChange>,
-    /// True when an entry moved to the quarantine.
-    pub(crate) quarantined: bool,
-}
-
 /// Runs `efr-sbx guard-check`.
 pub(crate) fn main(call_dir: &Path, state_dir: &Path) -> ExitCode {
     match check(call_dir, state_dir) {
         Ok(report) if report.changes.is_empty() => ExitCode::SUCCESS,
-        Ok(_) => ExitCode::from(BROKEN),
+        Ok(_) => ExitCode::from(GUARD_CHANGED_STATUS),
         Err(error) => {
             let _ = writeln!(std::io::stderr(), "efr-sbx guard-check: {}", error.chain());
             ExitCode::from(1)

@@ -21,9 +21,9 @@ use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use efr_protocol::{JobStopBy, SurfaceChange};
+use efr_protocol::JobStopBy;
+use efr_sandbox::{GUARD_CHANGED_STATUS, GuardReport};
 use efr_stdx::time::Clock;
-use serde::Deserialize;
 
 use super::{JobKey, JobTable, RunningJob, SpawnEnv};
 
@@ -33,25 +33,12 @@ pub(crate) const GUARD_INTERVAL: Duration = Duration::from_secs(5 * 60);
 /// The subcommand of the launcher.
 const GUARD_CHECK: &str = "guard-check";
 
-/// The exit status of `efr-sbx guard-check` when it found a change.
-const BROKEN: i32 = 3;
-
 /// The longest that one guard check may take. It waits at most 5 s for the job's
 /// guard lock, then scans the job's guard roots.
 const CHECK_LIMIT: Duration = Duration::from_secs(60);
 
 /// The most bytes of a `guard.json` that efrd reads.
 const MAX_REPORT_BYTES: usize = 1024 * 1024;
-
-/// `guard.json`: what one check found.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub(crate) struct GuardReport {
-    /// Each change that breaks a rule of the guard.
-    pub(crate) changes: Vec<SurfaceChange>,
-    /// True when an entry moved to the quarantine.
-    #[serde(default)]
-    pub(crate) quarantined: bool,
-}
 
 /// What one check of a job found.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -103,7 +90,7 @@ pub(crate) async fn check(
     };
     match output.status.code() {
         Some(0) => Checked::Clean,
-        Some(BROKEN) => {
+        Some(code) if code == i32::from(GUARD_CHANGED_STATUS) => {
             let dir = state_dir.to_path_buf();
             let report =
                 tokio::task::spawn_blocking(move || read_report(&dir)).await.ok().flatten();
