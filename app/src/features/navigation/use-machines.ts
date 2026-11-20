@@ -5,8 +5,6 @@
 import { useSelector } from "@tanstack/react-store";
 
 import type { Machine } from "@/features/machines/model/machine";
-import type { MachineConnection } from "@/features/machines/model/machine-connection";
-import type { MachineId } from "@/features/machines/model/machine-ref";
 import {
   machineConnections,
   sameConnections,
@@ -36,10 +34,4 @@ export function useMachineConnections(): MachineConnections {
   return useSelector(machineConnections(runtime), (connections) => connections, {
     compare: sameConnections,
   });
-}
-
-/** The connection of machine `machine`, or undefined when it is not paired. */
-export function useMachineConnection(machine: MachineId): MachineConnection | undefined {
-  const runtime = useRuntime();
-  return useSelector(machineConnections(runtime), (connections) => connections.get(machine));
 }

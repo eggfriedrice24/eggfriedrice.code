@@ -17,12 +17,6 @@ export const conversationParamsSchema = z.object({
   focus: z.literal("approval").exactOptional(),
 });
 
-/** The params of `conversations` (the All conversations sheet). */
-export const conversationsParamsSchema = z.object({
-  /** `waiting`: the sheet shows the conversations that wait for an answer on top. */
-  section: z.literal("waiting").exactOptional(),
-});
-
 /** The params of `approval` (the approval sheet). */
 export const approvalParamsSchema = z.object({
   /** The daemon id of the machine. */
@@ -53,12 +47,6 @@ export const accountParamsSchema = z.object({
   machine: z.guid(),
   /** The provider id of the account, such as `openai-subscription.b`. */
   provider: z.string().min(1),
-});
-
-/** The params of `pair`. */
-export const pairParamsSchema = z.object({
-  /** The daemon id of the machine that the user pairs again. */
-  machine: z.guid().exactOptional(),
 });
 
 /**
