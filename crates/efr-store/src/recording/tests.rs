@@ -383,7 +383,7 @@ async fn a_corrupt_segment_is_an_error_with_the_offset() {
     let error = setup.recordings.read_range(pty, Seq::ZERO, END).await.unwrap_err();
 
     assert!(
-        matches!(error, StoreError::CorruptRecording { offset, .. } if offset == (CHUNK_HEADER_LEN + 3) as u64),
+        matches!(error, StoreError::CorruptRecording { offset, .. } if offset == (format::HEADER_LEN + 3) as u64),
         "{error:?}"
     );
 }

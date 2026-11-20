@@ -87,19 +87,6 @@ pub fn read_conversation_before(
     Ok(page)
 }
 
-/// The `limit` most recent events of one conversation without its
-/// `tool_call_output_updated` events, oldest first: what a turn rebuilds the earlier
-/// turns from. A command's output is in its `tool_call_completed`; the updates only
-/// showed it growing, and a long command writes thousands of them, which would push
-/// earlier turns out of the page.
-pub fn read_turn_history(
-    conn: &Connection,
-    conversation_id: ConversationId,
-    limit: u32,
-) -> Result<Vec<EventEnvelope>, StoreError> {
-    read_turn_history_without(conn, conversation_id, limit, &HashSet::new()).map(|page| page.events)
-}
-
 /// The kinds of the events that hold the body of a turn: the assistant's text, as it
 /// streamed and when it completed, and each tool call with its result. A turn that is
 /// rebuilt from its events reads them, and no other reader of the page does.
@@ -126,8 +113,14 @@ pub struct TurnHistory {
     pub bytes: u64,
 }
 
-/// The page of [`read_turn_history`] without the events of [`BODY_KINDS`] of the turns
-/// `bodies_of` names: the reader has those turns' messages from another source, so the
+/// The `limit` most recent events of one conversation without its
+/// `tool_call_output_updated` events, oldest first: what a turn rebuilds the earlier
+/// turns from. A command's output is in its `tool_call_completed`; the updates only
+/// showed it growing, and a long command writes thousands of them, which would push
+/// earlier turns out of the page.
+///
+/// The page also leaves out the events of [`BODY_KINDS`] of the turns `bodies_of`
+/// names: the reader has those turns' messages from another source, so the
 /// read never copies those events out of SQLite or decodes them. A left-out event still
 /// counts towards `limit`, so the page reaches back exactly as far as without the
 /// filter, and every event that it holds is the event of the log. A turn id that
@@ -195,7 +188,7 @@ enum Paged {
 /// The events of one conversation from `from` through `through`, without its
 /// `tool_call_output_updated` events, oldest first: the events of an older turn, for a
 /// turn that saved no messages and whose start is older than the page of
-/// [`read_turn_history`].
+/// [`read_turn_history_without`].
 pub fn read_turn_range(
     conn: &Connection,
     conversation_id: ConversationId,
@@ -267,7 +260,9 @@ impl RawEvent {
     }
 }
 
-fn query(
+/// The events that `statement` selects, which must select `seq, conversation_id,
+/// created_at, payload` of the events table.
+pub(crate) fn query(
     conn: &Connection,
     statement: &str,
     params: impl rusqlite::Params,

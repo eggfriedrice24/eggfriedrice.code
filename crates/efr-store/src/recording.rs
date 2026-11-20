@@ -48,9 +48,6 @@ const TABLE: &str = "recording_segments";
 /// The size a segment file stays within, headers included: 8 MiB.
 pub const SEGMENT_LIMIT: u64 = 8 * 1024 * 1024;
 
-/// The size of the header before each chunk of bytes.
-pub const CHUNK_HEADER_LEN: usize = format::HEADER_LEN;
-
 /// Recordings hold command output, so only their owner may read them.
 const DIR_MODE: u32 = 0o700;
 

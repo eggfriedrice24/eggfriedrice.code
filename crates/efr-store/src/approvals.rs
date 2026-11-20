@@ -9,7 +9,7 @@
 
 use efr_protocol::{CallId, ConversationId, Event, EventEnvelope, Seq, TurnId};
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension as _, Row, params};
+use rusqlite::{Connection, Row, params};
 
 use crate::{StoreError, sql};
 
@@ -134,22 +134,6 @@ pub fn pending(
         )?
         .collect::<Result<Vec<_>, _>>()?;
     raw.into_iter().map(RawPending::decode).collect()
-}
-
-/// The pending approval of one call, if it has one.
-pub fn pending_call(
-    conn: &Connection,
-    call_id: CallId,
-) -> Result<Option<PendingApproval>, StoreError> {
-    conn.query_row(
-        "SELECT conversation_id, turn_id, call_id, summary, diff_preview, requested_seq, \
-         requested_at FROM approvals WHERE call_id = ?1 AND status = ?2",
-        params![call_id.to_string(), PENDING],
-        RawPending::from_row,
-    )
-    .optional()?
-    .map(RawPending::decode)
-    .transpose()
 }
 
 struct RawPending {

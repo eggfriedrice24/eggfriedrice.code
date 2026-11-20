@@ -1,9 +1,23 @@
 use efr_protocol::{ApprovalDecision, Origin};
 use pretty_assertions::assert_eq;
+use rusqlite::OptionalExtension as _;
 
 use super::*;
 use crate::testing::{self, TestClock, on_writer};
 use crate::{Batch, WriterHandle};
+
+/// The pending approval of one call, if it has one.
+fn pending_call(conn: &Connection, call_id: CallId) -> Result<Option<PendingApproval>, StoreError> {
+    conn.query_row(
+        "SELECT conversation_id, turn_id, call_id, summary, diff_preview, requested_seq, \
+         requested_at FROM approvals WHERE call_id = ?1 AND status = ?2",
+        params![call_id.to_string(), PENDING],
+        RawPending::from_row,
+    )
+    .optional()?
+    .map(RawPending::decode)
+    .transpose()
+}
 
 fn requested(turn: u64, call: u64, summary: &str) -> Event {
     Event::ApprovalRequested {

@@ -182,8 +182,9 @@ pub(crate) fn delete_ended(
     Ok(deleted as u64)
 }
 
-/// Every unfinished item, claimed or waiting, oldest first.
-pub fn open_items(conn: &Connection) -> Result<Vec<OutboxItem>, StoreError> {
+/// Every unfinished item, claimed or waiting, oldest first. Only the tests read them.
+#[cfg(test)]
+pub(crate) fn open_items(conn: &Connection) -> Result<Vec<OutboxItem>, StoreError> {
     let mut stmt = conn.prepare(
         "SELECT id, kind, payload, replay_safe, created_at, claimed_at FROM outbox \
          WHERE done_at IS NULL AND cancelled_at IS NULL ORDER BY id",

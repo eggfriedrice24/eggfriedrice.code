@@ -1,4 +1,4 @@
-use efr_protocol::{Origin, Seq};
+use efr_protocol::{Event, Origin, Seq};
 use pretty_assertions::assert_eq;
 
 use super::*;

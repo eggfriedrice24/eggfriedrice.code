@@ -6,6 +6,15 @@ use super::*;
 use crate::testing::{self, TestClock, on_writer};
 use crate::{Batch, WriterHandle};
 
+/// The page of [`read_turn_history_without`] that leaves out no bodies.
+fn read_turn_history(
+    conn: &Connection,
+    conversation_id: ConversationId,
+    limit: u32,
+) -> Result<Vec<EventEnvelope>, StoreError> {
+    read_turn_history_without(conn, conversation_id, limit, &HashSet::new()).map(|page| page.events)
+}
+
 fn login(provider: &str) -> Event {
     Event::LoginCompleted { provider: provider.to_owned() }
 }
