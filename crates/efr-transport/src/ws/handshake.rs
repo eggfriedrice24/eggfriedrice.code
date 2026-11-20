@@ -296,7 +296,7 @@ fn has_token(value: &str, token: &str) -> bool {
 
 /// The `Sec-WebSocket-Accept` value for `key` (RFC 6455, section 4.2.2): the SHA-1 of
 /// the key and a fixed GUID, in base64.
-pub(crate) fn accept_value(key: &str) -> String {
+pub fn accept_value(key: &str) -> String {
     let mut hash = Sha1::new();
     hash.update(key.as_bytes());
     hash.update(ACCEPT_GUID.as_bytes());

@@ -32,8 +32,8 @@ mod handshake;
 mod keepalive;
 
 pub use self::frames::WebSocketCloseReason;
-pub use self::handshake::WebSocketRefusal;
 use self::handshake::{MAX_HEAD_BYTES, Parsed};
+pub use self::handshake::{WebSocketRefusal, accept_value};
 
 /// How long a peer may take to send its request head, and the server to send its
 /// answer, before the connection closes without one.

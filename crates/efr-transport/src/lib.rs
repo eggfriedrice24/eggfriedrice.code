@@ -52,4 +52,6 @@ pub use subscriptions::{
     SubscriptionSender, subscription,
 };
 pub use unix_listener::{Accepted, UnixListener};
-pub use ws::{WebSocketCloseReason, WebSocketOptions, WebSocketRefusal, serve_websocket};
+pub use ws::{
+    WebSocketCloseReason, WebSocketOptions, WebSocketRefusal, accept_value, serve_websocket,
+};

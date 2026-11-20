@@ -22,8 +22,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use efr_stdx::time::{Clock as _, SystemClock};
 use fastwebsockets::{Frame, OpCode, Payload, Role, WebSocketError, after_handshake_split};
 use serde_json::{Value, json};
@@ -272,16 +270,6 @@ async fn sleep(wait: Duration) {
     }
 }
 
-/// The `sec-websocket-accept` of the handshake key `key` (RFC 6455, section 4.2.2).
-fn websocket_accept(key: &str) -> String {
-    use sha1::Digest as _;
-    const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
-    let mut hash = sha1::Sha1::new();
-    hash.update(key.as_bytes());
-    hash.update(GUID.as_bytes());
-    STANDARD.encode(hash.finalize())
-}
-
 /// A whole response with a body of a known length.
 fn response(status: u16, kind: &str, body: &str, close: bool) -> String {
     let connection = if close { "close" } else { "keep-alive" };
@@ -309,7 +297,7 @@ async fn serve(mut stream: TcpStream, shared: Arc<Shared>) {
             let key = head.headers.get("sec-websocket-key").cloned().unwrap_or_default();
             let reply = format!(
                 "HTTP/1.1 101 Switching Protocols\r\nconnection: upgrade\r\nupgrade: websocket\r\nsec-websocket-accept: {}\r\n\r\n",
-                websocket_accept(&key)
+                efr_transport::accept_value(&key)
             );
             if stream.write_all(reply.as_bytes()).await.is_err() {
                 return;

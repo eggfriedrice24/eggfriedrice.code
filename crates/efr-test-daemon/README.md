@@ -219,14 +219,14 @@ Tier T. Kind `dev`, `publish = false`: only the `tests/` targets of `efr-daemon`
 
 `efr-daemon` (without its default `local-pty` feature, with `test-sandbox-fake` for the
 sandbox's test seams), `efr-test-support`,
-`efr-transport` (its `client` module), `efr-protocol` and `efr-stdx` (the system
+`efr-transport` (its `client` module, and `accept_value` for the handshake answer of
+the WebSocket of `ProviderServer`), `efr-protocol` and `efr-stdx` (the system
 clock of `real_time` and of the waits of `ProviderServer`). `xtask/src/deps.rs` holds the
 allowlist. The holder types come through `efr-daemon`'s re-exports, so this crate needs no `efr-holder` edge.
 
 Third-party crates: `tokio`, `tokio-util` (the daemon's shutdown token), `futures`,
 `async-trait` (the holder trait), `serde` and `serde_json`, `fastwebsockets` and
-`aws-lc-rs` (the fake phone's WebSocket and key), `sha1` and `base64` (the handshake
-answer of the WebSocket of `ProviderServer`), `jiff` (the time zone), `wiremock`
+`aws-lc-rs` (the fake phone's WebSocket and key), `jiff` (the time zone), `wiremock`
 (the Responses and Messages servers) and `thiserror`.
 
 ## Invariant
