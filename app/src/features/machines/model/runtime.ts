@@ -15,6 +15,7 @@
 
 import { createAtom, type Atom, type Readable } from "@tanstack/store";
 
+import type { NetworkPath } from "@/lib/native/netinfo";
 import type { UnaryMethodName } from "@/lib/net/connection";
 import { ConnectionError } from "@/lib/net/errors";
 import type { MethodParams } from "@/lib/protocol/generated";
@@ -46,7 +47,7 @@ import {
   type ListsWatch,
   type StreamHold,
 } from "./machine-supervisor";
-import { pathChanged, type NetworkPath } from "./network-path";
+import { pathChanged } from "./network-path";
 import type { ConversationStreamFactory, SupervisedStream } from "./stream-factory";
 
 /** The listeners of the app's life that the runtime fans out to every machine. */

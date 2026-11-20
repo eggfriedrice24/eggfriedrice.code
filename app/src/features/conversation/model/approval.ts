@@ -9,9 +9,6 @@
 import type { ApprovalDecision } from "@/lib/protocol/generated";
 import type { ApprovalView } from "@/lib/stream/reducer";
 
-/** An answer that the phone can give. */
-export type PhoneDecision = "allow" | "deny";
-
 /** Why the phone cannot give an answer. */
 export type AnswerRefusal = "unknown" | "not_pending" | "local_only" | "decision";
 

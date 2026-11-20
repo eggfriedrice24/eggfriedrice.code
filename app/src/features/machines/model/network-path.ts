@@ -3,12 +3,7 @@
 // the old path is dead after a change (for example Wi-Fi to cellular), and iOS can take a
 // long time to report it. Pure, for the tests.
 
-/** The network path of the phone (src/lib/native/netinfo.ts gives it). */
-export interface NetworkPath {
-  /** The kind of network, such as `wifi`, `cellular`, `vpn` or `none`. */
-  readonly type: string;
-  readonly connected: boolean;
-}
+import type { NetworkPath } from "@/lib/native/netinfo";
 
 /**
  * True when the clients must connect again at once after the path went from `previous`

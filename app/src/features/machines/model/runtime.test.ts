@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { NetworkPath } from "@/lib/native/netinfo";
 import { ConnectionError } from "@/lib/net/errors";
 import {
   FakeClock,
@@ -21,7 +22,6 @@ import {
   type SecureStoreApi,
 } from "@/features/pairing/model/paired-device";
 import type { MachineId } from "./machine-ref";
-import type { NetworkPath } from "./network-path";
 import { createRuntime, type Lifecycle, type Runtime, type RuntimeDeps } from "./runtime";
 import {
   DESKTOP,

@@ -10,10 +10,8 @@
 // then `assistant_message_completed` with the whole text. Pure.
 
 import type { DraftPart, Event, ExitInfo } from "@/lib/protocol/generated";
+import type { EventOf } from "@/lib/protocol/wire";
 import { utf8Length } from "@/lib/stream/utf8";
-
-/** The event of kind `K`. */
-export type EventOf<K extends Event["kind"]> = Extract<Event, { kind: K }>;
 
 /** One step of a script. */
 export type DemoStep =

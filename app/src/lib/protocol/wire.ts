@@ -59,11 +59,6 @@ export type Snapshot = Omit<Protocol.ConversationSnapshot, "events"> & {
   readonly events: readonly EventEnvelope[];
 };
 
-/** The members of a snapshot that the stream reducer reads. */
-export type SnapshotView = Pick<Snapshot, "events" | "hwm"> & {
-  readonly live?: LiveTurn | null | undefined;
-};
-
 /**
  * One item of a `conversation.subscribe` stream (`ConversationSubscribeItem`). On the
  * wire the `kind` member sits next to the members of the item, as here.
