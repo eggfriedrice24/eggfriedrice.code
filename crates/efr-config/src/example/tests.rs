@@ -2,7 +2,8 @@ use std::path::Path;
 
 use pretty_assertions::assert_eq;
 
-use crate::{EXAMPLE, RESTART_KEYS, SCHEMA_URL, Settings, Source, keys};
+use crate::keys::SCHEMA_URL;
+use crate::{EXAMPLE, RESTART_KEYS, Settings, Source, keys};
 
 const PATH: &str = "/home/u/.config/efr/config.toml";
 

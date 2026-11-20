@@ -8,11 +8,11 @@ use serde::{Deserialize, Serialize};
 
 /// The port of the remote listener when nothing names one. It is below the ephemeral
 /// range of Linux (32768 to 60999), so an outgoing connection never holds it.
-pub const DEFAULT_REMOTE_PORT: u16 = 7419;
+pub(crate) const DEFAULT_REMOTE_PORT: u16 = 7419;
 
 /// The LocalAPI socket of tailscaled when nothing names one. On most distributions
 /// `/var/run` is a link to `/run`.
-pub const DEFAULT_TAILSCALED_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
+pub(crate) const DEFAULT_TAILSCALED_SOCKET: &str = "/var/run/tailscale/tailscaled.sock";
 
 /// `[remote]`: the listener for the efr phone app. efrd listens only on this machine's
 /// Tailscale IPv4 address, never on another interface, and admits a connection only

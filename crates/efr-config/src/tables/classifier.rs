@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 /// The default of `classifier.effort`.
-pub const DEFAULT_CLASSIFIER_EFFORT: &str = "low";
+pub(crate) const DEFAULT_CLASSIFIER_EFFORT: &str = "low";
 
 /// `[classifier]`: who reviews an action that leaves the `auto` sandbox. Every key
 /// applies from the next exit.

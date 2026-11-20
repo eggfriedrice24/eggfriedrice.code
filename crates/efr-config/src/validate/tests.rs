@@ -527,7 +527,7 @@ fn remote_keys_have_defaults_and_checks() {
 
     let defaults = Settings::default().remote;
     assert!(!defaults.enabled, "no port opens until the user asks");
-    assert_eq!(defaults.port, crate::DEFAULT_REMOTE_PORT);
+    assert_eq!(defaults.port, crate::tables::remote::DEFAULT_REMOTE_PORT);
     assert_eq!(defaults.tailscaled_socket, Path::new("/var/run/tailscale/tailscaled.sock"));
     for key in ["remote.enabled", "remote.port", "remote.tailscaled_socket"] {
         assert!(RESTART_KEYS.contains(&key), "{key}");

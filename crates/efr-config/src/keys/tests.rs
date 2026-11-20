@@ -3,7 +3,8 @@ use std::collections::BTreeSet;
 use pretty_assertions::assert_eq;
 use serde_json::Value as Json;
 
-use crate::{COLOR_ROLES, Kind, RESTART_KEYS, SCHEMA_URL, description, json_schema, keys, kind};
+use super::SCHEMA_URL;
+use crate::{COLOR_ROLES, Kind, RESTART_KEYS, description, json_schema, keys, kind};
 
 /// Every dotted key the JSON schema describes: the properties that are not tables, at
 /// the top level and in each table, however deep.

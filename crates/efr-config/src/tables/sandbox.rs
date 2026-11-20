@@ -30,11 +30,11 @@ pub const DOWNLOAD_CACHES: &[&str] =
     &["~/.cargo", "~/go/pkg/mod", "~/.npm", "~/.bun/install/cache", "~/.local/share/pnpm/store"];
 
 /// The names masked inside write roots; a leading `!` keeps a name readable.
-pub const DEFAULT_MASK_GLOBS: &[&str] =
+pub(crate) const DEFAULT_MASK_GLOBS: &[&str] =
     &[".env", ".env.*", "!.env.example", "!.env.sample", "!.env.template"];
 
 /// The exported names that return from a sandboxed call to the hidden shell.
-pub const DEFAULT_PROMOTE_ENV: &[&str] = &[
+pub(crate) const DEFAULT_PROMOTE_ENV: &[&str] = &[
     "RUST_LOG",
     "RUST_BACKTRACE",
     "NODE_ENV",
@@ -48,11 +48,11 @@ pub const DEFAULT_PROMOTE_ENV: &[&str] = &[
 ];
 
 /// The folders that a sync service copies off the machine.
-pub const DEFAULT_SYNCED_DIRS: &[&str] =
+pub(crate) const DEFAULT_SYNCED_DIRS: &[&str] =
     &["~/Dropbox", "~/Nextcloud", "~/Sync", "~/OneDrive", "~/MEGA"];
 
 /// The files that run code later outside the sandbox, for the turn-end report.
-pub const DEFAULT_SURFACE_FILES: &[&str] = &[
+pub(crate) const DEFAULT_SURFACE_FILES: &[&str] = &[
     "Makefile",
     "build.rs",
     "package.json",
@@ -79,7 +79,8 @@ pub const DEFAULT_SURFACE_FILES: &[&str] = &[
 ];
 
 /// The directories whose deletion is not destructive: builds make them again.
-pub const DEFAULT_REBUILDABLE: &[&str] = &["target", "node_modules", "dist", "build", ".venv"];
+pub(crate) const DEFAULT_REBUILDABLE: &[&str] =
+    &["target", "node_modules", "dist", "build", ".venv"];
 
 /// Which registered projects a call of the `auto` mode may write.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

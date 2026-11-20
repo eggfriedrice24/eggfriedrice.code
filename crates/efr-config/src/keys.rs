@@ -22,7 +22,7 @@ use crate::{
 
 /// Where the JSON schema of the file is published. The first line of the example file
 /// names it, so editors that read `#:schema` lines check the file as it is typed.
-pub const SCHEMA_URL: &str = "https://raw.githubusercontent.com/eggfriedrice24/eggfriedrice.code/main/docs/config.schema.json";
+pub(crate) const SCHEMA_URL: &str = "https://raw.githubusercontent.com/eggfriedrice24/eggfriedrice.code/main/docs/config.schema.json";
 
 /// The tables that only `efr` reads ([`Applies::Client`]).
 const CLIENT_TABLES: [&str; 3] = ["render.", "diff.", "resume."];

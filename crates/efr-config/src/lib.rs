@@ -76,7 +76,7 @@ pub use efr_permissions::AllowRule;
 pub use error::{ConfigError, Location};
 pub use example::EXAMPLE;
 pub use file::FileState;
-pub use keys::{Applies, Kind, RESTART_KEYS, SCHEMA_URL, description, json_schema, keys, kind};
+pub use keys::{Applies, Kind, RESTART_KEYS, description, json_schema, keys, kind};
 pub use model_company::{ForeignModel, ModelCompany};
 pub use reference::{reference, schema_text};
 pub use reload::Reloaded;
@@ -84,7 +84,7 @@ pub use settings::{CONFIG_FILE, Settings};
 pub use tables::accounts::AccountsSettings;
 pub use tables::anthropic::{AnthropicSettings, CacheTtlChoice};
 pub use tables::attachments::AttachmentsSettings;
-pub use tables::classifier::{ClassifierSettings, DEFAULT_CLASSIFIER_EFFORT};
+pub use tables::classifier::ClassifierSettings;
 pub use tables::compaction::{CompactionSettings, DEFAULT_AUTO_AT};
 pub use tables::context::ContextSettings;
 pub use tables::dbus::DbusSettings;
@@ -94,14 +94,13 @@ pub use tables::network::{NetworkHost, NetworkSettings};
 pub use tables::notify::NotifySettings;
 pub use tables::presence::PresenceSettings;
 pub use tables::recording::RecordingSettings;
-pub use tables::remote::{DEFAULT_REMOTE_PORT, DEFAULT_TAILSCALED_SOCKET, RemoteSettings};
+pub use tables::remote::RemoteSettings;
 pub use tables::render::{
     AUTO_THEME, COLOR_ROLES, ColorValue, DiffColors, RenderColors, RenderSettings, RoleColor,
 };
 pub use tables::resume::{ResumePicker, ResumeSettings};
 pub use tables::sandbox::{
-    AskDestructive, DEFAULT_CACHES, DEFAULT_MASK_GLOBS, DEFAULT_PROMOTE_ENV, DEFAULT_REBUILDABLE,
-    DEFAULT_SURFACE_FILES, DEFAULT_SYNCED_DIRS, DOWNLOAD_CACHES, SandboxSettings, WriteProjects,
+    AskDestructive, DEFAULT_CACHES, DOWNLOAD_CACHES, SandboxSettings, WriteProjects,
 };
 pub use tables::snapshot::{IgnoredFiles, SnapshotSettings};
 pub use tables::undo::UndoSettings;
