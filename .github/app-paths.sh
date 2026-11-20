@@ -11,27 +11,13 @@
 # the CI files that run the job.
 set -euo pipefail
 
-event="${1:?EVENT}"
-base="${2:-}"
-
-decide() {
-    echo "app=$1"
-    echo "app-paths: $2" >&2
-    exit 0
-}
-
-case "$event" in
-    schedule | workflow_dispatch) decide true "a $event run tests everything" ;;
-esac
-if [[ -z "$base" || "$base" =~ ^0+$ ]] || ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-    decide true "no base commit to compare with"
-fi
-
-changed="$(git diff --name-only "$base" HEAD)"
+name=app
+# shellcheck source=paths-lib.sh
+source "$(dirname "${BASH_SOURCE[0]}")/paths-lib.sh"
 while IFS= read -r path; do
     case "$path" in
         app/* | crates/efr-protocol/* | docs/protocol.schema.json | .github/workflows/ci.yml | \
-            .github/app-paths.sh)
+            .github/app-paths.sh | .github/paths-lib.sh)
             decide true "$path can change what the app job tests"
             ;;
     esac
