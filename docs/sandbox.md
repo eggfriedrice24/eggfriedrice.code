@@ -508,13 +508,16 @@ not run, and the model reads what to change:
 |---|---|
 | a need with no `reason` | `needs.reason is missing. Say in one sentence why the command needs this.` |
 | `outside` with another member | `needs.outside runs the whole line outside the sandbox, so no other member goes with it. Name only outside and reason, or remove outside.` |
-| `view` `network` with `hosts`, `network`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop` | `needs.view network sends nothing, so it cannot go with a member that needs a socket. Use two calls.` |
-| a word of `hosts` that is no host | `needs.hosts "{word}" is no host. Name a host, or a host and a port, such as gitlab.com or github.com:22.` |
+| `view` `network` with `hosts`, `network`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus` | `needs.view network sends nothing, so it cannot go with a member that needs a socket. Use two calls.` |
+| a word of `hosts` that is no host | `needs.hosts "{word}" is no host. Name a host, or a host and a port, such as gitlab.com or github.com:22.` A word that is not ASCII gets one more sentence: `Write a host that is not ASCII in its xn-- form.` |
 | a `device` that is no device node of the machine | `needs.device "{word}" is no device node.` |
 | a word of `env` that is no variable name | `needs.env "{word}" is no variable name.` |
-| a word of `desktop` that is no known name | `needs.desktop "{word}" is no desktop socket. Name hyprland, sway, i3, niri, wayland or x11.` |
-| a path that starts with a variable that efr cannot fill in | the reason, such as a variable that the hidden shell does not set |
-| a view that is off (`network.netview = false`, `dbus.proxy = false`, a failed self-test) | `needs.view {name} is off on this machine ({reason}). Use needs.network.` or `Use needs.bus.` |
+| a word of `desktop` or `view` that is no known name | the input of the call is not valid, and the error names the known names |
+| a path that starts with a variable that efr cannot fill in | `${name} in needs names no path: the user's shell has no such variable, or its value is no absolute path. Name the path itself.` |
+| a path word that efr cannot read as a path | `needs.{member} "{word}" is no path that efr can read. Name an absolute path, or a path that starts with ~/.` |
+| the network view is off (`network.netview = false`, a failed self-test) | `needs.view network is off on this machine (network.netview is false, or its self-test failed). Use needs.network.` |
+| a bus view is off (`dbus.proxy = false`, a failed self-test) | `needs.view system_bus is off on this machine (dbus.proxy is false, or its self-test failed). Use needs.bus.`, the same for `session_bus` |
+| the mount view is off (efrd has no mount view) | `needs.view mounts is off on this machine (efr has no mount view). Use needs.outside.` |
 | a path of `write` that efr cannot open in the sandbox | `needs.write {path}: efr cannot open this path in the sandbox ({why}). Use write_file or edit for a file, or run the one command with needs.outside.` `{why}` is `it runs code later`, `the sandbox hides it`, `it is at or above a write root` or `it is outside the home directory` |
 
 A need that the sandbox gives already is no error and no exit: a write in a write
@@ -529,8 +532,9 @@ the line outside the sandbox for a write:
 |---|---|
 | in a write root | nothing more: no exit |
 | an existing directory below your home directory | that directory |
-| an existing file | the file alone when it lies in a shared directory, else its directory, so that a program can replace the file. The note of a failed call and the record show the real grant, such as `write ~/notes/ (the directory of notes.txt)` |
+| an existing file | the file alone when it lies in a shared directory, else its directory, so that a program can replace the file. The note of a failed call and the record show the real grant, such as `write ~/notes` for `~/notes/todo.txt` |
 | a new path whose parent is no shared directory | the nearest directory that exists on the way |
+| a path below a directory that holds two or more projects | that directory is never bound: an existing file alone, and a new path is made first, as in a shared directory |
 | a new path in a shared directory (`~`, `~/.config`, `~/.local`, `~/.local/share`, `~/.local/state`, a directory that holds a write root) | efrd makes it first and binds it: a directory when the word ends with `/`, else an empty file. When a directory on the way is missing too, efrd makes the first missing directory and binds that |
 | in a synced folder | the binds above; the kind is `synced_write`, with your clear request |
 | a floor file, a mask, a path at or above a write root, a path outside your home directory | an error (above) |
@@ -635,7 +639,7 @@ efr did not run this call. The auto reviewer refused it (outside the request): n
 ```
 
 When the reviewer gives no answer, the model reads `The auto reviewer gave no answer,
-so this call did not run. This does not mean that the call is unsafe. You can try once
+so this call did not run. This does not mean that the call is not safe. You can try once
 more. Then finish the other work and tell the user what is blocked.`
 
 efr applies its own rules to each allow. A `critical` risk never allows. And the
@@ -858,7 +862,7 @@ so a directory that efr opened for a declared file shows as the directory:
 
 ```
 [efr: this ran in the auto sandbox with no grants. If it failed for access, call shell again with the narrowest need that fits.]
-[efr: this ran in the auto sandbox with these grants: host gitlab.com:443, write ~/notes/ (the directory of notes.txt). If it failed for access to something else, call shell again and add that need.]
+[efr: this ran in the auto sandbox with these grants: host gitlab.com:443, write ~/notes. If it failed for access to something else, call shell again and add that need.]
 ```
 
 F3, with the proxy on:
@@ -1806,7 +1810,9 @@ format characters. A notice never enters a running turn. It waits until the turn
   end notice the calls that the bus filter refused (F2). So an alert of a watch and
   its cause reach the model together.
 - A contained job gets one notice of its own when its first send that finds no route
-  comes after the start answer. efrd reads the counters of a running job every 5
+  comes after the start answer. A job whose start answer already told refused sends
+  gets no such notice: its watch notices and its end notice tell the count. efrd reads
+  the counters of a running job every 5
   seconds until the first hit, and the notice comes at most once for a job. It starts
   a turn as a watch notice does and counts in the same limits. Its text holds no word
   from the sandbox: `[efr: job j3 hit the sandbox 40 s after its start: it tried 5

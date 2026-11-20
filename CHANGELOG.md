@@ -31,6 +31,9 @@ into the GitHub release notes, and it stops when the section is missing.
   buses, with no review) and `desktop`.
 - A need that efr cannot use, such as a word that is no host, is an error now. Before, efr
   dropped it and ran the command.
+- Your `ask` and `deny` rules also read the paths that the agent names in `needs.write`,
+  `needs.unmask` and `needs.sockets`, and the directory that efr opens for a named file.
+  Before, they read only the paths of the command line.
 - When the reviewer refuses a call, the agent reads which need it refused, and can ask
   again with a narrower need.
 - When a contained command tries to reach the network outside the proxy, efr tells the

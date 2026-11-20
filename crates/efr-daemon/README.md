@@ -183,6 +183,12 @@ While a change is held, `reload::kept` keeps the running settings in
 `held-config.toml` in the state dir; `start` reads it, and while `config.toml` still
 loosens against it, efrd starts with the kept settings and the change stays held
 (`held_change_stays_held_after_a_restart`). The file goes when no change is held.
+`engine::delete_warnings` gives two warnings about deletes in `auto` (efr's r014 plan,
+5.5): `ASK_DESTRUCTIVE_IGNORED` while `sandbox.ask_destructive` is `always`, which no
+longer changes `AutoSupport::undo` and no longer counts as a loosening, and `UNDO_OFF`
+while `undo.enabled` or `snapshot.enabled` is false. efrd logs them at start and at a
+reload that changes them, and the sandbox status holds them (`efr status`, row
+`deletes`; `efr sandbox check`).
 The hold works against a line or a script of a full turn; a process that the
 turn left behind runs as the user and can call `admin.config_reload` itself.
 A reload runs the sandbox probe again when `[sandbox]` changed in any key but `allow`,
@@ -1211,9 +1217,10 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   and the hosts that the proxy refused so far, or how the job ended with its first 20
   lines. Each watch notice holds what the proxy refused so far and the count
   (`JobTable::watch_facts`, `job_watch_matched.no_route`); the end notice holds the
-  launcher's count (`job_ended.no_route`). When the job runs on with a counter, a task
-  reads it every `REFUSAL_POLL` (5 s) and, at the first count above what the model was
-  told, records `job_refused` and hands one notice of the kind `refused`, which wakes
+  launcher's count (`job_ended.no_route`). When the job runs on with a counter and the
+  start answer told no refused send (`refusals::follows`), a task reads it every
+  `REFUSAL_POLL` (5 s) and, at the first count above what the model was told, records
+  `job_refused` and hands one notice of the kind `refused`, which wakes
   the model as a watch notice does. efr never stops the job for it. A test daemon
   answers at once unless it sets `Deps::with_job_answer_wait`.
 - Job cgroups (`jobs/cgroup.rs`, ADR 0021): with `Delegate=yes` in its unit, efrd
@@ -1543,33 +1550,22 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
 - Named persistence that is no file edit (plan PB19, PB19a, PB20, PB34). ADR 0029
   ends the named route in 0.0.15: no new copy of this kind is made, and the undo side
   below stays for one release, so an undo entry of an earlier release still works.
-  Before, a named unit
-  change (`CoverAsk::UnitLinks`, such as `systemctl --user enable agent.service`)
-  copies the whole unit config dir `~/.config/systemd/user` within the dir limits,
-  and each link that `sandbox/units.rs` predicts from the `[Install]` section of the
-  unit file (`WantedBy=`, `RequiredBy=`, `UpheldBy=`, `Alias=`, one level of `Also=`)
-  as missing; after the call the dir is listed again, so a link that the prediction
-  missed is caught too. A name outside the unit name grammar, a template or an
-  instance, a specifier and a config dir that is a link get no prediction, so the
-  engine keeps the change with the user. A named change of the crontab or of linger
-  (`CoverAsk::CronTable`, `CoverAsk::Linger`) copies the state that the program reads
-  (`home/state.rs`): `crontab -l` (the text, missing, or an error, which is not
-  covered) and `loginctl show-user <uid> -p Linger --value`, as the entries `@crontab`
-  and `@linger`, before the call and after it. Undo compares the state with the one
+  Before 0.0.15 a named unit change copied the unit config dir
+  `~/.config/systemd/user`, and a named change of the crontab or of linger copied the
+  state that the program reads, as the entries `@crontab` and `@linger`, before the
+  call and after it. What stays: `sandbox/units.rs` holds only `config_dir`, and
+  `home/state.rs` only the undo side. Undo compares such an old state with the one
   after the turn and sets the one before with `crontab -`, `crontab -r`,
   `loginctl enable-linger <uid>` or `disable-linger <uid>`; a crontab that it replaces
   goes to the undo trash as `state/crontab`, and a removed unit link adds the note
-  "run systemctl --user daemon-reload". `STATE_COPIES` turns the state copies off. efrd
+  "run systemctl --user daemon-reload". `STATE_COPIES` turns the state undo off. efrd
   runs only the `crontab` and `loginctl` of `trusted_programs.rs`: found once at start
   on efrd's own `PATH` (never the hidden shell's), in a dir that root owns and only root
   can write, outside the home dir, efr's roots, `/tmp`, `/var/tmp` and `/dev/shm`, as a
   root-owned file that only root can write. Before each run efrd checks that the file
   has the device and inode that it found, and it runs it with fixed arguments and a
-  clean environment. With no such program the state copies are off and the forms stay
-  with the user. For the facts of such a form, `sandbox/facts.rs` reads each file that
-  it installs (`FactRequest::sources`): the real file behind every link, whether its
-  mtime or ctime is in the turn, and its text when it is UTF-8 and at most
-  8 KiB, never a mask or a secret. A test daemon finds no program: only
+  clean environment. With no such program the state undo is off. A test daemon finds
+  no program: only
   `Deps::with_trusted_program_dir` of the feature `test-sandbox-fake` names a dir of
   fakes.
 - Deletes in the real tool caches (`tools/cache_deletes.rs`): the launcher lists the

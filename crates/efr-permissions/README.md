@@ -95,8 +95,8 @@ Modules:
   daemon's settings tool declares; `destructive`, for a call that deletes or moves a
   file (a delete or a move of `apply_patch`); the shell tool's `needs` and
   `nested_shell`; and
-  `CallFacts`, the facts about the line's files and programs that the daemon collects
-  for the `auto` mode, with each declared link and the real path it reaches, whose
+  `CallFacts`, the facts about the declared paths and the program of a one-command
+  line that the daemon collects for the `auto` mode, with each declared link and the real path it reaches, whose
   write takes the names of the link, and from phase B the answer to each `CoverAsk`
   of `FactRequest::covers` in `covered`: a `Coverage`, which `CallFacts::coverage`
   reads as `Unknown`, never covered, when no fact says) and `ConversationPolicy` (the
@@ -126,11 +126,8 @@ Modules:
   `--config-env`); and the dirs of `-C` (each relative to the one before) and
   `--work-tree`. `plain_view` removes only the `plain` options (`--no-pager`, `-P`,
   `--no-optional-locks`, `--no-advice`, `--no-lazy-fetch` and the pathspec options),
-  for a rule that allows. The exits take the positions of git's options from `exact`
-  too (DL28): the delete guard of `exits/critical.rs` and the cover asks of
-  `exits/cover.rs`. Each keeps its own
-  idea of which options it accepts, so `cover.rs` still accepts only `--no-pager`,
-  `-P`, `--no-optional-locks` and one `-C`.
+  for a rule that allows. The delete guard of `exits/critical.rs` takes the positions
+  of git's options from `exact` too (DL28).
 - `command/globals.rs` (v0.0.5, OQL4): a table of the global options of `systemctl`,
   `cargo`, `docker` and `kubectl` (`TABLES`), each option a flag, an option with a
   value (in the same word or the next) or an option that can set an alias of a
@@ -213,9 +210,9 @@ Modules:
   lists in `deciding` the words of each simple command that got the line's effect, in
   the order of the line, so an approval can name them.
 - `engine`: `Engine::decide` and `effective_mode`; `Engine::with_support` sets what the
-  machine's sandbox supports (`AutoSupport`: the egress, the bus proxy, undo with
-  `sandbox.ask_destructive = "unless_undoable"`, the home store that copies each home
-  write, the mount view, the network view). A full call decides with
+  machine's sandbox supports (`AutoSupport`: the egress, the bus proxy, undo, the
+  home store that copies each home write, the mount view, the network view).
+  `sandbox.ask_destructive` no longer changes it (r015). A full call decides with
   `AutoSupport::for_full`: the host's mounts and network, and `undo` and the home store
   as efrd set them; it needs no probe. With `undo`, a delete or a move of a file tool in `auto`
   asks no question when each path that it writes is covered: by the turn's snapshot
@@ -259,9 +256,18 @@ Modules:
   request rule is keyed on `needs.hosts`: every host in one ecosystem of
   `REGISTRY_HOSTS`. `tool_fact_requests` tells the daemon which facts a file tool
   needs, from its declared paths, and `FactRequest::with_needs` does the same for the
-  needs of a shell call. `lenient_commands` reads a line through a lenient split that
-  never fails, for the delete guard and the rows of full mode; it reads substitutions
-  64 levels deep.
+  needs of a shell call; `FactRequest::with_programs` asks for the program of the one
+  command of an `outside` or login line, from the strict split. `lenient_commands`
+  reads a line through a lenient split that never fails, for the delete guard and the
+  rows of full mode; it reads substitutions 64 levels deep. `exits/placed.rs` holds
+  the wrappers, `base_name`, `placed_commands`, `is_shell_word` and the zsh builtins
+  and reserved words, for the delete guard and `with_programs`; `exits/devices.rs` the
+  device nodes of the sandbox (`is_host_device`); `exits/needs.rs` also `reaches_job`
+  and `ProxyRoute`. The engine checks each path of a declared need (the target and the
+  path that a bind opens, also the directory of a `Parent` bind) against the `deny`
+  and `ask` rules of the user and of the conversation: a write and a socket as a
+  write, an unmask as a read. Such a rule only refuses or asks; built-in rules and
+  floors stay with the exits (r015 review, B2).
 - `full`: `exits`, the exits of a full shell call (the declared writes and the rows),
   and `settle`, the settle pass of a full call (DF3), a pure function of the reasons
   and of which causes are built-in rules of the deciding machine.
@@ -320,7 +326,8 @@ Modules:
   exit: the engine adds one `Subject::View` reason per grant, which is `Contain`, with
   no review. A view that is off on the machine (`AutoSupport::netview`,
   `AutoSupport::bus_proxy`) is an error that names `needs.network` or `needs.bus`.
-  `view` `network` with a member that needs a socket is an error (`Needs::check`).
+  `view` `network` with a member that needs a socket, or with a bus view, is an error
+  (`Needs::check`), so the launch never drops a declared view in silence.
   No line rule gives a view. The view is the call's namespace or bus, so a script of
   the call gets it too; seccomp, Landlock, the refusal of `listen` and the filter's
   rules carry the whole load.
@@ -408,13 +415,19 @@ Modules:
   file alone in a shared directory (`TargetOnly`), else its directory (`Parent`); a new
   path whose parent is not shared, its nearest existing parent; a new path in a shared
   directory is made by efrd first (`MakeDir` for a word that ends with `/`, else
-  `MakeFile`; the first missing directory when one on the way is missing) and bound.
+  `MakeFile`; the first missing directory when one on the way is missing,
+  `MakeFirstDir`) and bound. A directory that holds two or more projects is never
+  bound for a path below it: an existing file there is bound alone (`TargetOnly`),
+  and a new path is made first (r015 review, S7).
   A path in a synced folder gets the same binds, kind `synced_write`, `Approver::User`.
   A floor file, a mask, a path at or above a write root and a path outside home are
   errors with the reason (`it runs code later`, `the sandbox hides it`, `it is at or
-  above a write root`, `it is outside the home directory`). `WriteBind::ExitChild` is
-  gone. A container or service socket of `needs.sockets` is `Grant::Socket` in the
-  sandbox, kind `privilege`, `Approver::User`, and never a job.
+  above a write root`, `it is outside the home directory`). A write that no contained
+  bind serves has no bind (`WriteExit::bind` is `None`); only full mode records one. A
+  container or service socket of `needs.sockets` is `Grant::Socket` in the sandbox,
+  kind `privilege`, `Approver::User`, and never a job; the sandbox plan binds it only
+  when the grant names a socket of `SERVICE_SOCKETS` and the path after every link is
+  one too, and never in a job (`efr-sandbox`).
 - `unsandboxed_line_problem` reads the exact exit status words (`$?`, `$status`,
   `$pipestatus`, `$PIPESTATUS`, and these names with a subscript of literal digits) as
   the number that they are (`status_words_as_literals`); every other expansion stays
@@ -481,8 +494,8 @@ Modules:
   `check_allow` and covers the call), else `None`. Only an `auto` shell call whose only
   deciding reasons are its exits may be covered, and only when each exit is a `host`,
   `write` or `socket` exit that the classifier judges on its own, runs in the sandbox,
-  holds only narrow grants (one `Grant::Host`, a contained `Grant::Write` bind that is
-  no `ExitChild`, one `Grant::Socket`) and comes from no cache delete. So privilege,
+  holds only narrow grants (one `Grant::Host`, a contained `Grant::Write` bind, one
+  `Grant::Socket`) and comes from no cache delete. So privilege,
   persistence, upload, desktop, masked-read, synced, above-root and outside exits, the
   bus and `OpenNetwork` are never covered. The apply checks: every write and socket
   grant needs its real path from the facts; a `write` rule covers a bind whose real path
@@ -546,21 +559,13 @@ proptest property:
   floor inside a write root, and for a write that a built-in rule asks about outside
   the turn's project and `$SCRATCH` (its path reason is then `Contain` with
   `Cause::ExitDecides`, so a lost exit still asks). `tests/it/corpus.rs` runs the 110
-  lines of the command corpus (`tests/fixtures/auto-corpus.toml`) and checks the phase
-  A result of each (`pa`) and, on a machine with undo and the daemon's coverage
-  answers of the row, the phase B result (`pb`), and on a machine with the network
-  view and the mount view too, the phase D1 result (`pd`, the `pb` result where a row
-  has none), and on that machine with efr's proxy and the default allow list the phase
-  D2 result (`pd2`, the phase D1 result where a row has none: the package fetches,
-  `git fetch` and `git pull` with no remote fact, and a URL of a listed host run with
-  no exit), and on that machine with the filtered bus proxy the phase E result (`pe`,
-  the phase D2 result where a row has none: rows 8 to 11, the read forms of
-  `hostnamectl`, `systemctl` and `loginctl`, run with the view `Grant::BusFilter` and no
-  exit); the `p1` column keeps the phase 1 result. A phase B result differs only
-  where the snapshot covers a destructive line, which becomes routine, and a phase D1
-  result only for `df`, which reads the mount view in the sandbox. With always rules
-  that name their resources, rows 79, 80, 85 and 89 still ask, and no rule covers them
-  (`corpus_79_80_85_89_ask_with_bus_proxy_and_rules`).
+  lines of the command corpus (`tests/fixtures/auto-corpus.toml`) and checks the
+  `auto` column of each line with no need (`C`, or `G`, `S` or `D` for a refusal of
+  the delete guard, of a privileged program or of a rule) and the `full` and
+  `full_exits` columns. The phase columns `p1`, `pa`, `pb`, `pd`, `pd2`, `pe` and
+  `exits` are the record of the design before r014, the guesses that a line gave in
+  each phase; the tests check only that they stay consistent with each other, and
+  full mode's default column and the conversation's corpus test read them.
 - The rule of `auto` (ADR 0029) holds as an invariant in two parts. For each line of
   the corpus and for generated lines, `decide` in `auto` with no `needs` gives no exit,
   no view and no question: it gives `Contain`, or a refusal by a rule of the user, by
@@ -590,9 +595,7 @@ proptest property:
   declared write of a floor file; a desktop form, a bus or a mask read no longer refuses
   a job there. Outside `auto` and full mode each job asks the user
   (`Subject::Job`, `Cause::JobAsks`), whatever the rules say, and a remote turn runs as
-  `cautious`, so it asks too (`src/engine/tests/jobs.rs`, and the corpus tables
-  `background_flag_does_not_change_prediction` and `job_routes_match_the_corpus`,
-  which checks the `job` column of each row on the phase E machine). A full job starts
+  `cautious`, so it asks too (`src/engine/tests/jobs.rs`). A full job starts
   with no question, and refuses an exit that no job may hold (each exit of a row, a
   floor write) and a delete that full mode guards.
 - In full mode (`src/engine/tests/full.rs`, `src/full/tests.rs`) the effect is never
@@ -727,13 +730,14 @@ starts processes.
   segment, so 2k `cd`s took 41 s in full mode. Now the segments share one list
   (`scan::Cds`) and the guard walks it once (`DirWalk`). Budget: the slopes, and 10k
   `cd`s below 100 ms in each mode (about 10 ms and 15 ms).
-- `bench_perf_fact_requests` (`tests/it/perf.rs`): `fact_requests` on `rm -rf` and
-  `touch` lines of 100, 1k and 5k operands. Budget: the slope of each line.
-- `bench_perf_decide_paths` (`tests/it/perf.rs`): `Engine::decide` on `rm -f` of 100,
-  1k and 6,400 files with each file declared as a write and its facts, as efrd gives
-  them, in the project and outside it. Outside the project each file is an exit, and
+- `bench_perf_decide_paths` (`tests/it/perf.rs`): `Engine::decide` in full mode on
+  `rm -f` of 100, 1k and 6,400 files with each file declared as a write and its facts,
+  as efrd gives them, in the project and outside it (`auto` gives no exit for a
+  declared write of a line). Outside the project each file is an exit, and
   each exit looks up the facts of its path in maps (`exits/facts.rs`), not in the
   lists of `CallFacts`. Budget: the slope of each place. Each exit outside still holds
   its own copy of the text of the `rm` command, which is most of the rest of the cost.
 - `bench_perf_decide_line` (`tests/it/perf.rs`): the base cost of one
-  `Engine::decide` and one `fact_requests` on a typical line and on a line of 100 KB.
+  `Engine::decide` in `auto` on a typical line and on a line of 100 KB. It holds the
+  scan of the delete guard, which reads each shell line of `auto` (efr's r014 plan,
+  3.9, budget below 1 ms with the other new parts).

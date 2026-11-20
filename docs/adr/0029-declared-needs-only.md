@@ -111,9 +111,9 @@ standing answer for a directory outside home.
   host with no watch learns of it only at its end. A line with the docker socket can
   hold more than one command, and that socket gives root: the reviewer judges it as
   `outside`, and it never runs as a job.
-- About 4,460 lines of code and 5,800 lines of tests go: the prediction, its tables of
-  programs, the views by line, the facts of a line and the named route of units, cron
-  and linger.
+- The prediction, its tables of programs, the views by line, the facts of a line and
+  the named route of units, cron and linger go. The release diff of the Rust code is
+  about +4,100 and -5,750 lines, and of the tests about +5,100 and -6,450 lines.
 - The reviewer gets one verdict for each need. The record lists the needs with ids
   (`n1`, `n2`), and the answer names the ids that it refuses. The model reads which
   need was refused and can ask again with a narrower need. A denial counts in the row

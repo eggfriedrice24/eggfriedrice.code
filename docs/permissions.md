@@ -308,7 +308,11 @@ records the decision.
   once, in the sandbox, with no question. Text analysis never lifts the sandbox.
 - No rule lifts the sandbox. A rule of yours that allows a command still contains it,
   and a rule cannot have the effect `contain`. A rule of yours that asks or denies
-  keeps its effect, and the reason names your rule.
+  keeps its effect, and the reason names your rule. Such a rule also reads each path
+  of a declared need: the path of `needs.write`, `needs.unmask` and `needs.sockets`,
+  and the directory that efr binds for a declared file. A rule `deny` for writes under
+  `~/Documents/tax` refuses a call that declares `needs.write` of a file there, also
+  when the line itself names no path.
 - Each declared need is an exit with the effect `ask`, and the reason names its kind,
   such as `exit: write`. The reviewer (below) decides each exit, and efr asks you
   nothing about it. After an allow, the call runs in the sandbox with exactly that
@@ -858,8 +862,9 @@ efr config reload.`
 - A full turn has no line of its own: `,mode full` says once what full mode does. The
   status row shows `full` in red, and so does the row of a running call.
 - At its end, one dim line lists what efr saw full mode let through, such as `efr saw 2
-  actions that full mode let through: write ~/notes.txt, persistence (crontab -e)`. A
-  turn with no such action shows no line.
+  actions that full mode let through: write ~/notes.txt, write ~/Documents/report.md`: the
+  declared writes outside the project. A question of a row, such as `crontab -e`, is no
+  such action. A turn with no such action shows no line.
 - `efr history --verbose` shows `exit allowed by full mode` for each recorded exit.
 - A turn that asked for full mode and runs with less starts with `this turn runs as
   auto: <reason>`.
