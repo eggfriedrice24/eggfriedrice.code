@@ -24,8 +24,8 @@ use crate::{
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
 
 /// How much of the start of a file is searched for a NUL byte, the sign of a binary
-/// file.
-const BINARY_PROBE_BYTES: usize = 8 * 1024;
+/// file. `apply_patch` and `edit` probe their files the same way.
+pub(crate) const BINARY_PROBE_BYTES: usize = 8 * 1024;
 
 /// The input of `read_file`.
 #[derive(Debug, Deserialize, JsonSchema)]

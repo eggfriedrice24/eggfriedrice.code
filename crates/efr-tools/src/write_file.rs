@@ -19,11 +19,13 @@ use crate::{
     ToolRequirements, ToolResult, ToolSpec, WrittenFile, WrittenKind,
 };
 
-/// The largest file `write_file` replaces: its original must fit in the journal.
+/// The largest file that `write_file`, `apply_patch` and `edit` change: its original
+/// must fit in the journal.
 const MAX_ORIGINAL_BYTES: u64 = 16 * 1024 * 1024;
 
-/// The mode of a file `write_file` creates. An existing file keeps its own.
-const NEW_FILE_MODE: u32 = 0o644;
+/// The mode of a file that `write_file` or `apply_patch` creates. An existing file
+/// keeps its own.
+pub(crate) const NEW_FILE_MODE: u32 = 0o644;
 
 /// The input of `write_file`.
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -166,8 +168,9 @@ pub(crate) async fn blocking<T: Send + 'static>(
         .map_err(|_| ToolError::Interrupted { path: path.to_path_buf() })?
 }
 
-/// The original at `path`, after the symlink check.
-fn snapshot(home: &Home, path: &Path) -> Result<FileSnapshot, ToolError> {
+/// The original at `path`, after the symlink check: refused for anything that is not a
+/// regular file and over 16 MiB.
+pub(crate) fn snapshot(home: &Home, path: &Path) -> Result<FileSnapshot, ToolError> {
     check_real(home, path)?;
     let read_error = |source| ToolError::Read { path: path.to_path_buf(), source };
     let metadata = match fs::symlink_metadata(path) {
@@ -190,6 +193,7 @@ fn snapshot(home: &Home, path: &Path) -> Result<FileSnapshot, ToolError> {
         });
     }
     let mut content = Vec::new();
+    // `take` keeps a file that grows after the size check within the limit.
     File::open(path)
         .and_then(|file| file.take(MAX_ORIGINAL_BYTES).read_to_end(&mut content))
         .map_err(read_error)?;

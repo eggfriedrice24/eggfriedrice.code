@@ -11,9 +11,8 @@
 //! all of them or none.
 
 use std::collections::HashMap;
-use std::fs::{self, File};
-use std::io::{ErrorKind, Read as _};
-use std::os::unix::fs::MetadataExt as _;
+use std::fs;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -25,22 +24,14 @@ use serde::de::Error as _;
 use serde_json::Value;
 
 use crate::diff::{Around, UNCHANGED, change_diff};
-use crate::paths::{check_real, resolve};
-use crate::write_file::{blocking, write};
+use crate::paths::resolve;
+use crate::read_file::BINARY_PROBE_BYTES;
+use crate::write_file::{NEW_FILE_MODE, blocking, snapshot, write};
 use crate::{
     CallIds, FileSnapshot, JournalEntry, Original, Tool, ToolContext, ToolError, ToolGrammar,
     ToolOutputSink, ToolRequirements, ToolResult, ToolSpec, WriteJournal, WrittenFile, WrittenKind,
     freeform_text,
 };
-
-/// The largest file the tool reads: its original must fit in the journal.
-const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-
-/// How much of the start of a file is searched for a NUL byte, which marks it binary.
-const BINARY_PROBE_BYTES: usize = 8 * 1024;
-
-/// The mode of a file the tool creates. An existing file keeps its own.
-const NEW_FILE_MODE: u32 = 0o644;
 
 /// The most bytes of an approval's preview: each file has the bounds of a written
 /// diff, and the files after this many bytes are only counted, so the event stays far
@@ -459,44 +450,16 @@ pub(crate) fn original(
     home: &Home,
     path: &Path,
 ) -> Result<(FileSnapshot, Option<String>), ToolError> {
-    check_real(home, path)?;
-    let read_error = |source| ToolError::Read { path: path.to_path_buf(), source };
-    let metadata = match fs::symlink_metadata(path) {
-        Ok(metadata) => metadata,
-        Err(error) if error.kind() == ErrorKind::NotFound => {
-            return Ok((FileSnapshot::new(path, Original::Missing), None));
-        }
-        Err(source) => return Err(read_error(source)),
+    let snapshot = snapshot(home, path)?;
+    let Original::File { content, .. } = &snapshot.original else {
+        return Ok((snapshot, None));
     };
-    // A dangling link passes the symlink check (nothing real is behind it), and is not
-    // a file to edit either.
-    if !metadata.file_type().is_file() {
-        return Err(ToolError::NotAFile { path: path.to_path_buf() });
-    }
-    if metadata.len() > MAX_FILE_BYTES {
-        return Err(ToolError::TooLarge {
-            path: path.to_path_buf(),
-            bytes: metadata.len(),
-            limit: MAX_FILE_BYTES,
-        });
-    }
-    let mut content = Vec::new();
-    // `take` keeps a file that grows after the size check within the limit.
-    File::open(path)
-        .and_then(|file| file.take(MAX_FILE_BYTES).read_to_end(&mut content))
-        .map_err(read_error)?;
     if content[..content.len().min(BINARY_PROBE_BYTES)].contains(&0) {
         return Err(ToolError::NotText { path: path.to_path_buf() });
     }
     let text = String::from_utf8(content.clone())
         .map_err(|_| ToolError::NotText { path: path.to_path_buf() })?;
-    let original = Original::File {
-        mode: metadata.mode() & 0o7777,
-        uid: metadata.uid(),
-        gid: metadata.gid(),
-        content,
-    };
-    Ok((FileSnapshot::new(path, original), Some(text)))
+    Ok((snapshot, Some(text)))
 }
 
 /// What each change does to its file, with its diff: the diffs of all files together
