@@ -16,6 +16,16 @@ into the GitHub release notes, and it stops when the section is missing.
   shows it at once. Without PATH, it renames the project that you are in.
 - `efr project icon 🍳 [PATH]` gives a project an icon, which the prompt corner shows
   in place of its name; `--clear` takes it away.
+- In `auto`, the agent can name three more needs: `network` (the whole network, for
+  `ping` and other tools that do not use the proxy), `view` (read-only views of your
+  network, mounts and buses) and `desktop` (the control sockets of your desktop).
+
+### Changed
+
+- In `auto`, a need that the agent names with no reason, or a need that cannot go
+  with the others (`outside` with another need, the network view with a need that
+  sends), is an error that tells the agent what to change. Before, efr took it as it
+  was.
 
 ### Fixed
 

@@ -1314,3 +1314,38 @@ No protocol version has shipped yet.
   registry may give in any form. New fixtures `admin_project_icon_params.json` and
   `admin_project_icon_result.json`; the project of the other project fixtures now has
   an `icon`. A reader that does not know `icon` ignores it.
+- Version 1, additive (unreleased, v0.0.15): declared needs (r015). `needs` gains
+  `network` (a boolean: the machine's whole network with no proxy), `view` (at most 4
+  of `network`, `mounts`, `system_bus`, `session_bus`: read-only views with no review)
+  and `desktop` (at most 6 desktop names, the values of `desktop_kind`). `needs` is the
+  input of the `shell` tool, not a wire type of its own. efrd now refuses a declaration
+  that it cannot use, with a text that tells the model what to change: a need with no
+  `reason`, `outside` with another member, `view` `network` with a member that needs a
+  socket, and a word of `env` that is no variable name.
+- Version 1, additive (unreleased, v0.0.15): the `action` of an exit record gains
+  `needs`, a list of `{id, name, kind, grants?}`, one entry for each declared need in
+  the order of the record (`id` is `n1`, `n2` and so on), and `contained`, true when
+  the call stays in the sandbox with only these grants. Both are absent when empty or
+  false, as in records of earlier builds. New fixture `events/exit_requested_needs.json`.
+- Version 1, additive (unreleased, v0.0.15): `judgement` (in `exit_info.judged`) and
+  `exit_judged` gain `refused`, the ids of the record's needs that the reviewer
+  refused, absent when it refused none or the whole call. New fixture
+  `events/exit_judged_refused.json`.
+- Version 1, additive (unreleased, v0.0.15): `sandbox_summary` gains `no_route`, how
+  often the kernel found no route for a send of the call (read from outside the call's
+  network namespace, 0 when absent), and `mounts_hidden`, true when efr's own `df` or
+  `findmnt` showed the sandbox's mounts (false when absent). `job_watch_matched` and
+  `job_ended` gain `no_route` too, 0 when absent. New fixtures
+  `events/tool_call_completed_no_route.json`, `events/job_watch_matched_no_route.json`
+  and `events/job_ended_no_route.json`.
+- Version 1, additive (unreleased, v0.0.15): new event kind `job_refused` (`job_id`,
+  `after_secs`, `no_route`): the sandbox refused a running job a send to the network
+  outside efr's proxy for the first time after the job's start answer. efrd records it
+  at most once for a job; it belongs to the conversation, not to a turn. An older reader
+  decodes it as an unknown event. `notice_kind` gains `refused`, the notice of such an
+  event, whose `source_seq` names the `job_refused`; a reader that does not know it
+  reads `unknown`. New fixture `events/job_refused.json`; `notice_kinds.json` now holds
+  `refused`.
+- Version 1, no wire change (unreleased, v0.0.15): `exit_source` `predicted` and the
+  exit kinds `host_view`, `upload` and `destructive` stay on the wire for stored
+  records and full mode.
