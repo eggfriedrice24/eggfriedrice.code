@@ -910,15 +910,17 @@ impl<'a> Transcript<'a> {
                     call.read(attachments);
                     // NOTE: the row of the view (TM-Commands frame 4), with no diff and no
                     // tail: `--verbose` adds the tails.
-                    let outcome = match (refusal, setup, *exit_code, &moved) {
-                        _ if self.denied.contains(call_id) && refusal.is_none() => Outcome::Denied,
-                        (Some(reason), ..) => Outcome::Refused(reason),
-                        (None, Some(reason), ..) => Outcome::NotStarted(reason),
-                        (None, None, ..) if *left_running => Outcome::LeftRunning,
-                        (None, None, _, Some(job)) => Outcome::Moved(job),
-                        (None, None, Some(code), None) if code != 0 => Outcome::Exited(code),
-                        (None, None, None, None) if *is_error => Outcome::Failed,
-                        _ => Outcome::Ran,
+                    let outcome = if self.denied.contains(call_id) && refusal.is_none() {
+                        Outcome::Denied
+                    } else {
+                        Outcome::of_end(
+                            refusal.as_deref(),
+                            setup,
+                            *exit_code,
+                            moved.as_ref(),
+                            *left_running,
+                            *is_error,
+                        )
                     };
                     let edit = call.edit(changes.as_ref(), diff.as_deref());
                     let row = call.row(self.at, outcome, edit.as_ref(), &self.inner);

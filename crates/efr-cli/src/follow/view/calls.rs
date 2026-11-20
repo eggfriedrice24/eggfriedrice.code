@@ -153,15 +153,14 @@ impl TurnView {
             Some(call) if denied && refusal.is_none() => self.denied_block(&call, &notes, size),
             Some(mut call) => {
                 call.read(attachments);
-                let outcome = match (refusal, setup, *exit_code, &moved) {
-                    (Some(reason), ..) => Outcome::Refused(reason),
-                    (None, Some(reason), ..) => Outcome::NotStarted(reason),
-                    (None, None, ..) if *left_running => Outcome::LeftRunning,
-                    (None, None, _, Some(job)) => Outcome::Moved(job),
-                    (None, None, Some(code), None) if code != 0 => Outcome::Exited(code),
-                    (None, None, None, None) if *is_error => Outcome::Failed,
-                    _ => Outcome::Ran,
-                };
+                let outcome = Outcome::of_end(
+                    refusal.as_deref(),
+                    setup,
+                    *exit_code,
+                    moved.as_ref(),
+                    *left_running,
+                    *is_error,
+                );
                 let changed = Changed { changes: changes.as_ref(), diff: diff.as_deref() };
                 self.call_block(&call, outcome, &lines, &notes, changed, size)
             }

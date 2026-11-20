@@ -153,7 +153,29 @@ pub(crate) enum Outcome<'a> {
     Denied,
 }
 
-impl Outcome<'_> {
+impl<'a> Outcome<'a> {
+    /// How a call that ran ended, from its `tool_call_completed`: a refusal first, then
+    /// a sandbox that could not start, a command left running, a move to a job, an exit
+    /// code that is not 0 and a failure without one.
+    pub(crate) fn of_end(
+        refusal: Option<&'a str>,
+        setup: Option<&'a str>,
+        exit_code: Option<i32>,
+        moved: Option<&'a JobId>,
+        left_running: bool,
+        is_error: bool,
+    ) -> Outcome<'a> {
+        match (refusal, setup, exit_code, moved) {
+            (Some(reason), ..) => Outcome::Refused(reason),
+            (None, Some(reason), ..) => Outcome::NotStarted(reason),
+            (None, None, ..) if left_running => Outcome::LeftRunning,
+            (None, None, _, Some(job)) => Outcome::Moved(job),
+            (None, None, Some(code), None) if code != 0 => Outcome::Exited(code),
+            (None, None, None, None) if is_error => Outcome::Failed,
+            _ => Outcome::Ran,
+        }
+    }
+
     /// True when the call failed, so its last output lines stay on the screen.
     pub(crate) fn failed(self) -> bool {
         matches!(self, Outcome::Exited(_) | Outcome::Failed)
