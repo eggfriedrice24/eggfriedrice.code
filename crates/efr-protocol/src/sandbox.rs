@@ -65,6 +65,27 @@ impl Launch {
 /// no [`Grant::Env`] names them and no contained call sees them.
 pub const EFR_KEY_NAMES: &[&str] = &["OPENAI_API_KEY", "ANTHROPIC_API_KEY"];
 
+/// The sockets of service managers and container engines, each as the last components
+/// of its path: `docker.sock` matches `/run/docker.sock` and `/run/user/1000/docker.sock`,
+/// and `podman/podman.sock` matches `/run/user/1000/podman/podman.sock`. Through one, a
+/// call starts a unit or a container that runs outside the sandbox. The engine and the
+/// mount plan both read this one list.
+pub const SERVICE_SOCKETS: &[&str] = &[
+    "systemd/private",
+    "systemd/io.systemd.Manager",
+    "docker.sock",
+    "podman/podman.sock",
+    "containerd.sock",
+    "containerd/containerd.sock",
+    "crio.sock",
+    "crio/crio.sock",
+    "buildkit/buildkitd.sock",
+    "lxd/unix.socket",
+    "incus/unix.socket",
+    "libvirt/libvirt-sock",
+    "libvirt/virtqemud-sock",
+];
+
 /// One widening of the sandbox for one call, after the user (or, from phase A, the
 /// classifier) approved an exit. A grant never lifts a mask of an engine secret and
 /// never crosses a floor.

@@ -194,6 +194,7 @@ pub use sandbox::summary::{
 };
 pub use sandbox::{
     BusKind, CacheMode, DesktopKind, EFR_KEY_NAMES, Grant, Launch, ModeFallback, NetworkMode,
+    SERVICE_SOCKETS,
 };
 pub use scope::{Origin, ProjectId, Scope, ScopeName};
 pub use screen::{Cell, Color, Cursor, RowCells, ScreenSnapshot, Size};

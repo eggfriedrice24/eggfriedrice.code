@@ -38,24 +38,7 @@ use crate::{Approver, ExitNeed};
 pub const JOB_REFUSAL: &str =
     "this cannot run as a job; run that part in the foreground, and the rest as a job";
 
-/// The sockets of service managers and container engines, each as the last components
-/// of its path: `docker.sock` matches `/run/docker.sock` and `/run/user/1000/docker.sock`,
-/// and `podman/podman.sock` matches `/run/user/1000/podman/podman.sock`.
-pub const SERVICE_SOCKETS: &[&str] = &[
-    "systemd/private",
-    "systemd/io.systemd.Manager",
-    "docker.sock",
-    "podman/podman.sock",
-    "containerd.sock",
-    "containerd/containerd.sock",
-    "crio.sock",
-    "crio/crio.sock",
-    "buildkit/buildkitd.sock",
-    "lxd/unix.socket",
-    "incus/unix.socket",
-    "libvirt/libvirt-sock",
-    "libvirt/virtqemud-sock",
-];
+pub use efr_protocol::SERVICE_SOCKETS;
 
 /// True when `need` cannot run as part of a background job, in every mode: see the
 /// module's list.

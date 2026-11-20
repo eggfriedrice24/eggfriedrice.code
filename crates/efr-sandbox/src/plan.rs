@@ -98,25 +98,9 @@ pub const PROXY_VARIABLES: &[&str] = &[
 /// The variables that a proxy call gets for the hosts that skip the proxy.
 pub const NO_PROXY_VARIABLES: &[&str] = &["NO_PROXY", "no_proxy"];
 
-/// The sockets of service managers and container engines, each as the last components
-/// of its path, which no socket grant binds: through one, a call starts a unit or a
-/// container that runs outside the sandbox. A copy of `efr_permissions::SERVICE_SOCKETS`
-/// (this crate has no edge to it); a test in efr-daemon keeps the two lists equal.
-pub const SERVICE_SOCKETS: &[&str] = &[
-    "systemd/private",
-    "systemd/io.systemd.Manager",
-    "docker.sock",
-    "podman/podman.sock",
-    "containerd.sock",
-    "containerd/containerd.sock",
-    "crio.sock",
-    "crio/crio.sock",
-    "buildkit/buildkitd.sock",
-    "lxd/unix.socket",
-    "incus/unix.socket",
-    "libvirt/libvirt-sock",
-    "libvirt/virtqemud-sock",
-];
+/// The sockets of service managers and container engines, which no socket grant binds:
+/// the list of the protocol crate, which the engine reads too.
+pub use efr_protocol::SERVICE_SOCKETS;
 
 /// The system bus socket at its fixed place, which no socket grant binds, whatever the
 /// spec names as the system bus.
