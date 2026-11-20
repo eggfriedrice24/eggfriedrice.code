@@ -247,7 +247,9 @@ export function reconnectWithSnapshot(
   const upTo = items.slice(0, back);
   const events = upTo
     .map((timed) => timed.item)
-    .filter((item): item is Record<string, unknown> => isJsonObject(item) && item["kind"] === "event");
+    .filter(
+      (item): item is Record<string, unknown> => isJsonObject(item) && item["kind"] === "event",
+    );
   const lastEvent = events[events.length - 1];
   const hwm = typeof lastEvent?.["seq"] === "number" ? lastEvent["seq"] : 0;
   const conversationId = events[0]?.["conversation_id"];

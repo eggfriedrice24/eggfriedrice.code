@@ -47,7 +47,9 @@ function subscribeItemProblem(value: unknown): string | undefined {
   }
   const events = Array.isArray(value["events"]) ? value["events"] : [];
   const bad = events
-    .map((envelope: unknown) => eventProblem(isJsonObject(envelope) ? envelope["event"] : undefined))
+    .map((envelope: unknown) =>
+      eventProblem(isJsonObject(envelope) ? envelope["event"] : undefined),
+    )
     .find((found) => found !== undefined);
   return bad ?? problem(conversationSummarySchema, value["conversation"]);
 }
@@ -79,7 +81,10 @@ describe("the app of 0.0.11", () => {
       ["hello_result", problem(METHOD_RESULT_SCHEMAS.hello, protocolFixture("hello_result"))],
       [
         "conversations_list_result",
-        problem(METHOD_RESULT_SCHEMAS["conversations.list"], protocolFixture("conversations_list_result")),
+        problem(
+          METHOD_RESULT_SCHEMAS["conversations.list"],
+          protocolFixture("conversations_list_result"),
+        ),
       ],
       [
         "conversations_recent_result",
