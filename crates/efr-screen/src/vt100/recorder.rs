@@ -6,17 +6,11 @@
 //! the screen hands it to that call's sink right after.
 
 use crate::ScreenSink;
+use crate::sink::Notice;
 
 /// The longest title kept, in bytes. libghostty-vt cuts a title at the same length,
 /// so a hostile title costs both backends the same memory.
 pub(crate) const MAX_TITLE_BYTES: usize = 1024;
-
-/// One callback that the sink must hear about, in the order it happened.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Notice {
-    Bell,
-    Title(String),
-}
 
 /// The `vt100::Callbacks` of a [`Vt100Screen`](crate::vt100::Vt100Screen).
 #[derive(Debug, Default)]
@@ -35,10 +29,7 @@ impl Recorder {
     /// Hands the notices recorded since the last call to `sink`, oldest first.
     pub(crate) fn drain_into(&mut self, sink: &mut dyn ScreenSink) {
         for notice in self.notices.drain(..) {
-            match notice {
-                Notice::Bell => sink.bell(),
-                Notice::Title(title) => sink.title_changed(&title),
-            }
+            notice.deliver(sink);
         }
     }
 

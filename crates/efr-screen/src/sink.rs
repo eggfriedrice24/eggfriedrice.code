@@ -26,6 +26,16 @@ pub(crate) enum Notice {
     Title(String),
 }
 
+impl Notice {
+    /// Hands the notice to `sink`.
+    pub(crate) fn deliver(self, sink: &mut dyn ScreenSink) {
+        match self {
+            Notice::Bell => sink.bell(),
+            Notice::Title(title) => sink.title_changed(&title),
+        }
+    }
+}
+
 /// The actor's sink: it buffers replies and notices until the command finishes.
 #[derive(Debug, Default)]
 pub(crate) struct Collector {
