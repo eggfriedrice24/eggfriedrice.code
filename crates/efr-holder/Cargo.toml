@@ -1,6 +1,6 @@
 [package]
 name = "efr-holder"
-description = "The PTY holder contract for efr: the PtyHolder trait, spawn specs and the holder socket types"
+description = "The PTY holder contract for efr: the PtyHolder trait, spawn specs, signals and child status"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,7 +21,6 @@ thiserror.workspace = true
 pretty_assertions.workspace = true
 rstest.workspace = true
 serde_json.workspace = true
-tokio.workspace = true
 
 [lints]
 workspace = true
