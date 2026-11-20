@@ -1,5 +1,6 @@
-//! The project registry as clients change it: `projects.list`, `admin.project_add` and
-//! `admin.project_remove`, for `efr project list`, `add` and `remove`.
+//! The project registry as clients change it: `projects.list`, `admin.project_add`,
+//! `admin.project_rename` and `admin.project_remove`, for `efr project list`, `add`,
+//! `rename` and `remove`.
 //!
 //! The registry file belongs to `efr-scope`; the daemon is the one place that changes
 //! it for a client, because the CLI may not depend on `efr-scope`. A change keeps the
@@ -7,13 +8,15 @@
 //! runs one at a time, and is followed by a reload, so the permission engine trusts a
 //! new project from the next tool call on. The model reaches them only by running
 //! `efr` in its shell, which no built-in rule of any mode allows, so that asks unless
-//! a rule of the user's allows it. After a change, efrd writes the projects again for
-//! the zsh plugin's scope marker (`projects_file.rs`).
+//! a rule of the user's allows it. The reload after a change also writes the projects
+//! again for the zsh plugin's scope marker (`projects_file.rs`).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
-use efr_protocol::{AdminProjectAdd, AdminProjectRemove, ProjectId, ProjectInfo};
+use efr_protocol::{
+    AdminProjectAdd, AdminProjectRemove, AdminProjectRename, ProjectId, ProjectInfo,
+};
 use efr_scope::{Discovery, Project, Registry, RegistryEdit, ScopeError};
 use efr_stdx::id::uuid_v7;
 
@@ -65,14 +68,50 @@ pub(crate) async fn add(
         })
     })
     .await?;
-    write_file(state).await;
     Ok(added)
 }
 
-/// Writes the projects for the zsh plugin's scope marker after a change.
-async fn write_file(state: &State) {
-    let registry = state.engine_parts.registry.clone();
-    crate::projects_file::refresh(registry, state.dirs.runtime()).await;
+/// Gives the project that `params` names the name `params.name`, and returns it with
+/// the file that was written. A project that has this name already is returned as it
+/// is, and the file stays as it was.
+pub(crate) async fn rename(
+    state: &State,
+    params: AdminProjectRename,
+) -> Result<(ProjectInfo, PathBuf), DaemonError> {
+    if !params.path.is_absolute() {
+        return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
+    }
+    if params.name.trim().is_empty() {
+        return Err(DaemonError::InvalidParams { reason: "the name is empty" });
+    }
+    let found =
+        if params.git_root { Some(root_of(state, &params.path, true).await?) } else { None };
+    let AdminProjectRename { path, name, .. } = params;
+    let file = state.engine_parts.registry.clone();
+    let lock = std::sync::Arc::clone(&state.registry_writes);
+    blocking("admin.project_rename", move || {
+        // NOTE: as for a remove, a path that matches no root is tried in its real form
+        // too; the root of `git_root` is found as `add` finds it.
+        let roots: Vec<PathBuf> = match found {
+            Some(root) => vec![root],
+            None => {
+                let real = std::fs::canonicalize(&path).ok();
+                std::iter::once(path).chain(real).collect()
+            }
+        };
+        change(&file, &lock, |edit| {
+            for root in &roots {
+                let renamed =
+                    edit.rename(root, &name).map_err(|source| DaemonError::Registry { source })?;
+                if let Some(project) = renamed {
+                    return Ok(info(&project));
+                }
+            }
+            let path = roots.first().cloned().unwrap_or_default();
+            Err(DaemonError::ProjectNotRegistered { path })
+        })
+    })
+    .await
 }
 
 /// Takes the project whose root is `params.path` out of the registry, and returns it
@@ -106,40 +145,45 @@ pub(crate) async fn remove(
         })
     })
     .await?;
-    write_file(state).await;
     Ok(removed)
 }
 
-/// The root that `params` registers: the directory with links resolved, or with
-/// `git_root` the root of the git work tree that holds it, else the directory.
+/// The root that `params` registers: the root of [`root_of`], which with `git_root`
+/// may not be the home directory, `/` or a directory above the home directory.
 async fn root_to_add(state: &State, params: &AdminProjectAdd) -> Result<PathBuf, DaemonError> {
     if !params.path.is_absolute() {
         return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
     }
-    let path = params.path.clone();
-    let dir = blocking("admin.project_add", move || {
-        Ok(std::fs::canonicalize(&path).ok().filter(|real| real.is_dir()))
-    })
-    .await?;
-    let Some(dir) = dir else {
-        return Err(DaemonError::ProjectRootMissing { path: params.path.clone() });
-    };
-    if !params.git_root {
-        return Ok(dir);
-    }
-    let home = &state.engine_parts.home;
-    let root = match state.git.discover(&dir, home).await {
-        Ok(Discovery::WorkTree(repo)) => repo.root,
-        Ok(Discovery::NotARepository | Discovery::Guarded { .. }) => dir,
-        Err(source) => return Err(DaemonError::Registry { source }),
-    };
+    let root = root_of(state, &params.path, params.git_root).await?;
     // NOTE: a project lets the auto mode write freely below its root, so the home
     // directory or `/` is a project only when the user names it, never because a
     // command ran there.
-    if home.is_at_or_above(&root) {
+    if params.git_root && state.engine_parts.home.is_at_or_above(&root) {
         return Err(DaemonError::ProjectRootTooWide { root });
     }
     Ok(root)
+}
+
+/// The root that the absolute directory `path` names: the directory with links
+/// resolved, or with `git_root` the root of the git work tree that holds it, else the
+/// directory.
+async fn root_of(state: &State, path: &Path, git_root: bool) -> Result<PathBuf, DaemonError> {
+    let given = path.to_path_buf();
+    let dir = blocking("project root", move || {
+        Ok(std::fs::canonicalize(&given).ok().filter(|real| real.is_dir()))
+    })
+    .await?;
+    let Some(dir) = dir else {
+        return Err(DaemonError::ProjectRootMissing { path: path.to_path_buf() });
+    };
+    if !git_root {
+        return Ok(dir);
+    }
+    match state.git.discover(&dir, &state.engine_parts.home).await {
+        Ok(Discovery::WorkTree(repo)) => Ok(repo.root),
+        Ok(Discovery::NotARepository | Discovery::Guarded { .. }) => Ok(dir),
+        Err(source) => Err(DaemonError::Registry { source }),
+    }
 }
 
 /// Applies `plan` to the registry file at `file` and writes it, one change at a time,

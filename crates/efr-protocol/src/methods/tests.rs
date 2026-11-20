@@ -4,16 +4,16 @@ use serde_json::json;
 
 use crate::{
     AdminConfigReloadResult, AdminLogoutResult, AdminProjectAdd, AdminProjectRemove,
-    AdminStatusResult, ApprovedBy, Base64Bytes, BusyShell, CallBackgroundResult, CatalogOrigin,
-    CatalogStatus, ConfigFileError, ConfigStatus, ConversationId, ConversationSearchResult,
-    ConversationSubscribe, ConversationSubscribeItem, ConversationsSearchResult, DevicePushSet,
-    Draft, DraftPart, EffectiveSettings, FullModeStatus, HeldConfig, InputRespond, InputWait,
-    JobId, LateSteer, LoginKind, Mode, ModelInfo, ModelSource, ModelsListResult,
-    OverriddenSettings, PageCursor, ProjectInfo, PromptSend, PromptSendResult, PromptWithdraw,
-    ProviderStatus, PushTestResult, QuestionReply, RecentCommand, RootSource, SearchKind,
-    SearchPartial, SecretText, Seq, ShellContext, ShellStatusResult, TextRange, TurnInterrupt,
-    TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, UploadId, WithdrawTarget,
-    is_expo_push_token,
+    AdminProjectRename, AdminStatusResult, ApprovedBy, Base64Bytes, BusyShell,
+    CallBackgroundResult, CatalogOrigin, CatalogStatus, ConfigFileError, ConfigStatus,
+    ConversationId, ConversationSearchResult, ConversationSubscribe, ConversationSubscribeItem,
+    ConversationsSearchResult, DevicePushSet, Draft, DraftPart, EffectiveSettings, FullModeStatus,
+    HeldConfig, InputRespond, InputWait, JobId, LateSteer, LoginKind, Mode, ModelInfo, ModelSource,
+    ModelsListResult, OverriddenSettings, PageCursor, ProjectInfo, PromptSend, PromptSendResult,
+    PromptWithdraw, ProviderStatus, PushTestResult, QuestionReply, RecentCommand, RootSource,
+    SearchKind, SearchPartial, SecretText, Seq, ShellContext, ShellStatusResult, TextRange,
+    TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, UploadId,
+    WithdrawTarget, is_expo_push_token,
 };
 
 const CONVERSATION: &str = "019a9b1c-3d00-7a10-8b20-000000000001";
@@ -539,6 +539,18 @@ fn a_project_add_without_a_name_registers_the_path_itself() {
 fn a_project_add_and_remove_need_a_path() {
     assert!(serde_json::from_value::<AdminProjectAdd>(json!({ "git_root": true })).is_err());
     assert!(serde_json::from_value::<AdminProjectRemove>(json!({})).is_err());
+}
+
+#[test]
+fn a_project_rename_needs_a_path_and_a_name_and_finds_the_path_itself_by_default() {
+    let params: AdminProjectRename =
+        serde_json::from_value(json!({ "path": "/p/app", "name": "app" })).unwrap();
+    let expected =
+        AdminProjectRename { path: "/p/app".into(), name: "app".into(), git_root: false };
+    assert_eq!(params, expected);
+    assert_eq!(serde_json::to_value(&params).unwrap(), json!({ "path": "/p/app", "name": "app" }));
+    assert!(serde_json::from_value::<AdminProjectRename>(json!({ "path": "/p/app" })).is_err());
+    assert!(serde_json::from_value::<AdminProjectRename>(json!({ "name": "app" })).is_err());
 }
 
 #[test]

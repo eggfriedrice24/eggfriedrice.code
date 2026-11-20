@@ -14,8 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{
-    AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove, AdminProjectRemoveResult, Method,
-    PromptSendResult, RepoHint,
+    AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove, AdminProjectRemoveResult,
+    AdminProjectRename, AdminProjectRenameResult, Method, PromptSendResult, RepoHint,
 };
 use efr_stdx::time::Clock as _;
 use efr_test_daemon::{FakeProcView, TestDaemon, TestDaemonBuilder};
@@ -88,6 +88,52 @@ async fn projects_file_at_start_and_after_add_and_remove() {
         projects_file(&place),
         format!("{}\tapp\n{}\ttool\n", place.app.display(), root.display())
     );
+    place.stop().await;
+}
+
+#[tokio::test]
+async fn projects_file_shows_a_new_name_at_once() {
+    let place = Place::start().await;
+    let client = place.daemon.client().await.unwrap();
+
+    let rename = Method::AdminProjectRename(AdminProjectRename {
+        path: place.lib.clone(),
+        name: "lib 📚".to_owned(),
+        git_root: false,
+    });
+    let renamed: AdminProjectRenameResult = client.call(rename).await.unwrap();
+
+    assert_eq!(renamed.project.name.as_deref(), Some("lib 📚"));
+    assert_eq!(
+        projects_file(&place),
+        format!("{}\tapp\n{}\tlib 📚\n", place.app.display(), place.lib.display())
+    );
+    place.stop().await;
+}
+
+#[tokio::test]
+async fn projects_file_follows_a_hand_edit_at_a_config_reload() {
+    let place = Place::start().await;
+    let registry = place.daemon.dirs().dirs().config().join("projects.toml");
+    let text = std::fs::read_to_string(&registry).unwrap();
+    let tool = place.home.join("p/tool");
+    std::fs::write(
+        &registry,
+        format!(
+            "{text}\n[[project]]\nid = \"0192f0c1-7a00-7000-8000-0000000a4403\"\nroot = \"{}\"\nname = \"tool\"\n",
+            tool.display()
+        ),
+    )
+    .unwrap();
+    assert_eq!(projects_file(&place), registered(&place), "no reload read it yet");
+
+    let client = place.daemon.client().await.unwrap();
+    let _: efr_protocol::AdminConfigReloadResult = client
+        .call(Method::AdminConfigReload(efr_protocol::AdminConfigReload::default()))
+        .await
+        .unwrap();
+
+    assert_eq!(projects_file(&place), format!("{}{}\ttool\n", registered(&place), tool.display()));
     place.stop().await;
 }
 

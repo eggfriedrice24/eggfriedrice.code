@@ -446,6 +446,51 @@
       ],
       "type": "object"
     },
+    "AdminProjectRename": {
+      "description": "The params of `admin.project_rename`, an admin method (Unix socket only).\n\nThe daemon changes the name in `projects.toml` in its config root, keeping the\nproject's id, its place and the file's comments, and reloads, so the prompt corner\nshows the new name at once.",
+      "properties": {
+        "git_root": {
+          "description": "True to find the project by the root of the git work tree that holds `path`\ninstead, or `path` itself when none does, as `admin.project_add` finds the root\nto register. False when absent.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "The new name for people. The daemon refuses a name that is empty or only blanks.",
+          "type": "string"
+        },
+        "path": {
+          "description": "An absolute directory: the root of the project, as given or with symbolic links\nresolved.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "name"
+      ],
+      "type": "object"
+    },
+    "AdminProjectRenameResult": {
+      "description": "The result of `admin.project_rename`.",
+      "properties": {
+        "file": {
+          "description": "The file that was written: `projects.toml`, or the file behind it when it is a\nsymbolic link. A project that had the name already leaves it as it was.",
+          "type": "string"
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectInfo",
+          "description": "The project with its new name."
+        },
+        "reload": {
+          "$ref": "#/$defs/AdminConfigReloadResult",
+          "description": "The reload after the write, as for `admin.project_add`."
+        }
+      },
+      "required": [
+        "project",
+        "file",
+        "reload"
+      ],
+      "type": "object"
+    },
     "AdminPushTest": {
       "description": "The params of `admin.push_test`, an admin method (Unix socket only). It takes none.",
       "type": "object"
@@ -9911,6 +9956,23 @@
             "params"
           ],
           "type": "object"
+        },
+        {
+          "description": "`admin.project_rename`: give a registered project a new name (Unix socket only).",
+          "properties": {
+            "method": {
+              "const": "admin.project_rename",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/AdminProjectRename"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -9971,7 +10033,8 @@
         "attachment.put",
         "attachment.discard",
         "device.push_set",
-        "admin.push_test"
+        "admin.push_test",
+        "admin.project_rename"
       ],
       "type": "string"
     },
@@ -9996,6 +10059,9 @@
         },
         "admin.project_remove": {
           "$ref": "#/$defs/AdminProjectRemove"
+        },
+        "admin.project_rename": {
+          "$ref": "#/$defs/AdminProjectRename"
         },
         "admin.push_test": {
           "$ref": "#/$defs/AdminPushTest"
@@ -10200,7 +10266,8 @@
         "attachment.put",
         "attachment.discard",
         "device.push_set",
-        "admin.push_test"
+        "admin.push_test",
+        "admin.project_rename"
       ],
       "type": "object"
     },
@@ -10225,6 +10292,9 @@
         },
         "admin.project_remove": {
           "$ref": "#/$defs/AdminProjectRemoveResult"
+        },
+        "admin.project_rename": {
+          "$ref": "#/$defs/AdminProjectRenameResult"
         },
         "admin.push_test": {
           "$ref": "#/$defs/AdminPushTestResult"
@@ -10429,7 +10499,8 @@
         "attachment.put",
         "attachment.discard",
         "device.push_set",
-        "admin.push_test"
+        "admin.push_test",
+        "admin.project_rename"
       ],
       "type": "object"
     },

@@ -5,16 +5,16 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AdminConfigReload, AdminLoginApiKey, AdminLoginOpenAi, AdminLogout, AdminProjectAdd,
-    AdminProjectRemove, AdminPushTest, AdminSandboxCheck, AdminStatus, ApprovalRespond,
-    AttachmentDiscard, AttachmentPut, CallBackground, CommandId, ConversationCompact,
-    ConversationContext, ConversationDelete, ConversationDiff, ConversationHistory,
-    ConversationResume, ConversationSearch, ConversationSubscribe, ConversationSwitchPreview,
-    ConversationsList, ConversationsRecent, ConversationsSearch, ConversationsWatch, DeviceEnroll,
-    DeviceList, DevicePairConfirm, DevicePairStart, DeviceProve, DevicePushSet, DeviceRevoke,
-    Hello, InputRespond, JobsList, JobsStop, LeaseReport, ModelsList, PresenceSet, ProjectsList,
-    PromptSend, PromptWithdraw, ProviderWarm, PtyAttach, PtyResize, PtyWrite, QuestionRespond,
-    SandboxExplain, SandboxSurfaceRespond, ScopeName, ShellInterrupt, ShellStatus, TurnInterrupt,
-    TurnSteer, TurnUndo,
+    AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck, AdminStatus,
+    ApprovalRespond, AttachmentDiscard, AttachmentPut, CallBackground, CommandId,
+    ConversationCompact, ConversationContext, ConversationDelete, ConversationDiff,
+    ConversationHistory, ConversationResume, ConversationSearch, ConversationSubscribe,
+    ConversationSwitchPreview, ConversationsList, ConversationsRecent, ConversationsSearch,
+    ConversationsWatch, DeviceEnroll, DeviceList, DevicePairConfirm, DevicePairStart, DeviceProve,
+    DevicePushSet, DeviceRevoke, Hello, InputRespond, JobsList, JobsStop, LeaseReport, ModelsList,
+    PresenceSet, ProjectsList, PromptSend, PromptWithdraw, ProviderWarm, PtyAttach, PtyResize,
+    PtyWrite, QuestionRespond, SandboxExplain, SandboxSurfaceRespond, ScopeName, ShellInterrupt,
+    ShellStatus, TurnInterrupt, TurnSteer, TurnUndo,
 };
 
 /// A request: the wire method name and its params.
@@ -208,6 +208,9 @@ pub enum Method {
     /// only).
     #[serde(rename = "admin.push_test")]
     AdminPushTest(AdminPushTest),
+    /// `admin.project_rename`: give a registered project a new name (Unix socket only).
+    #[serde(rename = "admin.project_rename")]
+    AdminProjectRename(AdminProjectRename),
 }
 
 impl Method {
@@ -270,6 +273,7 @@ impl Method {
             Method::AttachmentDiscard(_) => "attachment.discard",
             Method::DevicePushSet(_) => "device.push_set",
             Method::AdminPushTest(_) => "admin.push_test",
+            Method::AdminProjectRename(_) => "admin.project_rename",
         }
     }
 
@@ -330,6 +334,7 @@ impl Method {
             | Method::ProviderWarm(_)
             | Method::ConversationSwitchPreview(_)
             | Method::AdminPushTest(_)
+            | Method::AdminProjectRename(_)
             // NOTE: a repeat of a put, a discard or a push token writes what efrd has
             // already, so they need no receipt.
             | Method::AttachmentPut(_)
@@ -396,7 +401,8 @@ impl Method {
             | Method::AttachmentPut(_)
             | Method::AttachmentDiscard(_)
             | Method::DevicePushSet(_)
-            | Method::AdminPushTest(_) => false,
+            | Method::AdminPushTest(_)
+            | Method::AdminProjectRename(_) => false,
         }
     }
 }
@@ -409,7 +415,7 @@ impl ScopeName {
     /// `conversations.recent`, `conversations.watch`, `shell.status`,
     /// `conversations.search` and `conversation.search` need only `read`, which every connection holds. Adding or
     /// removing a project changes what the `auto` mode trusts, so it needs `admin`, which
-    /// a phone never holds. The daemon also refuses the two search methods to a peer
+    /// a phone never holds; a new name changes the same file, so it needs `admin` too. The daemon also refuses the two search methods to a peer
     /// that is not the user's: a search reads the text of every conversation.
     /// `device.enroll` and `device.prove` need only `read`, because a remote connection
     /// calls them before it holds any other scope; the daemon refuses them on the Unix
@@ -482,7 +488,8 @@ impl ScopeName {
             | Method::DevicePairConfirm(_)
             | Method::DeviceList(_)
             | Method::DeviceRevoke(_)
-            | Method::AdminPushTest(_) => ScopeName::Admin,
+            | Method::AdminPushTest(_)
+            | Method::AdminProjectRename(_) => ScopeName::Admin,
         }
     }
 }

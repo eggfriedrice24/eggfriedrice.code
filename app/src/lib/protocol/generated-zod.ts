@@ -32,6 +32,8 @@ import type {
   AdminProjectAddResult,
   AdminProjectRemove,
   AdminProjectRemoveResult,
+  AdminProjectRename,
+  AdminProjectRenameResult,
   AdminPushTest,
   AdminPushTestResult,
   AdminSandboxCheck,
@@ -548,6 +550,18 @@ export const adminProjectRemoveResultSchema = z.object({
   project: projectInfoSchema,
   reload: adminConfigReloadResultSchema,
 }) satisfies z.ZodType<AdminProjectRemoveResult>;
+
+export const adminProjectRenameSchema = z.object({
+  git_root: z.boolean().exactOptional(),
+  name: z.string(),
+  path: z.string(),
+}) satisfies z.ZodType<AdminProjectRename>;
+
+export const adminProjectRenameResultSchema = z.object({
+  file: z.string(),
+  project: projectInfoSchema,
+  reload: adminConfigReloadResultSchema,
+}) satisfies z.ZodType<AdminProjectRenameResult>;
 
 export const adminPushTestSchema = z.object({}) satisfies z.ZodType<AdminPushTest>;
 
@@ -1421,6 +1435,7 @@ export const methodSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("attachment.discard"), params: attachmentDiscardSchema }),
   z.object({ method: z.literal("device.push_set"), params: devicePushSetSchema }),
   z.object({ method: z.literal("admin.push_test"), params: adminPushTestSchema }),
+  z.object({ method: z.literal("admin.project_rename"), params: adminProjectRenameSchema }),
 ]) satisfies z.ZodType<Method>;
 
 export const clientRequestSchema = z.intersection(
@@ -2796,6 +2811,7 @@ export const methodNameSchema = z.enum([
   "attachment.discard",
   "device.push_set",
   "admin.push_test",
+  "admin.project_rename",
 ]) satisfies z.ZodType<MethodName>;
 
 export const methodParamsSchema = z.strictObject({
@@ -2805,6 +2821,7 @@ export const methodParamsSchema = z.strictObject({
   "admin.logout": adminLogoutSchema,
   "admin.project_add": adminProjectAddSchema,
   "admin.project_remove": adminProjectRemoveSchema,
+  "admin.project_rename": adminProjectRenameSchema,
   "admin.push_test": adminPushTestSchema,
   "admin.sandbox_check": adminSandboxCheckSchema,
   "admin.status": adminStatusSchema,
@@ -3087,6 +3104,7 @@ export const methodResultsSchema = z.strictObject({
   "admin.logout": adminLogoutResultSchema,
   "admin.project_add": adminProjectAddResultSchema,
   "admin.project_remove": adminProjectRemoveResultSchema,
+  "admin.project_rename": adminProjectRenameResultSchema,
   "admin.push_test": adminPushTestResultSchema,
   "admin.sandbox_check": adminSandboxCheckResultSchema,
   "admin.status": adminStatusResultSchema,

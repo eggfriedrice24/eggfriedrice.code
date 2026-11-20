@@ -5,16 +5,17 @@ use serde_json::json;
 
 use crate::{
     AdminConfigReload, AdminLoginApiKey, AdminLoginOpenAi, AdminLogout, AdminProjectAdd,
-    AdminProjectRemove, AdminPushTest, AdminSandboxCheck, AdminStatus, ApprovalDecision,
-    ApprovalRespond, AttachmentDiscard, AttachmentPut, Base64Bytes, CallBackground, CallId,
-    Capabilities, CommandId, ConversationCompact, ConversationContext, ConversationDelete,
-    ConversationDiff, ConversationHistory, ConversationId, ConversationResume, ConversationSearch,
-    ConversationSubscribe, ConversationsList, ConversationsRecent, ConversationsSearch,
-    ConversationsWatch, DevicePushSet, Hello, InputRespond, JobId, JobsList, JobsStop, LeaseReport,
-    Method, ModelsList, Origin, Presence, PresenceSet, ProjectsList, PromptSend, PromptWithdraw,
-    PtyAttach, PtyId, PtyResize, PtyWrite, QuestionId, QuestionReply, QuestionRespond,
-    SandboxExplain, SandboxSurfaceRespond, ScopeName, SecretText, ShellContext, ShellInterrupt,
-    ShellStatus, Size, TurnInterrupt, TurnSettings, TurnSteer, TurnUndo, UploadId, WithdrawTarget,
+    AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck, AdminStatus,
+    ApprovalDecision, ApprovalRespond, AttachmentDiscard, AttachmentPut, Base64Bytes,
+    CallBackground, CallId, Capabilities, CommandId, ConversationCompact, ConversationContext,
+    ConversationDelete, ConversationDiff, ConversationHistory, ConversationId, ConversationResume,
+    ConversationSearch, ConversationSubscribe, ConversationsList, ConversationsRecent,
+    ConversationsSearch, ConversationsWatch, DevicePushSet, Hello, InputRespond, JobId, JobsList,
+    JobsStop, LeaseReport, Method, ModelsList, Origin, Presence, PresenceSet, ProjectsList,
+    PromptSend, PromptWithdraw, PtyAttach, PtyId, PtyResize, PtyWrite, QuestionId, QuestionReply,
+    QuestionRespond, SandboxExplain, SandboxSurfaceRespond, ScopeName, SecretText, ShellContext,
+    ShellInterrupt, ShellStatus, Size, TurnInterrupt, TurnSettings, TurnSteer, TurnUndo, UploadId,
+    WithdrawTarget,
 };
 
 const COMMAND: &str = "01928c4e-7a3b-7c1d-8e2f-00000000000c";
@@ -480,6 +481,17 @@ fn table() -> Vec<(Method, &'static str, ScopeName, bool, bool)> {
         (
             Method::AdminPushTest(AdminPushTest {}),
             "admin.push_test",
+            ScopeName::Admin,
+            false,
+            false,
+        ),
+        (
+            Method::AdminProjectRename(AdminProjectRename {
+                path: "/p/app".into(),
+                name: "app".into(),
+                git_root: false,
+            }),
+            "admin.project_rename",
             ScopeName::Admin,
             false,
             false,

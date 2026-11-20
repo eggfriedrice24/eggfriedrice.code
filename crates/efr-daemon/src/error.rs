@@ -416,7 +416,7 @@ pub enum DaemonError {
         root: PathBuf,
     },
     /// No registered project has the root that was given.
-    #[error("no project has the root {}", .path.display())]
+    #[error("no project has the root {}; efr project list shows the roots", .path.display())]
     ProjectNotRegistered {
         /// The root that was given.
         path: PathBuf,

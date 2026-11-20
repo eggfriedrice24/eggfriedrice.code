@@ -2,7 +2,8 @@ use std::path::{Path, PathBuf};
 
 use efr_protocol::{
     AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove, AdminProjectRemoveResult,
-    ErrorCode, Method, ProjectsList, ProjectsListResult,
+    AdminProjectRename, AdminProjectRenameResult, ErrorCode, Method, ProjectsList,
+    ProjectsListResult,
 };
 use efr_test_support::{TestClock, TestDirs};
 use pretty_assertions::assert_eq;
@@ -113,7 +114,112 @@ async fn a_removed_project_leaves_the_file_with_its_comments_and_the_engine() {
     assert_eq!(daemon.engine.borrow().locations().project_root(&id), None);
     let again = client.call::<AdminProjectRemoveResult>(remove(&app)).await.unwrap_err();
     assert_eq!(again.code, ErrorCode::NotFound);
-    assert_eq!(again.message, format!("no project has the root {}", app.display()));
+    assert_eq!(
+        again.message,
+        format!("no project has the root {}; efr project list shows the roots", app.display())
+    );
+
+    stop(daemon, client).await;
+}
+
+fn rename(path: &Path, name: &str, git_root: bool) -> Method {
+    Method::AdminProjectRename(AdminProjectRename {
+        path: path.to_path_buf(),
+        name: name.to_owned(),
+        git_root,
+    })
+}
+
+#[tokio::test]
+async fn a_renamed_project_keeps_its_id_and_the_file_its_comments() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let app = dirs.home().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let text = format!(
+        "# Mine.\n\n[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"{}\"\nname = \"app\"  # short\n",
+        real(&app).display()
+    );
+    std::fs::write(registry(&dirs), &text).unwrap();
+    let daemon = serve(&dirs, &clock).await;
+    let (mut client, _) = RawClient::hello(&daemon.socket, None).await;
+    let id = "0192f0c1-7a00-7000-8000-000000000001".parse().unwrap();
+
+    let renamed: AdminProjectRenameResult =
+        client.call(rename(&app, "app 🍳", false)).await.unwrap();
+
+    assert_eq!(renamed.project.id, id);
+    assert_eq!(renamed.project.root, real(&app));
+    assert_eq!(renamed.project.name.as_deref(), Some("app 🍳"));
+    assert_eq!(renamed.file, registry(&dirs));
+    assert!(renamed.reload.applied);
+    assert_eq!(
+        std::fs::read_to_string(registry(&dirs)).unwrap(),
+        text.replace("\"app\"  #", "\"app 🍳\"  #")
+    );
+    let projects = std::fs::read_to_string(dirs.dirs().runtime().join("projects.tsv")).unwrap();
+    assert_eq!(projects, format!("{}\tapp 🍳\n", real(&app).display()));
+    assert_eq!(daemon.engine.borrow().locations().project_root(&id), Some(real(&app).as_path()));
+
+    stop(daemon, client).await;
+}
+
+#[tokio::test]
+async fn a_rename_finds_the_work_tree_of_a_directory_and_the_same_name_changes_nothing() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let repo = dirs.home().join("p").join("repo");
+    git_init(&repo).await;
+    let inside = repo.join("src");
+    std::fs::create_dir_all(&inside).unwrap();
+    let daemon = serve(&dirs, &clock).await;
+    let (mut client, _) = RawClient::hello(&daemon.socket, None).await;
+    let added: AdminProjectAddResult = client.call(add_here(&inside)).await.unwrap();
+
+    let renamed: AdminProjectRenameResult =
+        client.call(rename(&inside, "harness", true)).await.unwrap();
+    assert_eq!(renamed.project.id, added.project.id);
+    assert_eq!(renamed.project.name.as_deref(), Some("harness"));
+    let text = std::fs::read_to_string(registry(&dirs)).unwrap();
+
+    let again: AdminProjectRenameResult =
+        client.call(rename(&repo, "harness", false)).await.unwrap();
+    assert_eq!(again.project, renamed.project);
+    assert_eq!(std::fs::read_to_string(registry(&dirs)).unwrap(), text);
+
+    stop(daemon, client).await;
+}
+
+#[tokio::test]
+async fn a_rename_of_an_unknown_root_or_to_an_empty_name_is_refused() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let app = dirs.home().join("app");
+    std::fs::create_dir_all(&app).unwrap();
+    let daemon = serve(&dirs, &clock).await;
+    let (mut client, _) = RawClient::hello(&daemon.socket, None).await;
+
+    let unknown =
+        client.call::<AdminProjectRenameResult>(rename(&app, "app", false)).await.unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+    assert_eq!(
+        unknown.message,
+        format!("no project has the root {}; efr project list shows the roots", app.display())
+    );
+    assert!(!registry(&dirs).exists(), "a refused rename writes no file");
+
+    client.call::<AdminProjectAddResult>(add(&app)).await.unwrap();
+    let text = std::fs::read_to_string(registry(&dirs)).unwrap();
+    let empty =
+        client.call::<AdminProjectRenameResult>(rename(&app, "  ", false)).await.unwrap_err();
+    assert_eq!(empty.code, ErrorCode::Invalid);
+    assert!(empty.message.contains("the name is empty"), "{}", empty.message);
+    let relative = client
+        .call::<AdminProjectRenameResult>(rename(Path::new("app"), "x", false))
+        .await
+        .unwrap_err();
+    assert_eq!(relative.code, ErrorCode::Invalid);
+    assert_eq!(std::fs::read_to_string(registry(&dirs)).unwrap(), text);
 
     stop(daemon, client).await;
 }

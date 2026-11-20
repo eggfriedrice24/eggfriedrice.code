@@ -1,14 +1,14 @@
 use efr_protocol::{
-    AdminConfigReload, AdminLoginOpenAi, AdminProjectAdd, AdminProjectRemove, AdminPushTest,
-    AdminSandboxCheck, AdminStatus, ApprovalDecision, ApprovalRespond, AttachmentDiscard,
-    AttachmentPut, Base64Bytes, CallId, Capabilities, CommandId, ConversationCompact,
-    ConversationContext, ConversationHistory, ConversationId, ConversationSearch,
-    ConversationSubscribe, ConversationsList, ConversationsSearch, ConversationsWatch,
-    DevicePushSet, ErrorCode, Hello, InputRespond, LeaseReport, Method, ModelsList, Origin,
-    PROTOCOL_VERSION, PageCursor, Presence, PresenceSet, ProjectsList, PromptSend, PromptWithdraw,
-    PtyAttach, PtyId, PtyResize, PtyWrite, QuestionId, QuestionReply, QuestionRespond,
-    SandboxExplain, SandboxSurfaceRespond, ScopeName, SecretText, Seq, Size, TurnInterrupt,
-    TurnSteer, TurnUndo, UploadId, WithdrawTarget,
+    AdminConfigReload, AdminLoginOpenAi, AdminProjectAdd, AdminProjectRemove, AdminProjectRename,
+    AdminPushTest, AdminSandboxCheck, AdminStatus, ApprovalDecision, ApprovalRespond,
+    AttachmentDiscard, AttachmentPut, Base64Bytes, CallId, Capabilities, CommandId,
+    ConversationCompact, ConversationContext, ConversationHistory, ConversationId,
+    ConversationSearch, ConversationSubscribe, ConversationsList, ConversationsSearch,
+    ConversationsWatch, DevicePushSet, ErrorCode, Hello, InputRespond, LeaseReport, Method,
+    ModelsList, Origin, PROTOCOL_VERSION, PageCursor, Presence, PresenceSet, ProjectsList,
+    PromptSend, PromptWithdraw, PtyAttach, PtyId, PtyResize, PtyWrite, QuestionId, QuestionReply,
+    QuestionRespond, SandboxExplain, SandboxSurfaceRespond, ScopeName, SecretText, Seq, Size,
+    TurnInterrupt, TurnSteer, TurnUndo, UploadId, WithdrawTarget,
 };
 use pretty_assertions::assert_eq;
 
@@ -166,13 +166,18 @@ fn every_method() -> Vec<Method> {
         }),
         Method::AttachmentDiscard(AttachmentDiscard { upload_id: UploadId::from_uuid(id(6)) }),
         Method::AdminPushTest(AdminPushTest {}),
+        Method::AdminProjectRename(AdminProjectRename {
+            path: "/p/app".into(),
+            name: "app".into(),
+            git_root: false,
+        }),
     ]
 }
 
 #[test]
 fn every_method_needs_the_scope_the_protocol_names() {
     let methods = every_method();
-    assert_eq!(methods.len(), 35, "one request per local method but conversation.diff");
+    assert_eq!(methods.len(), 36, "one request per local method but conversation.diff");
     for method in &methods {
         assert_eq!(scope(method), ScopeName::for_method(method), "{}", method.name());
     }
@@ -221,6 +226,7 @@ fn the_scope_table_is_the_designed_one() {
             ("attachment.put", ScopeName::Operate),
             ("attachment.discard", ScopeName::Operate),
             ("admin.push_test", ScopeName::Admin),
+            ("admin.project_rename", ScopeName::Admin),
         ]
     );
 }

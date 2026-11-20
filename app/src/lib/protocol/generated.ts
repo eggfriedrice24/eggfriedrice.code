@@ -260,6 +260,10 @@ export type Method =
   | {
       method: "admin.push_test";
       params: AdminPushTest;
+    }
+  | {
+      method: "admin.project_rename";
+      params: AdminProjectRename;
     };
 /**
  * An enrolled device such as a phone. The Unix socket does not use it.
@@ -2561,7 +2565,8 @@ export type MethodName =
   | "attachment.put"
   | "attachment.discard"
   | "device.push_set"
-  | "admin.push_test";
+  | "admin.push_test"
+  | "admin.project_rename";
 /**
  * One item of an `admin.login_openai` stream.
  */
@@ -4756,6 +4761,30 @@ export interface DevicePushSet {
  */
 export interface AdminPushTest {}
 /**
+ * The params of `admin.project_rename`, an admin method (Unix socket only).
+ *
+ * The daemon changes the name in `projects.toml` in its config root, keeping the
+ * project's id, its place and the file's comments, and reloads, so the prompt corner
+ * shows the new name at once.
+ */
+export interface AdminProjectRename {
+  /**
+   * True to find the project by the root of the git work tree that holds `path`
+   * instead, or `path` itself when none does, as `admin.project_add` finds the root
+   * to register. False when absent.
+   */
+  git_root?: boolean;
+  /**
+   * The new name for people. The daemon refuses a name that is empty or only blanks.
+   */
+  name: string;
+  /**
+   * An absolute directory: the root of the project, as given or with symbolic links
+   * resolved.
+   */
+  path: string;
+}
+/**
  * Cancel a request in flight.
  */
 export interface ClientCancel {
@@ -6125,6 +6154,7 @@ export interface MethodParams {
   "admin.logout": AdminLogout;
   "admin.project_add": AdminProjectAdd;
   "admin.project_remove": AdminProjectRemove;
+  "admin.project_rename": AdminProjectRename;
   "admin.push_test": AdminPushTest;
   "admin.sandbox_check": AdminSandboxCheck;
   "admin.status": AdminStatus;
@@ -6185,6 +6215,7 @@ export interface MethodResults {
   "admin.logout": AdminLogoutResult;
   "admin.project_add": AdminProjectAddResult;
   "admin.project_remove": AdminProjectRemoveResult;
+  "admin.project_rename": AdminProjectRenameResult;
   "admin.push_test": AdminPushTestResult;
   "admin.sandbox_check": AdminSandboxCheckResult;
   "admin.status": AdminStatusResult;
@@ -6376,6 +6407,24 @@ export interface AdminProjectRemoveResult {
   file: string;
   /**
    * The project that was removed.
+   */
+  project: ProjectInfo;
+  /**
+   * The reload after the write, as for `admin.project_add`.
+   */
+  reload: AdminConfigReloadResult;
+}
+/**
+ * The result of `admin.project_rename`.
+ */
+export interface AdminProjectRenameResult {
+  /**
+   * The file that was written: `projects.toml`, or the file behind it when it is a
+   * symbolic link. A project that had the name already leaves it as it was.
+   */
+  file: string;
+  /**
+   * The project with its new name.
    */
   project: ProjectInfo;
   /**
@@ -8615,6 +8664,7 @@ export const METHOD_NAMES = [
   "attachment.discard",
   "device.push_set",
   "admin.push_test",
+  "admin.project_rename",
 ] as const satisfies readonly MethodName[];
 
 /** Every error code. The set is closed: a new code bumps the protocol version. */
