@@ -3,7 +3,6 @@
 
 use std::fmt;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
 
 use async_trait::async_trait;
 
@@ -96,34 +95,6 @@ pub trait WriteJournal: Send + Sync + fmt::Debug {
     /// Records one entry. An error stops the write; build it with
     /// [`ToolError::journal`].
     async fn record(&self, entry: JournalEntry) -> Result<(), ToolError>;
-}
-
-/// A journal in memory, for tests and for callers that keep no undo history.
-#[derive(Debug, Default)]
-pub struct MemoryJournal {
-    entries: Mutex<Vec<JournalEntry>>,
-}
-
-impl MemoryJournal {
-    /// An empty journal.
-    pub fn new() -> Self {
-        MemoryJournal::default()
-    }
-
-    /// Every entry so far, oldest first.
-    pub fn entries(&self) -> Vec<JournalEntry> {
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-}
-
-#[async_trait]
-impl WriteJournal for MemoryJournal {
-    async fn record(&self, entry: JournalEntry) -> Result<(), ToolError> {
-        // A push cannot leave the list half-changed, so a poisoned lock still guards a
-        // whole list.
-        self.entries.lock().unwrap_or_else(PoisonError::into_inner).push(entry);
-        Ok(())
-    }
 }
 
 #[cfg(test)]

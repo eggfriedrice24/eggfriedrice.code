@@ -1,7 +1,7 @@
 use pretty_assertions::assert_eq;
 
-use super::{FileSnapshot, JournalEntry, MemoryJournal, Original, WriteJournal as _};
-use crate::testing::ids;
+use super::{FileSnapshot, JournalEntry, Original, WriteJournal as _};
+use crate::testing::{MemoryJournal, ids};
 
 #[test]
 fn debug_shows_the_size_of_the_content_but_not_the_content() {

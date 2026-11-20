@@ -57,21 +57,22 @@ mod write_file;
 
 pub use apply_patch::ApplyPatchTool;
 pub use context::{CallIds, ToolContext};
-pub use diff::{MAX_WRITTEN_BYTES, WrittenDiff, unified_diff, written_diff};
+pub use diff::{WrittenDiff, unified_diff, written_diff};
 pub use edit::EditTool;
 pub use error::ToolError;
-pub use journal::{FileSnapshot, JournalEntry, MemoryJournal, Original, WriteJournal};
+pub use journal::{FileSnapshot, JournalEntry, Original, WriteJournal};
 pub use output::{DEFAULT_OUTPUT_LIMIT, Truncated, truncate_middle};
 pub use read_file::ReadFileTool;
 pub use registry::ToolRegistry;
 pub use shell_tool::{
-    JobRequest, JobStartFacts, JobStartState, MOUNTS_NOTE, NotReady, ShellTool, WatchInput,
-    blocked_note, bus_note, grant_words, grants_list, grants_note, job_moved_text,
-    job_no_route_note, job_refused_text, job_request, job_start_note, job_started_text,
-    no_route_note, not_ready_text,
+    JobRequest, JobStartFacts, JobStartState, NotReady, ShellTool, WatchInput, blocked_note,
+    bus_note, grant_words, grants_list, job_moved_text, job_no_route_note, job_refused_text,
+    job_request, job_start_note, job_started_text, not_ready_text,
 };
+#[cfg(test)]
+use testing::{MemoryJournal, NoOutput};
 pub use tool::{
-    AccessMode, FREEFORM_INPUT, NoOutput, PathAccess, Tool, ToolGrammar, ToolMedia, ToolOutputSink,
+    AccessMode, FREEFORM_INPUT, PathAccess, Tool, ToolGrammar, ToolMedia, ToolOutputSink,
     ToolRequirements, ToolResult, ToolSpec, WrittenFile, WrittenKind, freeform_text,
 };
 pub use write_file::WriteFileTool;

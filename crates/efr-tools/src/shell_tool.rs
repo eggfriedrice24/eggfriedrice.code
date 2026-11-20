@@ -9,9 +9,10 @@ mod words;
 mod writes;
 
 pub use facts::{
-    JobStartFacts, JobStartState, MOUNTS_NOTE, grant_words, grants_list, grants_note,
-    job_no_route_note, job_refused_text, job_start_note, no_route_note,
+    JobStartFacts, JobStartState, grant_words, grants_list, job_no_route_note, job_refused_text,
+    job_start_note,
 };
+pub(crate) use facts::{MOUNTS_NOTE, grants_note, no_route_note};
 
 use std::borrow::Cow;
 use std::path::Path;

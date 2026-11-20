@@ -268,7 +268,7 @@ The tools:
   writes nothing when the journal fails, so `undo turn N` can be built on the journal
   later. The write is atomic (`efr_stdx::fs::write_atomic`); an existing file keeps its
   mode, and its owner and group where the system allows it; a new file gets mode 0644.
-  A file over 16 MiB is not replaced. The daemon persists the entries;
+  A file over 16 MiB is not replaced. The daemon persists the entries; in the tests,
   `MemoryJournal` keeps them in memory. No content hash is taken yet: `blake3` comes
   with the undo command.
 

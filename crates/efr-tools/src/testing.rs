@@ -1,8 +1,9 @@
 //! Test fixtures: a throwaway tree with a home and a working directory, the context
-//! of a call in it, and a fake shell.
+//! of a call in it, a journal in memory, an output sink that ignores every update, and
+//! a fake shell.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -11,7 +12,43 @@ use efr_scope::Home;
 use efr_shell::{CommandResult, CommandRunner, OutputUpdate, RunProgress, RunRequest, ShellError};
 use efr_test_support::TestClock;
 
-use crate::{CallIds, MemoryJournal, ToolContext, WriteJournal};
+use crate::{CallIds, JournalEntry, ToolContext, ToolError, ToolOutputSink, WriteJournal};
+
+/// A journal in memory.
+#[derive(Debug, Default)]
+pub(crate) struct MemoryJournal {
+    entries: Mutex<Vec<JournalEntry>>,
+}
+
+impl MemoryJournal {
+    /// An empty journal.
+    pub(crate) fn new() -> Self {
+        MemoryJournal::default()
+    }
+
+    /// Every entry so far, oldest first.
+    pub(crate) fn entries(&self) -> Vec<JournalEntry> {
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+}
+
+#[async_trait]
+impl WriteJournal for MemoryJournal {
+    async fn record(&self, entry: JournalEntry) -> Result<(), ToolError> {
+        // A push cannot leave the list half-changed, so a poisoned lock still guards a
+        // whole list.
+        self.entries.lock().unwrap_or_else(PoisonError::into_inner).push(entry);
+        Ok(())
+    }
+}
+
+/// A [`ToolOutputSink`] that ignores every update.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct NoOutput;
+
+impl ToolOutputSink for NoOutput {
+    fn update(&mut self, _tail: &str, _bytes: u64) {}
+}
 
 pub(crate) fn ids() -> CallIds {
     CallIds {

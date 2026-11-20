@@ -12,7 +12,7 @@ use efr_protocol::{BusKind, Grant};
 
 /// The note after the output of a contained call whose `df` or `findmnt` ran with no
 /// mount view (F5).
-pub const MOUNTS_NOTE: &str = "[efr: df showed the mounts of the sandbox, not of the machine. If \
+pub(crate) const MOUNTS_NOTE: &str = "[efr: df showed the mounts of the sandbox, not of the machine. If \
                                the task needs the machine's mounts, call shell again with \
                                needs.view mounts.]";
 
@@ -57,7 +57,7 @@ pub fn grants_list(grants: &[Grant], home: &Path) -> String {
 
 /// The note after the output of a contained call that failed (F4): the grants that it
 /// really had, so the model asks for the one need that is missing.
-pub fn grants_note(grants: &[Grant], home: &Path) -> String {
+pub(crate) fn grants_note(grants: &[Grant], home: &Path) -> String {
     let list = grants_list(grants, home);
     if list.is_empty() {
         "[efr: this ran in the auto sandbox with no grants. If it failed for access, call shell \
@@ -103,7 +103,7 @@ fn need_advice(proxied: bool) -> &'static str {
 
 /// The note after the output of a contained call whose sends found no route `count`
 /// times (F3); `None` for 0.
-pub fn no_route_note(count: u32, proxied: bool) -> Option<String> {
+pub(crate) fn no_route_note(count: u32, proxied: bool) -> Option<String> {
     (count > 0).then(|| {
         format!(
             "[efr: the command {}. What it printed about the network can be wrong. If the task \

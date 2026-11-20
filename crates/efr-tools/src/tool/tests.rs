@@ -8,11 +8,11 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{
-    AccessMode, FREEFORM_INPUT, NoOutput, PathAccess, ToolGrammar, ToolOutputSink,
-    ToolRequirements, ToolResult, ToolSpec, freeform_text, parse_input,
+    AccessMode, FREEFORM_INPUT, PathAccess, ToolGrammar, ToolOutputSink, ToolRequirements,
+    ToolResult, ToolSpec, freeform_text, parse_input,
 };
 use crate::ToolError;
-use crate::testing::Fixture;
+use crate::testing::{Fixture, NoOutput};
 
 /// An input with one required and one optional field.
 #[derive(Debug, Deserialize, JsonSchema)]

@@ -626,13 +626,5 @@ impl<F: FnMut(&str, u64) + Send> ToolOutputSink for F {
     }
 }
 
-/// A [`ToolOutputSink`] that ignores every update.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NoOutput;
-
-impl ToolOutputSink for NoOutput {
-    fn update(&mut self, _tail: &str, _bytes: u64) {}
-}
-
 #[cfg(test)]
 mod tests;

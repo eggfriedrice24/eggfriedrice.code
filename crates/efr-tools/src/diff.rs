@@ -155,7 +155,7 @@ pub fn unified_diff(path: &Path, old: Option<&str>, new: &str) -> String {
 #[derive(Clone, PartialEq, Eq)]
 pub struct WrittenDiff {
     /// The unified diff with its two header lines, at most the asked number of lines
-    /// and [`MAX_WRITTEN_BYTES`] bytes below them, then a line `... N more lines`.
+    /// and 256 KiB below them, then a line `... N more lines`.
     pub text: String,
     /// Lines added.
     pub added: usize,
@@ -175,12 +175,12 @@ impl fmt::Debug for WrittenDiff {
 
 /// The most bytes of lines that a [`WrittenDiff`] holds below its header lines, so an
 /// event that carries it stays small.
-pub const MAX_WRITTEN_BYTES: usize = 256 * 1024;
+pub(crate) const MAX_WRITTEN_BYTES: usize = 256 * 1024;
 
 /// The diff of a write from `old` (`None` for a new file) to `new` for the file at
 /// `path`, as the rows under a finished call show it: one line of context around each
 /// change, cut after `max_lines` lines or
-/// [`MAX_WRITTEN_BYTES`] bytes with a last line `... N more lines`, and the counts of
+/// 256 KiB with a last line `... N more lines`, and the counts of
 /// all lines added and removed. `None` when the content does not change.
 pub fn written_diff(
     path: &Path,
