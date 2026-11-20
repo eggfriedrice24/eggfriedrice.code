@@ -113,8 +113,8 @@ conversations or the daemon's socket. The config root stays readable and read-on
   `Event::Unknown { kind, payload }` so old readers keep advancing.
 - Projections `conversations`, `turns`, `approvals`, `shells`, `compactions`, `jobs`,
   `job_notices`, `waits` and `attachments` are rebuilt from events by
-  `cargo xtask rebuild-projections`, and a test asserts the rebuild matches. They serve listing and paging; they are not a second source of
-  truth.
+  `WriterHandle::rebuild_projections`, and a test asserts the rebuild matches. They
+  serve listing and paging; they are not a second source of truth.
 - `receipts(command_id PRIMARY KEY, method, result JSON, seq, created_at)`. A duplicate
   `command_id` returns the stored result; a rejected one stays rejected; nothing is
   replayed automatically after a reconnect. A receipt stays for 7 days

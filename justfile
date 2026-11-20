@@ -1,6 +1,5 @@
 # The human entry point. Recipes only compose commands; anything that needs Rust
-# lives in the xtask. Recipes for crates that do not exist yet report that and exit 0,
-# so `just lint` and `just test` work from the first commit.
+# lives in the xtask.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 
@@ -36,6 +35,9 @@ ci_target := ci_cache / ```
         echo "target-$(pwd -P | sha256sum | cut -c1-12)"
     fi
 ```
+# The mounts of the Docker gates: the checkout, the cargo registry and git dirs of
+# ci_cache, and the target dir of this checkout.
+ci_mounts := '-v "$PWD:/home/runner/work/efr" -v "' + ci_cache + '/registry:/home/runner/.cargo/registry" -v "' + ci_cache + '/git:/home/runner/.cargo/git" -v "' + ci_target + ':/home/runner/target"'
 
 # List the recipes.
 default:
@@ -69,18 +71,12 @@ run:
 # The leaf gate, then the full gate, as in CI.
 test: test-leaf test-full
 
-# The fast gate over the leaf crates that exist.
+# The fast gate over the leaf crates.
 test-leaf:
     #!/usr/bin/env bash
     set -euo pipefail
     args=()
-    for crate in {{ leaf_crates }}; do
-        if [[ -d "crates/$crate" ]]; then args+=(-p "$crate"); fi
-    done
-    if [[ ${#args[@]} -eq 0 ]]; then
-        echo "test-leaf: no leaf crates yet (milestone 1, step 1 adds them); nothing to run"
-        exit 0
-    fi
+    for crate in {{ leaf_crates }}; do args+=(-p "$crate"); done
     cargo nextest run "${args[@]}" --lib --tests
 
 # The full gate: every member except the ghostty screen, then the snapshot gate on its
@@ -200,12 +196,7 @@ test-ghostty:
         echo "test-ghostty: zig is not on PATH; install the version docs/ghostty-pin.md pins" >&2
         exit 1
     fi
-    # The daemon half joins once efr-daemon exists (milestone 1, step 5).
-    if [[ -d crates/efr-daemon ]]; then
-        cargo nextest run -p efr-screen-ghostty -p efr-daemon --features efr-daemon/screen-ghostty
-    else
-        cargo nextest run -p efr-screen-ghostty
-    fi
+    cargo nextest run -p efr-screen-ghostty -p efr-daemon --features efr-daemon/screen-ghostty
 
 # Tests that drive a real zsh; skips when zsh is missing.
 test-shell:
@@ -219,6 +210,19 @@ test-shell:
     # over a TestDaemon need for a real zsh.
     EFR_TEST_ZSH=1 cargo nextest run --workspace --exclude efr-screen-ghostty -E '{{ shell_tests }}'
 
+# The image efr-shell-ubuntu of the Docker gates: Ubuntu 24.04 set up like GitHub's
+# runner, with the Rust of rust-toolchain.toml and the cargo-nextest of ci.yml. `gate`
+# names the recipe in the message.
+_ubuntu-image gate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    toolchain="$(sed -nE 's/^channel = "(.*)"/\1/p' rust-toolchain.toml)"
+    nextest="$(sed -nE 's/.*tool: cargo-nextest@([0-9.]+).*/\1/p' .github/workflows/ci.yml | head -n1)"
+    echo "{{ gate }}: building efr-shell-ubuntu (Rust $toolchain, cargo-nextest $nextest)"
+    docker build -t efr-shell-ubuntu --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
+        --build-arg TOOLCHAIN="$toolchain" --build-arg NEXTEST="$nextest" \
+        - < .github/ubuntu-shell.Dockerfile
+
 # CI's shell job in an Ubuntu 24.04 container set up like GitHub's runner (needs Docker).
 # CI runs the job from the build job's archive; the container builds the same test
 # binaries itself.
@@ -229,13 +233,7 @@ test-shell-ubuntu:
         echo "test-shell-ubuntu: docker is not installed" >&2
         exit 1
     fi
-    toolchain="$(sed -nE 's/^channel = "(.*)"/\1/p' rust-toolchain.toml)"
-    nextest="$(sed -nE 's/.*tool: cargo-nextest@([0-9.]+).*/\1/p' .github/workflows/ci.yml | head -n1)"
-    image=efr-shell-ubuntu
-    echo "test-shell-ubuntu: building $image (Rust $toolchain, cargo-nextest $nextest)"
-    docker build -t "$image" --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-        --build-arg TOOLCHAIN="$toolchain" --build-arg NEXTEST="$nextest" \
-        - < .github/ubuntu-shell.Dockerfile
+    just _ubuntu-image test-shell-ubuntu
     # The registry and the target directory stay on the host between runs (ci_cache and
     # ci_target above); the target directory is apart from target/, because the
     # container links against another libc.
@@ -243,14 +241,10 @@ test-shell-ubuntu:
     target="{{ ci_target }}"
     mkdir -p "$cache/registry" "$cache/git" "$target"
     echo "test-shell-ubuntu: running the shell job's tests, cached in $cache, target dir $target"
-    docker run --rm --init \
-        -v "$PWD:/home/runner/work/efr" \
-        -v "$cache/registry:/home/runner/.cargo/registry" \
-        -v "$cache/git:/home/runner/.cargo/git" \
-        -v "$target:/home/runner/target" \
+    docker run --rm --init {{ ci_mounts }} \
         -e CARGO_TARGET_DIR=/home/runner/target \
         -e CARGO_TERM_COLOR=always -e INSTA_UPDATE=no -e EFR_TEST_ZSH=1 \
-        -w /home/runner/work/efr "$image" \
+        -w /home/runner/work/efr efr-shell-ubuntu \
         cargo nextest run --workspace --exclude efr-screen-ghostty --profile ci -E '{{ shell_tests }}'
 
 # The auto sandbox on the real bwrap, Landlock and seccomp: the escape suite, the behaviour
@@ -322,26 +316,16 @@ test-sandbox-ubuntu:
         echo "test-sandbox-ubuntu: docker is not installed" >&2
         exit 1
     fi
-    toolchain="$(sed -nE 's/^channel = "(.*)"/\1/p' rust-toolchain.toml)"
-    nextest="$(sed -nE 's/.*tool: cargo-nextest@([0-9.]+).*/\1/p' .github/workflows/ci.yml | head -n1)"
-    image=efr-shell-ubuntu
-    echo "test-sandbox-ubuntu: building $image (Rust $toolchain, cargo-nextest $nextest)"
-    docker build -t "$image" --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-        --build-arg TOOLCHAIN="$toolchain" --build-arg NEXTEST="$nextest" \
-        - < .github/ubuntu-shell.Dockerfile
+    just _ubuntu-image test-sandbox-ubuntu
     cache="{{ ci_cache }}"
     target="{{ ci_target }}"
     mkdir -p "$cache/registry" "$cache/git" "$target"
     echo "test-sandbox-ubuntu: running the sandbox tests, cached in $cache, target dir $target"
     docker run --rm --init \
         --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
-        --security-opt systempaths=unconfined \
-        -v "$PWD:/home/runner/work/efr" \
-        -v "$cache/registry:/home/runner/.cargo/registry" \
-        -v "$cache/git:/home/runner/.cargo/git" \
-        -v "$target:/home/runner/target" \
+        --security-opt systempaths=unconfined {{ ci_mounts }} \
         -e CARGO_TARGET_DIR=/home/runner/target -e CARGO_TERM_COLOR=always \
-        -w /home/runner/work/efr "$image" bash -euo pipefail -c '
+        -w /home/runner/work/efr efr-shell-ubuntu bash -euo pipefail -c '
             cargo build -p efr-sbx
             bin=/home/runner/target/debug/efr-sbx
             mkdir -p -m 700 /home/runner/target/debug/sbx-probe
@@ -375,12 +359,7 @@ test-sandbox-vm:
         echo "test-sandbox-vm: /dev/kvm does not exist; the VM needs KVM" >&2
         exit 1
     fi
-    toolchain="$(sed -nE 's/^channel = "(.*)"/\1/p' rust-toolchain.toml)"
-    nextest="$(sed -nE 's/.*tool: cargo-nextest@([0-9.]+).*/\1/p' .github/workflows/ci.yml | head -n1)"
-    echo "test-sandbox-vm: building efr-shell-ubuntu (Rust $toolchain, cargo-nextest $nextest)"
-    docker build -t efr-shell-ubuntu --build-arg UID="$(id -u)" --build-arg GID="$(id -g)" \
-        --build-arg TOOLCHAIN="$toolchain" --build-arg NEXTEST="$nextest" \
-        - < .github/ubuntu-shell.Dockerfile
+    just _ubuntu-image test-sandbox-vm
     echo "test-sandbox-vm: building efr-sandbox-vm (QEMU, virtme-ng, the kernel)"
     docker build -t efr-sandbox-vm --build-arg BASE=efr-shell-ubuntu \
         -f .github/sandbox-vm.Dockerfile .github
@@ -389,10 +368,7 @@ test-sandbox-vm:
     mkdir -p "$cache/registry" "$cache/git" "$target"
     echo "test-sandbox-vm: running the sandbox job's step, cached in $cache, target dir $target"
     docker run --rm --init --device /dev/kvm --group-add "$(stat -c %g /dev/kvm)" \
-        -v "$PWD:/home/runner/work/efr" \
-        -v "$cache/registry:/home/runner/.cargo/registry" \
-        -v "$cache/git:/home/runner/.cargo/git" \
-        -v "$target:/home/runner/target" \
+        {{ ci_mounts }} \
         -e CARGO_TARGET_DIR=/home/runner/target -e CARGO_TERM_COLOR=always -e SBX_SHARD \
         -w /home/runner/work/efr efr-sandbox-vm bash -euo pipefail -c '
             out=/home/runner/target/sandbox-vm
@@ -449,10 +425,9 @@ hack:
 typos:
     typos
 
-# Accept snapshot changes, rewrite the protocol fixtures, scenario fixtures and app recordings.
+# Accept snapshot changes, rewrite the scenario fixtures and app recordings.
 bless:
     cargo insta accept
-    cargo xtask fixtures --bless
     # The scenario fixtures of efr-test-daemon: outbound records only; review the diff.
     cargo nextest run -p efr-test-daemon --test it --run-ignored only -E 'test(/^bless::/)'
     # The subscribe recordings of the phone app (app/test/recordings); review the diff.
