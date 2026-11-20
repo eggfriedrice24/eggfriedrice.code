@@ -1,6 +1,8 @@
 # 0013: A filtered bus for each call, and always-allow rules
 
-Status: accepted, 2026-10-19.
+Status: accepted, 2026-10-19. Amended by ADR 0029 (0.0.15): decision 5 changes. No
+line rule gives the filtered bus now. The model declares it with `needs.view`
+(`system_bus`, `session_bus`), with no review.
 
 ## Context
 

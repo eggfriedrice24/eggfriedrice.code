@@ -1,6 +1,8 @@
 # 0010: Background jobs start from efrd, outlive their turn and never speak for the user
 
-Status: accepted, 2026-10-12.
+Status: accepted, 2026-10-12. Amended by ADR 0029 (0.0.15): a job start answers after
+at most 2 seconds with what the sandbox refused the job so far, and a job gets at most
+one notice of its own for a refused network use. `outside` never runs as a job.
 
 ## Context
 

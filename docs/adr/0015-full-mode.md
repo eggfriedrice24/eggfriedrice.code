@@ -1,6 +1,8 @@
 # 0015: Full mode, a mode with no sandbox and no questions
 
-Status: accepted, 2026-10-20.
+Status: accepted, 2026-10-20. Amended by ADR 0029 (0.0.15): decision 1 changes. Full
+mode no longer decides as `auto`. It keeps its questions with a fixed list of policy
+rows, the write exits of the declared paths and the delete guard.
 
 ## Context
 

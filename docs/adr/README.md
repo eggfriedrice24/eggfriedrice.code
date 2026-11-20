@@ -34,6 +34,7 @@ sections Context, Decision and Consequences.
 - [0026: Attachments: a reference in the history, bytes in efrd, a copy in `$SCRATCH`](0026-attachments.md). Status: accepted, 2026-11-19.
 - [0027: A terminal read for a paste](0027-a-terminal-read-for-a-paste.md). Status: accepted, 2026-11-19.
 - [0028: Push notifications through the Expo push service](0028-push-through-expo.md). Status: accepted, 2026-11-19.
+- [0029: In auto, a call gets only what the model declares](0029-declared-needs-only.md). Status: accepted, 2026-11-20.
 
 Record 0005 is still open. efr-render uses syntect for now, and the project can
 change this choice later.

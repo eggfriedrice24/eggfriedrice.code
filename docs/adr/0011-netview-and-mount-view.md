@@ -1,6 +1,8 @@
 # 0011: Read-only views of the host's network and mounts, with the kernel as the only guard
 
-Status: accepted, 2026-10-13.
+Status: accepted, 2026-10-13. Amended by ADR 0029 (0.0.15): no line rule gives a view
+now. The model declares a view with `needs.view` (`network`, `mounts`), with no review.
+efr's own `df` and `findmnt` tell the model when they ran with no mount view.
 
 ## Context
 

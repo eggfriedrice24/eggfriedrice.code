@@ -1,6 +1,10 @@
 # 0023: In auto, the reviewer decides each exit alone
 
-Status: accepted, 2026-11-13.
+Status: accepted, 2026-11-13. Amended by ADR 0029 (0.0.15): the reviewer judges each
+declared need, and the call stays in the sandbox with exactly those grants; only
+`needs.outside` runs outside (decision 2). The publish guard is keyed on the login
+grant (decision 3). The delete guard of full mode refuses the large trees (decision
+4).
 
 ## Context
 

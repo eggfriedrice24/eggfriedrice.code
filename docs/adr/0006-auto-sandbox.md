@@ -1,7 +1,9 @@
 # 0006: The auto mode runs commands in a kernel sandbox
 
 Status: accepted, 2026-10-06. Phase 1 (containment) is the part that this record
-covers as built.
+covers as built. Amended by ADR 0029 (0.0.15): efr no longer finds exits before the
+run. A call gets more only through `needs`, and only `needs.outside` runs outside the
+sandbox.
 
 ## Context
 
