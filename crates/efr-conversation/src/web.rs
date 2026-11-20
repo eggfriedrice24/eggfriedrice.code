@@ -74,7 +74,7 @@ impl Default for WebConfig {
     }
 }
 
-/// What a turn does with the web tool. The turn keeps it in `Turn::web_plan`: the
+/// What a turn does with the web tool. The turn keeps it in `Turn::web.plan`: the
 /// slice of the turn reads it for the line of the preamble and for the stored copy of
 /// its report.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
