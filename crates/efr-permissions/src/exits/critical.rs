@@ -23,9 +23,9 @@ use std::ptr;
 
 use super::ExitInput;
 use super::envelope::{Envelope, resolve};
-use super::placed::{base_name, placed_commands};
+use super::placed::placed_commands;
 use super::scan::{self, CdTarget, OPAQUE, Segment, is_assignment};
-use crate::command::git;
+use crate::command::{base_name, git};
 use crate::path_class::normalize;
 use crate::tables::is_system_dir;
 use crate::{CriticalDelete, CriticalTarget, CriticalWhy, Locations};

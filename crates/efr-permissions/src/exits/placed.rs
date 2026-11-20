@@ -5,6 +5,7 @@
 //! sandbox ([`FactRequest::with_programs`](super::FactRequest::with_programs)) read it.
 
 use super::scan::is_assignment;
+use crate::command::base_name;
 
 /// A program that runs another one named among its words: the options that take a
 /// value as the next word, and how many words follow the options before the program.
@@ -63,11 +64,6 @@ const WRAPPERS: &[Wrapper] = &[
     ("run0", &["-u", "--user", "-g", "--group", "--unit", "--property", "-D", "--chdir"], 0),
     ("pkexec", &["--user"], 0),
 ];
-
-/// The base name of a program word, so `/usr/bin/sudo` is `sudo`.
-pub(super) fn base_name(word: &str) -> &str {
-    word.rsplit('/').next().unwrap_or(word)
-}
 
 /// The precommand modifiers and reserved words of zsh after which the shell itself
 /// still finds the next program, so a builtin runs there: `time printf` runs the
