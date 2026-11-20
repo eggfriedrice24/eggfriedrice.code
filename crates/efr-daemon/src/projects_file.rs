@@ -3,21 +3,25 @@
 //!
 //! The plugin shows the scope of the next prompt before the user sends it, and it may
 //! start no program for that: no `efr`, no git. So efrd writes the registry in a form
-//! that zsh reads with no fork: one line per project, `<root>\t<name>`, the deepest root
-//! first, mode 0600, by an atomic rename. efrd writes it at start, at each reload of
-//! the config (`reload.rs`: after `admin.project_add`, `admin.project_rename` and
+//! that zsh reads with no fork: one line per project, `<root>\t<name>`, then
+//! `\t<icon>` when the project has an icon, the deepest root first, mode 0600, by an
+//! atomic rename. efrd writes it at start, at each reload of the config (`reload.rs`:
+//! after `admin.project_add`, `admin.project_rename`, `admin.project_icon` and
 //! `admin.project_remove`, at `efr config reload` and SIGHUP, and when the file watcher
 //! sees a hand edit of `projects.toml`), and at a prompt whose registry read differs
 //! from the file. The plugin reads it again only when its time or its size changed.
 //!
 //! A root with a tab, a newline or a carriage return cannot be one field of a line, so
 //! it is left out: the plugin then says home there, and efrd's route of the prompt
-//! stays the truth. Such characters in a name become blanks.
+//! stays the truth. Such characters in a name become blanks. An icon that breaks
+//! `efr_scope::check_icon`, which only a hand edit gives, is left out, so the corner
+//! shows the name and its width stays right. A project without an icon keeps the line
+//! of two fields, so a plugin from before the icon reads it as before.
 
 use std::path::{Path, PathBuf};
 
 use efr_protocol::RouteScope;
-use efr_scope::Registry;
+use efr_scope::{Registry, check_icon};
 
 use crate::routing;
 
@@ -29,11 +33,12 @@ pub(crate) fn path(runtime: &Path) -> PathBuf {
     runtime.join(FILE)
 }
 
-/// The file's text for `registry`: one line per project, `<root>\t<name>\n`, the
+/// The file's text for `registry`: one line per project, `<root>\t<name>\n`, or
+/// `<root>\t<name>\t<icon>\n` for a project with an icon that keeps the rule, the
 /// deepest root first, so the first root that holds a directory is its project.
 pub(crate) fn text(registry: &Registry) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt as _;
-    let mut projects: Vec<(&Path, String)> = registry
+    let mut projects: Vec<(&Path, String, Option<&str>)> = registry
         .projects()
         .iter()
         .filter(|project| {
@@ -43,17 +48,22 @@ pub(crate) fn text(registry: &Registry) -> Vec<u8> {
             let label =
                 routing::label(registry, &RouteScope::Project(project.id()), project.root());
             let name = label.name.unwrap_or_default().replace(['\t', '\n', '\r'], " ");
-            (project.root(), name)
+            let icon = project.icon().filter(|icon| check_icon(icon).is_ok());
+            (project.root(), name, icon)
         })
         .collect();
-    projects.sort_by(|(left, _), (right, _)| {
+    projects.sort_by(|(left, ..), (right, ..)| {
         right.components().count().cmp(&left.components().count()).then_with(|| left.cmp(right))
     });
     let mut text = Vec::new();
-    for (root, name) in projects {
+    for (root, name, icon) in projects {
         text.extend_from_slice(root.as_os_str().as_bytes());
         text.push(b'\t');
         text.extend_from_slice(name.as_bytes());
+        if let Some(icon) = icon {
+            text.push(b'\t');
+            text.extend_from_slice(icon.as_bytes());
+        }
         text.push(b'\n');
     }
     text

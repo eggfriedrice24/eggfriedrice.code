@@ -410,6 +410,53 @@
       ],
       "type": "object"
     },
+    "AdminProjectIcon": {
+      "description": "The params of `admin.project_icon`, an admin method (Unix socket only).\n\nThe daemon writes the icon as `icon` in the project's entry of `projects.toml`,\napart from its name, keeping the project's id, its place and the file's comments,\nand reloads, so the prompt corner shows the icon in place of the name at once.",
+      "properties": {
+        "git_root": {
+          "description": "True to find the project by the root of the git work tree that holds `path`\ninstead, or `path` itself when none does, as `admin.project_add` finds the root\nto register. False when absent.",
+          "type": "boolean"
+        },
+        "icon": {
+          "description": "The new icon: one plain emoji or symbol, one grapheme cluster of 1 or 2 columns\nwith no control character. The daemon refuses a sequence joined by U+200D, a\nflag, a skin tone and a variation selector, because zsh and the terminal count\ntheir width differently. A Nerd Font glyph is allowed. Absent or null takes the\nicon away.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "description": "An absolute directory: the root of the project, as given or with symbolic links\nresolved.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "AdminProjectIconResult": {
+      "description": "The result of `admin.project_icon`.",
+      "properties": {
+        "file": {
+          "description": "The file that was written: `projects.toml`, or the file behind it when it is a\nsymbolic link. A project that had the icon already, or had none to take away,\nleaves it as it was.",
+          "type": "string"
+        },
+        "project": {
+          "$ref": "#/$defs/ProjectInfo",
+          "description": "The project with its new icon, or without one."
+        },
+        "reload": {
+          "$ref": "#/$defs/AdminConfigReloadResult",
+          "description": "The reload after the write, as for `admin.project_add`."
+        }
+      },
+      "required": [
+        "project",
+        "file",
+        "reload"
+      ],
+      "type": "object"
+    },
     "AdminProjectRemove": {
       "description": "The params of `admin.project_remove`, an admin method (Unix socket only).",
       "properties": {
@@ -9973,6 +10020,23 @@
             "params"
           ],
           "type": "object"
+        },
+        {
+          "description": "`admin.project_icon`: give a registered project an icon, or take it away (Unix\nsocket only).",
+          "properties": {
+            "method": {
+              "const": "admin.project_icon",
+              "type": "string"
+            },
+            "params": {
+              "$ref": "#/$defs/AdminProjectIcon"
+            }
+          },
+          "required": [
+            "method",
+            "params"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -10034,7 +10098,8 @@
         "attachment.discard",
         "device.push_set",
         "admin.push_test",
-        "admin.project_rename"
+        "admin.project_rename",
+        "admin.project_icon"
       ],
       "type": "string"
     },
@@ -10056,6 +10121,9 @@
         },
         "admin.project_add": {
           "$ref": "#/$defs/AdminProjectAdd"
+        },
+        "admin.project_icon": {
+          "$ref": "#/$defs/AdminProjectIcon"
         },
         "admin.project_remove": {
           "$ref": "#/$defs/AdminProjectRemove"
@@ -10267,7 +10335,8 @@
         "attachment.discard",
         "device.push_set",
         "admin.push_test",
-        "admin.project_rename"
+        "admin.project_rename",
+        "admin.project_icon"
       ],
       "type": "object"
     },
@@ -10289,6 +10358,9 @@
         },
         "admin.project_add": {
           "$ref": "#/$defs/AdminProjectAddResult"
+        },
+        "admin.project_icon": {
+          "$ref": "#/$defs/AdminProjectIconResult"
         },
         "admin.project_remove": {
           "$ref": "#/$defs/AdminProjectRemoveResult"
@@ -10500,7 +10572,8 @@
         "attachment.discard",
         "device.push_set",
         "admin.push_test",
-        "admin.project_rename"
+        "admin.project_rename",
+        "admin.project_icon"
       ],
       "type": "object"
     },
@@ -11228,6 +11301,13 @@
     "ProjectInfo": {
       "description": "One registered project.",
       "properties": {
+        "icon": {
+          "description": "The icon that the prompt corner shows in place of the name, when the registry\ngives one: one emoji or symbol of 1 or 2 columns, which `admin.project_icon`\nsets. A hand edit of the registry may give one that breaks that rule.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "id": {
           "$ref": "#/$defs/ProjectId",
           "description": "The id that `Scope::Project` carries."

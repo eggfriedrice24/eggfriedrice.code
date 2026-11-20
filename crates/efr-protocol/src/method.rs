@@ -5,8 +5,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AdminConfigReload, AdminLoginApiKey, AdminLoginOpenAi, AdminLogout, AdminProjectAdd,
-    AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck, AdminStatus,
-    ApprovalRespond, AttachmentDiscard, AttachmentPut, CallBackground, CommandId,
+    AdminProjectIcon, AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck,
+    AdminStatus, ApprovalRespond, AttachmentDiscard, AttachmentPut, CallBackground, CommandId,
     ConversationCompact, ConversationContext, ConversationDelete, ConversationDiff,
     ConversationHistory, ConversationResume, ConversationSearch, ConversationSubscribe,
     ConversationSwitchPreview, ConversationsList, ConversationsRecent, ConversationsSearch,
@@ -211,6 +211,10 @@ pub enum Method {
     /// `admin.project_rename`: give a registered project a new name (Unix socket only).
     #[serde(rename = "admin.project_rename")]
     AdminProjectRename(AdminProjectRename),
+    /// `admin.project_icon`: give a registered project an icon, or take it away (Unix
+    /// socket only).
+    #[serde(rename = "admin.project_icon")]
+    AdminProjectIcon(AdminProjectIcon),
 }
 
 impl Method {
@@ -274,6 +278,7 @@ impl Method {
             Method::DevicePushSet(_) => "device.push_set",
             Method::AdminPushTest(_) => "admin.push_test",
             Method::AdminProjectRename(_) => "admin.project_rename",
+            Method::AdminProjectIcon(_) => "admin.project_icon",
         }
     }
 
@@ -335,6 +340,7 @@ impl Method {
             | Method::ConversationSwitchPreview(_)
             | Method::AdminPushTest(_)
             | Method::AdminProjectRename(_)
+            | Method::AdminProjectIcon(_)
             // NOTE: a repeat of a put, a discard or a push token writes what efrd has
             // already, so they need no receipt.
             | Method::AttachmentPut(_)
@@ -402,7 +408,8 @@ impl Method {
             | Method::AttachmentDiscard(_)
             | Method::DevicePushSet(_)
             | Method::AdminPushTest(_)
-            | Method::AdminProjectRename(_) => false,
+            | Method::AdminProjectRename(_)
+            | Method::AdminProjectIcon(_) => false,
         }
     }
 }
@@ -415,7 +422,7 @@ impl ScopeName {
     /// `conversations.recent`, `conversations.watch`, `shell.status`,
     /// `conversations.search` and `conversation.search` need only `read`, which every connection holds. Adding or
     /// removing a project changes what the `auto` mode trusts, so it needs `admin`, which
-    /// a phone never holds; a new name changes the same file, so it needs `admin` too. The daemon also refuses the two search methods to a peer
+    /// a phone never holds; a new name or icon changes the same file, so it needs `admin` too. The daemon also refuses the two search methods to a peer
     /// that is not the user's: a search reads the text of every conversation.
     /// `device.enroll` and `device.prove` need only `read`, because a remote connection
     /// calls them before it holds any other scope; the daemon refuses them on the Unix
@@ -489,7 +496,8 @@ impl ScopeName {
             | Method::DeviceList(_)
             | Method::DeviceRevoke(_)
             | Method::AdminPushTest(_)
-            | Method::AdminProjectRename(_) => ScopeName::Admin,
+            | Method::AdminProjectRename(_)
+            | Method::AdminProjectIcon(_) => ScopeName::Admin,
         }
     }
 }

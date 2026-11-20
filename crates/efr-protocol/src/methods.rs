@@ -19,6 +19,7 @@ pub(crate) mod admin_login_api_key;
 pub(crate) mod admin_login_openai;
 pub(crate) mod admin_logout;
 pub(crate) mod admin_project_add;
+pub(crate) mod admin_project_icon;
 pub(crate) mod admin_project_remove;
 pub(crate) mod admin_project_rename;
 pub(crate) mod admin_push_test;

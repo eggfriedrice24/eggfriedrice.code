@@ -264,6 +264,10 @@ export type Method =
   | {
       method: "admin.project_rename";
       params: AdminProjectRename;
+    }
+  | {
+      method: "admin.project_icon";
+      params: AdminProjectIcon;
     };
 /**
  * An enrolled device such as a phone. The Unix socket does not use it.
@@ -2566,7 +2570,8 @@ export type MethodName =
   | "attachment.discard"
   | "device.push_set"
   | "admin.push_test"
-  | "admin.project_rename";
+  | "admin.project_rename"
+  | "admin.project_icon";
 /**
  * One item of an `admin.login_openai` stream.
  */
@@ -4785,6 +4790,34 @@ export interface AdminProjectRename {
   path: string;
 }
 /**
+ * The params of `admin.project_icon`, an admin method (Unix socket only).
+ *
+ * The daemon writes the icon as `icon` in the project's entry of `projects.toml`,
+ * apart from its name, keeping the project's id, its place and the file's comments,
+ * and reloads, so the prompt corner shows the icon in place of the name at once.
+ */
+export interface AdminProjectIcon {
+  /**
+   * True to find the project by the root of the git work tree that holds `path`
+   * instead, or `path` itself when none does, as `admin.project_add` finds the root
+   * to register. False when absent.
+   */
+  git_root?: boolean;
+  /**
+   * The new icon: one plain emoji or symbol, one grapheme cluster of 1 or 2 columns
+   * with no control character. The daemon refuses a sequence joined by U+200D, a
+   * flag, a skin tone and a variation selector, because zsh and the terminal count
+   * their width differently. A Nerd Font glyph is allowed. Absent or null takes the
+   * icon away.
+   */
+  icon?: string | null;
+  /**
+   * An absolute directory: the root of the project, as given or with symbolic links
+   * resolved.
+   */
+  path: string;
+}
+/**
  * Cancel a request in flight.
  */
 export interface ClientCancel {
@@ -6153,6 +6186,7 @@ export interface MethodParams {
   "admin.login_openai": AdminLoginOpenAi;
   "admin.logout": AdminLogout;
   "admin.project_add": AdminProjectAdd;
+  "admin.project_icon": AdminProjectIcon;
   "admin.project_remove": AdminProjectRemove;
   "admin.project_rename": AdminProjectRename;
   "admin.push_test": AdminPushTest;
@@ -6214,6 +6248,7 @@ export interface MethodResults {
   "admin.login_openai": AdminLoginOpenAiItem;
   "admin.logout": AdminLogoutResult;
   "admin.project_add": AdminProjectAddResult;
+  "admin.project_icon": AdminProjectIconResult;
   "admin.project_remove": AdminProjectRemoveResult;
   "admin.project_rename": AdminProjectRenameResult;
   "admin.push_test": AdminPushTestResult;
@@ -6384,6 +6419,12 @@ export interface AdminProjectAddResult {
  */
 export interface ProjectInfo {
   /**
+   * The icon that the prompt corner shows in place of the name, when the registry
+   * gives one: one emoji or symbol of 1 or 2 columns, which `admin.project_icon`
+   * sets. A hand edit of the registry may give one that breaks that rule.
+   */
+  icon?: string | null;
+  /**
    * The id that `Scope::Project` carries.
    */
   id: ProjectId;
@@ -6395,6 +6436,25 @@ export interface ProjectInfo {
    * The project's root directory: absolute, in lexical normal form.
    */
   root: string;
+}
+/**
+ * The result of `admin.project_icon`.
+ */
+export interface AdminProjectIconResult {
+  /**
+   * The file that was written: `projects.toml`, or the file behind it when it is a
+   * symbolic link. A project that had the icon already, or had none to take away,
+   * leaves it as it was.
+   */
+  file: string;
+  /**
+   * The project with its new icon, or without one.
+   */
+  project: ProjectInfo;
+  /**
+   * The reload after the write, as for `admin.project_add`.
+   */
+  reload: AdminConfigReloadResult;
 }
 /**
  * The result of `admin.project_remove`.
@@ -8665,6 +8725,7 @@ export const METHOD_NAMES = [
   "device.push_set",
   "admin.push_test",
   "admin.project_rename",
+  "admin.project_icon",
 ] as const satisfies readonly MethodName[];
 
 /** Every error code. The set is closed: a new code bumps the protocol version. */

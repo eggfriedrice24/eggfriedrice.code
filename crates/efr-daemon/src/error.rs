@@ -1064,6 +1064,7 @@ fn registry_code(source: &ScopeError) -> ErrorCode {
         }
         | ScopeError::RegistryChanged { .. } => ErrorCode::Conflict,
         ScopeError::InvalidProject { .. }
+        | ScopeError::InvalidIcon { .. }
         | ScopeError::NotAbsolute { .. }
         | ScopeError::ParseRegistry { .. }
         | ScopeError::InvalidRegistry { .. }

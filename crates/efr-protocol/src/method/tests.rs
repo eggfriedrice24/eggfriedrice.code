@@ -5,8 +5,8 @@ use serde_json::json;
 
 use crate::{
     AdminConfigReload, AdminLoginApiKey, AdminLoginOpenAi, AdminLogout, AdminProjectAdd,
-    AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck, AdminStatus,
-    ApprovalDecision, ApprovalRespond, AttachmentDiscard, AttachmentPut, Base64Bytes,
+    AdminProjectIcon, AdminProjectRemove, AdminProjectRename, AdminPushTest, AdminSandboxCheck,
+    AdminStatus, ApprovalDecision, ApprovalRespond, AttachmentDiscard, AttachmentPut, Base64Bytes,
     CallBackground, CallId, Capabilities, CommandId, ConversationCompact, ConversationContext,
     ConversationDelete, ConversationDiff, ConversationHistory, ConversationId, ConversationResume,
     ConversationSearch, ConversationSubscribe, ConversationsList, ConversationsRecent,
@@ -492,6 +492,17 @@ fn table() -> Vec<(Method, &'static str, ScopeName, bool, bool)> {
                 git_root: false,
             }),
             "admin.project_rename",
+            ScopeName::Admin,
+            false,
+            false,
+        ),
+        (
+            Method::AdminProjectIcon(AdminProjectIcon {
+                path: "/p/app".into(),
+                icon: Some("🍳".into()),
+                git_root: false,
+            }),
+            "admin.project_icon",
             ScopeName::Admin,
             false,
             false,

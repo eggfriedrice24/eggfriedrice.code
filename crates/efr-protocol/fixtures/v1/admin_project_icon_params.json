@@ -1,0 +1,8 @@
+{
+  "method": "admin.project_icon",
+  "params": {
+    "path": "/home/me/p/app/src",
+    "icon": "🍳",
+    "git_root": true
+  }
+}

@@ -890,9 +890,14 @@ fn held_of(keys: &[&str]) -> Option<HeldConfig> {
 fn hold_decides_by_the_trigger_the_work_and_the_held_change() {
     let rules = || vec!["permissions.rules"];
     let held = Hold::Keep(rules());
-    for trigger in
-        ["file", "SIGHUP", "admin.project_add", "admin.project_remove", "admin.project_rename"]
-    {
+    for trigger in [
+        "file",
+        "SIGHUP",
+        "admin.project_add",
+        "admin.project_remove",
+        "admin.project_rename",
+        "admin.project_icon",
+    ] {
         assert_eq!(hold(trigger, rules(), true, false), held, "{trigger} while full work runs");
         assert_eq!(hold(trigger, rules(), false, true), held, "{trigger} with a held change");
         assert_eq!(hold(trigger, rules(), false, false), Hold::Apply, "{trigger}");

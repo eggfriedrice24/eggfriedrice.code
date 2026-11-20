@@ -1,8 +1,8 @@
 use efr_protocol::{
-    AdminConfigReload, AdminLoginOpenAi, AdminProjectAdd, AdminProjectRemove, AdminProjectRename,
-    AdminPushTest, AdminSandboxCheck, AdminStatus, ApprovalDecision, ApprovalRespond,
-    AttachmentDiscard, AttachmentPut, Base64Bytes, CallId, Capabilities, CommandId,
-    ConversationCompact, ConversationContext, ConversationHistory, ConversationId,
+    AdminConfigReload, AdminLoginOpenAi, AdminProjectAdd, AdminProjectIcon, AdminProjectRemove,
+    AdminProjectRename, AdminPushTest, AdminSandboxCheck, AdminStatus, ApprovalDecision,
+    ApprovalRespond, AttachmentDiscard, AttachmentPut, Base64Bytes, CallId, Capabilities,
+    CommandId, ConversationCompact, ConversationContext, ConversationHistory, ConversationId,
     ConversationSearch, ConversationSubscribe, ConversationsList, ConversationsSearch,
     ConversationsWatch, DevicePushSet, ErrorCode, Hello, InputRespond, LeaseReport, Method,
     ModelsList, Origin, PROTOCOL_VERSION, PageCursor, Presence, PresenceSet, ProjectsList,
@@ -171,13 +171,18 @@ fn every_method() -> Vec<Method> {
             name: "app".into(),
             git_root: false,
         }),
+        Method::AdminProjectIcon(AdminProjectIcon {
+            path: "/p/app".into(),
+            icon: Some("🍳".into()),
+            git_root: false,
+        }),
     ]
 }
 
 #[test]
 fn every_method_needs_the_scope_the_protocol_names() {
     let methods = every_method();
-    assert_eq!(methods.len(), 36, "one request per local method but conversation.diff");
+    assert_eq!(methods.len(), 37, "one request per local method but conversation.diff");
     for method in &methods {
         assert_eq!(scope(method), ScopeName::for_method(method), "{}", method.name());
     }
@@ -227,6 +232,7 @@ fn the_scope_table_is_the_designed_one() {
             ("attachment.discard", ScopeName::Operate),
             ("admin.push_test", ScopeName::Admin),
             ("admin.project_rename", ScopeName::Admin),
+            ("admin.project_icon", ScopeName::Admin),
         ]
     );
 }

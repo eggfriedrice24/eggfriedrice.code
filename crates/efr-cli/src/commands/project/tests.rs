@@ -20,6 +20,7 @@ fn app() -> ProjectInfo {
         id: "0192f0c1-7a00-7000-8000-000000000001".parse().unwrap(),
         root: "/home/user/project".into(),
         name: Some("project".to_owned()),
+        icon: None,
     }
 }
 
@@ -69,11 +70,13 @@ fn the_listing_aligns_the_roots_and_marks_a_project_without_a_name() {
                 id: "0192f0c1-7a00-7000-8000-000000000002".parse().unwrap(),
                 root: "/etc/nixos".into(),
                 name: None,
+                icon: None,
             },
             ProjectInfo {
                 id: "0192f0c1-7a00-7000-8000-000000000003".parse().unwrap(),
                 root: "/srv/site".into(),
                 name: Some("site\x1b]52;c;aGk=\x07".to_owned()),
+                icon: None,
             },
         ],
     };

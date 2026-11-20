@@ -31,4 +31,9 @@ pub struct ProjectInfo {
     /// A name for people, when the registry gives one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
+    /// The icon that the prompt corner shows in place of the name, when the registry
+    /// gives one: one emoji or symbol of 1 or 2 columns, which `admin.project_icon`
+    /// sets. A hand edit of the registry may give one that breaks that rule.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub icon: Option<String>,
 }

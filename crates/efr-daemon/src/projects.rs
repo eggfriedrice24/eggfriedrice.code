@@ -1,6 +1,6 @@
 //! The project registry as clients change it: `projects.list`, `admin.project_add`,
-//! `admin.project_rename` and `admin.project_remove`, for `efr project list`, `add`,
-//! `rename` and `remove`.
+//! `admin.project_rename`, `admin.project_icon` and `admin.project_remove`, for
+//! `efr project list`, `add`, `rename`, `icon` and `remove`.
 //!
 //! The registry file belongs to `efr-scope`; the daemon is the one place that changes
 //! it for a client, because the CLI may not depend on `efr-scope`. A change keeps the
@@ -15,9 +15,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use efr_protocol::{
-    AdminProjectAdd, AdminProjectRemove, AdminProjectRename, ProjectId, ProjectInfo,
+    AdminProjectAdd, AdminProjectIcon, AdminProjectRemove, AdminProjectRename, ProjectId,
+    ProjectInfo,
 };
-use efr_scope::{Discovery, Project, Registry, RegistryEdit, ScopeError};
+use efr_scope::{Discovery, Project, Registry, RegistryEdit, ScopeError, check_icon};
 use efr_stdx::id::uuid_v7;
 
 use crate::DaemonError;
@@ -33,6 +34,7 @@ pub(crate) fn info(project: &Project) -> ProjectInfo {
         id: project.id(),
         root: project.root().to_path_buf(),
         name: project.name().map(str::to_owned),
+        icon: project.icon().map(str::to_owned),
     }
 }
 
@@ -78,20 +80,56 @@ pub(crate) async fn rename(
     state: &State,
     params: AdminProjectRename,
 ) -> Result<(ProjectInfo, PathBuf), DaemonError> {
-    if !params.path.is_absolute() {
-        return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
-    }
     if params.name.trim().is_empty() {
         return Err(DaemonError::InvalidParams { reason: "the name is empty" });
     }
-    let found =
-        if params.git_root { Some(root_of(state, &params.path, true).await?) } else { None };
-    let AdminProjectRename { path, name, .. } = params;
+    let AdminProjectRename { path, name, git_root } = params;
+    change_project(state, "admin.project_rename", path, git_root, move |edit, root| {
+        edit.rename(root, &name)
+    })
+    .await
+}
+
+/// Gives the project that `params` names the icon `params.icon`, or takes its icon
+/// away when that is `None`, and returns it with the file that was written. A project
+/// that has this icon already, or no icon to take away, is returned as it is, and the
+/// file stays as it was. An icon that breaks [`check_icon`] is refused before anything
+/// is read.
+pub(crate) async fn icon(
+    state: &State,
+    params: AdminProjectIcon,
+) -> Result<(ProjectInfo, PathBuf), DaemonError> {
+    if let Some(icon) = &params.icon {
+        check_icon(icon).map_err(|problem| DaemonError::Registry {
+            source: ScopeError::InvalidIcon { problem },
+        })?;
+    }
+    let AdminProjectIcon { path, icon, git_root } = params;
+    change_project(state, "admin.project_icon", path, git_root, move |edit, root| {
+        edit.set_icon(root, icon.as_deref())
+    })
+    .await
+}
+
+/// Applies `apply` to the project that the absolute directory `path` names, writes
+/// the file, and returns the project with the file that was written. With `git_root`
+/// the root is found as `add` finds it; without, a path that matches no root is tried
+/// in its real form too, as for a remove. `apply` gets a root and returns the changed
+/// project, or `None` when no project has that root.
+async fn change_project(
+    state: &State,
+    task: &'static str,
+    path: PathBuf,
+    git_root: bool,
+    apply: impl Fn(&mut RegistryEdit, &Path) -> Result<Option<Project>, ScopeError> + Send + 'static,
+) -> Result<(ProjectInfo, PathBuf), DaemonError> {
+    if !path.is_absolute() {
+        return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
+    }
+    let found = if git_root { Some(root_of(state, &path, true).await?) } else { None };
     let file = state.engine_parts.registry.clone();
     let lock = std::sync::Arc::clone(&state.registry_writes);
-    blocking("admin.project_rename", move || {
-        // NOTE: as for a remove, a path that matches no root is tried in its real form
-        // too; the root of `git_root` is found as `add` finds it.
+    blocking(task, move || {
         let roots: Vec<PathBuf> = match found {
             Some(root) => vec![root],
             None => {
@@ -101,9 +139,9 @@ pub(crate) async fn rename(
         };
         change(&file, &lock, |edit| {
             for root in &roots {
-                let renamed =
-                    edit.rename(root, &name).map_err(|source| DaemonError::Registry { source })?;
-                if let Some(project) = renamed {
+                let changed =
+                    apply(edit, root).map_err(|source| DaemonError::Registry { source })?;
+                if let Some(project) = changed {
                     return Ok(info(&project));
                 }
             }

@@ -3,8 +3,8 @@ use rstest::rstest;
 use serde_json::json;
 
 use crate::{
-    AdminConfigReloadResult, AdminLogoutResult, AdminProjectAdd, AdminProjectRemove,
-    AdminProjectRename, AdminStatusResult, ApprovedBy, Base64Bytes, BusyShell,
+    AdminConfigReloadResult, AdminLogoutResult, AdminProjectAdd, AdminProjectIcon,
+    AdminProjectRemove, AdminProjectRename, AdminStatusResult, ApprovedBy, Base64Bytes, BusyShell,
     CallBackgroundResult, CatalogOrigin, CatalogStatus, ConfigFileError, ConfigStatus,
     ConversationId, ConversationSearchResult, ConversationSubscribe, ConversationSubscribeItem,
     ConversationsSearchResult, DevicePushSet, Draft, DraftPart, EffectiveSettings, FullModeStatus,
@@ -559,6 +559,7 @@ fn a_project_without_a_name_is_its_id_and_root() {
         id: "019a9b1c-3d00-7a10-8b20-000000000008".parse().unwrap(),
         root: "/etc/nixos".into(),
         name: None,
+        icon: None,
     };
     let value = serde_json::to_value(&project).unwrap();
     assert_eq!(
@@ -566,6 +567,20 @@ fn a_project_without_a_name_is_its_id_and_root() {
         json!({ "id": "019a9b1c-3d00-7a10-8b20-000000000008", "root": "/etc/nixos" })
     );
     assert_eq!(serde_json::from_value::<ProjectInfo>(value).unwrap(), project);
+}
+
+#[test]
+fn a_project_icon_needs_a_path_and_an_icon_of_none_takes_it_away() {
+    let params: AdminProjectIcon =
+        serde_json::from_value(json!({ "path": "/p/app", "icon": "🍳" })).unwrap();
+    let expected =
+        AdminProjectIcon { path: "/p/app".into(), icon: Some("🍳".into()), git_root: false };
+    assert_eq!(params, expected);
+    assert_eq!(serde_json::to_value(&params).unwrap(), json!({ "path": "/p/app", "icon": "🍳" }));
+    let clear: AdminProjectIcon = serde_json::from_value(json!({ "path": "/p/app" })).unwrap();
+    assert_eq!(clear.icon, None);
+    assert_eq!(serde_json::to_value(&clear).unwrap(), json!({ "path": "/p/app" }));
+    assert!(serde_json::from_value::<AdminProjectIcon>(json!({ "icon": "🍳" })).is_err());
 }
 
 #[test]

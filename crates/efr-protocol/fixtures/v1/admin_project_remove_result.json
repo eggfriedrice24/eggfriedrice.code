@@ -2,7 +2,8 @@
   "project": {
     "id": "019a9b1c-3d00-7a10-8b20-000000000008",
     "root": "/home/me/p/app",
-    "name": "app"
+    "name": "app",
+    "icon": "🍳"
   },
   "file": "/home/me/.config/efr/projects.toml",
   "reload": {

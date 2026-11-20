@@ -3,8 +3,8 @@
 //! These triggers call [`reload`]: `admin.config_reload` (`efr config reload`), `SIGHUP`
 //! (`systemctl --user reload efrd`), the file watcher ([`watcher`]), the settings tool
 //! after it wrote the file (`tools/settings_tool.rs`), and `admin.project_add`,
-//! `admin.project_rename` and `admin.project_remove` after they wrote the project
-//! registry. Each reload first writes the registered projects again for the zsh
+//! `admin.project_rename`, `admin.project_icon` and `admin.project_remove` after they
+//! wrote the project registry. Each reload first writes the registered projects again for the zsh
 //! plugin's scope marker (`projects_file.rs`), from `projects.toml` alone, so a hand
 //! edit of that file shows in the prompt corner even when `config.toml` has an error.
 //! A reload parses and checks the whole file with `efr-config`. A file with an error

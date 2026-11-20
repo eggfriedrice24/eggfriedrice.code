@@ -30,6 +30,8 @@ import type {
   AdminLogoutResult,
   AdminProjectAdd,
   AdminProjectAddResult,
+  AdminProjectIcon,
+  AdminProjectIconResult,
   AdminProjectRemove,
   AdminProjectRemoveResult,
   AdminProjectRename,
@@ -530,6 +532,7 @@ export const adminProjectAddSchema = z.object({
 }) satisfies z.ZodType<AdminProjectAdd>;
 
 export const projectInfoSchema = z.object({
+  icon: z.string().nullable().exactOptional(),
   id: projectIdSchema,
   name: z.string().nullable().exactOptional(),
   root: z.string(),
@@ -540,6 +543,18 @@ export const adminProjectAddResultSchema = z.object({
   project: projectInfoSchema,
   reload: adminConfigReloadResultSchema,
 }) satisfies z.ZodType<AdminProjectAddResult>;
+
+export const adminProjectIconSchema = z.object({
+  git_root: z.boolean().exactOptional(),
+  icon: z.string().nullable().exactOptional(),
+  path: z.string(),
+}) satisfies z.ZodType<AdminProjectIcon>;
+
+export const adminProjectIconResultSchema = z.object({
+  file: z.string(),
+  project: projectInfoSchema,
+  reload: adminConfigReloadResultSchema,
+}) satisfies z.ZodType<AdminProjectIconResult>;
 
 export const adminProjectRemoveSchema = z.object({
   path: z.string(),
@@ -1436,6 +1451,7 @@ export const methodSchema = z.discriminatedUnion("method", [
   z.object({ method: z.literal("device.push_set"), params: devicePushSetSchema }),
   z.object({ method: z.literal("admin.push_test"), params: adminPushTestSchema }),
   z.object({ method: z.literal("admin.project_rename"), params: adminProjectRenameSchema }),
+  z.object({ method: z.literal("admin.project_icon"), params: adminProjectIconSchema }),
 ]) satisfies z.ZodType<Method>;
 
 export const clientRequestSchema = z.intersection(
@@ -2812,6 +2828,7 @@ export const methodNameSchema = z.enum([
   "device.push_set",
   "admin.push_test",
   "admin.project_rename",
+  "admin.project_icon",
 ]) satisfies z.ZodType<MethodName>;
 
 export const methodParamsSchema = z.strictObject({
@@ -2820,6 +2837,7 @@ export const methodParamsSchema = z.strictObject({
   "admin.login_openai": adminLoginOpenAiSchema,
   "admin.logout": adminLogoutSchema,
   "admin.project_add": adminProjectAddSchema,
+  "admin.project_icon": adminProjectIconSchema,
   "admin.project_remove": adminProjectRemoveSchema,
   "admin.project_rename": adminProjectRenameSchema,
   "admin.push_test": adminPushTestSchema,
@@ -3103,6 +3121,7 @@ export const methodResultsSchema = z.strictObject({
   "admin.login_openai": adminLoginOpenAiItemSchema,
   "admin.logout": adminLogoutResultSchema,
   "admin.project_add": adminProjectAddResultSchema,
+  "admin.project_icon": adminProjectIconResultSchema,
   "admin.project_remove": adminProjectRemoveResultSchema,
   "admin.project_rename": adminProjectRenameResultSchema,
   "admin.push_test": adminPushTestResultSchema,

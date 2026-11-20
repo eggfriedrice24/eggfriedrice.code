@@ -42,6 +42,7 @@ mod admin_login_api_key;
 mod admin_login_openai;
 mod admin_logout;
 mod admin_project_add;
+mod admin_project_icon;
 mod admin_project_remove;
 mod admin_project_rename;
 mod admin_push_test;
@@ -135,6 +136,7 @@ pub(crate) fn scope(method: &Method) -> ScopeName {
         Method::AdminProjectAdd(_) => ScopeName::Admin,
         Method::AdminProjectRemove(_) => ScopeName::Admin,
         Method::AdminProjectRename(_) => ScopeName::Admin,
+        Method::AdminProjectIcon(_) => ScopeName::Admin,
         Method::PromptSend(_) => ScopeName::Operate,
         Method::TurnInterrupt(_) => ScopeName::Operate,
         Method::TurnSteer(_) => ScopeName::Operate,
@@ -251,6 +253,7 @@ impl Input {
             | Method::AdminProjectAdd(_)
             | Method::AdminProjectRemove(_)
             | Method::AdminProjectRename(_)
+            | Method::AdminProjectIcon(_)
             | Method::AdminStatus(_)
             | Method::AdminConfigReload(_)
             | Method::AdminLoginOpenAi(_)
@@ -581,6 +584,9 @@ impl Dispatcher for Methods {
                 }
                 Method::AdminProjectRename(params) => {
                     admin_project_rename::handle(state, params, &responder).await
+                }
+                Method::AdminProjectIcon(params) => {
+                    admin_project_icon::handle(state, params, &responder).await
                 }
                 Method::AdminStatus(params) => {
                     admin_status::handle(state, params, &responder).await

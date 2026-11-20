@@ -14,8 +14,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{
-    AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove, AdminProjectRemoveResult,
-    AdminProjectRename, AdminProjectRenameResult, Method, PromptSendResult, RepoHint,
+    AdminProjectAdd, AdminProjectAddResult, AdminProjectIcon, AdminProjectIconResult,
+    AdminProjectRemove, AdminProjectRemoveResult, AdminProjectRename, AdminProjectRenameResult,
+    Method, PromptSendResult, RepoHint,
 };
 use efr_stdx::time::Clock as _;
 use efr_test_daemon::{FakeProcView, TestDaemon, TestDaemonBuilder};
@@ -108,6 +109,31 @@ async fn projects_file_shows_a_new_name_at_once() {
         projects_file(&place),
         format!("{}\tapp\n{}\tlib 📚\n", place.app.display(), place.lib.display())
     );
+    place.stop().await;
+}
+
+#[tokio::test]
+async fn projects_file_has_the_icon_as_a_third_field_after_a_set_and_not_after_a_clear() {
+    let place = Place::start().await;
+    let client = place.daemon.client().await.unwrap();
+    let icon = |icon: Option<&str>| {
+        Method::AdminProjectIcon(AdminProjectIcon {
+            path: place.app.clone(),
+            icon: icon.map(str::to_owned),
+            git_root: false,
+        })
+    };
+
+    let set: AdminProjectIconResult = client.call(icon(Some("🍳"))).await.unwrap();
+    assert_eq!(set.project.icon.as_deref(), Some("🍳"));
+    assert_eq!(
+        projects_file(&place),
+        format!("{}\tapp\t🍳\n{}\tlib\n", place.app.display(), place.lib.display())
+    );
+
+    let cleared: AdminProjectIconResult = client.call(icon(None)).await.unwrap();
+    assert_eq!(cleared.project.icon, None);
+    assert_eq!(projects_file(&place), registered(&place));
     place.stop().await;
 }
 

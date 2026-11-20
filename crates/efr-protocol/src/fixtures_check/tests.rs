@@ -104,10 +104,11 @@ fn method_index(method: &Method) -> usize {
         Method::DevicePushSet(_) => 53,
         Method::AdminPushTest(_) => 54,
         Method::AdminProjectRename(_) => 55,
+        Method::AdminProjectIcon(_) => 56,
     }
 }
 
-const METHOD_COUNT: usize = 56;
+const METHOD_COUNT: usize = 57;
 
 /// The position of an event kind in the enum, for the same purpose as `method_index`.
 fn event_index(event: &Event) -> usize {

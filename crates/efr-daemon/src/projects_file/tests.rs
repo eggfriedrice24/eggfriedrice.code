@@ -38,6 +38,27 @@ fn a_root_with_a_tab_is_left_out_and_a_tab_in_a_name_is_a_blank() {
 }
 
 #[test]
+fn an_icon_is_a_third_field_and_one_that_breaks_the_rule_is_left_out() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("projects.toml");
+    std::fs::write(
+        &file,
+        "[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"/home/u/p/app\"\nname = \"app\"\nicon = \"🍳\"\n\
+         [[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000002\"\nroot = \"/home/u/p/rs\"\nicon = \"\u{e7a8}\"\n\
+         [[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000003\"\nroot = \"/home/u/p/de\"\nicon = \"🇩🇪\"\n\
+         [[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000004\"\nroot = \"/home/u/p/tab\"\nicon = \"\\t\"\n\
+         [[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000005\"\nroot = \"/home/u/src/tool\"\n",
+    )
+    .unwrap();
+    let registry = Registry::load(&file).unwrap();
+
+    assert_eq!(
+        String::from_utf8(text(&registry)).unwrap(),
+        "/home/u/p/app\tapp\t🍳\n/home/u/p/de\tde\n/home/u/p/rs\trs\t\u{e7a8}\n/home/u/p/tab\ttab\n/home/u/src/tool\ttool\n"
+    );
+}
+
+#[test]
 fn an_empty_registry_is_an_empty_file() {
     assert!(text(&Registry::empty()).is_empty());
 }
