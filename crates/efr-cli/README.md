@@ -368,8 +368,9 @@ Replies:
   changed lines, the largest first, then `not listed` for the lines of the files that
   the list leaves out, then `total`: a muted label, `+N` in the `success` role and
   `-N` in the `error` role, each column aligned, a count of 0 left out. A row without
-  changed lines (a group of binary files) is left out, so the table shows when the
-  line of the turn names a group. In a pipe it is plain text.
+  changed lines (a group of binary files) is left out. Only `efr diff --stat` uses the
+  groups: the line of a turn and the undo line name no group. In a pipe it is plain
+  text.
 - The progress bar of the terminal's tab (OSC 9;4): an indeterminate bar (`9;4;3`)
   while the turn runs, sent again on every tick, a paused one (`9;4;4`) while the user
   is asked something, `9;4;0` on every way out, and `9;4;2;100` when the turn failed.
@@ -767,9 +768,7 @@ Replies:
   b`, `a, b and c`; with home files the roots joined by commas), and the home files.
   Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Then `not covered: target/ (ignored, large), refs of app
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
-  failure or an interrupt. Another turn keeps the line of its files. The groups
-  of the files follow the counts: `changed 9 files (+635 -44; evals +503, tests +77) in
-  app; ...`.
+  failure or an interrupt. Another turn keeps the line of its files.
 - `efr history` shows an undo (`undo_applied`) as one line, such as `undid turn <id>: 2
   files restored, 1 moved to the undo trash, 1 skipped (changed after the turn)`, and a
   redo as `redid the undo of turn <id>: ...`. `--verbose` adds each snapshot:
@@ -1521,7 +1520,7 @@ screen, a whole turn with prose, two calls and a question, a file write with its
 diff (a line wider than 40 columns, the `… N more lines` row, a diff that the daemon
 cut, and `render.diff_lines = 0`), a shell call's row of changed files (kinds, a
 rename, a binary file, the files left out), the line of a turn that changed files
-(also with its groups),
+(also files of several groups),
 a whole turn that writes a file and runs a command, an `apply_patch` call of five
 files (its line, one diff block per file with the limit on each, a new, a deleted and
 a moved file), the question about that patch with every line of every file and the
@@ -1534,8 +1533,7 @@ header, a cut at the end, the marks of a preview, a move without a hunk) and the
 heading of each file. A view test shows `preparing apply_patch, 3.2 KB` from a draft,
 then the patch's line, and a history test shows the line of a patch in both forms and
 never its text. `format/changes/tests.rs`
-checks the rows, the turn line with its groups (at most two, a group without lines
-left out), the undo line with its groups, the split of a diff, the list of `efr diff
+checks the rows, the turn line, the undo line, the split of a diff, the list of `efr diff
 --stat` and the table of the groups (colour, `NO_COLOR`, a pipe, `not listed`, none
 for code alone, no row for a group without changed lines); `format/groups/tests.rs` checks the built-in groups as a table of
 paths, the groups of the file before them and the breakdown; `commands/diff/tests.rs`

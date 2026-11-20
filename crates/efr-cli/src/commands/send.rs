@@ -266,7 +266,6 @@ async fn send_and_follow(
         .with_home(ctx.home.clone())
         .with_look(look)
         .with_notices(notices)
-        .with_groups(ctx.settings.diff.groups.clone())
         .with_scope(scope)
         // The plugin says when the prompt line has the corner. A value that is no flag
         // counts as no corner: the row then shows the scope, which is never wrong.

@@ -176,7 +176,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     ApprovedBy, CallId, ContextUse, Draft, DraftPart, EffectiveSettings, ErrorBody, Event,
     EventEnvelope, ExitInfo, FileChanges, Grant, InputWait, JobId, JudgeKind, Launch, Presence,
@@ -798,8 +797,6 @@ pub(crate) struct TurnView {
     notices: Option<Box<Notices>>,
     /// The body of a desktop notice that goes with the next frame.
     notice: Option<Box<str>>,
-    /// The groups of `[diff.groups]`, for the line of the files at the end of a turn.
-    groups: DiffGroups,
     /// On a terminal: the committed output since the last frame.
     pending: String,
     /// Something changed since the last frame.
@@ -889,7 +886,6 @@ impl TurnView {
             look: Look::default(),
             notices: None,
             notice: None,
-            groups: DiffGroups::default(),
             pending: String::new(),
             dirty: false,
             status: None,
@@ -923,12 +919,6 @@ impl TurnView {
     /// The same view with the desktop notices of `notices` (`None`: none goes out).
     pub(crate) fn with_notices(mut self, notices: Option<Notices>) -> TurnView {
         self.notices = notices.map(Box::new);
-        self
-    }
-
-    /// The same view with the groups of `[diff.groups]`.
-    pub(crate) fn with_groups(mut self, groups: DiffGroups) -> TurnView {
-        self.groups = groups;
         self
     }
 

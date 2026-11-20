@@ -371,7 +371,6 @@ async fn print(
         options: &options,
         verbose: false,
         home: ctx.home.as_deref(),
-        groups: &ctx.settings.diff.groups,
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,

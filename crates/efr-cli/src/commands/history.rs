@@ -43,7 +43,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationsList, ConversationsListResult, ConversationsRecent, ConversationsRecentResult,
@@ -117,7 +116,6 @@ pub(crate) async fn run(
         options: &options,
         verbose: args.verbose,
         home: ctx.home.as_deref(),
-        groups: &ctx.settings.diff.groups,
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
@@ -223,8 +221,6 @@ pub(crate) struct Shown<'a> {
     pub(crate) verbose: bool,
     /// The home directory, which paths of the sandbox's lines start with as `~`.
     pub(crate) home: Option<&'a Path>,
-    /// The groups of `[diff.groups]`, for the line of the files at the end of a turn.
-    pub(crate) groups: &'a DiffGroups,
     /// The time zone of the times of the prompts.
     pub(crate) zone: &'a TimeZone,
     /// What the head says of the conversation, when efrd named it.
@@ -423,9 +419,6 @@ struct Transcript<'a> {
     inner: RenderOptions,
     verbose: bool,
     home: Option<&'a Path>,
-    // NOTE: the line of a turn's files names the files now, not their groups.
-    #[expect(dead_code, reason = "the line of the files of a turn names no group")]
-    groups: &'a DiffGroups,
     out: String,
     spacing: Spacing,
     tools: HashMap<CallId, String>,
@@ -531,7 +524,6 @@ impl<'a> Transcript<'a> {
             inner: shown.options.clone().with_width(width.saturating_sub(2).max(1)),
             verbose: shown.verbose,
             home: shown.home,
-            groups: shown.groups,
             out,
             spacing: Spacing::default(),
             tools: HashMap::new(),

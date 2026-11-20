@@ -10,7 +10,7 @@
 
 use std::path::Path;
 
-use efr_config::{DiffGroups, WebSearch};
+use efr_config::WebSearch;
 use efr_protocol::{
     ContextUse, ConversationHistoryResult, Draft, DraftPart, Event, EventEnvelope, Mode, Seq,
     TurnId,
@@ -87,7 +87,6 @@ fn history(ran: &Ran, events: &[(i64, Event)], depth: Depth, verbose: bool) -> S
         options: &options,
         verbose,
         home: Some(Path::new("/home/user")),
-        groups: &DiffGroups::default(),
         zone: &TimeZone::UTC,
         head: Some(&head),
         file_links: true,

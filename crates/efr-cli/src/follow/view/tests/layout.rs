@@ -6,7 +6,6 @@
 
 use std::path::PathBuf;
 
-use efr_config::DiffGroups;
 use efr_protocol::{
     ApprovalDecision, CallId, ChainStep, ChangeKind, CompactionTrigger, ContextUse, Draft,
     DraftPart, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitSource, FileChange,
@@ -256,22 +255,9 @@ const LOOK: Look = Look {
 
 /// [`play`] with `look`.
 fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> String {
-    play_grouped(look, &DiffGroups::default(), options, size, acts)
-}
-
-/// [`play`] with `look` and the groups of `[diff.groups]`.
-fn play_grouped(
-    look: Look,
-    groups: &DiffGroups,
-    options: RenderOptions,
-    size: Size,
-    acts: &[Act],
-) -> String {
     let terminal = options.is_terminal();
-    let mut view = TurnView::new(turn(), options)
-        .with_look(look)
-        .with_home(Some(PathBuf::from("/home/user")))
-        .with_groups(groups.clone());
+    let mut view =
+        TurnView::new(turn(), options).with_look(look).with_home(Some(PathBuf::from("/home/user")));
     view.start();
     let mut screen = Screen::new(size.cols);
     let (mut out, mut err) = (String::new(), String::new());
@@ -1699,7 +1685,6 @@ fn grouped_files() -> FileChanges {
 
 #[test]
 fn the_turn_line_names_the_largest_groups_that_are_not_code() {
-    let groups = DiffGroups::new(vec![("evals".to_owned(), vec!["evals/".to_owned()])]);
     let auto = undo_info(&[("app", 4)], 0, &[], 0);
     let manual = TurnUndoInfo { undoable: false, ..auto.clone() };
     let mut shown = Vec::new();
@@ -1709,7 +1694,7 @@ fn the_turn_line_names_the_largest_groups_that_are_not_code() {
             ("80 columns, colour", RenderOptions::new(80), Size { cols: 80, rows: 40 }),
             ("not a terminal", RenderOptions::new(80).with_terminal(false), Size::default()),
         ] {
-            let played = play_grouped(LOOK, &groups, options, size, &acts);
+            let played = play_with(LOOK, options, size, &acts);
             shown.push(format!("=== {name}, {way}\n{played}"));
         }
     }
