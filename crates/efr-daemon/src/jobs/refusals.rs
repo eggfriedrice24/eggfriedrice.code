@@ -84,6 +84,16 @@ async fn read(counter: &Arc<Mutex<Counter>>) -> Option<u32> {
     .flatten()
 }
 
+/// True when the follower of a job's refused sends starts after its start answer: the
+/// job runs on (`ended` is false) and the start answer told no refused send (`told` is
+/// 0). The one notice of its own is for the first refused send after the start answer
+/// (efr's r014 plan, 3.4, item 4); the model already read a count that the start answer
+/// told, so a later rise of it starts no billed turn. Watch notices and the end notice
+/// still tell the count.
+fn follows(ended: bool, told: u32) -> bool {
+    !ended && told == 0
+}
+
 /// The hosts of `blocked` as `host:port`, each once, in their order.
 fn hosts(blocked: &[Blocked]) -> Vec<String> {
     let mut hosts: Vec<String> = Vec::new();
@@ -122,8 +132,9 @@ impl JobTable {
 
     /// The start answer of the job `key`, which began a moment ago: waits up to `wait`
     /// (at most [`START_WAIT`]) on efrd's clock, less when the job ends before, and
-    /// reads what the sandbox refused it in that time. When the job runs on and efrd
-    /// found its counter, the follower of its refused sends starts.
+    /// reads what the sandbox refused it in that time. When the job runs on, efrd
+    /// found its counter and the answer tells no refused send, the follower of its
+    /// refused sends starts ([`follows`]).
     pub(crate) async fn start_answer(&self, key: JobKey, wait: Duration) -> StartAnswer {
         let wait = wait.min(START_WAIT);
         let clock = Arc::clone(&self.inner.clock);
@@ -175,7 +186,7 @@ impl JobTable {
                 }
             }
         }
-        if finished.is_none()
+        if follows(finished.is_some(), no_route)
             && let Some(counter) = counter
         {
             tokio::spawn(self.clone().follow_refusals(key, counter));
