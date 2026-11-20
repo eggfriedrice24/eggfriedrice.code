@@ -617,9 +617,12 @@ async fn fact_names_reach_ports() {
         return;
     }
     let setup = Setup::new();
+    // NOTE: the port of no job needs the whole network, which the call declares (efr's
+    // r014 plan, 3.1).
+    let network = json!({ "network": true, "reason": "the user asked to check the port" });
     let answers = vec![
         line("curl -s http://localhost:8765/ http://[::1]:8765/x"),
-        line("curl -s http://127.0.0.1:8766/"),
+        Some(("shell", json!({ "command": "curl -s http://127.0.0.1:8766/", "needs": network }))),
         None,
     ];
     let (daemon, conversation, _forwarder, job_fifo) =
@@ -701,7 +704,9 @@ async fn fact_wait_ends_at_settle() {
     let [Some(launch)]: [Option<Launch>; 1] = launches(&events).try_into().unwrap() else {
         panic!("one call")
     };
-    assert!(launch.grants().contains(&Grant::OpenNetwork), "no forward came: {launch:?}");
+    // NOTE: no forward came, and a line with no need gets no network (efr's r014 plan,
+    // section 1).
+    assert_eq!(launch, Launch::contained(), "no forward came");
     release(&job_fifo).await;
     daemon.stop().await.unwrap();
 }
@@ -722,7 +727,7 @@ async fn fact_does_not_wait_without_a_new_job() {
     let [Some(launch)]: [Option<Launch>; 1] = launches(&events).try_into().unwrap() else {
         panic!("one call")
     };
-    assert!(launch.grants().contains(&Grant::OpenNetwork), "{launch:?}");
+    assert_eq!(launch, Launch::contained(), "a line with no need gets no network");
     release(&job_fifo).await;
     daemon.stop().await.unwrap();
 }

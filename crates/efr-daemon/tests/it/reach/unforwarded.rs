@@ -2,11 +2,12 @@
 //! (the live test D2 7c of 2026-10-22): a program of the user holds the port, so the
 //! job's port is `in_use`. A contained call in `auto` cannot reach the job there, and
 //! the whole network would reach the user's program, not the job. So the call does not
-//! run and nobody is asked; the model reads why. A port of no job still asks, and a
-//! forwarded port still reaches its job.
+//! run and nobody is asked; the model reads why. A line for a port of no job runs in
+//! the sandbox with no grant, since it declares no need, and a forwarded port still
+//! reaches its job.
 
 use efr_protocol::{
-    ApprovalDecision, ConversationId, Event, EventEnvelope, ForwardOutcome, Grant, Launch,
+    ApprovalDecision, ConversationId, Event, EventEnvelope, ForwardOutcome, Launch,
 };
 use efr_test_daemon::TTY;
 use efr_test_support::Wait;
@@ -78,9 +79,9 @@ async fn port_in_use_refuses_the_line_and_asks_nobody() {
     let [refused, other]: [Option<Launch>; 2] = launches(&events).try_into().unwrap();
     assert_eq!(refused, None, "the line of the job's port has no launch");
     let other = other.expect("the call for the port of no job has its launch");
-    assert!(other.grants().contains(&Grant::OpenNetwork), "{other:?}");
-    // The port of no job is an exit, which the reviewer decides: it allows it, so that
-    // one call runs. Nobody is asked about either line.
+    // NOTE: the line of the port of no job declares no need, so it runs in the sandbox
+    // with no grant (efr's r014 plan, section 1). Nobody is asked about either line.
+    assert_eq!(other, Launch::contained());
     assert_eq!(foreground(&setup, conversation), 1, "only the port of no job ran");
     let questions: Vec<&Event> = events
         .iter()

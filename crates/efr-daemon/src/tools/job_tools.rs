@@ -398,13 +398,10 @@ impl DaemonToolbox {
             waits_input: false,
             cgroup: None,
         };
-        let mut named_paths: Vec<PathBuf> =
-            declared.paths.iter().map(|access| access.path.clone()).collect();
-        named_paths.extend(declared.command_dir.clone());
-        named_paths.extend(self.covered_root_paths(&call.context));
         let engine = Arc::clone(&engine.borrow());
         // NOTE: a job gets the snapshot of its start and keeps it.
-        let mount_view = efr_permissions::exits::mount_view_line(&command);
+        let (named_paths, mount_view) =
+            super::declared_names(sandbox, &engine, conversation, &declared).await;
         let input = PrepareInput {
             settings: &settings,
             engine: &engine,

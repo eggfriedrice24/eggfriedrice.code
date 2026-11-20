@@ -185,10 +185,11 @@ impl std::fmt::Debug for SandboxService {
 pub(crate) struct PrepareInput<'a> {
     pub(crate) settings: &'a Settings,
     pub(crate) engine: &'a Engine,
-    /// The paths that the call names: its declared paths and where it starts.
+    /// The paths that the call names: where it starts and the paths of its
+    /// `needs.write` (efr's r014 plan, 2.2).
     pub(crate) named_paths: Vec<PathBuf>,
-    /// True when the line runs `df` or `findmnt` (`exits::mount_view_line`): the call
-    /// gets the snapshot of the host's mounts.
+    /// True when the call declares the mount view (`needs.view` with `mounts`): it gets
+    /// the snapshot of the host's mounts.
     pub(crate) mount_view: bool,
     /// The forwards of efrd's jobs, for the reach of a contained foreground call
     /// (v0.0.4 shell items, DS34); `None` for a job, or without jobs.

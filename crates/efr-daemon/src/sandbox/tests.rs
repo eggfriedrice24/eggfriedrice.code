@@ -341,7 +341,7 @@ fn assert_mount_files(dir: &Path) {
 }
 
 #[tokio::test]
-async fn mount_view_only_for_mount_lines() {
+async fn mount_view_only_for_a_declared_view() {
     let fixture = Fixture::new().await;
     let service = fixture.service().await;
     assert!(service.mount_view(), "the test runs in the mount namespace of its parent");
@@ -361,7 +361,7 @@ async fn mount_view_only_for_mount_lines() {
     let plain = service.prepare(&first, &no_df).await.unwrap();
     assert!(!plain.run.dir.join("mounts").exists());
     assert!(!plain.run.dir.join("mounts.json").exists());
-    assert_eq!(statvfs_runs(&fixture), 0, "no snapshot for a line without df");
+    assert_eq!(statvfs_runs(&fixture), 0, "no snapshot for a call without the view");
     // The plan lock of the project goes with the prepared call.
     drop(plain);
 

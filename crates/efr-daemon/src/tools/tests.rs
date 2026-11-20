@@ -15,7 +15,8 @@ use efr_permissions::{
     Requirements, Resource, Rule,
 };
 use efr_protocol::{
-    ApprovedBy, BusyShell, CallId, ConversationId, InputWait, Launch, Mode, Origin, Scope, TurnId,
+    ApprovedBy, BusyShell, CallId, ConversationId, InputWait, Launch, Mode, NeedView, Needs,
+    Origin, ProjectId, Scope, TurnId,
 };
 use efr_provider::EditTool;
 use efr_scope::Home;
@@ -29,7 +30,7 @@ use crate::connections::{Answers, Connections};
 use crate::reload::Reloads;
 use crate::screens::ScreenBackend;
 use crate::tools::{
-    DaemonToolbox, SettingsTool, busy_shell, definition, for_model, outcome,
+    DaemonToolbox, SettingsTool, busy_shell, declared_names, definition, for_model, outcome,
     permission_requirements, registry,
 };
 
@@ -783,7 +784,7 @@ async fn a_copy_or_a_link_out_of_the_project_asks_wherever_its_options_stand() {
     let home = std::fs::canonicalize(home.path()).unwrap();
     let app = home.join("p/app");
     std::fs::create_dir_all(&app).unwrap();
-    let id = efr_protocol::ProjectId::from_uuid(uuid::Uuid::from_u128(7));
+    let id = ProjectId::from_uuid(uuid::Uuid::from_u128(7));
     let mut projects = efr_scope::Registry::empty();
     projects.register(id, &app, None).unwrap();
     let toolbox = toolbox(&home);
@@ -1116,6 +1117,100 @@ async fn file_tool_write_has_target_kind_facts() {
     assert_eq!(edited.unwrap().target(&app.join("main.rs")), Some(Some(TargetKind::File)));
     assert_eq!(dir.unwrap().target(&app.join("sub")), Some(Some(TargetKind::Dir)));
     assert_eq!(cautious, None, "only auto reads the facts");
+}
+
+/// efrd reads no line for the facts of a shell call (efr's r014 plan, section 1): the
+/// targets come from `needs.write`, the programs only from the one command of a line
+/// with `needs.outside` or a login, and the remotes of the turn's project only for a
+/// call that names hosts.
+#[tokio::test]
+async fn shell_facts_come_from_the_declared_needs() {
+    use efr_permissions::TargetKind;
+
+    let (_temp, root) = canonical_temp();
+    let home = root.join("home");
+    let app = home.join("p/app");
+    std::fs::create_dir_all(home.join("notes")).unwrap();
+    std::fs::create_dir_all(&app).unwrap();
+    let git = async |args: &[&str]| {
+        let status = efr_stdx::process::command("git", &app)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["init", "-q"]).await;
+    git(&["remote", "add", "origin", "https://gitlab.example/team/app.git"]).await;
+    let project: ProjectId = "0192f0c1-7a00-7000-8000-000000000001".parse().unwrap();
+    let toolbox = sandboxed(&root, Settings::default()).await;
+    let locations = Locations::new(&home).unwrap().with_project(project, &app).unwrap();
+    let (_engine, engine) = tokio::sync::watch::channel(Arc::new(Engine::with_defaults(locations)));
+    let toolbox = match toolbox.sandbox.clone() {
+        Some((sandbox, _)) => toolbox.with_sandbox(sandbox, engine),
+        None => unreachable!("the toolbox has a sandbox"),
+    };
+    let facts = async |input: serde_json::Value| {
+        let mut shell = call("shell", input, &app);
+        shell.context = shell.context.with_mode(Mode::Auto).with_scope(Scope::Project(project));
+        toolbox.requirements(&shell).await.unwrap().facts.unwrap()
+    };
+    let reason = "the user asked for it";
+
+    let plain = facts(json!({"command": "./tool > ~/notes/a.txt; git push"})).await;
+    let wrote = json!({"write": ["~/notes/a.txt"], "reason": reason});
+    let declared = facts(json!({"command": "./tool > ~/notes/a.txt", "needs": wrote})).await;
+    let outside = json!({"outside": true, "reason": reason});
+    let sudo = facts(json!({"command": "sudo ./tool", "needs": outside})).await;
+    let hosts = json!({"hosts": ["gitlab.example"], "reason": reason});
+    let fetch = facts(json!({"command": "git fetch", "needs": hosts})).await;
+
+    assert!(plain.targets.is_empty() && plain.programs.is_empty(), "{plain:?}");
+    assert!(plain.remotes.is_empty(), "no hosts, no remotes: {plain:?}");
+    assert_eq!(declared.target(&home.join("notes/a.txt")), Some(None));
+    assert_eq!(declared.target(&home.join("notes")), Some(Some(TargetKind::Dir)));
+    assert!(declared.programs.is_empty(), "a contained line names no program");
+    let words: Vec<&str> = sudo.programs.iter().map(|(word, _, _)| word.as_str()).collect();
+    assert_eq!(words, ["sudo", "./tool"]);
+    let [(dir, remotes)] = fetch.remotes.as_slice() else { panic!("{:?}", fetch.remotes) };
+    assert_eq!(dir, &app, "the turn's project");
+    assert!(
+        remotes.iter().flat_map(|remote| &remote.fetch).any(|url| url.host == "gitlab.example"),
+        "{remotes:?}"
+    );
+}
+
+/// What a shell call names for its plan (efr's r014 plan, 2.2): where it starts and the
+/// paths of its `needs.write`, and the mount view only when it declares it.
+#[tokio::test]
+async fn the_plan_names_come_from_the_declared_needs() {
+    let (_temp, root) = canonical_temp();
+    let toolbox = sandboxed(&root, Settings::default()).await;
+    let Some((sandbox, engine)) = toolbox.sandbox.as_ref() else { unreachable!() };
+    let engine = Arc::clone(&engine.borrow());
+    let home = root.join("home");
+    let app = home.join("p/app");
+    let conversation = ConversationId::from_uuid(uuid::Uuid::from_u128(1));
+    let declared = |needs: Option<Needs>| {
+        let mut declared =
+            ToolRequirements::none().with_command("df > ~/p/other/df.txt").with_command_dir(&app);
+        declared.needs = needs;
+        declared
+    };
+
+    let plain = declared_names(sandbox, &engine, conversation, &declared(None)).await;
+    let needs = Needs {
+        write: vec!["~/p/other/df.txt".to_owned(), "$NO_SUCH_VAR/x".to_owned()],
+        view: vec![NeedView::Mounts],
+        reason: Some("the user asked for it".to_owned()),
+        ..Needs::default()
+    };
+    let named = declared_names(sandbox, &engine, conversation, &declared(Some(needs))).await;
+
+    assert_eq!(plain, (vec![app.clone()], false), "the line names no path and no view");
+    assert_eq!(named, (vec![app, home.join("p/other/df.txt")], true));
 }
 
 /// A toolbox with a sandbox service in `root`, whose home is `root/home`, and the
@@ -1484,47 +1579,6 @@ async fn home_copy_failure_stops_the_call() {
         assert!(outcome.output.contains("did not run"), "{}", outcome.output);
     }
     assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "old\n", "the edit did not run");
-}
-
-#[tokio::test]
-async fn home_copy_of_a_unit_or_cron_change_stops_without_its_copy() {
-    let (_temp, root) = canonical_temp();
-    let kept = kept(&root, Settings::default()).await;
-    let notes = kept.home.join("notes.md");
-    let named = |ask: efr_permissions::CoverAsk| {
-        let mut need = floor_edit(&notes);
-        need.copies = vec![ask];
-        need
-    };
-
-    // efrd finds no file of the unit, so it cannot tell what enabling it writes.
-    let unit = named(efr_permissions::CoverAsk::UnitLinks("absent.service".to_owned()));
-    let unit = write_with(&kept.toolbox, &kept.home, &notes, "x\n", vec![unit]).await;
-    // This efrd found no trusted crontab.
-    let cron = named(efr_permissions::CoverAsk::CronTable);
-    let cron = write_with(&kept.toolbox, &kept.home, &notes, "x\n", vec![cron]).await;
-
-    assert!(unit.is_error && unit.output.contains("absent.service"), "{unit:?}");
-    assert!(cron.is_error && cron.output.contains("@crontab"), "{cron:?}");
-    assert!(!notes.exists(), "neither call ran");
-}
-
-#[tokio::test]
-async fn home_copy_of_a_named_unit_change_holds_the_unit_dir() {
-    let (_temp, root) = canonical_temp();
-    let kept = kept(&root, Settings::default()).await;
-    let dir = kept.home.join(".config/systemd/user");
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("agent.service"), "[Install]\nWantedBy=default.target\n").unwrap();
-    let notes = kept.home.join("notes.md");
-    let mut need = floor_edit(&notes);
-    need.copies = vec![efr_permissions::CoverAsk::UnitLinks("agent.service".to_owned())];
-
-    let outcome = write_with(&kept.toolbox, &kept.home, &notes, "x\n", vec![need]).await;
-
-    assert!(!outcome.is_error, "{outcome:?}");
-    let paths: Vec<PathBuf> = copied(&kept).await.into_iter().map(|(path, _)| path).collect();
-    assert!(paths.is_empty(), "nothing in the unit dir changed: {paths:?}");
 }
 
 #[tokio::test]

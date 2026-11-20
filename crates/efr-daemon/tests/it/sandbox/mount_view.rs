@@ -1,8 +1,8 @@
 //! The mount view (phase D1, efr's auto spec, section 8.8) end to end: efrd takes the
-//! snapshot of the host's mounts for a line that runs `df`, the real `efr-sbx` of
-//! `just test-sandbox` binds it into the call, and the child shell's `df` prints it.
-//! So `df` runs with no review and no question and shows the host's mounts, not the
-//! sandbox's binds below the test's dirs.
+//! snapshot of the host's mounts for a call that declares `needs.view` `mounts` (efr's
+//! r014 plan, 2.2), the real `efr-sbx` of `just test-sandbox` binds it into the call,
+//! and the child shell's `df` prints it. So `df` runs with no review and no question
+//! and shows the host's mounts, not the sandbox's binds below the test's dirs.
 //!
 //! The test says `skipped:` without the launcher, zsh or `df`, or when the probe says
 //! that the sandbox is unavailable; `just test-sandbox` fails on such a line on a ready
@@ -24,7 +24,9 @@ async fn shell_df_routine_shows_host_mounts() {
     let test = "shell_df_routine_shows_host_mounts";
     let dirs = target_dirs();
     let line = "df --output=target";
-    let model = ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ASKS);
+    let needs = json!({ "view": ["mounts"], "reason": "the user asks how full the disks are" });
+    let call = json!({ "command": line, "needs": needs });
+    let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ASKS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(daemon) = real_daemon(test, &dirs, provider, &["df"]).await else { return };
     let (_, events) =

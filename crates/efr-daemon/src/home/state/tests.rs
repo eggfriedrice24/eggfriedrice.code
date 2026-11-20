@@ -1,7 +1,6 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
-use efr_permissions::{CoverAsk, Coverage};
 use efr_protocol::{ConversationId, TurnId, UndoReason};
 use efr_scope::{Git, Home};
 use efr_snapshot::{
@@ -212,30 +211,6 @@ async fn linger_state_copy_and_undo() {
     );
 }
 
-#[test]
-fn linger_for_another_user_is_not_covered() {
-    let machine = Machine::new();
-    let uid = rustix::process::getuid().as_raw().to_string();
-    let linger = |user: Option<&str>| CoverAsk::Linger(user.map(str::to_owned));
-
-    assert_eq!(state::coverage(&machine.programs, &linger(None)), Coverage::Covered);
-    assert_eq!(state::coverage(&machine.programs, &linger(Some(&uid))), Coverage::Covered);
-    assert_eq!(
-        state::coverage(&machine.programs, &linger(Some("efr-no-such-user"))),
-        Coverage::NotAllowed
-    );
-}
-
-#[test]
-fn name_of_reads_the_line_of_the_uid() {
-    let passwd = "root:x:0:0::/root:/bin/sh\nme:x:1000:1000::/home/me:/bin/zsh\n";
-
-    assert_eq!(state::name_of("1000", Some(passwd)).as_deref(), Some("me"));
-    assert_eq!(state::name_of("0", Some(passwd)).as_deref(), Some("root"));
-    assert_eq!(state::name_of("1001", Some(passwd)), None);
-    assert_eq!(state::name_of("1000", None), None);
-}
-
 #[tokio::test]
 async fn state_copy_never_runs_a_program_from_a_write_root() {
     let machine = Machine::new();
@@ -249,10 +224,10 @@ async fn state_copy_never_runs_a_program_from_a_write_root() {
 
     assert_eq!(entry.state, HomeState::NotCovered(UndoReason::Unknown));
     assert_eq!(bytes, None);
-    assert_eq!(state::coverage(&programs, &CoverAsk::CronTable), Coverage::NotAllowed);
     assert!(!project_bin.join("ran").exists(), "the program in the write root never ran");
-    // The same program outside every write root counts.
-    assert_eq!(state::coverage(&machine.programs, &CoverAsk::CronTable), Coverage::Covered);
+    // The same program outside every write root reads the state.
+    let (entry, _) = state::read(machine.runner(), StateCopy::Crontab).await;
+    assert_eq!(entry.state, HomeState::Missing);
 }
 
 #[tokio::test]

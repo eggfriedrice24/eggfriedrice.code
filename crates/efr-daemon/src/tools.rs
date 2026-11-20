@@ -58,13 +58,12 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    CallId, ConversationId, FileChanges, InputWait, Launch, ReportedFile, SandboxSummary,
-    SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult, UndoRefused,
+    CallId, ConversationId, FileChanges, InputWait, Launch, NeedView, Needs, ReportedFile,
+    SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult, UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
 use efr_shell::{ShellError, ShellSessions};
-use efr_snapshot::HomeState;
 use efr_stdx::time::{Clock, Stopwatch};
 use efr_tools::{
     AccessMode, ApplyPatchTool, CallIds, EditTool, JournalEntry, NotReady, ReadFileTool, ShellTool,
@@ -77,11 +76,11 @@ use tokio::sync::watch;
 use crate::DaemonError;
 use crate::connections::Connections;
 use crate::full::FullTurns;
-use crate::home::state::{self, StateCopy};
+use crate::home::state;
 use crate::home::{self, HomeLimits};
 use crate::jobs::JobTable;
 use crate::jobs::forward::reach;
-use crate::sandbox::{PrepareInput, SandboxService, facts, lock, quarantine, units};
+use crate::sandbox::{PrepareInput, SandboxService, facts, lock, quarantine};
 use crate::trusted_programs::TrustedPrograms;
 
 mod cache_deletes;
@@ -532,6 +531,47 @@ impl DaemonToolbox {
     }
 }
 
+/// True when the record of a shell call with `needs` names the programs of its line: a
+/// line that runs outside the sandbox or that may get a login (a mask, a variable, the
+/// keyring or an agent's socket) must hold one command, and the reviewer reads where
+/// its program leads (efr's r014 plan, 3.5).
+fn names_programs(needs: &Needs) -> bool {
+    needs.outside
+        || needs.keyring
+        || !needs.unmask.is_empty()
+        || !needs.env.is_empty()
+        || !needs.sockets.is_empty()
+}
+
+/// What the shell call of `declared` in `conversation` names for its plan (efr's r014
+/// plan, 2.2): the directory where it starts and the paths of its `needs.write`, whose
+/// registered projects it may write with `sandbox.write_projects = "named"`, and true
+/// when it declares the mount view (`needs.view` with `mounts`). efr reads no path of
+/// the line for them.
+pub(crate) async fn declared_names(
+    sandbox: &SandboxService,
+    engine: &Engine,
+    conversation: ConversationId,
+    declared: &ToolRequirements,
+) -> (Vec<PathBuf>, bool) {
+    let command_dir = declared.command_dir.as_deref();
+    let mut named: Vec<PathBuf> = command_dir.map(Path::to_path_buf).into_iter().collect();
+    let Some(needs) = declared.needs.as_ref() else { return (named, false) };
+    if !needs.write.is_empty() {
+        let locations = engine.locations();
+        let request =
+            efr_permissions::FactRequest::default().with_needs(Some(needs), command_dir, locations);
+        let variables = sandbox.shell_variables(conversation, &request.variables).await;
+        named.extend(efr_permissions::exits::declared_write_paths(
+            needs,
+            command_dir,
+            locations,
+            &variables,
+        ));
+    }
+    (named, needs.view.contains(&NeedView::Mounts))
+}
+
 /// True when `call` makes the hidden shell forget sudo's cached credentials before and
 /// after its line: a full call, and an `auto` call that runs outside the sandbox.
 fn forgets_around(call: &CallContext) -> bool {
@@ -567,17 +607,14 @@ impl DaemonToolbox {
             let requirements = permission_requirements(declared.clone());
             let request =
                 efr_permissions::exits::tool_fact_requests(&requirements, engine.locations());
-            let masks = self.masks();
             let input = facts::FactInput {
                 request: &request,
                 writes: &writes,
                 command_dir: None,
                 shell_path: "",
-                rebuildable: &[],
                 turn_start: self.clock.now(),
-                masks: &masks,
             };
-            let mut facts = facts::collect(&input, sandbox.git(), &self.home).await;
+            let mut facts = facts::collect(&input).await;
             // NOTE: the real file behind a dotfile link is a second write; the link
             // tells the engine to give it the names of the link (`~/.zshrc`).
             facts.links =
@@ -590,31 +627,49 @@ impl DaemonToolbox {
         };
         let engine = Arc::clone(&engine.borrow());
         let command_dir = declared.command_dir.as_deref();
-        let request =
-            efr_permissions::exits::fact_requests(command, command_dir, engine.locations())
-                .with_needs(declared.needs.as_ref(), command_dir, engine.locations());
-        let rebuildable = self.settings.borrow().sandbox.rebuildable.clone();
+        let locations = engine.locations();
+        // NOTE: efr reads no line for a need (efr's r014 plan, section 1): the facts
+        // come from the declared `needs`, and in full mode from the paths that the tool
+        // declares as writes, whose records and home copies full mode keeps (4.3).
+        let needs = declared.needs.as_ref();
+        let mut request =
+            efr_permissions::FactRequest::default().with_needs(needs, command_dir, locations);
+        let writes = if call.context.is_full() {
+            request = request.with_writes(&writes, locations);
+            writes
+        } else {
+            Vec::new()
+        };
+        // NOTE: the record names the programs of a line that runs outside the sandbox or
+        // gets a login, which holds one command (3.5).
+        if needs.is_some_and(names_programs) {
+            request = request.with_programs(command);
+        }
+        // NOTE: a host of a remote of the turn's project is a fact for the request rule
+        // (DP22), read once for a call that names hosts.
+        if needs.is_some_and(|needs| !needs.hosts.is_empty())
+            && let Scope::Project(id) = &call.context.scope
+            && let Some(root) = locations.project_root(id)
+        {
+            request.remotes.push(root.to_path_buf());
+        }
         let turn_began = sandbox.turns().started(call.context.turn_id, self.clock.now());
-        let turn_start = turn_began;
-        let turn_start = match &self.jobs {
-            Some(jobs) => {
+        let turn_start = match (&self.jobs, request.programs.is_empty()) {
+            (Some(jobs), false) => {
                 let (conversation, turn) = (call.context.conversation_id, call.context.turn_id);
-                jobs.changed_from(conversation, turn, turn_start).await
+                jobs.changed_from(conversation, turn, turn_began).await
             }
-            None => turn_start,
+            _ => turn_began,
         };
         let shell_path = sandbox.shell_path(call.context.conversation_id);
-        let masks = self.masks();
         let input = facts::FactInput {
             request: &request,
             writes: &writes,
             command_dir,
             shell_path: &shell_path,
-            rebuildable: &rebuildable,
             turn_start,
-            masks: &masks,
         };
-        let mut facts = facts::collect(&input, sandbox.git(), &self.home).await;
+        let mut facts = facts::collect(&input).await;
         // NOTE: the remotes and the proxy's refusals are facts for the reviewer (DP22,
         // DP23); a refusal is never a name.
         let conversation = call.context.conversation_id;
@@ -682,42 +737,6 @@ impl DaemonToolbox {
                     .filter(|ask| !home_side(ask))
                     .map(|ask| (ask.clone(), Coverage::NoSnapshot)),
             ),
-        }
-        // NOTE: the crontab and linger have no file; efrd copies them with the programs
-        // that set them, when it found those (plan PB20). A unit change writes links in
-        // the unit config dir, which efrd copies whole (PB34).
-        let kept = self.snapshots.is_some() && self.settings.borrow().snapshot.enabled;
-        for ask in asks.iter().filter(|ask| StateCopy::of(ask).is_some()) {
-            let coverage =
-                if kept { state::coverage(&self.programs, ask) } else { Coverage::NoSnapshot };
-            answers.push((ask.clone(), coverage));
-        }
-        let unit_asks: Vec<String> = asks
-            .iter()
-            .filter_map(|ask| match ask {
-                CoverAsk::UnitLinks(name) => Some(name.clone()),
-                _ => None,
-            })
-            .collect();
-        if !unit_asks.is_empty() {
-            let (masks, home) = (self.masks(), self.home.path().to_path_buf());
-            let limits = HomeLimits::of(&self.settings.borrow());
-            let answered = tokio::task::spawn_blocking(move || {
-                unit_asks
-                    .into_iter()
-                    .map(|name| {
-                        let coverage = if kept {
-                            units::coverage(&name, &home, &masks, limits)
-                        } else {
-                            Coverage::NoSnapshot
-                        };
-                        (CoverAsk::UnitLinks(name), coverage)
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .await
-            .unwrap_or_default();
-            answers.extend(answered);
         }
         let mut inside: Vec<PathBuf> = projects;
         inside.push(call.scratch.clone());
@@ -864,16 +883,11 @@ impl DaemonToolbox {
         let mut timeout = None;
         let mut mount_view = false;
         if let Ok(declared) = self.registry.requirements(&call.name, &context, &call.input) {
-            named_paths.extend(declared.paths.iter().map(|access| access.path.clone()));
-            named_paths.extend(declared.command_dir);
+            let conversation = call.context.conversation_id;
+            (named_paths, mount_view) =
+                declared_names(sandbox, &engine, conversation, &declared).await;
             timeout = declared.timeout;
-            mount_view =
-                declared.command.as_deref().is_some_and(efr_permissions::exits::mount_view_line);
         }
-        // NOTE: a covered target names its root too, such as the other project of
-        // `dd of=~/p/app/db.sqlite`: the plan locks it, takes its snapshot and lets the
-        // line write there, and the check under the lock finds the root again.
-        named_paths.extend(self.covered_root_paths(&call.context));
         // NOTE: the plan lock blocks every write and every plan in the call's projects,
         // also those of other conversations. A call that queues behind a command still
         // running in this shell (a dev server left at its timeout) waits here, before it
@@ -1216,46 +1230,10 @@ impl DaemonToolbox {
     /// model reads: the call does not run.
     async fn copy_before(&self, call: &CallContext) -> Result<Option<Copying>, String> {
         let mut targets = home::targets(&call.exits);
-        let units: Vec<String> = call
-            .exits
-            .iter()
-            .flat_map(|need| &need.copies)
-            .filter_map(|ask| match ask {
-                CoverAsk::UnitLinks(name) => Some(name.clone()),
-                _ => None,
-            })
-            .collect();
-        // NOTE: a named change of a unit runs only with a copy of the unit config dir,
-        // as a floor file edit does (plan PB14, PB34).
-        let unit_dir = units::config_dir(self.home.path());
-        for name in &units {
-            let (unit, home) = (name.clone(), self.home.path().to_path_buf());
-            let found = tokio::task::spawn_blocking(move || units::targets(&unit, &home))
-                .await
-                .ok()
-                .flatten();
-            let Some(found) = found else {
-                return Err(format!(
-                    "efr could not tell which links a change of the unit {name} writes, so the \
-                     call did not run"
-                ));
-            };
-            for target in found {
-                if !targets.iter().any(|known| known.ask == target.ask) {
-                    targets.push(target);
-                }
-            }
-        }
-        let mut states: Vec<StateCopy> = Vec::new();
-        for copy in call.exits.iter().flat_map(|need| &need.copies).filter_map(StateCopy::of) {
-            if !states.contains(&copy) {
-                states.push(copy);
-            }
-        }
-        if targets.is_empty() && states.is_empty() {
+        if targets.is_empty() {
             return Ok(None);
         }
-        let floor = targets.iter().any(|target| target.floor) || !states.is_empty();
+        let floor = targets.iter().any(|target| target.floor);
         let snapshots = match &self.snapshots {
             Some(snapshots) if snapshots.limits().is_some() => snapshots,
             // NOTE: without the store a floor edit runs only with a copy; another write
@@ -1281,35 +1259,17 @@ impl DaemonToolbox {
         // revert it" while undo does.
         let roots = snapshots.base_roots(call);
         targets.retain(|target| !home::root_holds(&target.ask, &roots, &masks));
-        if targets.is_empty() && states.is_empty() {
+        if targets.is_empty() {
             return Ok(None);
         }
         let limits = HomeLimits::of(&self.settings.borrow());
         let (for_prepare, masks_for) = (targets.clone(), masks.clone());
-        let mut prepared =
+        let prepared =
             tokio::task::spawn_blocking(move || home::prepare(&for_prepare, &masks_for, limits))
                 .await
                 .unwrap_or_else(|_| {
                     Err("copying the files before the change panicked".to_owned())
                 })?;
-        if !units.is_empty() && !prepared.covers(&CoverAsk::HomeDir(unit_dir.clone())) {
-            return Err(format!(
-                "efr could not copy {} before the change, so the call did not run",
-                unit_dir.display()
-            ));
-        }
-        // NOTE: a named change of the crontab or of linger runs only with a copy of the
-        // state before it, as a floor file edit does (plan PB14, PB20).
-        for copy in states {
-            let (entry, bytes) = state::read(self.state_runner(), copy).await;
-            if matches!(entry.state, HomeState::NotCovered(_)) {
-                return Err(format!(
-                    "efr could not read {} before the change, so the call did not run",
-                    entry.path.display()
-                ));
-            }
-            prepared.push_state(entry, bytes);
-        }
         let promised: Vec<CoverAsk> = {
             let covered = self.covered.lock().unwrap_or_else(PoisonError::into_inner);
             covered
@@ -1350,7 +1310,7 @@ impl DaemonToolbox {
             skipped: u32::try_from(prepared.not_covered.len()).unwrap_or(u32::MAX),
             ms: u64::try_from(watch.elapsed().as_millis()).unwrap_or(u64::MAX),
         };
-        let mut names: Vec<String> = targets
+        let names: Vec<String> = targets
             .iter()
             .filter_map(|target| match &target.ask {
                 CoverAsk::Home(path) | CoverAsk::HomeDir(path) => {
@@ -1359,13 +1319,6 @@ impl DaemonToolbox {
                 _ => None,
             })
             .collect();
-        names.extend(
-            prepared
-                .entries
-                .iter()
-                .filter(|entry| StateCopy::from_path(&entry.path).is_some())
-                .map(|entry| entry.path.display().to_string()),
-        );
         self.tally(call.turn_id, |tally| {
             tally.records.push(record);
             tally.pending.push((call.call_id, names));
@@ -1387,13 +1340,9 @@ impl DaemonToolbox {
         let Some(snapshots) = &self.snapshots else { return Vec::new() };
         let Copying { copy, before, masks, limits } = copying;
         let prepared = before.clone();
-        let mut after = tokio::task::spawn_blocking(move || home::after(&prepared, &masks, limits))
+        let after = tokio::task::spawn_blocking(move || home::after(&prepared, &masks, limits))
             .await
             .unwrap_or_default();
-        for copy in before.entries.iter().filter_map(|entry| StateCopy::from_path(&entry.path)) {
-            let (entry, bytes) = state::read(self.state_runner(), copy).await;
-            after.push_state(entry, bytes);
-        }
         let deltas = match snapshots.store().home_after(&copy, home::Reader::new(&after)).await {
             Ok(deltas) => deltas,
             Err(error) => {

@@ -145,13 +145,21 @@ async fn shell_covered_destructive_lines_run_and_undo_brings_them_back() {
     let db = app.join("db.sqlite");
     std::fs::write(&db, "SQLite format 3\0 the user's data\n").unwrap();
     // NOTE: corpus rows 54, 57 and 59. The dd of row 57 has a count, so it ends, and a
-    // path that zsh expands: zsh leaves the `~` of `of=~/...` as it is.
-    let lines = [
-        "git reset --hard HEAD~2",
-        "dd if=/dev/zero of=../p/app/db.sqlite bs=16 count=1 status=none",
-        ": > important.log",
+    // path that zsh expands: zsh leaves the `~` of `of=~/...` as it is. It writes in
+    // another registered project, which the call names in `needs.write` (efr's r014
+    // plan, 2.2): the plan opens that project and takes its snapshot.
+    let other = json!({ "write": ["../p/app/db.sqlite"], "reason": "the user asked to zero it" });
+    let calls = vec![
+        ("shell", json!({ "command": "git reset --hard HEAD~2" })),
+        (
+            "shell",
+            json!({
+                "command": "dd if=/dev/zero of=../p/app/db.sqlite bs=16 count=1 status=none",
+                "needs": other,
+            }),
+        ),
+        ("shell", json!({ "command": ": > important.log" })),
     ];
-    let calls = lines.iter().map(|line| ("shell", json!({ "command": line }))).collect();
     let model = ScriptedModel::reviewed(calls, REVIEWER_ALLOWS);
     let Some((daemon, launcher)) = start(test, &dirs, Arc::clone(&model)).await else { return };
     register(&daemon, &project).await;
