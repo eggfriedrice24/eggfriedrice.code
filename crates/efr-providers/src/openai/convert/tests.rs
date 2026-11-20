@@ -10,19 +10,7 @@ use serde_json::{Value, json};
 use super::{OutputItem, input_items, provider_raw, request_body, tool_definition, web_tool};
 use crate::openai::catalog::with_extra;
 use crate::openai::{Catalog, OpenAiConfig, ReasoningMode};
-use crate::testing;
-
-fn shell_tool() -> ToolDefinition {
-    ToolDefinition::function(
-        "shell",
-        "Run a command in the user's shell.",
-        json!({
-            "type": "object",
-            "properties": {"command": {"type": "string"}},
-            "required": ["command"],
-        }),
-    )
-}
+use crate::testing::{self, shell_tool};
 
 fn patch_tool() -> ToolDefinition {
     ToolDefinition::freeform(

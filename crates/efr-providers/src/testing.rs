@@ -1,8 +1,119 @@
-//! The attachments of the converter tests of both providers.
+//! Fakes of the tests of both providers: a clock whose sleeps end at once, a random
+//! source, the shell tool, a stream of server-sent events, the headers of a response
+//! and the attachments of the converter tests. Only the tests share them; the code of
+//! the two providers shares nothing.
+//!
+//! The clock stays here instead of coming from `efr-test-support`: its `TestClock` can
+//! stand in only for a clock that a test moves, not for one whose sleeps end at once.
 
+use std::future::ready;
+use std::sync::Mutex;
+use std::time::Duration;
+
+use efr_http::{HeaderMap, HeaderName, HeaderValue, SseDecoder, SseEvent};
 use efr_protocol::{Attachment, AttachmentKind, AttachmentOrigin, SentForm};
-use efr_provider::{AttachmentPart, EncodedBytes};
+use efr_provider::{AttachmentPart, EncodedBytes, ToolDefinition};
+use efr_stdx::rng::Rng;
+use efr_stdx::time::{Clock, Sleep};
 use efr_test_support::attachments;
+use jiff::{SignedDuration, Timestamp};
+use serde_json::{Value, json};
+
+/// The instant the fake clock starts at: 2026-10-04T12:00:00Z.
+pub(crate) fn start() -> Timestamp {
+    Timestamp::from_second(1_791_115_200).unwrap()
+}
+
+/// A clock whose sleeps finish at once and move `now` forward by their duration.
+#[derive(Debug)]
+pub(crate) struct InstantClock {
+    now: Mutex<Timestamp>,
+    sleeps: Mutex<Vec<Duration>>,
+}
+
+impl InstantClock {
+    pub(crate) fn new() -> Self {
+        InstantClock { now: Mutex::new(start()), sleeps: Mutex::new(Vec::new()) }
+    }
+
+    /// Every sleep so far, in order.
+    pub(crate) fn sleeps(&self) -> Vec<Duration> {
+        self.sleeps.lock().unwrap().clone()
+    }
+}
+
+impl Clock for InstantClock {
+    fn now(&self) -> Timestamp {
+        *self.now.lock().unwrap()
+    }
+
+    fn sleep(&self, duration: Duration) -> Sleep {
+        self.sleeps.lock().unwrap().push(duration);
+        let mut now = self.now.lock().unwrap();
+        *now = now.checked_add(SignedDuration::try_from(duration).unwrap()).unwrap();
+        Box::pin(ready(()))
+    }
+}
+
+/// A generator that always draws the same number.
+#[derive(Debug)]
+pub(crate) struct FixedRng(pub(crate) u64);
+
+impl Rng for FixedRng {
+    fn fill_bytes(&self, dest: &mut [u8]) {
+        for (index, byte) in dest.iter_mut().enumerate() {
+            *byte = self.0.to_le_bytes()[index % 8];
+        }
+    }
+
+    fn next_u64(&self) -> u64 {
+        self.0
+    }
+}
+
+/// The shell tool of the requests of the tests.
+pub(crate) fn shell_tool() -> ToolDefinition {
+    ToolDefinition::function(
+        "shell",
+        "Run a command in the user's shell.",
+        json!({
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+            "required": ["command"],
+        }),
+    )
+}
+
+/// The events of a stream made of `events`, each sent under its own `type` as the event
+/// name, the way the Messages API and the Responses API frame them.
+pub(crate) fn sse(events: &[Value]) -> Vec<SseEvent> {
+    let mut text = String::new();
+    for event in events {
+        let kind = event["type"].as_str().unwrap_or("message");
+        text.push_str(&format!("event: {kind}\ndata: {event}\n\n"));
+    }
+    SseDecoder::new().push(text.as_bytes()).unwrap()
+}
+
+/// The time of the responses of the tests of the rate limit headers.
+pub(crate) const NOW: &str = "2026-11-14T14:00:00Z";
+
+/// The headers of a response, from their names and values.
+pub(crate) fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
+    let mut headers = HeaderMap::new();
+    for (name, value) in pairs {
+        headers.insert(
+            HeaderName::from_bytes(name.as_bytes()).unwrap(),
+            HeaderValue::from_str(value).unwrap(),
+        );
+    }
+    headers
+}
+
+/// The instant that `text` names.
+pub(crate) fn at(text: &str) -> Timestamp {
+    text.parse().unwrap()
+}
 
 /// The base64 text of every part with data.
 pub(crate) const DATA: &str = "iVBORw0KGgo=";

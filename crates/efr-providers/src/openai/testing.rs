@@ -1,12 +1,7 @@
-//! Fakes shared by the unit tests of this crate: clocks, a random source, a token
-//! source, the fixture loader and a fake Responses server for both transports.
-//!
-//! The clock stays here instead of coming from `efr-test-support`: its `TestClock` can
-//! stand in only for a clock that nobody moves, not for one whose sleeps end at once,
-//! and `efr-test-support` brings `efr-store` with its bundled SQLite build, which about
-//! triples the time to build these tests from clean.
+//! Fakes of the unit tests of the module `openai`: a clock that a test moves, a token
+//! source, the fixture loader and a fake Responses server for both transports, with the
+//! clock whose sleeps end at once and the random source of [`crate::testing`].
 
-use std::future::ready;
 use std::path::PathBuf;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -15,7 +10,6 @@ use std::time::Duration;
 use async_trait::async_trait;
 use efr_http::{SseDecoder, SseEvent};
 use efr_provider::{AccessToken, ProviderError, SecretString, TokenSource};
-use efr_stdx::rng::Rng;
 use efr_stdx::time::{Clock, Sleep};
 use jiff::{SignedDuration, Timestamp};
 
@@ -23,57 +17,7 @@ mod responses_server;
 
 pub(crate) use responses_server::{ResponsesServer, Socket, Step, sse_events};
 
-/// The instant the fake clock starts at: 2026-10-04T12:00:00Z.
-pub(crate) fn start() -> Timestamp {
-    Timestamp::from_second(1_791_115_200).unwrap()
-}
-
-/// A clock whose sleeps finish at once and move `now` forward by their duration.
-#[derive(Debug)]
-pub(crate) struct InstantClock {
-    now: Mutex<Timestamp>,
-    sleeps: Mutex<Vec<Duration>>,
-}
-
-impl InstantClock {
-    pub(crate) fn new() -> Self {
-        InstantClock { now: Mutex::new(start()), sleeps: Mutex::new(Vec::new()) }
-    }
-
-    /// Every sleep so far, in order.
-    pub(crate) fn sleeps(&self) -> Vec<Duration> {
-        self.sleeps.lock().unwrap().clone()
-    }
-}
-
-impl Clock for InstantClock {
-    fn now(&self) -> Timestamp {
-        *self.now.lock().unwrap()
-    }
-
-    fn sleep(&self, duration: Duration) -> Sleep {
-        self.sleeps.lock().unwrap().push(duration);
-        let mut now = self.now.lock().unwrap();
-        *now = now.checked_add(SignedDuration::try_from(duration).unwrap()).unwrap();
-        Box::pin(ready(()))
-    }
-}
-
-/// A generator that always draws the same number.
-#[derive(Debug)]
-pub(crate) struct FixedRng(pub(crate) u64);
-
-impl Rng for FixedRng {
-    fn fill_bytes(&self, dest: &mut [u8]) {
-        for (index, byte) in dest.iter_mut().enumerate() {
-            *byte = self.0.to_le_bytes()[index % 8];
-        }
-    }
-
-    fn next_u64(&self) -> u64 {
-        self.0
-    }
-}
+pub(crate) use crate::testing::{FixedRng, InstantClock, start};
 
 /// A token source that hands out its tokens in order, moving to the next one on each
 /// `invalidate`, and counts the calls.

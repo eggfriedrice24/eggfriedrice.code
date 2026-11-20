@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use efr_http::{HeaderMap, HeaderName, HeaderValue};
+use efr_http::HeaderMap;
 use efr_provider::{LimitKind, LimitReached, LimitWindow};
 use jiff::Timestamp;
 use pretty_assertions::assert_eq;
@@ -8,23 +8,7 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{exhausted_bucket, plan_windows, plan_windows_message, reset_wait};
-
-const NOW: &str = "2026-11-14T14:00:00Z";
-
-fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    for (name, value) in pairs {
-        headers.insert(
-            HeaderName::from_bytes(name.as_bytes()).unwrap(),
-            HeaderValue::from_str(value).unwrap(),
-        );
-    }
-    headers
-}
-
-fn at(text: &str) -> Timestamp {
-    text.parse().unwrap()
-}
+use crate::testing::{NOW, at, headers};
 
 #[test]
 fn the_plan_headers_give_the_short_and_the_long_window() {

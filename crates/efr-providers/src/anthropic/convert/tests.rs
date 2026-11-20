@@ -9,23 +9,11 @@ use serde_json::{Value, json};
 
 use super::{MessagesBody, THINKING_BINDING_BETA, UNANSWERED_CALL, request_body, tool_id};
 use crate::anthropic::{AnthropicConfig, CacheTtl};
-use crate::testing;
+use crate::testing::{self, shell_tool};
 
 mod perf;
 mod prefix;
 mod web;
-
-fn shell_tool() -> ToolDefinition {
-    ToolDefinition::function(
-        "shell",
-        "Run a command in the user's shell.",
-        json!({
-            "type": "object",
-            "properties": {"command": {"type": "string"}},
-            "required": ["command"],
-        }),
-    )
-}
 
 fn edit_tool() -> ToolDefinition {
     ToolDefinition::function(

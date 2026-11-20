@@ -12,19 +12,9 @@ use serde_json::{Value, json};
 
 use super::{EventMapper, retry_hint};
 use crate::openai::testing::fixture_events;
+use crate::testing::sse;
 
 mod web;
-
-/// The events of a stream made of `events`, each sent under its own `type` as the
-/// event name, the way the Responses API frames them.
-fn sse(events: &[Value]) -> Vec<SseEvent> {
-    let mut text = String::new();
-    for event in events {
-        let kind = event["type"].as_str().unwrap_or("message");
-        text.push_str(&format!("event: {kind}\ndata: {event}\n\n"));
-    }
-    SseDecoder::new().push(text.as_bytes()).unwrap()
-}
 
 /// Maps `events` in order and returns the canonical events and the error that ended
 /// the stream, if one did.

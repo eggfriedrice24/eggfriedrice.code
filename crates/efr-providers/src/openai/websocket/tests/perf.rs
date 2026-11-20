@@ -9,7 +9,7 @@
 use std::hint::black_box;
 use std::time::Duration;
 
-use efr_provider::{Message, Request, ToolDefinition};
+use efr_provider::{Message, Request};
 use efr_test_support::bench::{self, Memory, Report};
 use efr_test_support::{PerfCorpus, PerfSize};
 use serde_json::{Value, json};
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use crate::openai::OpenAiConfig;
 use crate::openai::convert::{ResponsesBody, request_body};
 use crate::openai::websocket::continuation::{Continuation, Outgoing, Plan, Print, plan};
+use crate::testing::shell_tool;
 
 /// The seed of the corpus.
 const SEED: u64 = 42;
@@ -27,18 +28,6 @@ const SEED: u64 = 42;
 const LADDER: [(usize, usize); 3] = [(200, 0), (2_000, 0), (0, 3_000_000)];
 
 const KEY: &str = "0192f0c1-conversation";
-
-fn shell_tool() -> ToolDefinition {
-    ToolDefinition::function(
-        "shell",
-        "Run a command in the user's shell.",
-        json!({
-            "type": "object",
-            "properties": {"command": {"type": "string"}},
-            "required": ["command"],
-        }),
-    )
-}
 
 fn request(messages: Vec<Message>) -> Request {
     let mut request = Request::new("gpt-5.5");

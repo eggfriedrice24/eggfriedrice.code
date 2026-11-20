@@ -529,10 +529,11 @@ Modules:
 - `error`: `AnthropicError`, for settings refused when the config is built (a base URL
   that is not `http` or `https`, a workspace id that cannot be a header value) and for
   the cache file. A request fails with `efr_provider::ProviderError`.
-- `testing` (tests only): a clock whose sleeps end at once, a fixed random source, a
-  token source of one test key, model list entries and pages, server-sent events, a
-  log that a test reads and the loader of the stream fixtures in `fixtures/anthropic/messages/`.
-  The fake API is `wiremock`.
+- `testing` (tests only): a token source of one test key, model list entries and
+  pages, server-sent events, a log that a test reads and the loader of the stream
+  fixtures in `fixtures/anthropic/messages/`. The clock whose sleeps end at once and
+  the fixed random source come from the crate's own `testing`, which the tests of both
+  modules share. The fake API is `wiremock`.
 
 ### The request
 

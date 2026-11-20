@@ -1,87 +1,27 @@
-//! Fakes shared by the unit tests of this crate: a clock whose sleeps end at once, a
-//! random source, a token source of fixed keys, the entries of a model list, a stream
-//! of server-sent events, the fixture loader of `fixtures/anthropic/` and a log that a test
-//! reads. Fake `POST /messages` and `GET /models` answers come from `wiremock`. No test
-//! calls the real API.
-//!
-//! The clock stays here instead of coming from `efr-test-support`, as in the module
-//! `openai`: its `TestClock` can stand in only for a clock that nobody
-//! moves, not for one whose sleeps end at once, and `efr-test-support` brings
-//! `efr-store` with its bundled SQLite build.
+//! Fakes of the unit tests of the module `anthropic`: a token source of fixed keys, the
+//! entries of a model list, a stream of server-sent events, the fixture loader of
+//! `fixtures/anthropic/` and a log that a test reads, with the clock and the random
+//! source of [`crate::testing`]. Fake `POST /messages` and `GET /models` answers come
+//! from `wiremock`. No test calls the real API.
 
-use std::future::ready;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use async_trait::async_trait;
 use efr_http::{SseDecoder, SseEvent};
 use efr_provider::{
     AccessToken, Completion, CompletionBuilder, ProviderError, SecretString, TokenSource,
 };
-use efr_stdx::rng::Rng;
-use efr_stdx::time::{Clock, Sleep};
-use jiff::{SignedDuration, Timestamp};
 use serde_json::{Value, json};
+
+pub(crate) use crate::testing::{FixedRng, InstantClock, start};
 
 use crate::anthropic::sse_events::EventMapper;
 
 /// The key of the tests. It looks like a real key, so a test that finds it in a log or
 /// an error finds a leak.
 pub(crate) const KEY: &str = "sk-ant-api03-test-key-0123456789";
-
-/// The instant the fake clock starts at: 2026-10-04T12:00:00Z.
-pub(crate) fn start() -> Timestamp {
-    Timestamp::from_second(1_791_115_200).unwrap()
-}
-
-/// A clock whose sleeps finish at once and move `now` forward by their duration.
-#[derive(Debug)]
-pub(crate) struct InstantClock {
-    now: Mutex<Timestamp>,
-    sleeps: Mutex<Vec<Duration>>,
-}
-
-impl InstantClock {
-    pub(crate) fn new() -> Self {
-        InstantClock { now: Mutex::new(start()), sleeps: Mutex::new(Vec::new()) }
-    }
-
-    /// Every sleep so far, in order.
-    pub(crate) fn sleeps(&self) -> Vec<Duration> {
-        self.sleeps.lock().unwrap().clone()
-    }
-}
-
-impl Clock for InstantClock {
-    fn now(&self) -> Timestamp {
-        *self.now.lock().unwrap()
-    }
-
-    fn sleep(&self, duration: Duration) -> Sleep {
-        self.sleeps.lock().unwrap().push(duration);
-        let mut now = self.now.lock().unwrap();
-        *now = now.checked_add(SignedDuration::try_from(duration).unwrap()).unwrap();
-        Box::pin(ready(()))
-    }
-}
-
-/// A generator that always draws the same number.
-#[derive(Debug)]
-pub(crate) struct FixedRng(pub(crate) u64);
-
-impl Rng for FixedRng {
-    fn fill_bytes(&self, dest: &mut [u8]) {
-        for (index, byte) in dest.iter_mut().enumerate() {
-            *byte = self.0.to_le_bytes()[index % 8];
-        }
-    }
-
-    fn next_u64(&self) -> u64 {
-        self.0
-    }
-}
 
 /// A token source of one key that counts the calls. It cannot refresh, as an API key
 /// cannot, unless a test asks for [`FakeTokens::refreshing`].

@@ -1,28 +1,11 @@
 use std::time::Duration;
 
-use efr_http::{HeaderMap, HeaderName, HeaderValue};
+use efr_http::HeaderMap;
 use efr_provider::{LimitKind, LimitReached};
-use jiff::Timestamp;
 use pretty_assertions::assert_eq;
 
 use super::exhausted_bucket;
-
-const NOW: &str = "2026-11-14T14:00:00Z";
-
-fn headers(pairs: &[(&str, &str)]) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    for (name, value) in pairs {
-        headers.insert(
-            HeaderName::from_bytes(name.as_bytes()).unwrap(),
-            HeaderValue::from_str(value).unwrap(),
-        );
-    }
-    headers
-}
-
-fn at(text: &str) -> Timestamp {
-    text.parse().unwrap()
-}
+use crate::testing::{NOW, at, headers};
 
 #[test]
 fn a_429_names_the_empty_bucket_with_the_time_of_its_header() {
