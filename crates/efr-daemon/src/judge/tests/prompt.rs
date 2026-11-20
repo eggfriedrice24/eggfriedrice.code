@@ -33,16 +33,29 @@ fn judge_prompts_differ_only_in_network_lines() {
         ),
         line
     );
-    // Every other line of the plain prompt stays, in its order; the proxy adds only rules.
+    // Every other line of the plain prompt stays, in its order, but the one rule of a
+    // host entry with no proxy; the proxy adds only rules.
     let mut rest = proxy
         .iter()
         .filter(|line| !line.contains("efr's proxy") && !line.contains("on_allow_list"));
-    for line in none.iter().filter(|line| !line.contains("The sandbox has no network")) {
+    let plain_only = |line: &&&str| line.starts_with(NO_PROXY_HOSTS);
+    for line in none
+        .iter()
+        .filter(|line| !line.contains("The sandbox has no network"))
+        .filter(|line| !plain_only(line))
+    {
         assert_eq!(rest.next(), Some(line));
     }
     assert_eq!(rest.next(), None);
-    assert_eq!(proxy.len(), none.len() + 2);
+    assert_eq!(none.iter().filter(plain_only).count(), 1);
+    assert!(!PROMPT_PROXY.contains(NO_PROXY_HOSTS));
+    assert_eq!(proxy.len(), none.len() + 1);
 }
+
+/// The start of the plain prompt's rule of a host entry: with no proxy each host opens
+/// the whole network, which the rule of `open_network` would refuse (r015 review, S5).
+const NO_PROXY_HOSTS: &str = "- This machine has no proxy, so each `needs.hosts` entry opens \
+                              the whole network too";
 
 #[test]
 fn judge_prompt_says_refused_is_not_intent() {
