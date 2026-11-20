@@ -32,9 +32,8 @@
 
 use efr_protocol::{
     ConversationHistory, ConversationHistoryResult, ConversationId, ConversationResume,
-    ConversationResumeResult, ConversationSummary, ConversationsList, ConversationsListResult,
-    ConversationsRecent, ConversationsRecentResult, ConversationsSearch, ConversationsSearchResult,
-    ErrorCode, Method, Origin, ShellContext,
+    ConversationResumeResult, ConversationSummary, ConversationsRecent, ConversationsRecentResult,
+    ConversationsSearch, ConversationsSearchResult, ErrorCode, Method, Origin, ShellContext,
 };
 use efr_render::RenderOptions;
 use efr_stdx::env::Var;
@@ -52,15 +51,13 @@ use crate::picker::{Fzf, NoPicker, Outcome, PickRequest, PickerLook, Stops, fzf_
 use crate::terminal::Background;
 
 use super::conversation;
-use super::history::{self, Shown};
+use super::history::{self, MIN_PREFIX, Shown};
 use super::search;
 use super::send::Handover;
 
 /// What an older efrd answers for a method that it does not know.
 const UNKNOWN_FRAME: &str = "the frame is not a valid client frame";
 
-/// The fewest characters of an id start.
-const MIN_PREFIX: usize = 4;
 /// Conversations asked for per page while matching an id start.
 const PAGE: u32 = 200;
 /// Pages read at most while matching an id start.
@@ -483,29 +480,7 @@ pub(crate) async fn resolve(client: &Client, query: &str) -> Result<Conversation
 /// the list of conversations: a whole id or the start of exactly one id. A whole id
 /// that the first pages do not list fails as not found.
 pub(crate) async fn find(client: &Client, query: &str) -> Result<ConversationSummary, CliError> {
-    let prefix = query.to_ascii_lowercase();
-    if prefix.len() < MIN_PREFIX {
-        return Err(CliError::ConversationNotFound { query: query.to_owned() });
-    }
-    let mut matches = Vec::new();
-    let mut cursor = None;
-    for _ in 0..MAX_PAGES {
-        let method = Method::ConversationsList(ConversationsList {
-            cursor: cursor.take(),
-            limit: Some(PAGE),
-            tty: None,
-        });
-        let page: ConversationsListResult = client.call(method).await?;
-        matches.extend(
-            page.conversations
-                .into_iter()
-                .filter(|summary| summary.id.to_string().starts_with(&prefix)),
-        );
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => break,
-        }
-    }
+    let mut matches = history::prefix_matches(client, query, PAGE, MAX_PAGES).await?;
     match matches.len() {
         1 => Ok(matches.remove(0)),
         0 => Err(CliError::ConversationNotFound { query: query.to_owned() }),

@@ -45,10 +45,10 @@ use std::path::{Path, PathBuf};
 
 use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
-    ConversationsList, ConversationsListResult, ConversationsRecent, ConversationsRecentResult,
-    EffectiveSettings, Event, EventEnvelope, FileChanges, Launch, Method, Origin, PageCursor,
-    QuestionId, Seq, StoredCopyReason, SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction,
-    WebResult, WebSource,
+    ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
+    ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, FileChanges, Launch,
+    Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason, SwitchedModel, TurnId,
+    TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
 use efr_render::{Glyphs, RenderOptions, render, render_trace};
 use efr_transport::client::Client;
@@ -78,7 +78,7 @@ const PAGE: u32 = 100;
 /// Pages read at most while matching.
 const MAX_PAGES: usize = 10;
 /// The shortest start of an id that is matched; shorter would match nearly all.
-const MIN_PREFIX: usize = 4;
+pub(crate) const MIN_PREFIX: usize = 4;
 
 pub(crate) async fn run(
     ctx: &Context,
@@ -251,37 +251,50 @@ pub(crate) async fn resolve(client: &Client, query: &str) -> Result<Conversation
     if let Ok(id) = query.parse::<ConversationId>() {
         return Ok(id);
     }
+    let matches = prefix_matches(client, query, PAGE, MAX_PAGES).await?;
+    match matches.as_slice() {
+        [summary] => Ok(summary.id),
+        [] => Err(CliError::ConversationNotFound { query: query.to_owned() }),
+        _ => {
+            Err(CliError::AmbiguousConversation { query: query.to_owned(), matches: matches.len() })
+        }
+    }
+}
+
+/// The listed conversations whose ids start with `query`, from at most `max_pages`
+/// pages of `page` conversations. A start shorter than [`MIN_PREFIX`] matches nothing
+/// and fails as not found.
+pub(crate) async fn prefix_matches(
+    client: &Client,
+    query: &str,
+    page: u32,
+    max_pages: usize,
+) -> Result<Vec<ConversationSummary>, CliError> {
     let prefix = query.to_ascii_lowercase();
     if prefix.len() < MIN_PREFIX {
         return Err(CliError::ConversationNotFound { query: query.to_owned() });
     }
     let mut matches = Vec::new();
     let mut cursor = None;
-    for _ in 0..MAX_PAGES {
+    for _ in 0..max_pages {
         let method = Method::ConversationsList(ConversationsList {
             cursor: cursor.take(),
-            limit: Some(PAGE),
+            limit: Some(page),
             tty: None,
         });
-        let page: ConversationsListResult = client.call(method).await?;
+        let listed: ConversationsListResult = client.call(method).await?;
         matches.extend(
-            page.conversations
-                .iter()
-                .map(|summary| summary.id)
-                .filter(|id| id.to_string().starts_with(&prefix)),
+            listed
+                .conversations
+                .into_iter()
+                .filter(|summary| summary.id.to_string().starts_with(&prefix)),
         );
-        match page.next_cursor {
+        match listed.next_cursor {
             Some(next) => cursor = Some(next),
             None => break,
         }
     }
-    match matches.as_slice() {
-        [id] => Ok(*id),
-        [] => Err(CliError::ConversationNotFound { query: query.to_owned() }),
-        _ => {
-            Err(CliError::AmbiguousConversation { query: query.to_owned(), matches: matches.len() })
-        }
-    }
+    Ok(matches)
 }
 
 /// One page of a conversation's events as a transcript: prompts, rendered replies,
