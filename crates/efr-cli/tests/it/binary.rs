@@ -6,24 +6,21 @@
 //! daemon speaks `efr_protocol::framing` on a plain thread; `efr-cli` may not use
 //! `efr-transport`, not even here.
 
-use std::collections::VecDeque;
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
 
 use assert_cmd::Command;
-use efr_protocol::framing::{self, Decoder};
 use efr_protocol::{
-    AdminLoginApiKey, AdminLoginApiKeyResult, AdminStatusResult, Capabilities, ClientFrame,
+    AdminLoginApiKey, AdminLoginApiKeyResult, AdminStatusResult, Capabilities,
     ConversationSubscribeItem, DaemonPaths, EffectiveSettings, ErrorBody, ErrorCode, Event,
     EventEnvelope, HelloResult, Method, Mode, ModelInfo, ModelSource, ModelsListResult,
-    OverriddenSettings, PROTOCOL_VERSION, PromptSendResult, RequestId, Seq, ServerFrame,
-    TurnSettings,
+    OverriddenSettings, PROTOCOL_VERSION, PromptSendResult, Seq, TurnSettings,
 };
-use serde::Serialize;
+
+use crate::fake_daemon::Conn;
 
 const CONVERSATION: &str = "019a9b1c-3d00-7a10-8b20-000000000001";
 const TURN: &str = "019a9b1c-3d00-7a10-8b20-000000000002";
@@ -74,10 +71,8 @@ impl Roots {
         let listener = UnixListener::bind(self.socket()).unwrap();
         std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
-            let mut conn = Conn { stream, decoder: Decoder::new(), ready: VecDeque::new() };
-            let (id, method) = conn.request();
-            assert!(matches!(method, Method::Hello(_)), "hello first, got {}", method.name());
-            conn.reply(id, &hello_result());
+            let mut conn = Conn::new(stream);
+            conn.hello(&hello_result());
             script(&mut conn);
         })
     }
@@ -92,58 +87,6 @@ fn hello_result() -> HelloResult {
         paths: DaemonPaths::default(),
         challenge: "AAAA".to_owned(),
         prove: None,
-    }
-}
-
-/// One accepted connection of the fake daemon.
-struct Conn {
-    stream: UnixStream,
-    decoder: Decoder,
-    ready: VecDeque<Vec<u8>>,
-}
-
-impl Conn {
-    fn recv(&mut self) -> Option<ClientFrame> {
-        loop {
-            if let Some(payload) = self.ready.pop_front() {
-                return Some(ClientFrame::from_json(&payload).unwrap());
-            }
-            let mut buf = [0_u8; 4096];
-            let read = match self.stream.read(&mut buf) {
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => 0,
-                Err(error) => panic!("reading from efr failed: {error}"),
-            };
-            if read == 0 {
-                return None;
-            }
-            self.ready.extend(self.decoder.push(&buf[..read]).unwrap());
-        }
-    }
-
-    fn request(&mut self) -> (RequestId, Method) {
-        match self.recv() {
-            Some(ClientFrame::Request { id, method }) => (id, method),
-            other => panic!("expected a request, got {other:?}"),
-        }
-    }
-
-    fn send(&mut self, frame: &ServerFrame) {
-        self.stream.write_all(&framing::encode(frame).unwrap()).unwrap();
-    }
-
-    fn item<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.send(&ServerFrame::item(id, value).unwrap());
-    }
-
-    fn reply<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.item(id, value);
-        self.send(&ServerFrame::end(id));
-    }
-
-    /// Waits until efr closes the connection.
-    fn drain(&mut self) {
-        while self.recv().is_some() {}
     }
 }
 

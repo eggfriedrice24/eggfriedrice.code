@@ -19,22 +19,21 @@
 //! `efr` gets a cleared environment with every efr root in a temporary directory and a
 //! `PATH` without `~/.local/bin`, so it never reaches the real daemon.
 
-use std::collections::VecDeque;
 use std::fmt::Write as _;
-use std::io::{Read as _, Write as _};
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::io::Write as _;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use efr_protocol::framing::{self, Decoder};
 use efr_protocol::{
-    Capabilities, ClientFrame, ConversationStatus, ConversationSummary, ConversationsSearchResult,
-    DaemonPaths, HelloResult, Method, PROTOCOL_VERSION, PageCursor, RecentConversation, RequestId,
-    RouteScope, SearchHit, SearchKind, SearchLine, SearchRow, Seq, ServerFrame, TextRange,
+    ConversationStatus, ConversationSummary, ConversationsSearchResult, Method, PageCursor,
+    RecentConversation, RouteScope, SearchHit, SearchKind, SearchLine, SearchRow, Seq, TextRange,
 };
-use serde::Serialize;
+
+use crate::fake_daemon::Conn;
+use crate::picker::hello_result;
 
 /// The terminal that the picker names.
 const TTY: &str = "/dev/pts/9";
@@ -116,18 +115,6 @@ impl Roots {
     }
 }
 
-fn hello_result() -> HelloResult {
-    HelloResult {
-        daemon_id: "019a9b1c-3d00-7a10-8b20-000000000007".parse().unwrap(),
-        protocol: PROTOCOL_VERSION,
-        version: "0.1.0".to_owned(),
-        capabilities: Capabilities { search: Some(true), ..Capabilities::default() },
-        paths: DaemonPaths::default(),
-        challenge: "AAAA".to_owned(),
-        prove: None,
-    }
-}
-
 /// 50 rows as a large store answers them: titles of 60 characters, snippets of 200
 /// with three matches, a holder on some.
 fn fifty_rows() -> ConversationsSearchResult {
@@ -178,47 +165,6 @@ fn fifty_rows() -> ConversationsSearchResult {
     ConversationsSearchResult { rows, ..Default::default() }
 }
 
-/// One accepted connection of the fake daemon.
-struct Conn {
-    stream: UnixStream,
-    decoder: Decoder,
-    ready: VecDeque<Vec<u8>>,
-}
-
-impl Conn {
-    fn recv(&mut self) -> Option<ClientFrame> {
-        loop {
-            if let Some(payload) = self.ready.pop_front() {
-                return Some(ClientFrame::from_json(&payload).unwrap());
-            }
-            let mut buf = [0_u8; 4096];
-            let read = match self.stream.read(&mut buf) {
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => 0,
-                Err(error) => panic!("reading from efr failed: {error}"),
-            };
-            if read == 0 {
-                return None;
-            }
-            self.ready.extend(self.decoder.push(&buf[..read]).unwrap());
-        }
-    }
-
-    fn request(&mut self) -> (RequestId, Method) {
-        match self.recv() {
-            Some(ClientFrame::Request { id, method }) => (id, method),
-            other => panic!("expected a request, got {other:?}"),
-        }
-    }
-
-    fn reply<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.stream
-            .write_all(&framing::encode(&ServerFrame::item(id, value).unwrap()).unwrap())
-            .unwrap();
-        self.stream.write_all(&framing::encode(&ServerFrame::end(id)).unwrap()).unwrap();
-    }
-}
-
 /// A fake daemon on its own thread that answers `runs` connections, each with its hello
 /// and 50 rows, and sends the time from each accept to the search request.
 fn serve(socket: &Path, runs: usize) -> mpsc::Receiver<Duration> {
@@ -229,10 +175,8 @@ fn serve(socket: &Path, runs: usize) -> mpsc::Receiver<Duration> {
         for _ in 0..runs {
             let (stream, _) = listener.accept().unwrap();
             let accepted = Instant::now();
-            let mut conn = Conn { stream, decoder: Decoder::new(), ready: VecDeque::new() };
-            let (id, method) = conn.request();
-            assert!(matches!(method, Method::Hello(_)), "hello first, got {}", method.name());
-            conn.reply(id, &hello_result());
+            let mut conn = Conn::new(stream);
+            conn.hello(&hello_result());
             let (id, method) = conn.request();
             let hello = accepted.elapsed();
             assert!(

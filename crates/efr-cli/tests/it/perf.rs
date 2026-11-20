@@ -37,10 +37,9 @@
 
 mod cadence;
 
-use std::collections::VecDeque;
-use std::io::{Read as _, Write as _};
+use std::io::Read as _;
 use std::os::fd::OwnedFd;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -48,16 +47,15 @@ use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use efr_protocol::framing::{self, Decoder};
 use efr_protocol::{
     AdminStatusResult, ChangeKind, ClientFrame, ConversationDiffResult, ConversationHistoryResult,
     ConversationSnapshot, ConversationStatus, ConversationSubscribeItem, ConversationSummary,
     Draft, DraftPart, ErrorBody, Event, EventEnvelope, FileChange, FileChanges, Method,
-    PROTOCOL_VERSION, PageCursor, PromptSendResult, RequestId, Seq, ServerFrame,
+    PROTOCOL_VERSION, PageCursor, PromptSendResult, Seq, ServerFrame,
 };
 use efr_test_support::bench::{self, Report};
-use serde::Serialize;
 
+use crate::fake_daemon::Conn;
 use crate::picker::{hello_result, pty_of};
 
 const CONVERSATION: &str = "019a9b1c-3d00-7a10-8b20-000000000001";
@@ -110,73 +108,14 @@ impl Roots {
     }
 }
 
-/// One accepted connection of the fake daemon.
-struct Conn {
-    stream: UnixStream,
-    decoder: Decoder,
-    ready: VecDeque<Vec<u8>>,
-}
-
-impl Conn {
-    /// Accepts one connection and gives the time of the first byte that it read.
-    fn accept(listener: &UnixListener) -> (Conn, Instant) {
-        let (mut stream, _) = listener.accept().unwrap();
-        let mut buf = [0_u8; 4096];
-        let read = stream.read(&mut buf).unwrap();
-        let first = Instant::now();
-        let mut decoder = Decoder::new();
-        let ready = decoder.push(&buf[..read]).unwrap().into_iter().collect();
-        (Conn { stream, decoder, ready }, first)
-    }
-
-    fn recv(&mut self) -> Option<ClientFrame> {
-        loop {
-            if let Some(payload) = self.ready.pop_front() {
-                return Some(ClientFrame::from_json(&payload).unwrap());
-            }
-            let mut buf = [0_u8; 4096];
-            let read = match self.stream.read(&mut buf) {
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => 0,
-                Err(error) => panic!("reading from efr failed: {error}"),
-            };
-            if read == 0 {
-                return None;
-            }
-            self.ready.extend(self.decoder.push(&buf[..read]).unwrap());
-        }
-    }
-
-    fn request(&mut self) -> (RequestId, Method) {
-        match self.recv() {
-            Some(ClientFrame::Request { id, method }) => (id, method),
-            other => panic!("expected a request, got {other:?}"),
-        }
-    }
-
-    fn send(&mut self, frame: &ServerFrame) {
-        // NOTE: efr may close its end once it has what it needs.
-        let _ = self.stream.write_all(&framing::encode(frame).unwrap());
-    }
-
-    fn item<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.send(&ServerFrame::item(id, value).unwrap());
-    }
-
-    fn reply<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.item(id, value);
-        self.send(&ServerFrame::end(id));
-    }
-
-    fn hello(&mut self) {
-        let (id, method) = self.request();
-        assert!(matches!(method, Method::Hello(_)), "hello first, got {}", method.name());
-        self.reply(id, &hello_result());
-    }
-
-    fn drain(&mut self) {
-        while self.recv().is_some() {}
-    }
+/// Accepts one connection, whose writes may fail, and gives the time of the first byte
+/// that it read.
+fn accept(listener: &UnixListener) -> (Conn, Instant) {
+    let (mut stream, _) = listener.accept().unwrap();
+    let mut buf = [0_u8; 4096];
+    let read = stream.read(&mut buf).unwrap();
+    let first = Instant::now();
+    (Conn::lossy(stream, &buf[..read]), first)
 }
 
 /// A fake daemon that serves `runs` connections with `script` after hello, and sends
@@ -190,9 +129,9 @@ fn serve(
     let (firsts, received) = mpsc::channel();
     let handle = std::thread::spawn(move || {
         for _ in 0..runs {
-            let (mut conn, first) = Conn::accept(&listener);
+            let (mut conn, first) = accept(&listener);
             let _ = firsts.send(first);
-            conn.hello();
+            conn.hello(&hello_result());
             script(&mut conn);
             conn.drain();
         }
@@ -1037,8 +976,8 @@ fn bench_perf_cli_send_start() {
         let (seen_tx, seen_rx) = mpsc::channel();
         let server = std::thread::spawn(move || {
             for _ in 0..RUNS {
-                let (mut conn, hello) = Conn::accept(&listener);
-                conn.hello();
+                let (mut conn, hello) = accept(&listener);
+                conn.hello(&hello_result());
                 let (id, method) = conn.request();
                 let prompt = Instant::now();
                 assert!(matches!(method, Method::PromptSend(_)), "got {}", method.name());

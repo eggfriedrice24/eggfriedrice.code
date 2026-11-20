@@ -16,29 +16,27 @@
 //! The `e2e_fzf_` tests at the end run the real fzf against a `TestDaemon` instead;
 //! they skip unless `EFR_TEST_FZF=1` (`just test-fzf`).
 
-use std::collections::VecDeque;
-use std::io::{Read as _, Write as _};
+use std::io::Write as _;
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::PermissionsExt as _;
-use std::os::unix::net::{UnixListener, UnixStream};
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use efr_protocol::framing::{self, Decoder};
 use efr_protocol::{
     Capabilities, ClientFrame, ConversationHistoryResult, ConversationResumeResult,
     ConversationStatus, ConversationSummary, ConversationsListResult, ConversationsRecentResult,
     ConversationsSearchResult, DaemonPaths, Event, HelloResult, Method, PROTOCOL_VERSION,
     PromptSendResult, RecentConversation, RequestId, RouteLabel, RouteScope, SearchRow, Seq,
-    ServerFrame,
 };
 use efr_stdx::time::Clock as _;
 use efr_test_daemon::{ResponsesAnswer, ResponsesServer, SearchRowHook, TestDaemon, events_until};
 use pretty_assertions::assert_eq;
-use serde::Serialize;
+
+use crate::fake_daemon::Conn;
 
 /// The terminal that the plugin's context names.
 pub(crate) const TTY: &str = "/dev/pts/77";
@@ -236,40 +234,6 @@ fn rows() -> Vec<RecentConversation> {
         .collect()
 }
 
-/// One accepted connection of the fake daemon.
-struct Conn {
-    stream: UnixStream,
-    decoder: Decoder,
-    ready: VecDeque<Vec<u8>>,
-}
-
-impl Conn {
-    fn recv(&mut self) -> Option<ClientFrame> {
-        loop {
-            if let Some(payload) = self.ready.pop_front() {
-                return Some(ClientFrame::from_json(&payload).unwrap());
-            }
-            let mut buf = [0_u8; 4096];
-            let read = match self.stream.read(&mut buf) {
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => 0,
-                Err(error) => panic!("reading from efr failed: {error}"),
-            };
-            if read == 0 {
-                return None;
-            }
-            self.ready.extend(self.decoder.push(&buf[..read]).unwrap());
-        }
-    }
-
-    fn reply<T: Serialize>(&mut self, id: RequestId, value: &T) {
-        self.stream
-            .write_all(&framing::encode(&ServerFrame::item(id, value).unwrap()).unwrap())
-            .unwrap();
-        self.stream.write_all(&framing::encode(&ServerFrame::end(id)).unwrap()).unwrap();
-    }
-}
-
 /// The requests of each connection, in the order of the connections.
 type Seen = Arc<Mutex<Vec<Vec<Method>>>>;
 
@@ -289,7 +253,7 @@ fn serve(socket: &Path) -> Seen {
             };
             let all = Arc::clone(&all);
             std::thread::spawn(move || {
-                let mut conn = Conn { stream, decoder: Decoder::new(), ready: VecDeque::new() };
+                let mut conn = Conn::new(stream);
                 while let Some(frame) = conn.recv() {
                     let ClientFrame::Request { id, method } = frame else { continue };
                     all.lock().unwrap()[index].push(method.clone());

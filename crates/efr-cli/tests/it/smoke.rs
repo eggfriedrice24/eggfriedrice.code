@@ -98,17 +98,7 @@ async fn send_prints_the_models_answer_and_exits_when_the_turn_ends() {
 /// A pseudo-terminal pair: the master, which plays the person and the screen, and the
 /// slave, which `efr` gets as stdin, stdout and stderr.
 fn pty() -> (std::os::fd::OwnedFd, std::os::fd::OwnedFd) {
-    use rustix::fs::{Mode, OFlags};
-    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
-    grantpt(&master).unwrap();
-    unlockpt(&master).unwrap();
-    let name = ptsname(&master, Vec::new()).unwrap();
-    let slave =
-        rustix::fs::open(name.as_c_str(), OFlags::RDWR | OFlags::NOCTTY, Mode::empty()).unwrap();
-    let size = rustix::termios::Winsize { ws_row: 24, ws_col: 80, ws_xpixel: 0, ws_ypixel: 0 };
-    rustix::termios::tcsetwinsize(&master, size).unwrap();
-    (master, slave)
+    super::picker::pty_of(24, 80)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
