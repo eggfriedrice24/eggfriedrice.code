@@ -22,11 +22,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use async_trait::async_trait;
-use efr_provider::{
-    CallNotices, EditTool, ModelInfo, NoNotices, Provider, ProviderError, ProviderId,
-    ProviderStream, Request, Warmup, WebSupport,
-};
+use efr_provider::{Provider, ProviderError};
 use efr_stdx::time::Clock;
 use futures::StreamExt as _;
 use jiff::Timestamp;
@@ -193,59 +189,26 @@ impl Watched {
     }
 }
 
-#[async_trait]
-impl Provider for Watched {
-    fn id(&self) -> &ProviderId {
-        self.inner.id()
-    }
-
-    fn models(&self) -> Vec<ModelInfo> {
-        self.inner.models()
-    }
-
-    fn default_edit_tool(&self) -> EditTool {
-        self.inner.default_edit_tool()
-    }
-
-    // NOTE: the default of the trait is no web tool, so a wrapper that does not pass it
-    // on would keep web search out of every request of its provider.
-    fn web_search(&self, effort: Option<&str>) -> WebSupport {
-        self.inner.web_search(effort)
-    }
-
-    async fn stream(&self, request: Request) -> Result<ProviderStream, ProviderError> {
-        self.stream_with_notices(request, &NoNotices).await
-    }
-
-    async fn stream_with_notices(
-        &self,
-        request: Request,
-        notices: &dyn CallNotices,
-    ) -> Result<ProviderStream, ProviderError> {
-        let used = self.refusals.start(&self.provider, KeySource::Call);
-        let stream = self
-            .inner
-            .stream_with_notices(request, notices)
-            .await
-            .inspect_err(|error| used.failed(error))?;
-        // NOTE: a stream can still fail with a 401 before its first event, such as a
-        // WebSocket call whose error status comes as an item, so the key counts as
-        // working only from its first event on.
-        let mut first = true;
-        Ok(Box::pin(stream.inspect(move |item| match item {
-            Ok(_) if first => {
-                first = false;
-                used.worked();
-            }
-            Ok(_) => {}
-            Err(error) => used.failed(error),
-        })))
-    }
-
-    async fn warm(&self, warmup: &Warmup) -> bool {
-        self.inner.warm(warmup).await
-    }
-}
+wrapper_provider!(Watched, |self, request, notices| {
+    let used = self.refusals.start(&self.provider, KeySource::Call);
+    let stream = self
+        .inner
+        .stream_with_notices(request, notices)
+        .await
+        .inspect_err(|error| used.failed(error))?;
+    // NOTE: a stream can still fail with a 401 before its first event, such as a
+    // WebSocket call whose error status comes as an item, so the key counts as
+    // working only from its first event on.
+    let mut first = true;
+    Ok(Box::pin(stream.inspect(move |item| match item {
+        Ok(_) if first => {
+            first = false;
+            used.worked();
+        }
+        Ok(_) => {}
+        Err(error) => used.failed(error),
+    })))
+});
 
 #[cfg(test)]
 mod tests;

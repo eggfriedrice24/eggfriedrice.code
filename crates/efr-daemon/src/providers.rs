@@ -59,6 +59,52 @@ use crate::catalog::{self, Fetcher, Models, NoList, ProviderCatalog, backend};
 use crate::catalogs::Catalogs;
 use crate::warmup::{Noted, Warmups};
 
+/// Writes the [`Provider`] impl of a wrapper whose field `inner` is the provider that it
+/// wraps. Each method passes on to `inner`, except `stream_with_notices`, whose body the
+/// caller gives, with its names for `self`, the request and the notices.
+macro_rules! wrapper_provider {
+    ($wrapper:ty, |$this:ident, $request:ident, $notices:ident| $body:block) => {
+        #[async_trait::async_trait]
+        impl efr_provider::Provider for $wrapper {
+            fn id(&self) -> &efr_provider::ProviderId {
+                self.inner.id()
+            }
+
+            fn models(&self) -> Vec<efr_provider::ModelInfo> {
+                self.inner.models()
+            }
+
+            fn default_edit_tool(&self) -> efr_provider::EditTool {
+                self.inner.default_edit_tool()
+            }
+
+            // NOTE: the default of the trait is no web tool, so a wrapper that does not
+            // pass it on would keep web search out of every request of its provider.
+            fn web_search(&self, effort: Option<&str>) -> efr_provider::WebSupport {
+                self.inner.web_search(effort)
+            }
+
+            async fn stream(
+                &self,
+                request: efr_provider::Request,
+            ) -> Result<efr_provider::ProviderStream, efr_provider::ProviderError> {
+                self.stream_with_notices(request, &efr_provider::NoNotices).await
+            }
+
+            async fn stream_with_notices(
+                &$this,
+                $request: efr_provider::Request,
+                $notices: &dyn efr_provider::CallNotices,
+            ) -> Result<efr_provider::ProviderStream, efr_provider::ProviderError> $body
+
+            async fn warm(&self, warmup: &efr_provider::Warmup) -> bool {
+                self.inner.warm(warmup).await
+            }
+        }
+    };
+}
+pub(crate) use wrapper_provider;
+
 mod api_key;
 mod limits;
 mod refusals;

@@ -38,13 +38,11 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use async_trait::async_trait;
 use efr_protocol::{ConversationId, Event, RouteScope};
-use efr_provider::{
-    CallNotices, EditTool, ModelInfo, NoNotices, Provider, ProviderError, ProviderId,
-    ProviderStream, Request, Warmup, WebSupport,
-};
+use efr_provider::{Provider, Warmup};
 use efr_stdx::time::Clock;
+
+use crate::providers::wrapper_provider;
 use futures::StreamExt as _;
 use jiff::{SignedDuration, Timestamp};
 
@@ -123,47 +121,14 @@ impl Drop for AnswerEnd {
     }
 }
 
-#[async_trait]
-impl Provider for Noted {
-    fn id(&self) -> &ProviderId {
-        self.inner.id()
-    }
-
-    fn models(&self) -> Vec<ModelInfo> {
-        self.inner.models()
-    }
-
-    fn default_edit_tool(&self) -> EditTool {
-        self.inner.default_edit_tool()
-    }
-
-    // NOTE: the default of the trait is no web tool, so a wrapper that does not pass it
-    // on would keep web search out of every request of its provider.
-    fn web_search(&self, effort: Option<&str>) -> WebSupport {
-        self.inner.web_search(effort)
-    }
-
-    async fn stream(&self, request: Request) -> Result<ProviderStream, ProviderError> {
-        self.stream_with_notices(request, &NoNotices).await
-    }
-
-    async fn stream_with_notices(
-        &self,
-        request: Request,
-        notices: &dyn CallNotices,
-    ) -> Result<ProviderStream, ProviderError> {
-        self.warmups.used(&self.provider);
-        let stream = self.inner.stream_with_notices(request, notices).await?;
-        let end = AnswerEnd { provider: self.provider.clone(), warmups: Arc::clone(&self.warmups) };
-        Ok(Box::pin(stream.inspect(move |_| {
-            let _ = &end;
-        })))
-    }
-
-    async fn warm(&self, warmup: &Warmup) -> bool {
-        self.inner.warm(warmup).await
-    }
-}
+wrapper_provider!(Noted, |self, request, notices| {
+    self.warmups.used(&self.provider);
+    let stream = self.inner.stream_with_notices(request, notices).await?;
+    let end = AnswerEnd { provider: self.provider.clone(), warmups: Arc::clone(&self.warmups) };
+    Ok(Box::pin(stream.inspect(move |_| {
+        let _ = &end;
+    })))
+});
 
 /// What a warm-up is for: the provider, its model list and the call that it prepares.
 pub(crate) struct Target {

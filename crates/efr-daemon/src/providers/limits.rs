@@ -25,12 +25,8 @@
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use async_trait::async_trait;
 use efr_protocol::{AccountLimits, LimitKind, LimitReached, LimitWindow};
-use efr_provider::{
-    CallNotices, EditTool, ModelInfo, NoNotices, Provider, ProviderError, ProviderEvent,
-    ProviderId, ProviderStream, Request, Warmup, WebSupport,
-};
+use efr_provider::{Provider, ProviderError, ProviderEvent};
 use efr_stdx::time::Clock;
 use futures::StreamExt as _;
 use jiff::Timestamp;
@@ -216,60 +212,27 @@ fn note_error(book: &LimitBook, provider: &str, error: &ProviderError) {
     }
 }
 
-#[async_trait]
-impl Provider for Limited {
-    fn id(&self) -> &ProviderId {
-        self.inner.id()
-    }
-
-    fn models(&self) -> Vec<ModelInfo> {
-        self.inner.models()
-    }
-
-    fn default_edit_tool(&self) -> EditTool {
-        self.inner.default_edit_tool()
-    }
-
-    // NOTE: the default of the trait is no web tool, so a wrapper that does not pass it
-    // on would keep web search out of every request of its provider.
-    fn web_search(&self, effort: Option<&str>) -> WebSupport {
-        self.inner.web_search(effort)
-    }
-
-    async fn stream(&self, request: Request) -> Result<ProviderStream, ProviderError> {
-        self.stream_with_notices(request, &NoNotices).await
-    }
-
-    async fn stream_with_notices(
-        &self,
-        request: Request,
-        notices: &dyn CallNotices,
-    ) -> Result<ProviderStream, ProviderError> {
-        let stream = self
-            .inner
-            .stream_with_notices(request, notices)
-            .await
-            .inspect_err(|error| self.failed(error))?;
-        let book = Arc::clone(&self.book);
-        let provider = self.provider.clone();
-        let mut first = true;
-        Ok(Box::pin(stream.inspect(move |item| {
-            if item.is_ok() && first {
-                first = false;
-                book.served(&provider);
-            }
-            match item {
-                Ok(ProviderEvent::Limits { windows }) => book.note_windows(&provider, windows),
-                Err(error) => note_error(&book, &provider, error),
-                Ok(_) => {}
-            }
-        })))
-    }
-
-    async fn warm(&self, warmup: &Warmup) -> bool {
-        self.inner.warm(warmup).await
-    }
-}
+wrapper_provider!(Limited, |self, request, notices| {
+    let stream = self
+        .inner
+        .stream_with_notices(request, notices)
+        .await
+        .inspect_err(|error| self.failed(error))?;
+    let book = Arc::clone(&self.book);
+    let provider = self.provider.clone();
+    let mut first = true;
+    Ok(Box::pin(stream.inspect(move |item| {
+        if item.is_ok() && first {
+            first = false;
+            book.served(&provider);
+        }
+        match item {
+            Ok(ProviderEvent::Limits { windows }) => book.note_windows(&provider, windows),
+            Err(error) => note_error(&book, &provider, error),
+            Ok(_) => {}
+        }
+    })))
+});
 
 #[cfg(test)]
 mod tests;
