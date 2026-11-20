@@ -3,7 +3,7 @@
 //! pages that each names in its first line; none is a recording.
 
 use efr_provider::{
-    ContentBlock, HostedAction, HostedError, HostedOutcome, ProviderEvent, StopReason, TokenUsage,
+    ContentBlock, HostedAction, HostedOutcome, ProviderEvent, StopReason, TokenUsage, WebError,
     WebResult,
 };
 use pretty_assertions::assert_eq;
@@ -54,7 +54,7 @@ fn found(results: &[(&str, &str)]) -> HostedOutcome {
     }
 }
 
-fn failed(error: HostedError) -> HostedOutcome {
+fn failed(error: WebError) -> HostedOutcome {
     HostedOutcome::Failed { error }
 }
 
@@ -259,14 +259,14 @@ fn failed_searches_end_with_efrs_reasons_and_no_error_of_the_stream() {
             ended(
                 "srvtoolu_01E1",
                 search(r#""ROB RUN" 1.4 patch notes Linux"#),
-                failed(HostedError::TooManyRequests)
+                failed(WebError::TooManyRequests)
             ),
             ended(
                 "srvtoolu_01E2",
                 search(r#""ROB RUN" kernel anti-cheat"#),
-                failed(HostedError::LimitReached)
+                failed(WebError::LimitReached)
             ),
-            ended("srvtoolu_01E3", search(r#""ROB RUN" Proton"#), failed(HostedError::Unavailable)),
+            ended("srvtoolu_01E3", search(r#""ROB RUN" Proton"#), failed(WebError::Unavailable)),
         ]
     );
     // The error blocks go back as they came.
@@ -360,9 +360,9 @@ fn a_failed_fetch_ends_with_efrs_reason() {
         hosted(&web("web_fetch_error.sse")),
         vec![
             started("srvtoolu_01G1", open(store)),
-            ended("srvtoolu_01G1", open(store), failed(HostedError::NotAllowed)),
+            ended("srvtoolu_01G1", open(store), failed(WebError::NotAllowed)),
             started("srvtoolu_01G2", open(PROTONDB)),
-            ended("srvtoolu_01G2", open(PROTONDB), failed(HostedError::NotAccessible)),
+            ended("srvtoolu_01G2", open(PROTONDB), failed(WebError::NotAccessible)),
         ]
     );
 }
@@ -380,14 +380,14 @@ fn end_of(kind: &str, content: Value) -> ProviderEvent {
 }
 
 #[rstest]
-#[case::too_many("too_many_requests", HostedError::TooManyRequests)]
-#[case::limit("max_uses_exceeded", HostedError::LimitReached)]
-#[case::unavailable("unavailable", HostedError::Unavailable)]
-#[case::input("invalid_tool_input", HostedError::Invalid)]
-#[case::long("query_too_long", HostedError::Invalid)]
-#[case::large("request_too_large", HostedError::Invalid)]
-#[case::new("a_new_code", HostedError::Other)]
-fn each_search_error_code_has_its_reason(#[case] code: &str, #[case] error: HostedError) {
+#[case::too_many("too_many_requests", WebError::TooManyRequests)]
+#[case::limit("max_uses_exceeded", WebError::LimitReached)]
+#[case::unavailable("unavailable", WebError::Unavailable)]
+#[case::input("invalid_tool_input", WebError::Invalid)]
+#[case::long("query_too_long", WebError::Invalid)]
+#[case::large("request_too_large", WebError::Invalid)]
+#[case::new("a_new_code", WebError::Unknown)]
+fn each_search_error_code_has_its_reason(#[case] code: &str, #[case] error: WebError) {
     assert_eq!(
         end_of(
             "web_search_tool_result",
@@ -398,18 +398,18 @@ fn each_search_error_code_has_its_reason(#[case] code: &str, #[case] error: Host
 }
 
 #[rstest]
-#[case::input("invalid_tool_input", HostedError::Invalid)]
-#[case::long("url_too_long", HostedError::Invalid)]
-#[case::filtered("url_not_allowed", HostedError::NotAllowed)]
-#[case::unseen("url_not_in_prior_context", HostedError::NotAllowed)]
-#[case::unreachable("url_not_accessible", HostedError::NotAccessible)]
-#[case::too_many("too_many_requests", HostedError::TooManyRequests)]
-#[case::kind("unsupported_content_type", HostedError::Unsupported)]
-#[case::large("content_too_large", HostedError::Unsupported)]
-#[case::limit("max_uses_exceeded", HostedError::LimitReached)]
-#[case::unavailable("unavailable", HostedError::Unavailable)]
-#[case::new("a_new_code", HostedError::Other)]
-fn each_fetch_error_code_has_its_reason(#[case] code: &str, #[case] error: HostedError) {
+#[case::input("invalid_tool_input", WebError::Invalid)]
+#[case::long("url_too_long", WebError::Invalid)]
+#[case::filtered("url_not_allowed", WebError::NotAllowed)]
+#[case::unseen("url_not_in_prior_context", WebError::NotAllowed)]
+#[case::unreachable("url_not_accessible", WebError::NotAccessible)]
+#[case::too_many("too_many_requests", WebError::TooManyRequests)]
+#[case::kind("unsupported_content_type", WebError::Unsupported)]
+#[case::large("content_too_large", WebError::Unsupported)]
+#[case::limit("max_uses_exceeded", WebError::LimitReached)]
+#[case::unavailable("unavailable", WebError::Unavailable)]
+#[case::new("a_new_code", WebError::Unknown)]
+fn each_fetch_error_code_has_its_reason(#[case] code: &str, #[case] error: WebError) {
     assert_eq!(
         end_of(
             "web_fetch_tool_result",

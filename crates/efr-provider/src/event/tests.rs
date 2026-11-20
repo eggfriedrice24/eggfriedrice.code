@@ -129,7 +129,7 @@ fn unknown_kinds_are_refused() {
 
 #[test]
 fn the_events_of_a_hosted_tool_have_a_kind_and_data() {
-    use crate::{HostedAction, HostedError, HostedOutcome, WebResult};
+    use crate::{HostedAction, HostedOutcome, WebError, WebResult};
 
     let cases = [
         (
@@ -165,7 +165,7 @@ fn the_events_of_a_hosted_tool_have_a_kind_and_data() {
                     pattern: "Easy Anti-Cheat".to_owned(),
                     url: Some("https://areweanticheatyet.com/game/rob-run".to_owned()),
                 },
-                outcome: HostedOutcome::Failed { error: HostedError::NotFinished },
+                outcome: HostedOutcome::Failed { error: WebError::NotFinished },
             },
             json!({"kind": "hosted_call_end", "data": {
                 "call_id": "ws_3",

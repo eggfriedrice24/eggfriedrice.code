@@ -7,7 +7,7 @@ use efr_protocol::{
     CallId, Event, MAX_WEB_RESULTS, MAX_WEB_SOURCES, MAX_WEB_TEXT_CHARS, MAX_WEB_TITLE_CHARS,
     MAX_WEB_URL_CHARS, StoredCopyReason, TurnId, WebAction, WebError, WebSource,
 };
-use efr_provider::{HostedAction, HostedError, HostedOutcome, WebResult};
+use efr_provider::{HostedAction, HostedOutcome, WebResult};
 use efr_stdx::id::uuid_v7;
 use efr_test_support::{TestClock, TestRng};
 use pretty_assertions::assert_eq;
@@ -35,7 +35,7 @@ fn done(results: Option<usize>) -> HostedOutcome {
     }
 }
 
-fn failed(error: HostedError) -> HostedOutcome {
+fn failed(error: WebError) -> HostedOutcome {
     HostedOutcome::Failed { error }
 }
 
@@ -111,7 +111,7 @@ fn only_searches_that_ran_count() {
     let mut web = WebState::new(WebPlan::Live);
     let steps = [
         (search(Some("a")), done(Some(10))),
-        (search(Some("b")), failed(HostedError::TooManyRequests)),
+        (search(Some("b")), failed(WebError::TooManyRequests)),
         (HostedAction::Open { url: Some("https://example.com".to_owned()) }, done(None)),
         (HostedAction::Find { pattern: "x".to_owned(), url: None }, done(None)),
         (search(None), done(None)),
@@ -131,24 +131,6 @@ fn only_searches_that_ran_count() {
         }
     }
     assert_eq!(web.searches, 2);
-}
-
-#[test]
-fn every_hosted_error_has_its_wire_word() {
-    let pairs = [
-        (HostedError::TooManyRequests, WebError::TooManyRequests),
-        (HostedError::LimitReached, WebError::LimitReached),
-        (HostedError::Unavailable, WebError::Unavailable),
-        (HostedError::Invalid, WebError::Invalid),
-        (HostedError::NotAllowed, WebError::NotAllowed),
-        (HostedError::NotAccessible, WebError::NotAccessible),
-        (HostedError::Unsupported, WebError::Unsupported),
-        (HostedError::NotFinished, WebError::NotFinished),
-        (HostedError::Other, WebError::Unknown),
-    ];
-    for (error, wire) in pairs {
-        assert_eq!(super::web_error(error), wire);
-    }
 }
 
 #[test]
@@ -304,7 +286,7 @@ fn the_stored_copy_and_its_note_once() {
 #[test]
 fn no_report_without_a_search_that_ran_or_a_source() {
     let mut web = WebState::new(WebPlan::Stored(StoredCopyReason::Mode));
-    web.end(turn(), "ws_1", &search(Some("a")), &failed(HostedError::Unavailable), || id(1));
+    web.end(turn(), "ws_1", &search(Some("a")), &failed(WebError::Unavailable), || id(1));
     assert_eq!(web.report(turn(), &AtomicBool::new(false)), None);
     let off = WebState::new(WebPlan::Off(WhyOff::Manual));
     assert_eq!(off.report(turn(), &AtomicBool::new(false)), None);

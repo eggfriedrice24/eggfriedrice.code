@@ -20,9 +20,8 @@ use efr_protocol::{
     WebError, WebSource,
 };
 use efr_provider::{
-    ContentBlock, HostedAction, HostedError, HostedOutcome, Message, ModelInfo, Provider,
-    ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, Role, StopReason, WebResult,
-    WebSupport,
+    ContentBlock, HostedAction, HostedOutcome, Message, ModelInfo, Provider, ProviderError,
+    ProviderEvent, ProviderId, ProviderStream, Request, Role, StopReason, WebResult, WebSupport,
 };
 use efr_test_support::design::Frame;
 use efr_test_support::{ReplayProvider, TestClock, Transcript};
@@ -154,7 +153,7 @@ fn ended(id: &str, action: HostedAction) -> ProviderEvent {
     }
 }
 
-fn failed(id: &str, query: &str, error: HostedError) -> ProviderEvent {
+fn failed(id: &str, query: &str, error: WebError) -> ProviderEvent {
     ProviderEvent::HostedCallEnd {
         call_id: id.to_owned(),
         action: search(Some(query)),
@@ -200,7 +199,7 @@ fn rob_run_answer() -> Vec<Step> {
         after(1, found("srvtoolu_3", Some(q[2]), 10)),
         after(1, found("srvtoolu_5", Some(q[4]), 10)),
         at0(start("srvtoolu_6", search(Some(q[5])))),
-        after(1, failed("srvtoolu_6", q[5], HostedError::TooManyRequests)),
+        after(1, failed("srvtoolu_6", q[5], WebError::TooManyRequests)),
         at0(text("The developers allowed Linux in Easy Anti-Cheat with patch 1.4")),
         at0(cite(AREWE, Some("ROB RUN · Are We Anti-Cheat Yet?"), true)),
         at0(cite(AREWE, Some("ROB RUN · Are We Anti-Cheat Yet?"), true)),

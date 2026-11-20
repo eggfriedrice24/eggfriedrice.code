@@ -4,8 +4,8 @@
 //! 2026-11-12); none is a recording.
 
 use efr_provider::{
-    CompletionBuilder, ContentBlock, HostedAction, HostedError, HostedOutcome, ProviderEvent,
-    StopReason,
+    CompletionBuilder, ContentBlock, HostedAction, HostedOutcome, ProviderEvent, StopReason,
+    WebError,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -27,7 +27,7 @@ fn done() -> HostedOutcome {
     HostedOutcome::Done { results: None }
 }
 
-fn failed(error: HostedError) -> HostedOutcome {
+fn failed(error: WebError) -> HostedOutcome {
     HostedOutcome::Failed { error }
 }
 
@@ -108,7 +108,7 @@ fn a_failed_search_ends_as_not_available() {
             end(
                 "ws_fail1",
                 search(Some("\"ROB RUN\" anti-cheat linux")),
-                failed(HostedError::Unavailable)
+                failed(WebError::Unavailable)
             ),
         ]
     );
@@ -190,7 +190,7 @@ fn a_call_whose_item_never_finished_ends_with_the_response() {
         vec![
             start("ws_1", search(None)),
             start("ws_2", search(None)),
-            end("ws_1", search(None), failed(HostedError::NotFinished)),
+            end("ws_1", search(None), failed(WebError::NotFinished)),
             end("ws_2", search(Some("rob run")), done()),
             ProviderEvent::Done {
                 stop_reason: StopReason::EndTurn,
@@ -214,9 +214,9 @@ fn an_incomplete_item_or_response_ends_its_call_as_not_finished() {
         mapped[..4],
         [
             start("ws_1", search(None)),
-            end("ws_1", search(None), failed(HostedError::NotFinished)),
+            end("ws_1", search(None), failed(WebError::NotFinished)),
             start("ws_2", search(None)),
-            end("ws_2", search(None), failed(HostedError::NotFinished)),
+            end("ws_2", search(None), failed(WebError::NotFinished)),
         ]
     );
     assert!(matches!(

@@ -66,7 +66,7 @@ use std::mem;
 
 use efr_http::SseEvent;
 use efr_provider::{
-    HostedAction, HostedError, HostedOutcome, ProviderError, ProviderEvent, StopReason, WebResult,
+    HostedAction, HostedOutcome, ProviderError, ProviderEvent, StopReason, WebError, WebResult,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::value::RawValue;
@@ -871,22 +871,20 @@ fn citation_event(citation: &RawValue) -> Option<ProviderEvent> {
 }
 
 /// efr's reason for the `error_code` of a result block of `tool`.
-fn error_of(tool: WebTool, code: &str) -> HostedError {
+fn error_of(tool: WebTool, code: &str) -> WebError {
     match (tool, code) {
-        (_, "too_many_requests") => HostedError::TooManyRequests,
-        (_, "max_uses_exceeded") => HostedError::LimitReached,
-        (_, "unavailable") => HostedError::Unavailable,
+        (_, "too_many_requests") => WebError::TooManyRequests,
+        (_, "max_uses_exceeded") => WebError::LimitReached,
+        (_, "unavailable") => WebError::Unavailable,
         (_, "invalid_tool_input")
         | (WebTool::Search, "query_too_long" | "request_too_large")
-        | (WebTool::Fetch, "url_too_long") => HostedError::Invalid,
-        (WebTool::Fetch, "url_not_allowed" | "url_not_in_prior_context") => HostedError::NotAllowed,
-        (WebTool::Fetch, "url_not_accessible") => HostedError::NotAccessible,
-        (WebTool::Fetch, "unsupported_content_type" | "content_too_large") => {
-            HostedError::Unsupported
-        }
+        | (WebTool::Fetch, "url_too_long") => WebError::Invalid,
+        (WebTool::Fetch, "url_not_allowed" | "url_not_in_prior_context") => WebError::NotAllowed,
+        (WebTool::Fetch, "url_not_accessible") => WebError::NotAccessible,
+        (WebTool::Fetch, "unsupported_content_type" | "content_too_large") => WebError::Unsupported,
         (_, other) => {
             tracing::debug!(error_code = %shown(other), "a server tool error of another code");
-            HostedError::Other
+            WebError::Unknown
         }
     }
 }

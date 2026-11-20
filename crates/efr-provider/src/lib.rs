@@ -9,7 +9,7 @@
 //! message keeps the provider's own items in `provider_raw`, so a provider gets back
 //! exactly what it produced. The answer streams back as [`ProviderEvent`]s, ending with
 //! a [`StopReason`] and the call's [`TokenUsage`]; the steps of a hosted tool come as
-//! [`HostedAction`]s with their [`HostedOutcome`] ([`WebResult`], [`HostedError`]).
+//! [`HostedAction`]s with their [`HostedOutcome`] ([`WebResult`], [`WebError`]).
 //!
 //! An attachment is an [`AttachmentPart`]: its metadata, and [`EncodedBytes`] only in
 //! the copy of a request. [`label`] is the one text that every provider writes around
@@ -60,15 +60,13 @@ pub use attachment::{
     content_tokens, fit, label,
 };
 pub use completion::{Completion, CompletionBuilder};
-// NOTE: the limit of an account in `ProviderError::LimitReached` and the windows of
-// `ProviderEvent::Limits` are the wire types, so a provider crate names them without a
-// dependency of its own on the protocol.
-pub use efr_protocol::{LimitKind, LimitReached, LimitWindow};
+// NOTE: the limit of an account in `ProviderError::LimitReached`, the windows of
+// `ProviderEvent::Limits` and why a hosted step failed are the wire types, so a provider
+// crate names them without a dependency of its own on the protocol.
+pub use efr_protocol::{LimitKind, LimitReached, LimitWindow, WebError};
 pub use error::ProviderError;
 pub use event::{ProviderEvent, StopReason};
-pub use hosted::{
-    HostedAction, HostedError, HostedOutcome, HostedTool, WebAccess, WebResult, WebSupport,
-};
+pub use hosted::{HostedAction, HostedOutcome, HostedTool, WebAccess, WebResult, WebSupport};
 pub use message::{ContentBlock, Message, Role};
 pub use notice::{CallNotice, CallNotices, NoNotices};
 pub use provider::{EditTool, InputKinds, ModelInfo, Provider, ProviderStream, Warmup};

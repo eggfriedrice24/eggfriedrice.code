@@ -16,6 +16,7 @@
 //!
 //! [`ProviderEvent::HostedCallStart`]: crate::ProviderEvent::HostedCallStart
 
+use efr_protocol::WebError;
 use serde::{Deserialize, Serialize};
 
 /// A tool that the provider runs inside the model call.
@@ -138,8 +139,10 @@ pub enum HostedOutcome {
     /// The step failed. A failed search is no error of the stream: the model reads the
     /// failure and goes on.
     Failed {
-        /// Why.
-        error: HostedError,
+        /// Why, in efr's words for every provider: each provider maps its own codes to
+        /// them (its README has the table), and a code that it does not know is
+        /// [`WebError::Unknown`].
+        error: WebError,
     },
 }
 
@@ -158,34 +161,6 @@ impl WebResult {
     pub fn new(url: impl Into<String>, title: Option<String>) -> Self {
         WebResult { url: url.into(), title }
     }
-}
-
-/// Why a step of a hosted tool failed, in efr's words for every provider. Each provider
-/// maps its own codes to these (its README has the table).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum HostedError {
-    /// The provider had too many requests (Anthropic's `too_many_requests`).
-    TooManyRequests,
-    /// The limit of steps of this turn is reached (Anthropic's `max_uses_exceeded`).
-    LimitReached,
-    /// The tool is not available now (Anthropic's `unavailable`, an OpenAI step with
-    /// `status: "failed"`).
-    Unavailable,
-    /// The provider did not take the input, such as a query or a URL that is too long.
-    Invalid,
-    /// The page is not allowed, such as a URL that no earlier message held.
-    NotAllowed,
-    /// The page could not be reached.
-    NotAccessible,
-    /// The page has a type or a size that the tool does not take.
-    Unsupported,
-    /// The step did not finish: the answer ended first (an OpenAI step with
-    /// `status: "incomplete"`, or one that never got its end).
-    NotFinished,
-    /// Another reason.
-    Other,
 }
 
 #[cfg(test)]

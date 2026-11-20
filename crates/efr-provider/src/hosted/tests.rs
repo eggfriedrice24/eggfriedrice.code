@@ -1,9 +1,7 @@
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use super::{
-    HostedAction, HostedError, HostedOutcome, HostedTool, WebAccess, WebResult, WebSupport,
-};
+use super::{HostedAction, HostedOutcome, HostedTool, WebAccess, WebError, WebResult, WebSupport};
 
 #[test]
 fn a_web_tool_has_its_wire_form_and_leaves_out_what_is_absent() {
@@ -52,7 +50,7 @@ fn actions_and_outcomes_have_their_wire_form() {
         ),
         (serde_json::to_value(HostedOutcome::Done { results: None }), json!({"outcome": "done"})),
         (
-            serde_json::to_value(HostedOutcome::Failed { error: HostedError::LimitReached }),
+            serde_json::to_value(HostedOutcome::Failed { error: WebError::LimitReached }),
             json!({"outcome": "failed", "error": "limit_reached"}),
         ),
     ];

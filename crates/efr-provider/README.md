@@ -76,7 +76,8 @@ Modules:
   hosted tool come back as events: `HostedAction` (`Search { query }`,
   `Open { url }`, `Find { pattern, url }`), `HostedOutcome` (`Done { results }`, with
   `WebResult { url, title }` when the provider gives the results, or
-  `Failed { error }`) and `HostedError` (efr's words for every provider's codes).
+  `Failed { error }`, with the wire's `WebError`: efr's words for every provider's
+  codes).
 - `usage`: `TokenUsage` with cached, cache write and reasoning parts; usages add with
   saturation and convert to the wire's `efr_protocol::Usage`. See "Token counts"
   below for what each count means.

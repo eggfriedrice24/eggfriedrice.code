@@ -55,8 +55,8 @@ use std::time::Duration;
 
 use efr_http::SseEvent;
 use efr_provider::{
-    HostedAction, HostedError, HostedOutcome, LimitKind, LimitReached, ProviderError,
-    ProviderEvent, StopReason, TokenUsage,
+    HostedAction, HostedOutcome, LimitKind, LimitReached, ProviderError, ProviderEvent, StopReason,
+    TokenUsage, WebError,
 };
 use jiff::Timestamp;
 use serde_json::Value;
@@ -729,8 +729,8 @@ impl EventMapper {
 /// no error code of a failed step, so every failure is `Unavailable`.
 fn web_outcome(status: Option<&str>) -> HostedOutcome {
     match status {
-        Some("failed") => HostedOutcome::Failed { error: HostedError::Unavailable },
-        Some("incomplete") => HostedOutcome::Failed { error: HostedError::NotFinished },
+        Some("failed") => HostedOutcome::Failed { error: WebError::Unavailable },
+        Some("incomplete") => HostedOutcome::Failed { error: WebError::NotFinished },
         _ => HostedOutcome::Done { results: None },
     }
 }

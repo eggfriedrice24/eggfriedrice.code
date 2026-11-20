@@ -759,7 +759,7 @@ The stream (`sse_events`):
   `Open { url }`, `Done` without results, or `Failed`. A result whose call started in an
   earlier answer still gives its end. Both blocks stay in `provider_raw` as they came.
 
-  | `error_code` | `HostedError` |
+  | `error_code` | `WebError` |
   |---|---|
   | `too_many_requests` | `TooManyRequests` |
   | `max_uses_exceeded` | `LimitReached` |
@@ -768,7 +768,7 @@ The stream (`sse_events`):
   | `url_not_allowed`, `url_not_in_prior_context` | `NotAllowed` |
   | `url_not_accessible` | `NotAccessible` |
   | `unsupported_content_type`, `content_too_large` | `Unsupported` |
-  | any other | `Other` |
+  | any other | `Unknown` |
 
 - A `citations_delta` adds its citation, as it came, to its text block, which goes into
   `provider_raw` with `"citations": [...]` (a block without a citation is written as

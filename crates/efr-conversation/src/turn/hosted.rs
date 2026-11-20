@@ -29,7 +29,7 @@ use efr_protocol::{
     CallId, Event, MAX_WEB_RESULTS, MAX_WEB_SOURCES, MAX_WEB_TEXT_CHARS, MAX_WEB_TITLE_CHARS,
     MAX_WEB_URL_CHARS, TurnId, WebAction, WebError, WebResult, WebSource,
 };
-use efr_provider::{HostedAction, HostedError, HostedOutcome};
+use efr_provider::{HostedAction, HostedOutcome};
 
 use crate::web::WebPlan;
 
@@ -194,7 +194,7 @@ impl WebState {
     /// The `web_call_completed` of each step that is still open, with `not_finished`:
     /// the turn ended first.
     pub(super) fn unfinished(&mut self, turn_id: TurnId) -> Vec<Event> {
-        let outcome = HostedOutcome::Failed { error: HostedError::NotFinished };
+        let outcome = HostedOutcome::Failed { error: WebError::NotFinished };
         self.open
             .drain(..)
             .map(|call| {
@@ -311,24 +311,9 @@ fn outcome_parts(outcome: &HostedOutcome) -> (Option<Vec<WebResult>>, Option<Web
             });
             (results, None)
         }
-        HostedOutcome::Failed { error } => (None, Some(web_error(*error))),
+        HostedOutcome::Failed { error } => (None, Some(*error)),
         // NOTE: an outcome of a later efr-provider: the step did not say that it went well.
         _ => (None, Some(WebError::Unknown)),
-    }
-}
-
-/// efr's wire word for `error`.
-fn web_error(error: HostedError) -> WebError {
-    match error {
-        HostedError::TooManyRequests => WebError::TooManyRequests,
-        HostedError::LimitReached => WebError::LimitReached,
-        HostedError::Unavailable => WebError::Unavailable,
-        HostedError::Invalid => WebError::Invalid,
-        HostedError::NotAllowed => WebError::NotAllowed,
-        HostedError::NotAccessible => WebError::NotAccessible,
-        HostedError::Unsupported => WebError::Unsupported,
-        HostedError::NotFinished => WebError::NotFinished,
-        _ => WebError::Unknown,
     }
 }
 
