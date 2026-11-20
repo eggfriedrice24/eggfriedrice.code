@@ -194,6 +194,52 @@ impl ProjectGit {
         command
     }
 
+    /// The arguments of a hardened fetch of `specs` from the project into a store: no
+    /// tags, no `FETCH_HEAD`, no submodules, no gc, and every object in a pack.
+    pub(crate) fn fetch_args(&self, specs: Vec<String>) -> Vec<OsString> {
+        let mut args: Vec<OsString> = [
+            "-c",
+            "fetch.unpackLimit=1",
+            "-c",
+            "fetch.writeCommitGraph=false",
+            "fetch",
+            "--quiet",
+            "--no-tags",
+            "--no-write-fetch-head",
+            "--no-recurse-submodules",
+            "--no-auto-gc",
+        ]
+        .into_iter()
+        .map(OsString::from)
+        .collect();
+        let mut upload = OsString::from("--upload-pack=");
+        upload.push(ProjectGit::upload_pack());
+        args.push(upload);
+        args.push(self.dirs.git_dir.as_os_str().to_owned());
+        args.extend(specs.into_iter().map(OsString::from));
+        args
+    }
+
+    /// git on the project's dirs `dirs` when they still have the `(dev, ino)` of
+    /// `pins`, opened on the blocking pool of `runner`; the refusal when not (`None`:
+    /// the look failed).
+    pub(crate) async fn open_pinned(
+        runner: &Runner,
+        dirs: &GitDirs,
+        pins: Pins,
+    ) -> Result<ProjectGit, Option<Refusal>> {
+        let owned = runner.clone();
+        let looked = dirs.clone();
+        let opened = runner
+            .blocking(&dirs.git_dir, move || ProjectGit::open(&owned, &looked, Some(pins)))
+            .await;
+        match opened {
+            Ok(Ok(project)) => Ok(project),
+            Ok(Err(refusal)) => Err(Some(refusal)),
+            Err(_) => Err(None),
+        }
+    }
+
     /// The refs that a mirror takes, and `HEAD`.
     pub(crate) async fn refs(&self) -> Result<ProjectRefs, SnapshotError> {
         let out = self

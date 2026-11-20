@@ -5,14 +5,13 @@
 //! first.
 
 use std::collections::BTreeSet;
-use std::ffi::OsString;
 
 use efr_protocol::UndoReason;
 
 use crate::meta::Meta;
 use crate::mirror::MIRROR_FETCH_FAILED;
 use crate::object::ObjectId;
-use crate::project_git::{GitDirs, Pins, ProjectGit, ProjectRefs, Refusal};
+use crate::project_git::{Pins, ProjectGit, ProjectRefs, Refusal};
 use crate::runner::Run;
 use crate::snapshots::{Root, Snapshots};
 use crate::store::Store;
@@ -95,10 +94,12 @@ impl Snapshots {
             None
         };
         let now = match (blocked, &plan.git) {
-            (None, Some((dirs, pins))) => match self.open_project(dirs, *pins).await {
-                Ok(project) => project.refs().await.ok(),
-                Err(_) => None,
-            },
+            (None, Some((dirs, pins))) => {
+                match ProjectGit::open_pinned(self.runner(), dirs, *pins).await {
+                    Ok(project) => project.refs().await.ok(),
+                    Err(_) => None,
+                }
+            }
             _ => None,
         };
         let blocked = blocked.or_else(|| now.is_none().then_some(UndoReason::RootReplaced));
@@ -150,7 +151,7 @@ impl Snapshots {
     /// still are the ones that the turn pinned.
     pub(crate) async fn set_project_refs(&self, meta: &mut Meta, root: &RootPlan) {
         let Some((dirs, pins)) = &root.git else { return };
-        let Ok(project) = self.open_project(dirs, *pins).await else { return };
+        let Ok(project) = ProjectGit::open_pinned(self.runner(), dirs, *pins).await else { return };
         if let Ok(refs) = project.refs().await {
             meta.head = refs.head_ref.clone().or_else(|| refs.head_commit.clone());
             meta.refs = refs_with_head(&refs);
@@ -181,37 +182,17 @@ impl Snapshots {
         if specs.is_empty() {
             return None;
         }
-        let Ok(project) = self.open_project(dirs, *pins).await else {
+        let Ok(project) = ProjectGit::open_pinned(self.runner(), dirs, *pins).await else {
             return Some(MIRROR_FETCH_FAILED);
         };
-        let mut args: Vec<OsString> = [
-            "-c",
-            "fetch.unpackLimit=1",
-            "-c",
-            "fetch.writeCommitGraph=false",
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "--no-recurse-submodules",
-            "--no-auto-gc",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
-        let mut upload = OsString::from("--upload-pack=");
-        upload.push(ProjectGit::upload_pack());
-        args.push(upload);
-        args.push(project.dirs().git_dir.as_os_str().to_owned());
-        args.extend(specs.into_iter().map(OsString::from));
+        let args = project.fetch_args(specs);
         let slot = self.slot(store.root());
         let _turn = slot.enter().await;
         match self.runner().run(store, &args, Run { stderr: true, ..Run::default() }).await {
             Ok(output) if output.success => None,
             Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                let error =
-                    stderr.lines().find(|line| line.starts_with("fatal:")).unwrap_or_default();
+                let error = output.fatal_line();
+                let error = error.as_str();
                 tracing::warn!(root = %store.root().display(), error, "the refs that an undo moves could not be kept");
                 Some(MIRROR_FETCH_FAILED)
             }
@@ -242,7 +223,7 @@ impl Snapshots {
         let Some(pins) = refs.iter().find_map(|ref_plan| ref_plan.pins) else {
             return all(UndoReason::NoMirror);
         };
-        let project = match self.open_project(dirs, pins).await {
+        let project = match ProjectGit::open_pinned(self.runner(), dirs, pins).await {
             Ok(project) => project,
             Err(Some(Refusal::Changed)) => return all(UndoReason::RootReplaced),
             Err(_) => return all(UndoReason::NoMirror),
@@ -351,26 +332,6 @@ impl Snapshots {
         match moved {
             Ok(true) => Ok(()),
             Ok(false) | Err(_) => Err(UndoReason::ChangedAfterTurn),
-        }
-    }
-
-    /// git on the project's dirs `dirs` when they still have the `(dev, ino)` of
-    /// `pins`; the refusal when not (`None`: the look failed).
-    async fn open_project(
-        &self,
-        dirs: &GitDirs,
-        pins: Pins,
-    ) -> Result<ProjectGit, Option<Refusal>> {
-        let runner = self.runner().clone();
-        let looked = dirs.clone();
-        let opened = self
-            .runner()
-            .blocking(&dirs.git_dir, move || ProjectGit::open(&runner, &looked, Some(pins)))
-            .await;
-        match opened {
-            Ok(Ok(project)) => Ok(project),
-            Ok(Err(refusal)) => Err(Some(refusal)),
-            Err(_) => Err(None),
         }
     }
 }

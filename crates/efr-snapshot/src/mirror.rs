@@ -12,7 +12,6 @@
 //! `mirror_max_bytes` to the store, in which case the turn's mirror refs go again.
 
 use std::collections::BTreeMap;
-use std::ffi::OsString;
 use std::fs;
 use std::path::Path;
 
@@ -146,33 +145,13 @@ impl Snapshots {
             return None;
         }
         let packs_before = pack_bytes(store);
-        let mut args: Vec<OsString> = [
-            "-c",
-            "fetch.unpackLimit=1",
-            "-c",
-            "fetch.writeCommitGraph=false",
-            "fetch",
-            "--quiet",
-            "--no-tags",
-            "--no-write-fetch-head",
-            "--no-recurse-submodules",
-            "--no-auto-gc",
-        ]
-        .into_iter()
-        .map(OsString::from)
-        .collect();
-        let mut upload = OsString::from("--upload-pack=");
-        upload.push(ProjectGit::upload_pack());
-        args.push(upload);
-        args.push(project.dirs().git_dir.as_os_str().to_owned());
-        args.extend(specs.into_iter().map(OsString::from));
+        let args = project.fetch_args(specs);
         let fetched = self.runner().run(store, &args, Run { stderr: true, ..Run::default() }).await;
         match fetched {
             Ok(output) if output.success => {}
             Ok(output) => {
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                let error =
-                    stderr.lines().find(|line| line.starts_with("fatal:")).unwrap_or_default();
+                let error = output.fatal_line();
+                let error = error.as_str();
                 tracing::warn!(root = %store.root().display(), error, "the mirror of a project's refs failed");
                 return Some(MIRROR_FETCH_FAILED);
             }
@@ -228,16 +207,7 @@ impl Snapshots {
 
     async fn drop_mirror(&self, store: &Store, refs: &[(String, String)]) {
         let commands: String = refs.iter().map(|(name, _)| format!("delete {name}\n")).collect();
-        let deleted = self
-            .runner()
-            .checked(
-                store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(commands.into_bytes()), ..Run::default() },
-            )
-            .await;
-        if let Err(error) = deleted {
+        if let Err(error) = self.runner().update_refs(store, commands).await {
             tracing::warn!(error = %efr_stdx::with_causes(&error), root = %store.root().display(), "the mirror refs of a turn could not be deleted");
         }
     }

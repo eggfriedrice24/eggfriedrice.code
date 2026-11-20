@@ -546,31 +546,17 @@ impl Snapshots {
         }
         let commit = self.commit(&store, &snap.tree, None, meta.message(), &time).await?;
         let name = turn_ref(conversation, turn, "pre");
-        let update = format!("create {name} {commit}\n");
-        self.runner()
-            .checked(
-                &store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(update.into_bytes()), ..Run::default() },
-            )
-            .await?;
+        self.runner().update_refs(&store, format!("create {name} {commit}\n")).await?;
         Ok((commit, meta, mirror))
     }
 
     /// The project's refs of `root` at the end of a turn, from the git dirs that its
     /// first snapshot pinned; `Err` with why not.
     async fn refs_at_end(&self, dirs: &GitDirs, pins: Pins) -> Result<ProjectRefs, &'static str> {
-        let runner = self.runner().clone();
-        let looked = dirs.clone();
-        let opened = self
-            .runner()
-            .blocking(&dirs.git_dir, move || ProjectGit::open(&runner, &looked, Some(pins)))
-            .await;
-        let project = match opened {
-            Ok(Ok(project)) => project,
-            Ok(Err(refusal)) => return Err(refusal.reason()),
-            Err(_) => return Err(MIRROR_FETCH_FAILED),
+        let project = match ProjectGit::open_pinned(self.runner(), dirs, pins).await {
+            Ok(project) => project,
+            Err(Some(refusal)) => return Err(refusal.reason()),
+            Err(None) => return Err(MIRROR_FETCH_FAILED),
         };
         project.refs().await.map_err(|_| MIRROR_FETCH_FAILED)
     }
@@ -620,14 +606,8 @@ impl Snapshots {
         let name = turn_ref(conversation, turn, "post");
         // NOTE: `post` holds all that `last` held, so `last` goes in the same step.
         let last = turn_ref(conversation, turn, "last");
-        let update = format!("create {name} {commit}\ndelete {last}\n");
         self.runner()
-            .checked(
-                &store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(update.into_bytes()), ..Run::default() },
-            )
+            .update_refs(&store, format!("create {name} {commit}\ndelete {last}\n"))
             .await?;
         Ok(commit)
     }

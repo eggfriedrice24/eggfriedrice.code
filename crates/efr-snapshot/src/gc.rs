@@ -431,7 +431,7 @@ impl Snapshots {
             commands.push_str(&format!("update {pin} {tree}\n"));
         }
         if !commands.is_empty() {
-            self.update_refs_held(store, commands).await?;
+            self.runner().update_refs(store, commands).await?;
         }
         let capped = match cap {
             Some(cap) => {
@@ -453,7 +453,7 @@ impl Snapshots {
         self.runner().run(store, GC_AUTO, Run::default()).await?;
         if !pins.is_empty() {
             let unpin: String = pins.iter().map(|pin| format!("delete {pin}\n")).collect();
-            self.update_refs_held(store, unpin).await?;
+            self.runner().update_refs(store, unpin).await?;
         }
         Ok(doomed_count + capped)
     }
@@ -490,7 +490,7 @@ impl Snapshots {
             // NOTE: turn ids are UUIDv7, so their text sorts by time.
             let Some((_, oldest)) = by_turn.pop_first() else { return deleted };
             let commands: String = oldest.iter().map(|name| format!("delete {name}\n")).collect();
-            if let Err(error) = self.update_refs_held(store, commands).await {
+            if let Err(error) = self.runner().update_refs(store, commands).await {
                 tracing::warn!(error = %efr_stdx::with_causes(&error), root = %store.root().display(), "the mirror of an old turn could not be deleted");
                 return deleted;
             }
@@ -528,19 +528,6 @@ impl Snapshots {
                 None
             }
         }
-    }
-
-    /// `update-ref --stdin` with `commands` in `store`, whose gate the caller holds.
-    async fn update_refs_held(&self, store: &Store, commands: String) -> Result<(), SnapshotError> {
-        self.runner()
-            .checked(
-                store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(commands.into_bytes()), ..Run::default() },
-            )
-            .await?;
-        Ok(())
     }
 }
 

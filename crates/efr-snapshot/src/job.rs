@@ -190,14 +190,7 @@ impl Snapshots {
         if let Some(post) = &has.post {
             commands.push_str(&format!("delete {} {post}\n", turn_ref(conversation, turn, "post")));
         }
-        self.runner()
-            .checked(
-                &store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(commands.into_bytes()), ..Run::default() },
-            )
-            .await?;
+        self.runner().update_refs(&store, commands).await?;
         tracing::info!(root = %root.display(), paths = touched.len(), "a job's files joined the turn that started it");
         Ok(())
     }

@@ -247,13 +247,8 @@ impl Snapshots {
 
     /// git on the project of a root whose first snapshot pinned its git dirs.
     async fn project(&self, view: &Option<crate::mirror::Mirror>) -> Option<ProjectGit> {
-        let (dirs, pins) = view.as_ref()?.git.clone()?;
-        let runner = self.runner().clone();
-        let opened = self
-            .runner()
-            .blocking(&dirs.git_dir.clone(), move || ProjectGit::open(&runner, &dirs, Some(pins)))
-            .await;
-        opened.ok()?.ok()
+        let (dirs, pins) = view.as_ref()?.git.as_ref()?;
+        ProjectGit::open_pinned(self.runner(), dirs, *pins).await.ok()
     }
 
     /// The paths of the blobs and links of `tree` in `store`, at or below the paths of

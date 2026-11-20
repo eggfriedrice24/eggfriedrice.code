@@ -81,6 +81,14 @@ pub(crate) struct Output {
     pub(crate) stderr: Vec<u8>,
 }
 
+impl Output {
+    /// The first line of the standard error that starts with `fatal:`, else empty.
+    pub(crate) fn fatal_line(&self) -> String {
+        let stderr = String::from_utf8_lossy(&self.stderr);
+        stderr.lines().find(|line| line.starts_with("fatal:")).unwrap_or_default().to_owned()
+    }
+}
+
 /// One command on a store.
 #[derive(Debug, Default)]
 pub(crate) struct Run<'a> {
@@ -260,6 +268,22 @@ impl Runner {
         } else {
             Err(SnapshotError::GitFailed { command, store: store.git_dir().to_path_buf() })
         }
+    }
+
+    /// `update-ref --stdin` with `commands` in `store`, whose gate the caller holds.
+    pub(crate) async fn update_refs(
+        &self,
+        store: &Store,
+        commands: String,
+    ) -> Result<(), SnapshotError> {
+        self.checked(
+            store,
+            "update-ref",
+            &["update-ref", "--stdin"],
+            Run { stdin: Some(commands.into_bytes()), ..Run::default() },
+        )
+        .await?;
+        Ok(())
     }
 
     /// Creates the bare repository of `store`: `git init --bare` with no template, so

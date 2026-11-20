@@ -1080,15 +1080,7 @@ impl Snapshots {
     ) -> Result<(), SnapshotError> {
         let slot = self.slot(store.root());
         let _turn = slot.enter().await;
-        self.runner()
-            .checked(
-                store,
-                "update-ref",
-                &["update-ref", "--stdin"],
-                Run { stdin: Some(commands.into_bytes()), ..Run::default() },
-            )
-            .await?;
-        Ok(())
+        self.runner().update_refs(store, commands).await
     }
 }
 
