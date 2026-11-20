@@ -8,7 +8,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use efr_permissions::exits::fact_requests;
 use efr_permissions::{
     AutoSupport, CallFacts, ConversationPolicy, CoverAsk, Coverage, DecisionInput, Effect, Engine,
     Locations, Policy, Requirements, TargetKind,
@@ -153,17 +152,9 @@ fn requirements(line: &Line, text: &str) -> Requirements {
         .collect();
     let tracked_counts =
         line.tracked.iter().map(|tracked| (tracked.path.clone(), tracked.count)).collect();
-    let locations = Locations::new(HOME).unwrap();
-    let request = fact_requests(text, Some(PROJECT.as_ref()), &locations);
-    let programs = request
-        .programs
-        .iter()
-        .map(|word| {
-            let resolved = (!request.builtins.contains(word))
-                .then(|| PathBuf::from("/usr/bin").join(word.rsplit('/').next().unwrap()));
-            (word.clone(), resolved, false)
-        })
-        .collect();
+    // NOTE: efrd names programs only for a line with `needs.outside` or a login (efr's
+    // r014 plan, 3.5); a corpus line declares no need.
+    let programs = Vec::new();
     let covered = line.covered.iter().map(|form| (ask(form), Coverage::Covered)).collect();
     requirements.with_facts(CallFacts {
         targets,
