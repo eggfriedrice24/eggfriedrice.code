@@ -186,7 +186,10 @@ The tools:
   the last operand or the `-t` directory of `cp`; the link of `ln`; every operand when
   the text cannot show which one `-t` takes, when an option follows an operand or when
   an option is unknown; never the value of `-S` or `--suffix`; the sources of a hard link, `ln` without
-  `-s` or `cp -l`), `reads.rs` does the same for `git rm`, `git mv` and
+  `-s` or `cp -l`; the files of `sed -i` after its script, or all its operands when
+  `-e`, `-f` or a long form gives the script; the `of=` file of `dd`. Full mode reads
+  these writes for its record, its home copies and the refusal of a write of efr's
+  config), `reads.rs` does the same for `git rm`, `git mv` and
   `git worktree add`, and `shell_tool/declare.rs` resolves them against the hidden shell's directory (with
   `$HOME` at the start of a word read as `~`, and `rev:path` also naming `path`), follows
   `cd` within the line (after `cd DIR &&` with one absolute or home `DIR`, the commands

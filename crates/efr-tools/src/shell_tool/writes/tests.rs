@@ -88,6 +88,14 @@ fn of(line: &str) -> (Vec<String>, Vec<String>) {
 #[case::git_mv("git mv a b", &[], &["a", "b"])]
 #[case::git_worktree_add("git worktree add ../wt main", &[], &["../wt", "main"])]
 #[case::git_status_reads("git status src", &["status", "src"], &[])]
+// `sed -i` writes its files after the script, and `dd` its `of=` file.
+#[case::sed_in_place("sed -i 's/a/b/' ~/x.conf", &["s/a/b/"], &["~/x.conf"])]
+#[case::sed_in_place_suffix("sed -i.bak -n 's/a/b/' a b", &["s/a/b/"], &["a", "b"])]
+#[case::sed_in_place_long("sed --in-place=.bak 's/a/b/' a", &[".bak", "s/a/b/"], &["a"])]
+#[case::sed_expression("sed -i -e 's/a/b/' a", &["s/a/b/"], &["a"])]
+#[case::sed_script_file("sed -f x.sed -i a", &["x.sed"], &["a"])]
+#[case::sed_long_expression("sed --expression=p -i a", &["p"], &["a"])]
+#[case::dd("dd if=in.img of=~/disk.img bs=4M", &["if=in.img", "bs=4M"], &["~/disk.img"])]
 fn writer_programs_write_their_operands(
     #[case] line: &str,
     #[case] reads: &[&str],
@@ -102,7 +110,9 @@ fn owned(texts: &[&str]) -> Vec<String> {
 
 #[test]
 fn programs_that_are_not_writers_write_nothing() {
-    for line in ["cat a b", "cargo test", "sed -n 1p f", "git checkout main"] {
+    for line in
+        ["cat a b", "cargo test", "sed -n 1p f", "git checkout main", "dd if=a", "sed -e p f"]
+    {
         assert_eq!(of(line).1, Vec::<String>::new(), "{line:?}");
     }
 }

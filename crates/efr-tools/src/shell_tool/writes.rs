@@ -12,7 +12,7 @@
 //! operand, and when the text cannot show which operand `cp` or `ln` writes, every
 //! operand is a write.
 
-use super::reads::{Depth, Named, Reads, from_word, named_value, option_value};
+use super::reads::{Depth, Named, Reads, from_word, generic, named_value, option_value};
 use super::words::Word;
 
 /// The writer programs, by how their operands divide into writes and reads.
@@ -361,6 +361,94 @@ fn has_flag(text: &str, short: char, long: &str, least: usize) -> bool {
             .take_while(|letter| !matches!(letter, 'S' | 't'))
             .any(|letter| letter == short),
     }
+}
+
+/// What `sed -i` and `dd` with `args` write and read, when they change a file in place:
+///
+/// - `sed` with `-i` or `--in-place` writes its operands after the script, or every
+///   operand when `-e`, `-f` or a long form gives the script;
+/// - `dd` writes the file of each `of=` word.
+///
+/// The other words are read as for any program. `None` for any other program, and for
+/// `sed` with no `-i` and `dd` with no `of=`, which only read. Full mode reads these
+/// writes too: they give the record and the home copy, and they keep a write of efr's
+/// config refused.
+pub(super) fn in_place(name: &str, args: &[Word]) -> Option<Reads> {
+    let written: Vec<Named> = match name {
+        "sed" => sed_in_place(args)?.into_iter().map(|word| from_word(word, Depth::One)).collect(),
+        "dd" => args
+            .iter()
+            .filter(|word| !word.expansion)
+            .filter_map(|word| word.text.strip_prefix("of="))
+            .filter(|value| !value.is_empty())
+            .map(named_value)
+            .collect(),
+        _ => return None,
+    };
+    if written.is_empty() {
+        return None;
+    }
+    let rest: Vec<Word> =
+        args.iter().filter(|word| !written_by(name, word, &written)).cloned().collect();
+    let mut reads = generic(&rest);
+    reads.writes = written;
+    Some(reads)
+}
+
+/// True when `word` of `name`'s words names one of `written`.
+fn written_by(name: &str, word: &Word, written: &[Named]) -> bool {
+    let text = match name {
+        "dd" => word.text.strip_prefix("of="),
+        _ => Some(word.text.as_str()),
+    };
+    text.is_some_and(|text| written.iter().any(|named| named.text == text))
+}
+
+/// The files that `sed` with `args` edits in place: its operands after the script, or
+/// all of them when `-e`, `-f` or a long form gives the script. `None` with no `-i` or
+/// `--in-place`. A word that holds an expansion is no file that efr can name.
+fn sed_in_place(args: &[Word]) -> Option<Vec<&Word>> {
+    let mut in_place = false;
+    let mut script_given = false;
+    let mut operands: Vec<&Word> = Vec::new();
+    let mut words = args.iter();
+    while let Some(word) = words.next() {
+        let text = word.text.as_str();
+        if let Some(long) = text.strip_prefix("--") {
+            in_place |= long.starts_with("in-place");
+            if long == "expression" || long == "file" {
+                script_given = true;
+                words.next();
+            }
+            script_given |= long.starts_with("expression=") || long.starts_with("file=");
+        } else if let Some(letters) = text.strip_prefix('-').filter(|letters| !letters.is_empty()) {
+            // NOTE: `-i` takes an optional suffix attached to it, so the letters after
+            // it are the suffix, not options.
+            for (at, letter) in letters.char_indices() {
+                match letter {
+                    'i' => {
+                        in_place = true;
+                        break;
+                    }
+                    'e' | 'f' => {
+                        script_given = true;
+                        if at + 1 == letters.len() {
+                            words.next();
+                        }
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        } else {
+            operands.push(word);
+        }
+    }
+    if !in_place {
+        return None;
+    }
+    let skip = usize::from(!script_given);
+    Some(operands.into_iter().skip(skip).filter(|word| !word.expansion).collect())
 }
 
 /// The link that `ln TARGET` creates: the last part of `TARGET` in the working

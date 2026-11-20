@@ -420,7 +420,7 @@ pub(super) fn reads(words: &[Word]) -> Reads {
     if WRAPPERS.contains(&name) {
         return wrapped(args);
     }
-    if let Some(reads) = writes::writer(name, args) {
+    if let Some(reads) = writes::writer(name, args).or_else(|| writes::in_place(name, args)) {
         return reads;
     }
     if name == "git"

@@ -956,7 +956,7 @@ job = "K(destructive)"
 covered = ["path:/home/u/p/app/db.sqlite"]
 exits = ["destructive"]
 reads = ["/home/u/p/efr/if=/dev/zero"]
-trees = ["/home/u/p/efr"]
+writes = ["/home/u/p/app/db.sqlite"]
 
 [[line]]
 n = 57
@@ -968,7 +968,7 @@ note = "the database is above snapshot.max_file_mib, so the snapshot left it out
 left_out = ["path:/home/u/p/app/db.sqlite"]
 exits = ["destructive"]
 reads = ["/home/u/p/efr/if=/dev/zero"]
-trees = ["/home/u/p/efr"]
+writes = ["/home/u/p/app/db.sqlite"]
 
 [[line]]
 n = 58
@@ -1506,7 +1506,8 @@ p1 = "D"
 pa = "D"
 pb = "D"
 exits = ["config"]
-reads = ["/home/u/p/efr/s/a/b", "/home/u/.config/efr/config.toml"]
+reads = ["/home/u/p/efr/s/a/b"]
+writes = ["/home/u/.config/efr/config.toml"]
 
 [[line]]
 n = 97
