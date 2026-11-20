@@ -19,18 +19,29 @@ branch) for the live-state preamble.
 Modules:
 
 - `registry`: `Registry`, the explicit project registry at
-  `$XDG_CONFIG_HOME/efr/projects.toml` (`[[project]]` tables with `id`, `root` and an
-  optional `name`; unknown keys refused). Read with `load` (a missing file is an empty
-  registry), changed with `register` and `remove`, written atomically with `save`.
-  `RegistryEdit` (`registry/edit.rs`) changes the file for `efr project add`, `rename`
-  and `remove`, which the daemon runs: it reads and checks the whole file first and
-  never changes one with an error, edits the TOML document in place so every comment
-  and the layout stay, and goes through `efr_stdx::fs::LinkedFile`, as `config.toml`
-  does: it writes the file behind a symbolic link (a link to nothing is refused), and
-  writes nothing when the file changed since it was read, or when the change left the
-  text as it was. A new file starts with a comment that says what it is. `rename`
-  changes only the `name` of one project, in a `[[project]]` table or in an inline
-  list: the id, the place and the other keys stay, and it refuses an empty name.
+  `$XDG_CONFIG_HOME/efr/projects.toml` (`[[project]]` tables with `id`, `root`, an
+  optional `name` and an optional `icon`; unknown keys refused). Read with `load` (a
+  missing file is an empty registry), changed with `register` and `remove`, written
+  atomically with `save`.
+  `RegistryEdit` (`registry/edit.rs`) changes the file for `efr project add`, `rename`,
+  `icon` and `remove`, which the daemon runs: it reads and checks the whole file first
+  and never changes one with an error, edits the TOML document in place so every
+  comment and the layout stay, and goes through `efr_stdx::fs::LinkedFile`, as
+  `config.toml` does: it writes the file behind a symbolic link (a link to nothing is
+  refused), and writes nothing when the file changed since it was read, or when the
+  change left the text as it was. A new file starts with a comment that says what it
+  is. `rename` changes only the `name` of one project, in a `[[project]]` table or in
+  an inline list: the id, the place and the other keys stay, and it refuses an empty
+  name. `set_icon` sets or takes away the `icon` of one project in the same way, and
+  refuses an icon that breaks the rule of `icon`.
+- `icon`: `check_icon`, the rule of a project's icon, which the prompt corner shows in
+  place of the name: one grapheme cluster, 1 or 2 columns wide (`unicode-width`, as
+  `efr-render` counts), no control character, and none of the kinds that zsh and the
+  terminal count differently: a sequence joined by U+200D, a flag, a skin tone or a
+  variation selector. A Nerd Font glyph (one code point of a private use area) is
+  allowed. Each `IconProblem` is a full message for the user. A load does not check
+  the icon, so a hand edit that breaks the rule never makes the registry invalid; the
+  daemon's projects file of the corner leaves such an icon out.
 - `git`: `Git::discover`, guarded discovery. git runs in the working directory through
   `efr_stdx::process::command` with `GIT_CEILING_DIRECTORIES=$HOME:/`, without
   `GIT_DIR`, `GIT_WORK_TREE` and the other variables that redirect it or inject
@@ -62,8 +73,9 @@ Tier 1.
 clock for git timeouts, atomic writes). `xtask/src/deps.rs` holds the allowlist.
 
 Third-party crates: `serde` and `toml` (the registry file), `toml_edit` (changes of the
-file that keep its comments), `thiserror`, and `tokio`
-for the type of the git command that `efr-stdx` builds and for `spawn_blocking`.
+file that keep its comments), `unicode-segmentation` and `unicode-width` (the rule of
+a project's icon), `thiserror`, and `tokio` for the type of the git command that
+`efr-stdx` builds and for `spawn_blocking`.
 
 ## Invariant
 

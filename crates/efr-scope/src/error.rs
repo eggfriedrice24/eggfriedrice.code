@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use efr_stdx::StdxError;
 
-use crate::RegistryProblem;
+use crate::{IconProblem, RegistryProblem};
 
 /// Every way that scope derivation and the project registry can fail.
 ///
@@ -65,6 +65,14 @@ pub enum ScopeError {
     InvalidProject {
         /// The broken rule.
         problem: RegistryProblem,
+    },
+
+    /// A new icon of a project breaks the rule of icons. The message is the problem's
+    /// own, a full message for the user.
+    #[error("{problem}")]
+    InvalidIcon {
+        /// The broken rule.
+        problem: IconProblem,
     },
 
     /// The registry file is a symbolic link to a file that does not exist, so a change

@@ -226,6 +226,139 @@ fn a_rename_to_the_same_name_writes_nothing() {
 }
 
 #[test]
+fn an_icon_goes_after_the_other_keys_and_the_id_the_order_and_every_comment_stay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let first = edit.set_icon(Path::new("/home/u/p/efr/"), Some("🍳")).unwrap().unwrap();
+    let second = edit.set_icon(Path::new("/etc/nixos"), Some("\u{e7a8}")).unwrap().unwrap();
+    edit.save().unwrap();
+
+    assert_eq!((first.id(), first.name(), first.icon()), (id(1), Some("efr"), Some("🍳")));
+    assert_eq!((second.id(), second.name(), second.icon()), (id(2), None, Some("\u{e7a8}")));
+    let expected = format!(
+        "{}icon = \"\u{e7a8}\"\n",
+        COMMENTED.replace("name = \"efr\"\n", "name = \"efr\"\nicon = \"🍳\"\n")
+    );
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), expected);
+    let registry = Registry::load(&path).unwrap();
+    let icons: Vec<_> = registry.projects().iter().map(|p| (p.id(), p.icon())).collect();
+    assert_eq!(icons, [(id(1), Some("🍳")), (id(2), Some("\u{e7a8}"))]);
+}
+
+#[test]
+fn a_new_icon_keeps_the_comment_after_the_old_one_and_a_clear_takes_only_its_line() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"/a\"\nicon = \"📚\"  # books\nname = \"a\"  # short\n";
+    let path = file(dir.path(), text);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.set_icon(Path::new("/a"), Some("🍳")).unwrap().unwrap();
+    edit.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text.replace("📚", "🍳"));
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let cleared = edit.set_icon(Path::new("/a"), None).unwrap().unwrap();
+    edit.save().unwrap();
+    assert_eq!((cleared.name(), cleared.icon()), (Some("a"), None));
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"/a\"\nname = \"a\"  # short\n"
+    );
+}
+
+#[test]
+fn an_icon_changes_an_inline_list_of_projects_in_place() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "project = [\n  { id = \"0192f0c1-7a00-7000-8000-000000000001\", root = \"/a\" },\n  { id = \"0192f0c1-7a00-7000-8000-000000000002\", root = \"/b\", icon = \"📚\", name = \"b\" },\n]\n";
+    let path = file(dir.path(), text);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.set_icon(Path::new("/a"), Some("🍳")).unwrap().unwrap();
+    edit.set_icon(Path::new("/b"), None).unwrap().unwrap();
+    edit.save().unwrap();
+    let set = "project = [\n  { id = \"0192f0c1-7a00-7000-8000-000000000001\", root = \"/a\", icon = \"🍳\" },\n  { id = \"0192f0c1-7a00-7000-8000-000000000002\", root = \"/b\", name = \"b\" },\n]\n";
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), set);
+
+    // A clear of the last key gives its blank before `}` to the key before it.
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    edit.set_icon(Path::new("/a"), None).unwrap().unwrap();
+    edit.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), set.replace(", icon = \"🍳\" }", " }"));
+    let registry = Registry::load(&path).unwrap();
+    assert!(registry.projects().iter().all(|p| p.icon().is_none()));
+}
+
+#[test]
+fn every_icon_that_breaks_the_rule_is_refused_and_changes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let kinds = [
+        "",
+        "a\tb",
+        "👩\u{200d}💻",
+        "🇩🇪",
+        "👍\u{1f3fd}",
+        "❤\u{fe0f}",
+        "☺\u{fe0e}",
+        "🍳🍳",
+        "app",
+        "\u{200b}",
+    ];
+    for icon in kinds {
+        let error = edit.set_icon(Path::new("/home/u/p/efr"), Some(icon)).unwrap_err();
+        assert!(matches!(error, ScopeError::InvalidIcon { .. }), "{icon:?}: {error:?}");
+        // NOTE: the rule is checked before the root, so a root of no project is no
+        // way around it.
+        let elsewhere = edit.set_icon(Path::new("/nowhere"), Some(icon)).unwrap_err();
+        assert!(matches!(elsewhere, ScopeError::InvalidIcon { .. }), "{icon:?}");
+    }
+    assert_eq!(
+        edit.set_icon(Path::new("/home/u/p/efr"), Some("🇩🇪")).unwrap_err().to_string(),
+        "🇩🇪 is a flag. zsh and the terminal count its width differently. Use one emoji or symbol."
+    );
+    assert_eq!(edit.text(), COMMENTED);
+}
+
+#[test]
+fn the_same_icon_again_or_a_clear_without_one_writes_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = file(dir.path(), COMMENTED);
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    assert_eq!(edit.set_icon(Path::new("/etc/nixos"), None).unwrap().unwrap().icon(), None);
+    assert_eq!(edit.set_icon(Path::new("/home/u/p"), Some("🍳")).unwrap(), None);
+    assert_eq!(edit.text(), COMMENTED);
+
+    let set = format!("{COMMENTED}icon = \"🍳\"\n");
+    std::fs::write(&path, &set).unwrap();
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    assert_eq!(
+        edit.set_icon(Path::new("/etc/nixos"), Some("🍳")).unwrap().unwrap().icon(),
+        Some("🍳")
+    );
+    // NOTE: a write would see the file changed and fail; nothing to write is no write.
+    std::fs::write(&path, "# rewritten by hand\n").unwrap();
+    edit.save().unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), "# rewritten by hand\n");
+}
+
+#[test]
+fn a_rename_keeps_the_icon_and_a_hand_edit_may_break_the_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let text = "[[project]]\nid = \"0192f0c1-7a00-7000-8000-000000000001\"\nroot = \"/a\"\nicon = \"🇩🇪\"\n";
+    let path = file(dir.path(), text);
+
+    let mut edit = RegistryEdit::open(&path).unwrap();
+    let renamed = edit.rename(Path::new("/a"), "alpha").unwrap().unwrap();
+    edit.save().unwrap();
+
+    assert_eq!((renamed.name(), renamed.icon()), (Some("alpha"), Some("🇩🇪")));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), format!("{text}name = \"alpha\"\n"));
+}
+
+#[test]
 fn a_missing_file_starts_with_a_comment_that_says_what_it_is() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("efr").join("projects.toml");

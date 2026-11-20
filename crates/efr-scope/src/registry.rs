@@ -10,7 +10,14 @@
 //! id = "0192f0c1-7a00-7000-8000-000000000001"
 //! root = "/home/me/p/eggfriedrice.code"
 //! name = "eggfriedrice.code"
+//! icon = "🍳"
 //! ```
+//!
+//! The `icon` is what the prompt corner shows in place of the name. A load takes the
+//! text as the file gives it; only a change through [`RegistryEdit::set_icon`] checks
+//! it against [`check_icon`](crate::check_icon), so an icon that breaks the rule in a
+//! hand edit never makes the whole registry invalid. The daemon's projects file of the
+//! corner leaves such an icon out.
 
 use std::fmt;
 use std::io;
@@ -35,6 +42,7 @@ pub struct Project {
     id: ProjectId,
     root: PathBuf,
     name: Option<String>,
+    icon: Option<String>,
 }
 
 impl Project {
@@ -51,6 +59,12 @@ impl Project {
     /// A name for people, when the file gives one.
     pub fn name(&self) -> Option<&str> {
         self.name.as_deref()
+    }
+
+    /// The icon that the prompt corner shows in place of the name, when the file gives
+    /// one; as the file gives it, so it may break [`check_icon`](crate::check_icon).
+    pub fn icon(&self) -> Option<&str> {
+        self.icon.as_deref()
     }
 }
 
@@ -122,6 +136,8 @@ struct ProjectEntry {
     root: PathBuf,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    icon: Option<String>,
 }
 
 impl Registry {
@@ -152,8 +168,11 @@ impl Registry {
             .map_err(|source| ScopeError::ParseRegistry { path: path.to_path_buf(), source })?;
         let mut registry = Registry::empty();
         for entry in file.projects {
-            registry.insert(entry.id, entry.root, entry.name).map_err(|problem| {
-                ScopeError::InvalidRegistry { path: path.to_path_buf(), problem }
+            let project =
+                Project { id: entry.id, root: entry.root, name: entry.name, icon: entry.icon };
+            registry.insert(project).map_err(|problem| ScopeError::InvalidRegistry {
+                path: path.to_path_buf(),
+                problem,
             })?;
         }
         Ok(registry)
@@ -169,6 +188,7 @@ impl Registry {
                     id: project.id,
                     root: project.root.clone(),
                     name: project.name.clone(),
+                    icon: project.icon.clone(),
                 })
                 .collect(),
         };
@@ -201,7 +221,8 @@ impl Registry {
         root: impl Into<PathBuf>,
         name: Option<String>,
     ) -> Result<&Project, ScopeError> {
-        self.insert(id, root.into(), name).map_err(|problem| ScopeError::InvalidProject { problem })
+        let project = Project { id, root: root.into(), name, icon: None };
+        self.insert(project).map_err(|problem| ScopeError::InvalidProject { problem })
     }
 
     /// Removes the project `id` and returns it.
@@ -215,6 +236,15 @@ impl Registry {
     fn rename(&mut self, id: &ProjectId, name: String) -> Option<&Project> {
         let project = self.projects.iter_mut().find(|project| project.id == *id)?;
         project.name = Some(name);
+        Some(project)
+    }
+
+    /// Gives the project `id` the icon `icon`, or takes its icon away with `None`, and
+    /// returns it. The project keeps its id, its root, its name and its place. `None`
+    /// when no project has that id.
+    fn set_icon(&mut self, id: &ProjectId, icon: Option<String>) -> Option<&Project> {
+        let project = self.projects.iter_mut().find(|project| project.id == *id)?;
+        project.icon = icon;
         Some(project)
     }
 
@@ -244,12 +274,8 @@ impl Registry {
             .max_by_key(|project| project.root.components().count())
     }
 
-    fn insert(
-        &mut self,
-        id: ProjectId,
-        root: PathBuf,
-        name: Option<String>,
-    ) -> Result<&Project, RegistryProblem> {
+    fn insert(&mut self, project: Project) -> Result<&Project, RegistryProblem> {
+        let Project { id, root, name, icon } = project;
         if root.to_str().is_none() {
             return Err(RegistryProblem::RootNotUnicode { root });
         }
@@ -262,7 +288,7 @@ impl Registry {
         if self.projects.iter().any(|project| project.root == root) {
             return Err(RegistryProblem::DuplicateRoot { root });
         }
-        self.projects.push(Project { id, root, name });
+        self.projects.push(Project { id, root, name, icon });
         match self.projects.last() {
             Some(project) => Ok(project),
             None => unreachable!("a project was pushed on the line above"),

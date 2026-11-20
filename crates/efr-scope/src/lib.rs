@@ -6,6 +6,8 @@
 //!   `/` and everything else. `$HOME` and `/` are never a project unless registered.
 //! - [`Registry`]: the explicit project registry, `$XDG_CONFIG_HOME/efr/projects.toml`,
 //!   and [`RegistryEdit`], the changes of that file that keep its comments.
+//! - [`check_icon`]: the rule of a project's icon, one plain emoji or symbol that the
+//!   prompt corner can show in place of the name.
 //! - [`Git`]: guarded git discovery with `GIT_CEILING_DIRECTORIES`, so a dotfiles
 //!   `~/.git` never turns every directory under `$HOME` into one repository.
 //! - [`detect_dotfiles`]: the dotfiles layouts that make `$HOME` a work tree (a
@@ -27,6 +29,7 @@ mod dotfiles;
 mod error;
 mod git;
 mod home;
+mod icon;
 mod registry;
 #[cfg(test)]
 mod testing;
@@ -36,4 +39,5 @@ pub use dotfiles::{Dotfiles, detect_dotfiles};
 pub use error::ScopeError;
 pub use git::{DEFAULT_GIT_TIMEOUT, Discovery, Git, Repo};
 pub use home::Home;
+pub use icon::{IconProblem, check_icon};
 pub use registry::{Project, REGISTRY_FILE, Registry, RegistryEdit, RegistryProblem};

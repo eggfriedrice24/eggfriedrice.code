@@ -1136,6 +1136,8 @@ dependencies = [
  "tokio",
  "toml",
  "toml_edit",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
