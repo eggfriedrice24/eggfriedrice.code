@@ -91,7 +91,7 @@ pub use error::{AllowRuleProblem, BusRuleProblem, HostError, PermissionsError};
 pub use exits::{Approver, ExitNeed, FactRequest, PathFacts, Rebuild, WriteBind};
 pub use jobs::{JOB_REFUSAL, SERVICE_SOCKETS, job_refusal, service_socket};
 pub use network::{HostList, HostRule, HostTable, HostVerdict, MirrorHost, PacmanFile, Preset};
-pub use path_class::{Locations, PathClass, secret_paths};
+pub use path_class::{Locations, PathClass, secret_paths, tilde};
 pub use policy::{Action, Check, CommandPattern, Policy, Resource, Rule, Under};
 pub use request::{
     Access, CallFacts, ConversationPolicy, CoverAsk, Coverage, DecisionInput, PathAccess,

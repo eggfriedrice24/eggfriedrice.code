@@ -26,7 +26,7 @@ use std::time::Duration;
 use efr_permissions::exits::{self, Ecosystem, REGISTRY_HOSTS};
 use efr_permissions::{
     Approver, Cause, Decision, Egress, Engine, ExitNeed, PathClass, Rebuild, Requirements,
-    TargetKind, WriteBind,
+    TargetKind, WriteBind, tilde,
 };
 use efr_protocol::{
     ActionFacts, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
@@ -1593,15 +1593,6 @@ fn path_forms(path: &Path, home: &Path) -> Vec<String> {
         forms.push(format!("{parent}/{name}"));
     }
     forms
-}
-
-/// `path` with the home directory written as `~`.
-pub(crate) fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
 }
 
 /// The protocol's name of the engine's path class.
