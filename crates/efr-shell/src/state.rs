@@ -75,7 +75,8 @@ impl ShellState {
     }
 
     /// True when a command can be typed now and delimited by marks or sentinels.
-    pub fn accepts_command(&self) -> bool {
+    #[cfg(test)]
+    pub(crate) fn accepts_command(&self) -> bool {
         matches!(self.phase, Phase::Ready | Phase::Unmarked)
     }
 
