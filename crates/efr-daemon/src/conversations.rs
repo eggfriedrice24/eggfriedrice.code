@@ -208,16 +208,7 @@ impl Routes {
         let held_elsewhere = self.holders(conversation_id).into_iter().any(|(other, key, slot)| {
             (other != tty || &key != route) && slot.shell_pid.is_none_or(alive)
         });
-        if held_elsewhere {
-            return false;
-        }
-        let routed_seq = target.map_or(Seq::ZERO, |slot| slot.routed_seq);
-        self.terminals
-            .entry(tty.to_owned())
-            .or_default()
-            .slots
-            .insert(route.clone(), Slot { conversation_id, shell_pid, routed_seq });
-        true
+        !held_elsewhere && self.take(tty, route, conversation_id, shell_pid, expected)
     }
 
     /// Claims `conversation_id` for `tty`'s slot `route` for a resume that moves it
