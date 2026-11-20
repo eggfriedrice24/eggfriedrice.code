@@ -1,13 +1,14 @@
 //! The model's `needs`, normalized into exits.
 
-use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use efr_protocol::{BusKind, DesktopKind, EFR_KEY_NAMES, ExitKind, ExitSource, Grant, Needs};
+use efr_protocol::{
+    BusKind, DesktopKind, EFR_KEY_NAMES, ExitKind, ExitSource, Grant, NeedView, Needs,
+};
 
 use super::envelope::{Envelope, resolve};
-use super::programs::{ProxyRoute, is_host_device, proxy_route, reaches_job};
+use super::programs::{ProxyRoute, is_host_device, is_sandbox_device, proxy_route, reaches_job};
 use super::{Approver, ExitNeed, Facts, WriteFacts, write_need};
 use crate::jobs::service_socket;
 use crate::network::{HostList, host_and_port};
@@ -23,37 +24,95 @@ pub(super) struct NeedsContext<'a> {
     pub(super) reach: &'a [u16],
 }
 
-/// The exits that `needs` asks for, each list cut at its limit. A write that the
-/// envelope already allows is dropped, and so is a device that every contained call
-/// has; a read of efr's own secret is a floor, and a tool's credential (a file, a
-/// socket, a variable of `env`, the keyring) a `masked_read` for one call that only
-/// the user, or the reviewer when the user asked for the action, approves.
+/// What `needs` gives one shell call (efr's r014 plan, 3.1 and 3.2): its exits, the
+/// views that need no exit, and the errors of the needs that efr cannot use or cannot
+/// serve in the sandbox.
+#[derive(Debug, Default)]
+pub(super) struct Outcome {
+    pub(super) exits: Vec<ExitNeed>,
+    pub(super) views: Vec<Grant>,
+    pub(super) errors: Vec<String>,
+}
+
+/// What `needs` asks for, each list cut at its limit (efr's r014 plan, 3.1 and 3.2).
 ///
-/// A host goes through [`host_and_port`]: a word that is no host name in ASCII is
-/// dropped. With no proxy each host opens the whole network for the call. Under the
-/// proxy (DP21) a host that the list allows on its port, or that the list denies, is
-/// dropped ([`host_notes`] says why); `localhost`, an IP address and a port other than
-/// 443 and 80 open the whole network ([`ProxyRoute::Open`]); every other host gets a
-/// grant of its one host and port. Port 80, from `http://`, means plain `GET` and
-/// `HEAD`.
+/// A need that the sandbox gives already is no exit: a write in a write root, a device
+/// that every contained call has, a listed host, a forwarded port of a job. A read of
+/// efr's own secret and a write of efr's secret or config are floors. A tool's
+/// credential (a file, a socket, a variable of `env`, the keyring) is a `masked_read`
+/// for one call that only the user, or the reviewer when the user asked for the
+/// action, approves.
+///
+/// Every need that it can serve stays in the sandbox. Only `needs.outside` leaves it.
+/// A need that efr cannot use or cannot serve in the sandbox is an error, which the
+/// model reads, and the call does not run: a word that names no path, a path that
+/// starts with a variable that efr cannot fill in, a write that no contained bind
+/// serves (a file that runs code later, a mask, a path at or above a write root or
+/// outside the home directory), a word of `hosts` that is no host, a `device` that is
+/// no device node, and a view that is off on this machine.
+///
+/// A path of `write` is a contained bind (see [`Envelope::declared_write`]): a new
+/// path in a shared directory such as `~` is made by efrd first, as a directory when
+/// the word ends with `/`. A synced folder keeps its kind and the user's route.
+///
+/// A host goes through [`host_and_port`]. With no proxy each host opens the whole
+/// network for the call. Under the proxy (DP21) a host that the list allows on its
+/// port, or that the list denies, needs nothing ([`host_notes`] says why); `localhost`,
+/// an IP address and a port other than 443 and 80 open the whole network
+/// ([`ProxyRoute::Open`]), which only the user, or the reviewer when the user asked for
+/// it, approves; every other host gets a grant of its one host and port. Port 80, from
+/// `http://`, means plain `GET` and `HEAD`. `network` opens the whole network on the
+/// same strict route.
+///
+/// A socket of a container engine or a service manager is a `privilege` exit with its
+/// socket bound in the sandbox, on the strict route. Each name of `desktop` binds the
+/// control socket of that desktop that efrd finds, on the strict route. Each view of
+/// `view` is a grant with no exit and no review; the mount view has no grant here,
+/// because efrd gives the call its snapshot.
 pub(super) fn exits(
     needs: &Needs,
     envelope: &Envelope<'_>,
     dir: Option<&Path>,
     facts: Option<&Facts<'_>>,
-    made: &HashMap<PathBuf, bool>,
     machine: &NeedsContext<'_>,
-) -> Vec<ExitNeed> {
+) -> Outcome {
     let support = machine.support;
     let source = ExitSource::Needs;
     let locations = envelope.locations();
-    let mut found = Vec::new();
+    let mut out = Outcome::default();
     let cx = WriteFacts { facts, support, linked: &[], installs: &[] };
-    let resolve = |word: &str| resolve(&expand(word, facts)?, dir, locations);
+    // NOTE: a word that names no path is an error, as is a variable that efr cannot
+    // fill in; each word gets one error.
+    let path_of = |member: &str, word: &str, errors: &mut Vec<String>| {
+        let Some(expanded) = expand(word, facts) else {
+            errors.extend(variable_error(word));
+            return None;
+        };
+        let path = resolve(&expanded, dir, locations);
+        if path.is_none() {
+            errors.push(format!(
+                "needs.{member} {:?} is no path that efr can read. Name an absolute path, or \
+                 a path that starts with ~/.",
+                shown(word)
+            ));
+        }
+        path
+    };
     for word in needs.write.iter().take(Needs::MAX_WRITE) {
-        let Some(path) = resolve(word) else { continue };
-        let exit = envelope.write_exit(&path, facts, made);
-        found.extend(write_need(
+        let Some(path) = path_of("write", word, &mut out.errors) else { continue };
+        let exit = match envelope.declared_write(&path, facts, word.trim().ends_with('/')) {
+            Ok(exit) => exit,
+            Err(why) => {
+                out.errors.push(format!(
+                    "needs.write {}: efr cannot open this path in the sandbox ({why}). Use \
+                     write_file or edit for a file, or run the one command with \
+                     needs.outside.",
+                    tilde(&path, locations.home())
+                ));
+                continue;
+            }
+        };
+        out.exits.extend(write_need(
             envelope,
             &cx,
             exit,
@@ -63,45 +122,83 @@ pub(super) fn exits(
         ));
     }
     for word in needs.hosts.iter().take(Needs::MAX_HOSTS) {
-        let Some((host, port)) = host_and_port(word) else { continue };
+        let Some((host, port)) = host_and_port(word) else {
+            out.errors.push(host_error(word));
+            continue;
+        };
         // NOTE: the call reaches a forwarded port of its jobs on loopback with no
         // grant; [`host_notes`] tells the model.
         if reaches_job(machine.reach, &host, port) {
             continue;
         }
-        let grant = match support.egress {
-            Egress::None => Grant::OpenNetwork,
+        let (grant, strict) = match support.egress {
+            Egress::None => (Grant::OpenNetwork, false),
             Egress::Proxy => match proxy_route(machine.hosts, &host, port) {
                 ProxyRoute::Listed | ProxyRoute::Denied => continue,
-                ProxyRoute::Open => Grant::OpenNetwork,
-                ProxyRoute::Grant => Grant::Host { host: host.clone(), port },
+                // NOTE: the whole network takes the strict route, so it never needs
+                // less from the user than one host (efr's r014 plan, 3.1).
+                ProxyRoute::Open => (Grant::OpenNetwork, true),
+                ProxyRoute::Grant => (Grant::Host { host: host.clone(), port }, false),
             },
         };
         let mut need = ExitNeed::new(ExitKind::Host, format!("needs.hosts {host}"), source);
         need.grants = vec![grant];
         need.hosts = vec![host];
-        found.push(need);
+        if strict {
+            need.approver = Approver::User;
+        }
+        out.exits.push(need);
+    }
+    if needs.network {
+        let mut need = ExitNeed::new(ExitKind::Host, "needs.network", source);
+        need.grants = vec![Grant::OpenNetwork];
+        need.approver = Approver::User;
+        need.names = vec!["network".to_owned()];
+        out.exits.push(need);
+    }
+    for view in needs.view.iter().take(Needs::MAX_VIEW) {
+        match view_grant(*view, support) {
+            Ok(Some(grant)) if !out.views.contains(&grant) => out.views.push(grant),
+            Ok(_) => {}
+            Err(error) => out.errors.push(error),
+        }
     }
     for word in needs.sockets.iter().take(Needs::MAX_SOCKETS) {
-        let Some(path) = resolve(word) else { continue };
+        let Some(path) = path_of("sockets", word, &mut out.errors) else { continue };
         let ssh = facts.is_some_and(|facts| facts.ssh_sockets.contains(&path));
-        found.push(socket(envelope, path, source, ssh));
+        out.exits.push(socket(envelope, path, source, ssh));
     }
     if let Some(bus) = needs.bus {
         let mut need = ExitNeed::new(ExitKind::Bus, "needs.bus", source);
         need.grants = vec![Grant::Bus { bus }];
-        found.push(need);
+        out.exits.push(need);
     }
-    if let Some(device) = &needs.device
-        && let Some(path) = normalize(Path::new(device)).filter(|path| is_host_device(path))
-    {
-        let mut need = ExitNeed::new(ExitKind::Device, format!("needs.device {device}"), source);
-        need.grants = vec![Grant::Device { path: path.clone() }];
-        need.target = Some(path);
-        found.push(need);
+    for desktop in needs.desktop.iter().take(Needs::MAX_DESKTOP) {
+        let part = format!("needs.desktop {}", desktop.as_str());
+        let mut need = ExitNeed::new(ExitKind::DesktopIpc, part, source);
+        need.grants = vec![Grant::Desktop { desktop: *desktop }];
+        need.approver = Approver::User;
+        need.names = vec![desktop.as_str().to_owned()];
+        if !out.exits.iter().any(|known| known.grants == need.grants) {
+            out.exits.push(need);
+        }
+    }
+    if let Some(device) = &needs.device {
+        match normalize(Path::new(device.trim())) {
+            Some(path) if is_host_device(&path) => {
+                let part = format!("needs.device {}", path.display());
+                let mut need = ExitNeed::new(ExitKind::Device, part, source);
+                need.grants = vec![Grant::Device { path: path.clone() }];
+                need.target = Some(path);
+                out.exits.push(need);
+            }
+            // NOTE: every contained call has this node already.
+            Some(path) if is_sandbox_device(&path) => {}
+            _ => out.errors.push(format!("needs.device {:?} is no device node.", shown(device))),
+        }
     }
     for word in needs.unmask.iter().take(Needs::MAX_UNMASK) {
-        let Some(path) = resolve(word) else { continue };
+        let Some(path) = path_of("unmask", word, &mut out.errors) else { continue };
         let part = format!("needs.unmask {}", path.display());
         let need = if envelope.is_floor_secret(&path) {
             let mut need = ExitNeed::new(ExitKind::Secret, part, source);
@@ -119,10 +216,10 @@ pub(super) fn exits(
                 need
             })
         };
-        found.push(need);
+        out.exits.push(need);
     }
     for name in needs.env.iter().take(Needs::MAX_ENV) {
-        found.extend(env_need(name, source));
+        out.exits.extend(env_need(name, source));
     }
     if needs.keyring {
         let mut need = ExitNeed::new(ExitKind::MaskedRead, "needs.keyring", source);
@@ -130,7 +227,7 @@ pub(super) fn exits(
         need.approver = Approver::User;
         need.names = vec!["keyring".to_owned()];
         need.notes.push(KEYRING_NOTE.to_owned());
-        found.push(need);
+        out.exits.push(need);
     }
     if needs.outside {
         let mut need = ExitNeed::new(ExitKind::Outside, "needs.outside", source);
@@ -138,9 +235,70 @@ pub(super) fn exits(
         // that it starts and that nobody read, such as a repository's hooks.
         need.approver = Approver::User;
         need.notes.push(OUTSIDE_NOTE.to_owned());
-        found.push(need);
+        out.exits.push(need);
     }
-    found
+    out
+}
+
+/// The grant of `view` on a machine with `support`, `None` for the mount view, whose
+/// snapshot efrd gives, or the error when the view is off on this machine.
+fn view_grant(view: NeedView, support: &AutoSupport) -> Result<Option<Grant>, String> {
+    let off = |why: &str, instead: &str| {
+        format!("needs.view {view} is off on this machine ({why}). Use needs.{instead}.")
+    };
+    match view {
+        NeedView::Network if support.netview => Ok(Some(Grant::NetView)),
+        NeedView::Network => {
+            Err(off("network.netview is false, or its self-test failed", "network"))
+        }
+        NeedView::Mounts if support.mount_view => Ok(None),
+        NeedView::Mounts => Err(off("efr has no mount view", "outside")),
+        NeedView::SystemBus | NeedView::SessionBus if !support.bus_proxy => {
+            Err(off("dbus.proxy is false, or its self-test failed", "bus"))
+        }
+        NeedView::SystemBus => Ok(Some(Grant::BusFilter { bus: BusKind::System })),
+        NeedView::SessionBus => Ok(Some(Grant::BusFilter { bus: BusKind::Session })),
+        // NOTE: a view that this build does not know opens nothing.
+        _ => Err(format!("needs.view {view} is no view that efr knows.")),
+    }
+}
+
+/// The error for a word of `needs.hosts` that is no host name in ASCII.
+fn host_error(word: &str) -> String {
+    let mut error = format!(
+        "needs.hosts {:?} is no host. Name a host, or a host and a port, such as gitlab.com or \
+         github.com:22.",
+        shown(word)
+    );
+    if !word.is_ascii() {
+        error.push_str(" Write a host that is not ASCII in its xn-- form.");
+    }
+    error
+}
+
+/// The error for a path of `needs` that starts with a variable that efr could not fill
+/// in, or `None` when it starts with no variable. The text was a note before efr's
+/// r014 plan, 3.2.
+fn variable_error(word: &str) -> Option<String> {
+    let (name, _) = variable_word(word)?;
+    Some(format!(
+        "${name} in needs names no path: the user's shell has no such variable, or its value \
+         is no absolute path. Name the path itself."
+    ))
+}
+
+/// At most [`NOTE_WORD_CHARS`] characters of a model's word, with no blanks around it.
+fn shown(word: &str) -> String {
+    word.trim().chars().take(NOTE_WORD_CHARS).collect()
+}
+
+/// `path` with the home directory `home` as `~`.
+fn tilde(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
 }
 
 /// The variable that `word`, a path of `needs`, starts with, and the rest of the word:
@@ -166,40 +324,15 @@ pub(crate) fn variable_word(word: &str) -> Option<(&str, &str)> {
 
 /// `word` with the variable that it starts with ([`variable_word`]) replaced by its
 /// value in the hidden shell; the word itself when it starts with none; `None` when
-/// efrd gave no value, so the word names nothing ([`variable_notes`] tells the model).
+/// efrd gave no value, so the word names nothing ([`variable_error`] tells the model):
+/// the hidden shell has no such variable, its value is no absolute path, or its name
+/// looks like a secret.
 fn expand<'w>(word: &'w str, facts: Option<&Facts<'_>>) -> Option<std::borrow::Cow<'w, str>> {
     let Some((name, rest)) = variable_word(word) else {
         return Some(std::borrow::Cow::Borrowed(word));
     };
     let value = facts?.variable(name)?;
     Some(std::borrow::Cow::Owned(format!("{}{rest}", value.display())))
-}
-
-/// The notes for the model about the paths of `needs` that start with a variable that
-/// efr could not fill in: the hidden shell has no such variable, its value is no
-/// absolute path, or its name looks like a secret.
-pub(crate) fn variable_notes(needs: &Needs, facts: Option<&Facts<'_>>) -> Vec<String> {
-    let words = needs
-        .write
-        .iter()
-        .take(Needs::MAX_WRITE)
-        .chain(needs.sockets.iter().take(Needs::MAX_SOCKETS))
-        .chain(needs.unmask.iter().take(Needs::MAX_UNMASK));
-    let mut notes = Vec::new();
-    for word in words {
-        let Some((name, _)) = variable_word(word) else { continue };
-        if facts.and_then(|facts| facts.variable(name)).is_some() {
-            continue;
-        }
-        let note = format!(
-            "[efr: ${name} in needs names no path: the user's shell has no such variable, or \
-             its value is no absolute path. Name the path itself.]"
-        );
-        if !notes.contains(&note) {
-            notes.push(note);
-        }
-    }
-    notes
 }
 
 /// The note on the question about the keyring.
@@ -237,7 +370,8 @@ fn env_need(word: &str, source: ExitSource) -> Option<ExitNeed> {
 /// and so does the socket of a service manager
 /// ([`SERVICE_SOCKETS`](crate::SERVICE_SOCKETS), such as
 /// `$XDG_RUNTIME_DIR/systemd/private`, which starts any unit outside the sandbox): both
-/// are `privilege` exits that only the user approves. A bus socket is the bus, a
+/// are `privilege` exits that only the user approves, with the socket bound in the
+/// sandbox ([`Grant::Socket`]). A bus socket is the bus, a
 /// display socket the desktop: its grant binds the one control socket that efrd finds
 /// for the prompt's terminal, never the named path, and only the user approves it. A
 /// socket inside efr's own secret is a `secret` floor, and one of efr's own roots, such
@@ -266,33 +400,30 @@ fn socket(envelope: &Envelope<'_>, path: PathBuf, source: ExitSource, ssh: bool)
     }
     let name = path.file_name().and_then(|name| name.to_str()).unwrap_or_default();
     let text = path.to_string_lossy();
-    let kind = if matches!(name, "docker.sock" | "podman.sock" | "containerd.sock")
+    let (kind, grant) = if matches!(name, "docker.sock" | "podman.sock" | "containerd.sock")
         || service_socket(&path)
     {
-        ExitKind::Privilege
+        (ExitKind::Privilege, Grant::Socket { path: path.clone() })
     } else if path == Path::new("/run/dbus/system_bus_socket")
         || path == Path::new("/var/run/dbus/system_bus_socket")
     {
-        let mut need = ExitNeed::new(ExitKind::Bus, part, source);
-        need.grants = vec![Grant::Bus { bus: BusKind::System }];
-        need.target = Some(path);
-        return need;
+        (ExitKind::Bus, Grant::Bus { bus: BusKind::System })
     } else if (name == "bus" && text.starts_with("/run/user/")) || locations.is_session_bus(&path) {
-        let mut need = ExitNeed::new(ExitKind::Bus, part, source);
-        need.grants = vec![Grant::Bus { bus: BusKind::Session }];
-        need.target = Some(path);
-        return need;
+        (ExitKind::Bus, Grant::Bus { bus: BusKind::Session })
     } else if let Some(desktop) = named_desktop(&path, name) {
-        let mut need = ExitNeed::new(ExitKind::DesktopIpc, part, source);
-        need.grants = vec![Grant::Desktop { desktop }];
-        need.target = Some(path);
-        return need;
+        (ExitKind::DesktopIpc, Grant::Desktop { desktop })
     } else {
-        ExitKind::Socket
+        (ExitKind::Socket, Grant::Socket { path: path.clone() })
     };
     let mut need = ExitNeed::new(kind, part, source);
+    need.grants = vec![grant];
+    if kind == ExitKind::Privilege {
+        // NOTE: such a socket gives root also in the sandbox, so it takes the strict
+        // route, but the call stays in the sandbox with that one socket (efr's r014
+        // plan, 3.2), and no job holds it.
+        need.approver = Approver::User;
+    }
     if kind == ExitKind::Socket {
-        need.grants = vec![Grant::Socket { path: path.clone() }];
         // NOTE: a credential agent's socket is a login like any other: the reviewer
         // allows it only when the user asked for the action. So is a socket under a
         // mask, which can be anything, a socket that only looks like an agent's, by a
@@ -408,24 +539,15 @@ pub(crate) fn is_credential_agent(path: &Path, locations: &crate::Locations) -> 
 /// The most characters of a model's word that a note repeats.
 const NOTE_WORD_CHARS: usize = 80;
 
-/// The notes for the model about the hosts of `needs` that [`exits`] dropped, one
-/// sentence each: a word that is no host name in ASCII, and under the proxy a host that
-/// the list allows on its port or that the list denies.
+/// The notes for the model about the hosts of `needs` that the sandbox reaches with no
+/// grant, one sentence each: a forwarded port of a job, and under the proxy a host that
+/// the list allows on its port or that the list denies. A word that is no host is an
+/// error of [`exits`].
 pub(super) fn host_notes(needs: &Needs, machine: &NeedsContext<'_>) -> Vec<String> {
     let mut notes: Vec<String> = Vec::new();
     for word in needs.hosts.iter().take(Needs::MAX_HOSTS) {
         let note = match host_and_port(word) {
-            None if !word.is_ascii() => {
-                let shown: String = word.trim().chars().take(NOTE_WORD_CHARS).collect();
-                format!(
-                    "[efr: needs.hosts {shown:?} is not ASCII; write the host in its ASCII \
-                     (xn--) form.]"
-                )
-            }
-            None => {
-                let shown: String = word.trim().chars().take(NOTE_WORD_CHARS).collect();
-                format!("[efr: needs.hosts {shown:?} is not a host name, so efr ignored it.]")
-            }
+            None => continue,
             Some((host, port)) if reaches_job(machine.reach, &host, port) => format!(
                 "[efr: {host}:{port} is a forwarded port of a job of this conversation; a \
                  contained call reaches it on 127.0.0.1 with no needs.hosts entry.]"

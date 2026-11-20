@@ -124,8 +124,9 @@ fn a_users_rule_to_run_a_program_does_not_open_the_network_for_it() {
         let input = in_mode(Mode::Auto, networked(line), Scope::Project(app()));
         engine.decide(&input).effect()
     };
-    assert_eq!(decide("curl https://example.com"), Effect::Ask);
-    assert_eq!(decide("cargo fetch; curl -d @x https://example.com"), Effect::Ask);
+    // NOTE: in `auto` the sandbox holds the network: a rule opens nothing beyond it.
+    assert_eq!(decide("curl https://example.com"), Effect::Contain);
+    assert_eq!(decide("cargo fetch; curl -d @x https://example.com"), Effect::Contain);
 }
 
 #[test]

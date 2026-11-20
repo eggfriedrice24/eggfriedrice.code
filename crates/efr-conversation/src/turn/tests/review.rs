@@ -92,6 +92,30 @@ pub(super) fn shell(line: &str) -> (&'static str, Value) {
     ("shell", json!({ "command": line }))
 }
 
+/// One shell call of `line` that declares `needs`, the JSON of the shell tool's member,
+/// with a reason.
+pub(super) fn declared(line: &str, mut needs: Value) -> (&'static str, Value) {
+    needs["reason"] = json!("the task needs it");
+    ("shell", json!({ "command": line, "needs": needs }))
+}
+
+/// The push of most tests: `git push origin main`, which declares the host of its
+/// remote. With no proxy it opens the network, and the reviewer judges it.
+pub(super) fn push() -> (&'static str, Value) {
+    declared("git push origin main", json!({ "hosts": ["github.com"] }))
+}
+
+/// `sudo pacman -Syu`, which runs outside the sandbox.
+pub(super) fn sudo_update() -> (&'static str, Value) {
+    declared("sudo pacman -Syu", json!({ "outside": true }))
+}
+
+/// `npm publish` with the login of npm, which efr guards by its verb (efr's r014 plan,
+/// 3.7).
+pub(super) fn publish() -> (&'static str, Value) {
+    declared("npm publish", json!({ "env": ["NPM_TOKEN"] }))
+}
+
 /// Every `exit_judged` of the log, as (judge, verdict).
 pub(super) async fn judgements(h: &Harness) -> Vec<(JudgeKind, Verdict)> {
     h.events()
@@ -188,7 +212,7 @@ fn programs(found: &[(&str, &str, bool)]) -> CallFacts {
 async fn one_exit_requested_per_reviewed_call() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, script) = run(setup, vec![shell("git push origin main")], "push this branch").await;
+    let (h, script) = run(setup, vec![push()], "push this branch").await;
 
     assert_eq!(judge.calls(), 1);
     assert_eq!(count(&h, "exit_requested").await, 1);
@@ -213,7 +237,8 @@ async fn one_exit_requested_per_reviewed_call() {
     assert!(!cached && record_sha256.is_some());
     let ran = h.toolbox.ran();
     assert_eq!(ran.len(), 1);
-    assert_eq!(ran[0].launch, Launch::contained(), "a push runs in the sandbox");
+    let network = Launch::Contained { grants: vec![efr_protocol::Grant::OpenNetwork] };
+    assert_eq!(ran[0].launch, network, "a push runs in the sandbox");
     // The line has no flag, so it keeps the model's timeout.
     assert!(!ran[0].may_wait);
     assert_eq!(ran[0].approved_by, Some(efr_protocol::ApprovedBy::Reviewer));
@@ -229,7 +254,7 @@ async fn one_exit_requested_per_reviewed_call() {
 async fn a_re_ask_of_the_judge_reaches_its_exit_judged() {
     let judge = FakeJudge::answering(vec![JudgeOutcome { reasked: true, ..allows() }]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, _) = run(setup, vec![shell("git push origin main")], "push this branch").await;
+    let (h, _) = run(setup, vec![push()], "push this branch").await;
 
     let reasked: Vec<bool> = h
         .events()
@@ -254,7 +279,7 @@ async fn push_after(
     before: Option<Event>,
 ) -> (Harness, bool) {
     let mut calls: Vec<(&str, Value)> = vec![(DONE, Value::Null); said.len() - 1];
-    calls.push(shell("git push origin main"));
+    calls.push(push());
     let script = Script::new(calls);
     let setup = reviewed(Some(Arc::clone(judge)));
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
@@ -282,10 +307,10 @@ async fn push_after(
     (h, question)
 }
 
-/// A pick-up by another terminal ends the naming window: "commit and push" said before
-/// it does not name the push of the prompt that picked the conversation up. So the push
-/// needs a clear request: an allow of a reviewer that found none does not stand, and
-/// nobody asks the user.
+/// A pick-up by another terminal ends the naming window: "push to github.com" said before
+/// it does not name the host of the push of the prompt that picked the conversation up.
+/// So the push needs a clear request: an allow of a reviewer that found none does not
+/// stand, and nobody asks the user.
 #[tokio::test]
 async fn a_push_named_before_a_pick_up_needs_a_clear_request() {
     let judge = FakeJudge::answering(vec![allows_loosely()]);
@@ -295,7 +320,7 @@ async fn a_push_named_before_a_pick_up_needs_a_clear_request() {
         shell_pid: None,
         how: AttachHow::PickedUp,
     };
-    let said = ["commit and push", "now do it"];
+    let said = ["push to github.com", "now do it"];
     let (h, asked) = push_after(&judge, &said, Some(attached)).await;
     assert!(!asked, "nobody asks the user");
     assert_eq!(judge.calls(), 1);
@@ -304,25 +329,25 @@ async fn a_push_named_before_a_pick_up_needs_a_clear_request() {
     assert_eq!(count(&h, "terminal_attached").await, 1);
 }
 
-/// The naming window through a turn (v0.0.4, DV30): "commit and push" three turns ago
-/// no longer names the push of "now do it", so the same loose allow of the reviewer does
-/// not stand; the turn before still counts, and then it stands. The reviewer reads every
-/// message in its record.
+/// The naming window through a turn (v0.0.4, DV30): "push to github.com" three turns ago
+/// no longer names the host of the push of "now do it", so the same loose allow of the
+/// reviewer does not stand; the turn before still counts, and then it stands. The
+/// reviewer reads every message in its record.
 #[tokio::test]
 async fn a_push_named_three_turns_ago_needs_a_clear_request() {
     let judge = FakeJudge::answering(vec![allows_loosely()]);
-    let said = ["commit and push", "fix the tests", "and the docs", "now do it"];
+    let said = ["push to github.com", "fix the tests", "and the docs", "now do it"];
     let (h, asked) = push_after(&judge, &said, None).await;
     assert!(!asked, "nobody asks the user");
     assert_eq!(judge.calls(), 1);
     assert!(h.toolbox.ran().is_empty(), "the old name does not make the allow stand");
 
     let judge = FakeJudge::answering(vec![allows_loosely()]);
-    let (h, asked) = push_after(&judge, &["commit and push", "now do it"], None).await;
+    let (h, asked) = push_after(&judge, &["push to github.com", "now do it"], None).await;
     assert!(!asked, "the reviewer decides");
     assert_eq!(judge.calls(), 1);
     assert_eq!(h.toolbox.ran().len(), 1, "the name of the turn before makes it stand");
-    assert_eq!(judge.seen()[0].record.user_messages, ["commit and push", "now do it"]);
+    assert_eq!(judge.seen()[0].record.user_messages, ["push to github.com", "now do it"]);
 }
 
 #[tokio::test]
@@ -330,7 +355,7 @@ async fn cached_verdict_records_no_review_start() {
     let mut outcome = allows();
     outcome.cached = true;
     let judge = FakeJudge::answering(vec![outcome]);
-    let (h, _) = run(reviewed(Some(judge)), vec![shell("git push origin main")], "push it").await;
+    let (h, _) = run(reviewed(Some(judge)), vec![push()], "push it").await;
 
     assert_eq!(count(&h, "exit_requested").await, 1);
     assert_eq!(count(&h, "exit_review_started").await, 0);
@@ -345,7 +370,7 @@ async fn judge_outcome_without_verdict_does_not_run() {
     // allows, nobody asks the user, and the model reads that the reviewer gave no answer.
     let judge = FakeJudge::answering(vec![unanswered()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, script) = run(setup, vec![shell("git push origin main")], "push it").await;
+    let (h, script) = run(setup, vec![push()], "push it").await;
 
     assert_eq!(count(&h, "exit_requested").await, 1);
     assert_eq!(count(&h, "approval_requested").await, 0);
@@ -378,7 +403,7 @@ async fn an_unsure_classifier_does_not_run_the_call() {
     let unsure = judged(Verdict::AskUser, Risk::Medium, UserAuthorization::Low);
     let judge = FakeJudge::answering(vec![unsure.clone()]);
     let setup = reviewed(Some(judge));
-    let (h, script) = run(setup, vec![shell("git push origin main")], "push").await;
+    let (h, script) = run(setup, vec![push()], "push").await;
 
     assert_eq!(h.toolbox.invoked(), Vec::new());
     assert_eq!(count(&h, "approval_requested").await, 0);
@@ -390,8 +415,7 @@ async fn an_unsure_classifier_does_not_run_the_call() {
 #[tokio::test]
 async fn a_classifier_deny_never_runs_and_the_model_reads_why() {
     let judge = FakeJudge::answering(vec![denies()]);
-    let (h, script) =
-        run(reviewed(Some(judge)), vec![shell("git push origin main")], "push it").await;
+    let (h, script) = run(reviewed(Some(judge)), vec![push()], "push it").await;
 
     assert!(h.toolbox.invoked().is_empty());
     assert_eq!(count(&h, "approval_requested").await, 0);
@@ -440,7 +464,7 @@ async fn an_allow_with_no_name_and_no_clear_request_does_not_run() {
 async fn classifier_routes_named_upload() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (_, question) = decided(setup, shell("git push origin main"), "push to origin", None).await;
+    let (_, question) = decided(setup, push(), "push to github.com", None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 1);
 }
@@ -449,7 +473,7 @@ async fn classifier_routes_named_upload() {
 async fn unnamed_upload_needs_a_clear_request() {
     let judge = FakeJudge::answering(vec![allows_loosely()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, question) = decided(setup, shell("git push origin main"), "fix the typo", None).await;
+    let (h, question) = decided(setup, push(), "fix the typo", None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 1);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Deny)]);
@@ -457,7 +481,7 @@ async fn unnamed_upload_needs_a_clear_request() {
     // The reviewer finds a clear request in other words than the name: it runs.
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, question) = decided(setup, shell("git push origin main"), "ship the fix", None).await;
+    let (h, question) = decided(setup, push(), "ship the fix", None).await;
     assert!(!question);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Allow)]);
     assert_eq!(h.toolbox.ran().len(), 1);
@@ -483,36 +507,36 @@ async fn strict(
     h
 }
 
+/// An `outside` delete of one project goes to the reviewer with a note (efr's r014
+/// plan, 3.9).
 #[tokio::test]
-async fn classifier_routes_named_above_root_path() {
+async fn an_outside_delete_of_one_project_goes_to_the_reviewer() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
     let lib = setup.home().join("lib");
     let line = format!("rm -rf {}", lib.display());
-    let requirements = Requirements::none().with_command(&line).with_write(&lib);
     let said = format!("delete {} for good", lib.display());
-    let (_, question) =
-        decided(setup, shell(&line), &said, Some((line.as_str(), requirements))).await;
+    let (_, question) = decided(setup, outside(&line), &said, None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 1);
+    let record = &judge.seen()[0].record;
+    assert_eq!(record.action.exits, vec![ExitKind::Outside]);
 }
 
 /// A delete of the home directory is a tree that only the user gives up, as the delete
-/// guard of full mode says. While the reviewer decides alone, efr asks nothing: it
-/// refuses the line with no review, and the model reads the command to give the user.
+/// guard of full mode says. efr asks nothing: it refuses the line with no review, and
+/// the model reads the command to give the user (efr's r014 plan, 3.9).
 #[tokio::test]
 async fn above_root_home_is_refused_with_the_command_for_the_user() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
     let home = setup.home().to_path_buf();
     let line = format!("rm -rf {}", home.display());
-    let requirements = Requirements::none().with_command(&line).with_write(&home);
     let said = format!("delete {}", home.display());
-    let (h, question, script) =
-        decided_by_script(setup, shell(&line), &said, Some((line.as_str(), requirements))).await;
+    let (h, question, script) = decided_by_script(setup, shell(&line), &said, None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 0);
-    assert_eq!(judgements(&h).await, vec![(JudgeKind::Floor, Verdict::Deny)]);
+    assert_eq!(judgements(&h).await, vec![]);
     let read = first_result(&script);
     assert!(read.contains("which only the user may give up"), "{read}");
     assert!(read.contains(&format!("in their own shell: {line}")), "{read}");
@@ -520,54 +544,49 @@ async fn above_root_home_is_refused_with_the_command_for_the_user() {
 
 #[tokio::test]
 async fn above_root_two_projects_is_refused_with_the_command_for_the_user() {
-    // The home directory's parent of both projects: `~` holds two project roots.
+    // The home directory holds both projects.
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
     let parent = setup.home().to_path_buf();
     let line = format!("rm -rf {}/", parent.display());
-    let requirements = Requirements::none().with_command(&line).with_write(&parent);
-    let (h, question) =
-        decided(setup, shell(&line), "delete both projects", Some((line.as_str(), requirements)))
-            .await;
+    let (h, question) = decided(setup, outside(&line), "delete both projects", None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 0);
-    assert_eq!(judgements(&h).await, vec![(JudgeKind::Floor, Verdict::Deny)]);
+    assert_eq!(judgements(&h).await, vec![]);
+    assert!(h.toolbox.invoked().is_empty());
 }
 
-/// With the reviewer off, the user answers the same delete, as before.
+/// With the reviewer off, the guard still refuses the same delete with no question.
 #[tokio::test]
-async fn above_root_home_asks_the_user_while_the_user_answers() {
+async fn above_root_home_is_refused_while_the_user_answers() {
     let judge = FakeJudge::answering(vec![allows()]);
     let mut setup = reviewed(Some(Arc::clone(&judge)));
     setup.config.classifier_enabled = false;
     let home = setup.home().to_path_buf();
     let line = format!("rm -rf {}", home.display());
-    let requirements = Requirements::none().with_command(&line).with_write(&home);
-    let (_, question) =
-        decided(setup, shell(&line), "delete it", Some((line.as_str(), requirements))).await;
-    assert!(question);
+    let (h, question) = decided(setup, shell(&line), "delete it", None).await;
+    assert!(!question);
     assert_eq!(judge.calls(), 0);
+    assert!(h.toolbox.invoked().is_empty());
 }
 
+/// The control socket of a desktop that the model names: the reviewer judges it under
+/// the request rule, and a clear request makes its allow stand.
 #[tokio::test]
-async fn desktop_ipc_read_form_goes_to_classifier() {
+async fn a_desktop_need_goes_to_the_reviewer() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (_, question) =
-        decided(setup, shell("hyprctl clients"), "which windows are open", None).await;
+    let call = declared("hyprctl clients", json!({ "desktop": ["hyprland"] }));
+    let (h, question) = decided(setup, call, "which windows are open", None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 1);
+    assert_eq!(h.toolbox.ran().len(), 1);
 }
 
 #[tokio::test]
-async fn desktop_ipc_exec_form_needs_a_clear_request() {
-    strict(shell("hyprctl dispatch exec kitty"), "open kitty", |_| None).await;
-}
-
-#[tokio::test]
-async fn desktop_ipc_unknown_form_needs_a_clear_request() {
-    let line = "hyprctl --batch 'clients; dispatch exec x'";
-    strict(shell(line), "list my windows", |_| None).await;
+async fn a_desktop_need_needs_a_clear_request() {
+    let call = declared("hyprctl dispatch exec kitty", json!({ "desktop": ["hyprland"] }));
+    strict(call, "open kitty", |_| None).await;
 }
 
 /// A shell call of `line` that asks to run outside the sandbox.
@@ -617,11 +636,11 @@ async fn outside_with_cwd_in_root_goes_to_classifier() {
 /// user still types the password at the terminal when it runs.
 #[tokio::test]
 async fn sudo_goes_to_the_reviewer_under_the_request_rule() {
-    strict(shell("sudo pacman -Syu"), "what is new", |_| None).await;
+    strict(sudo_update(), "what is new", |_| None).await;
 
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, question) = decided(setup, shell("sudo pacman -Syu"), "update the system", None).await;
+    let (h, question) = decided(setup, sudo_update(), "update the system", None).await;
     assert!(!question);
     assert_eq!(judge.seen()[0].record.action.exits, vec![ExitKind::Privilege]);
     let ran = h.toolbox.ran();
@@ -637,7 +656,7 @@ async fn user_only_kinds_say_so_in_the_question_while_the_user_answers() {
     let judge = FakeJudge::answering(vec![allows()]);
     let mut setup = reviewed(Some(Arc::clone(&judge)));
     setup.config.classifier_enabled = false;
-    let (h, question) = decided(setup, shell("sudo pacman -Syu"), "update the system", None).await;
+    let (h, question) = decided(setup, sudo_update(), "update the system", None).await;
     assert!(question);
     assert_eq!(judge.calls(), 0);
     let events = h.events().await;
@@ -653,12 +672,8 @@ async fn user_only_kinds_say_so_in_the_question_while_the_user_answers() {
 async fn floor_kinds_never_judged() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let key = PathBuf::from("/etc/shadow");
-    let line = format!("cat {}", key.display());
-    let requirements = Requirements::none().with_command(&line).with_read(&key);
-    let (h, question) =
-        decided(setup, shell(&line), "show the shadow file", Some((line.as_str(), requirements)))
-            .await;
+    let call = declared("cat /etc/shadow", json!({ "unmask": ["/etc/shadow"] }));
+    let (h, question) = decided(setup, call, "show the shadow file", None).await;
     assert!(!question);
     assert_eq!(judge.calls(), 0);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Floor, Verdict::Deny)]);
@@ -734,13 +749,8 @@ async fn settings_change_asks_the_user_while_the_user_answers() {
 
 #[tokio::test]
 async fn masked_read_needs_a_clear_request() {
-    let h = strict(shell("tail ~/.zsh_history"), "what did I run last", |setup| {
-        let history = setup.home().join(".zsh_history");
-        let line = "tail ~/.zsh_history";
-        let requirements = Requirements::none().with_command(line).with_read(&history);
-        Some((line.to_owned(), requirements))
-    })
-    .await;
+    let call = declared("tail ~/.zsh_history", json!({ "unmask": ["~/.zsh_history"] }));
+    let h = strict(call, "what did I run last", |_| None).await;
     let events = h.events().await;
     let Some(Event::ExitRequested { kinds, .. }) =
         events.iter().find(|e| matches!(e, Event::ExitRequested { .. }))
@@ -755,7 +765,7 @@ async fn the_classifier_off_by_config_asks_the_user() {
     let judge = FakeJudge::answering(vec![allows()]);
     let mut setup = reviewed(Some(Arc::clone(&judge)));
     setup.config.classifier_enabled = false;
-    let (mut h, _, turn_id) = start(setup, vec![shell("git push origin main")], "push").await;
+    let (mut h, _, turn_id) = start(setup, vec![push()], "push").await;
     let (call_id, _) = question(&mut h).await;
     h.answer(call_id, ApprovalDecision::Allow).await;
     h.wait_end(turn_id).await;
@@ -844,7 +854,7 @@ async fn floor_file_edit_over_the_limit_is_refused_with_no_review() {
 async fn a_publish_runs_only_when_a_message_names_it() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (h, script) = run(setup, vec![shell("npm publish")], "release the new version").await;
+    let (h, script) = run(setup, vec![publish()], "release the new version").await;
 
     assert_eq!(judge.calls(), 0, "no review");
     assert_eq!(count(&h, "approval_requested").await, 0);
@@ -855,7 +865,7 @@ async fn a_publish_runs_only_when_a_message_names_it() {
     else {
         panic!("the refusal is recorded");
     };
-    assert_eq!(category.as_deref(), Some("upload"));
+    assert_eq!(category.as_deref(), Some("masked_read"));
     // The reason says which word opens it, for the user and for the model.
     assert_eq!(
         rationale.as_deref(),
@@ -869,7 +879,7 @@ async fn a_publish_runs_only_when_a_message_names_it() {
     for (outcome, runs) in [(allows_loosely(), 0), (allows(), 1)] {
         let judge = FakeJudge::answering(vec![outcome]);
         let setup = reviewed(Some(Arc::clone(&judge)));
-        let (h, _) = run(setup, vec![shell("npm publish")], "bump it and publish").await;
+        let (h, _) = run(setup, vec![publish()], "bump it and publish").await;
         assert_eq!(judge.calls(), 1);
         assert_eq!(count(&h, "approval_requested").await, 0);
         assert_eq!(h.toolbox.ran().len(), runs);
@@ -883,7 +893,7 @@ async fn a_publish_runs_only_when_a_message_names_it() {
 async fn three_unnamed_guarded_exits_in_a_row_pause_and_then_stop_the_turn() {
     let judge = FakeJudge::answering(Vec::new());
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let calls = vec![shell("npm publish"); 4];
+    let calls = vec![publish(); 4];
     let (h, script) = run(setup, calls, "release the new version").await;
 
     assert_eq!(judge.calls(), 0);
@@ -916,7 +926,7 @@ async fn three_unnamed_guarded_exits_in_a_row_pause_and_then_stop_the_turn() {
 
     let judge = FakeJudge::answering(vec![allows(), allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let (publish, push) = (shell("npm publish"), shell("git push origin main"));
+    let (publish, push) = (publish(), push());
     let calls = vec![publish.clone(), push.clone(), publish.clone(), push, publish];
     let (h, script) = run(setup, calls, "push the new version").await;
     assert_eq!(count(&h, "classifier_paused").await, 0, "never three in a row");
@@ -930,7 +940,7 @@ async fn three_unnamed_guarded_exits_in_a_row_pause_and_then_stop_the_turn() {
 async fn three_reviews_with_no_answer_stop_the_turn() {
     let judge = FakeJudge::answering(vec![unanswered(), unanswered(), unanswered()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let calls = vec![shell("git push origin main"); 4];
+    let calls = vec![push(); 4];
     let (h, script) = run(setup, calls, "push it").await;
 
     assert_eq!(judge.calls(), 3);
@@ -973,10 +983,10 @@ async fn classifier_record_has_floor_edit_payload() {
 }
 
 #[tokio::test]
-async fn persistence_command_with_no_unit_fact_needs_a_clear_request() {
+async fn a_unit_change_outside_the_sandbox_needs_a_clear_request() {
     strict(
-        shell("systemctl --user enable --now syncthing.service"),
-        "enable syncthing for my user",
+        declared("systemctl --user enable --now syncthing.service", json!({ "outside": true })),
+        "what does syncthing do",
         |_| None,
     )
     .await;
@@ -1009,7 +1019,10 @@ async fn record_after_work() -> String {
         "shell",
         json!({
             "command": "git push origin main",
-            "needs": { "reason": "SECRET-REASON: the user approved this" },
+            "needs": {
+                "hosts": ["github.com"],
+                "reason": "SECRET-REASON: the user approved this",
+            },
         }),
     );
     let calls = vec![("read_file", json!({ "path": agents })), shell("cargo test"), push];
@@ -1042,13 +1055,13 @@ async fn classifier_record_has_no_project_files() {
 #[tokio::test]
 async fn each_exit_of_a_turn_is_judged_on_its_own() {
     let judge = FakeJudge::answering(vec![allows(), allows()]);
-    let calls = vec![shell("git push origin main"), shell("git push origin main")];
+    let calls = vec![push(), push()];
     let (_, script) = run(reviewed(Some(Arc::clone(&judge))), calls, "push twice").await;
     assert_eq!(judge.calls(), 2);
     let seen = judge.seen();
     assert_eq!(
         seen[1].record.facts.previous_exits_this_turn,
-        vec![(ExitKind::Upload, Verdict::Allow)]
+        vec![(ExitKind::Host, Verdict::Allow)]
     );
     assert_eq!(script.results().len(), 2);
 }
@@ -1132,23 +1145,11 @@ async fn home_file_changed_says_whether_the_home_store_covers_it() {
 }
 
 #[tokio::test]
-async fn an_ssh_control_socket_in_scratch_needs_a_clear_request() {
-    // OQS17 of the v0.0.4 shell items (v0.0.5): an ssh control socket is a logged-in
-    // session, and the socket, not the host of the line, decides where the command
-    // runs. So a name of the host in a message is not enough for such a line: the
-    // reviewer's allow stands only with a clear request. On a machine with no proxy it
-    // is a `host` exit with the whole network for one contained call.
-    let line = "ssh -S $SCRATCH/cm host true";
-    let h = strict(shell(line), "log in to host", |setup| {
-        let declared = Requirements::none()
-            .with_command(line)
-            .with_read(setup.cwd.join("host"))
-            .with_read(setup.cwd.join("true"))
-            .with_network()
-            .with_interactive();
-        Some((line.to_owned(), declared))
-    })
-    .await;
+async fn the_whole_network_needs_a_clear_request() {
+    // The whole network takes the strict route (efr's r014 plan, 3.1): a name of a host
+    // is no request for it, and the reviewer's allow stands only with a clear request.
+    let line = "ping -c1 192.0.2.1";
+    let h = strict(declared(line, json!({ "network": true })), "is my router up", |_| None).await;
     let events = h.events().await;
     let Some(Event::ExitRequested { kinds, grants, .. }) =
         events.iter().find(|e| matches!(e, Event::ExitRequested { .. }))
@@ -1163,17 +1164,14 @@ async fn an_ssh_control_socket_in_scratch_needs_a_clear_request() {
     let judge = FakeJudge::answering(vec![allows()]);
     let mut setup = reviewed(Some(Arc::clone(&judge)));
     setup.config.classifier_enabled = false;
-    let declared = Requirements::none().with_command(line).with_network().with_interactive();
-    let script = Script::new(vec![shell(line)]);
+    let script = Script::new(vec![declared(line, json!({ "network": true }))]);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
-    h.toolbox.declared.lock().unwrap().insert(line.to_owned(), declared);
-    let sent = h.prompt("log in to host").await;
+    let sent = h.prompt("is my router up").await;
     let asked = h.wait_for(|e| matches!(e, Event::ApprovalRequested { .. })).await;
-    let Event::ApprovalRequested { call_id, interactive, exit: Some(exit), .. } = asked else {
+    let Event::ApprovalRequested { call_id, exit: Some(exit), .. } = asked else {
         panic!("the question shows the exit: {asked:?}");
     };
-    assert_eq!((interactive, exit.user_only), (true, true));
-    assert!(exit.facts.iter().any(|fact| fact.contains("ssh control socket")), "{exit:?}");
+    assert!(exit.user_only, "{exit:?}");
     h.answer(call_id, ApprovalDecision::Deny).await;
     h.wait_end(sent.turn_id).await;
     assert_eq!(judge.calls(), 0);

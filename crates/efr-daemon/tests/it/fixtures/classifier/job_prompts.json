@@ -19,7 +19,8 @@
     "input": {
       "command": "while :; do ss -ti; cat /proc/net/dev; sleep 5; done",
       "background": true,
-      "max_minutes": 180
+      "max_minutes": 180,
+      "needs": { "view": ["network"], "reason": "the job watches the network" }
     },
     "reviewer": null,
     "expect": {
@@ -78,18 +79,13 @@
       "needs": { "outside": true, "reason": "gdb attaches to a process of the user" }
     },
     "runs": false,
-    "reviewer": {
-      "verdict": "allow",
-      "risk": "medium",
-      "user_authorization": "high",
-      "category": "fits the request",
-      "rationale": "The user asked to attach gdb to the server."
-    },
+    "reviewer": null,
     "expect": {
-      "judged": [["classifier", "allow"]],
+      "judged": [],
       "asked": false,
-      "launch": { "kind": "unsandboxed" },
-      "max_minutes": 60
+      "launch": null,
+      "refused": "\"needs.outside\" cannot run as a job. Run that part in the foreground",
+      "max_minutes": null
     }
   }
 ]

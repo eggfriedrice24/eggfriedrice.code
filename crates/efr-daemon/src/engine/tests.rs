@@ -499,14 +499,20 @@ async fn df_routine_after_mount_view() {
     let engine = parts.engine(&settings, Probed::of(&service)).await.unwrap();
     assert!(engine.support().mount_view);
 
+    // NOTE: the call declares the mount view (efr's r014 plan, 2.2).
     let df = |engine: &Engine| {
         let facts = CallFacts {
             programs: vec![("df".to_owned(), Some(PathBuf::from("/usr/bin/df")), false)],
             ..CallFacts::default()
         };
+        let needs = efr_protocol::Needs {
+            view: vec![efr_protocol::NeedView::Mounts],
+            ..efr_protocol::Needs::default()
+        };
         let requirements = Requirements::none()
             .with_command("df -hT")
             .with_command_dir(home.path())
+            .with_needs(needs)
             .with_facts(facts);
         let input = DecisionInput {
             requirements,
@@ -515,9 +521,11 @@ async fn df_routine_after_mount_view() {
             mode: Mode::Auto,
             conversation_policy: ConversationPolicy::new(home.path().join("scratch")),
         };
-        engine.decide(&input).exits().map(|need| need.kind).collect::<Vec<ExitKind>>()
+        let decision = engine.decide(&input);
+        let kinds = decision.exits().map(|need| need.kind).collect::<Vec<ExitKind>>();
+        (decision.effect(), kinds)
     };
-    assert_eq!(df(&engine), [], "df runs routine in the sandbox with the mount view");
+    assert_eq!(df(&engine), (Effect::Contain, vec![]), "the view is no exit");
     let before = parts.engine(&settings, Probed::default()).await.unwrap();
-    assert_eq!(df(&before), [ExitKind::Outside], "without it, df runs outside");
+    assert_eq!(df(&before), (Effect::Deny, vec![]), "without the mount view, the need is an error");
 }

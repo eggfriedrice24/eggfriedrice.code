@@ -9,7 +9,7 @@ use efr_permissions::{
 };
 use efr_protocol::{
     BusKind, DesktopKind, Event, EventEnvelope, ExitInfo, ExitKind, ExitRecord, ExitSource, Grant,
-    Launch, Mode, Needs, Origin, PathClassName, ProjectId, SandboxSummary, Scope, Seq,
+    Launch, Mode, NeedView, Needs, Origin, PathClassName, ProjectId, SandboxSummary, Scope, Seq,
     SurfaceChange, TurnId, Verdict,
 };
 use efr_stdx::id::uuid_v7;
@@ -99,23 +99,50 @@ fn a_line_without_exits_runs_in_the_plain_sandbox() {
     assert_eq!(launch_of("rm -rf target"), Launch::contained());
 }
 
+/// A shell call of `line` in the project root that declares `needs`.
+fn declared(line: &str, needs: Needs) -> Requirements {
+    shell(line).with_needs(needs)
+}
+
+/// The needs of one write of `path`.
+fn write_need(path: &str) -> Needs {
+    Needs { write: vec![path.to_owned()], ..Needs::default() }
+}
+
+/// The needs of the whole network.
+fn network_need() -> Needs {
+    Needs { network: true, ..Needs::default() }
+}
+
+/// The needs of a run outside the sandbox.
+fn outside_need() -> Needs {
+    Needs { outside: true, ..Needs::default() }
+}
+
+/// The needs of the control socket of `desktops`.
+fn desktop_need(desktops: &[DesktopKind]) -> Needs {
+    Needs { desktop: desktops.to_vec(), ..Needs::default() }
+}
+
 #[test]
-fn a_destructive_exit_keeps_the_plain_sandbox() {
+fn a_delete_in_the_project_keeps_the_plain_sandbox() {
     let decision = decide(&engine(), shell("git reset --hard"));
-    assert_eq!(kinds(&decision), vec![ExitKind::Destructive]);
+    assert_eq!(kinds(&decision), vec![]);
     assert_eq!(grant(&decision), Launch::contained());
 }
 
 #[test]
 fn a_network_exit_opens_the_network_for_the_call() {
-    let decision = decide(&engine(), shell("curl -LO https://example.com/tool.tar.gz"));
+    let decision =
+        decide(&engine(), declared("curl -LO https://example.com/tool.tar.gz", network_need()));
     assert_eq!(kinds(&decision), vec![ExitKind::Host]);
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![Grant::OpenNetwork] });
 }
 
 #[test]
 fn a_write_exit_binds_one_path() {
-    let decision = decide(&engine(), shell("echo note >> /home/u/notes/today.txt"));
+    let line = "echo note >> /home/u/notes/today.txt";
+    let decision = decide(&engine(), declared(line, write_need("/home/u/notes/today.txt")));
     assert_eq!(kinds(&decision), vec![ExitKind::Write]);
     // NOTE: no fact says whether the file exists, so it counts as an existing file, and
     // its parent, not a shared directory, is bound.
@@ -126,13 +153,15 @@ fn a_write_exit_binds_one_path() {
 }
 
 #[test]
-fn privilege_and_persistence_run_in_the_exit_child() {
-    for line in ["sudo pacman -Syu", "echo 'alias k=kubectl' >> ~/.zshrc"] {
-        assert_eq!(launch_of(line), Launch::Unsandboxed, "{line}");
+fn only_needs_outside_runs_in_the_exit_child() {
+    for line in ["sudo pacman -Syu", "make install"] {
+        assert_eq!(grant(&decide(&engine(), declared(line, outside_need()))), Launch::Unsandboxed);
     }
-    // NOTE: an upload runs in the sandbox; its login is a grant of its own.
-    for line in ["git push", "npm publish", "curl -d x https://paste.example"] {
-        assert!(matches!(launch_of(line), Launch::Contained { .. }), "{line}");
+    // NOTE: every other need runs in the sandbox with its grants, the docker socket too.
+    let docker = Needs { sockets: vec!["/run/docker.sock".to_owned()], ..Needs::default() };
+    for needs in [network_need(), write_need("~/notes.txt"), docker] {
+        let decision = decide(&engine(), declared("./x.sh", needs.clone()));
+        assert!(matches!(grant(&decision), Launch::Contained { .. }), "{needs:?}");
     }
 }
 
@@ -156,13 +185,17 @@ fn a_mix_of_contained_exits_gets_every_grant_once() {
 #[test]
 fn grant_keeps_desktop_grant_in_contained_launch() {
     let hyprland = Grant::Desktop { desktop: DesktopKind::Hyprland };
-    assert_eq!(launch_of("hyprctl monitors"), Launch::Contained { grants: vec![hyprland.clone()] });
+    let launch = |line: &str, desktops: &[DesktopKind]| {
+        grant(&decide(&engine(), declared(line, desktop_need(desktops))))
+    };
     assert_eq!(
-        launch_of("hyprctl dispatch exec kitty"),
+        launch("hyprctl dispatch exec kitty", &[DesktopKind::Hyprland]),
         Launch::Contained { grants: vec![hyprland.clone()] },
-        "a form that only the user approves still runs in the sandbox with the socket"
+        "the desktop runs in the sandbox with the socket"
     );
-    let Launch::Contained { grants } = launch_of("hyprctl monitors && wlr-randr") else {
+    let Launch::Contained { grants } =
+        launch("hyprctl monitors && wlr-randr", &[DesktopKind::Hyprland, DesktopKind::Wayland])
+    else {
         panic!("contained");
     };
     assert_eq!(grants, [hyprland, Grant::Desktop { desktop: DesktopKind::Wayland }]);
@@ -205,7 +238,8 @@ fn grant_unions_view_and_exit_grants() {
 
 #[test]
 fn grant_keeps_net_view_with_write_grant() {
-    let decision = decide(&engine(), shell("cat /proc/net/dev >> /home/u/notes/dev.txt"));
+    let line = "cat /proc/net/dev >> /home/u/notes/dev.txt";
+    let decision = decide(&engine(), declared(line, write_need("/home/u/notes/dev.txt")));
     assert_eq!(kinds(&decision), [ExitKind::Write]);
     assert_eq!(
         with_net_view(&decision),
@@ -231,7 +265,8 @@ fn grant_keeps_net_view_with_unmask_grant() {
 
 #[test]
 fn grant_drops_net_view_with_open_network() {
-    let decision = decide(&engine(), shell("cat /proc/net/dev && curl -LO https://example.com/x"));
+    let line = "cat /proc/net/dev && curl -LO https://example.com/x";
+    let decision = decide(&engine(), declared(line, network_need()));
     assert_eq!(kinds(&decision), [ExitKind::Host]);
     assert_eq!(with_net_view(&decision), Launch::Contained { grants: vec![Grant::OpenNetwork] });
 }
@@ -249,7 +284,8 @@ fn grant_drops_net_view_with_host_grant() {
 
 #[test]
 fn grant_drops_net_view_with_device_grant() {
-    let decision = decide(&engine(), shell("nvme smart-log /dev/nvme0n1"));
+    let needs = Needs { device: Some("/dev/nvme0n1".to_owned()), ..Needs::default() };
+    let decision = decide(&engine(), declared("nvme smart-log /dev/nvme0n1", needs));
     let device = Grant::Device { path: "/dev/nvme0n1".into() };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![device.clone()] });
     assert_eq!(
@@ -275,15 +311,16 @@ fn grant_drops_net_view_with_bus_grant() {
     let bus = Grant::Bus { bus: BusKind::System };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![bus.clone()] });
     assert_eq!(with_net_view(&decision), Launch::Contained { grants: vec![bus] });
-    let desktop = decide(&engine(), shell("hyprctl monitors"));
+    let desktop =
+        decide(&engine(), declared("hyprctl monitors", desktop_need(&[DesktopKind::Hyprland])));
     let hyprland = Grant::Desktop { desktop: DesktopKind::Hyprland };
     assert_eq!(with_net_view(&desktop), Launch::Contained { grants: vec![hyprland] });
 }
 
 #[test]
 fn grant_unsandboxed_wins_over_net_view() {
-    for line in ["sudo ss -tlnp", "cat /proc/net/dev; sudo true"] {
-        let decision = decide(&engine(), shell(line));
+    for line in ["sudo ss -tlnp", "cat /proc/net/dev"] {
+        let decision = decide(&engine(), declared(line, outside_need()));
         assert_eq!(with_net_view(&decision), Launch::Unsandboxed, "{line}");
     }
 }
@@ -299,47 +336,48 @@ fn bus_proxy_engine(proxy: bool) -> Engine {
 fn bus_view_fits_beside_write_and_host_but_not_beside_real_bus() {
     let system = Grant::BusFilter { bus: BusKind::System };
     let session = Grant::BusFilter { bus: BusKind::Session };
-    // Alone, the read form runs routine with its own filtered bus.
-    let decision = decide(&bus_proxy_engine(false), shell("systemctl --failed"));
+    let view = |views: &[NeedView]| Needs { view: views.to_vec(), ..Needs::default() };
+    // Alone, the view runs routine with its own filtered bus.
+    let decision = decide(
+        &bus_proxy_engine(false),
+        declared("systemctl --failed", view(&[NeedView::SystemBus])),
+    );
     assert_eq!(kinds(&decision), []);
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![system.clone()] });
     // Beside a write grant.
-    let decision =
-        decide(&bus_proxy_engine(false), shell("systemctl --failed > /home/u/notes/failed.txt"));
+    let needs = Needs {
+        write: vec!["/home/u/notes/failed.txt".to_owned()],
+        ..view(&[NeedView::SystemBus])
+    };
+    let line = "systemctl --failed > /home/u/notes/failed.txt";
+    let decision = decide(&bus_proxy_engine(false), declared(line, needs));
     assert_eq!(kinds(&decision), [ExitKind::Write]);
     let write = Grant::Write { path: "/home/u/notes".into() };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![write, system.clone()] });
     // Beside a host grant of efr's proxy.
-    let needs = Needs { hosts: vec!["example.org".to_owned()], ..Needs::default() };
-    let decision = decide(&bus_proxy_engine(true), shell("hostnamectl").with_needs(needs));
+    let needs = Needs { hosts: vec!["example.org".to_owned()], ..view(&[NeedView::SystemBus]) };
+    let decision = decide(&bus_proxy_engine(true), declared("hostnamectl", needs));
     let host = Grant::Host { host: "example.org".to_owned(), port: 443 };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![host, system.clone()] });
     // Beside the real bus of the other bus it stays; beside the real bus of its own bus
     // it drops, and the approved exit serves the reads too.
-    let decision =
-        decide(&bus_proxy_engine(false), shell("systemctl --failed; notify-send --wait done"));
+    let needs = Needs { bus: Some(BusKind::Session), ..view(&[NeedView::SystemBus]) };
+    let decision = decide(&bus_proxy_engine(false), declared("systemctl --failed", needs));
     let real_session = Grant::Bus { bus: BusKind::Session };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![real_session, system.clone()] });
-    let decision = decide(
-        &bus_proxy_engine(false),
-        shell("systemctl --user --failed; notify-send --wait done"),
-    );
+    let needs = Needs { bus: Some(BusKind::Session), ..view(&[NeedView::SessionBus]) };
+    let decision = decide(&bus_proxy_engine(false), declared("systemctl --user --failed", needs));
     assert_eq!(
         grant(&decision),
         Launch::Contained { grants: vec![Grant::Bus { bus: BusKind::Session }] }
     );
-    let asked = Needs { bus: Some(BusKind::System), ..Needs::default() };
-    let decision = decide(&bus_proxy_engine(false), shell("hostnamectl").with_needs(asked));
-    assert_eq!(
-        grant(&decision),
-        Launch::Contained { grants: vec![Grant::Bus { bus: BusKind::System }] }
-    );
     // Both buses, each with its own view.
-    let decision =
-        decide(&bus_proxy_engine(false), shell("systemctl --failed; systemctl --user --failed"));
+    let both = view(&[NeedView::SystemBus, NeedView::SessionBus]);
+    let decision = decide(&bus_proxy_engine(false), declared("systemctl --failed", both));
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![system, session] });
     // A line that runs outside the sandbox gets no view at all.
-    let decision = decide(&bus_proxy_engine(false), shell("sudo systemctl status nginx"));
+    let needs = Needs { outside: true, ..Needs::default() };
+    let decision = decide(&bus_proxy_engine(false), declared("sudo systemctl status nginx", needs));
     assert_eq!(grant(&decision), Launch::Unsandboxed);
 }
 
@@ -356,23 +394,21 @@ fn netview_and_bus_filter_never_join_one_launch() {
         super::launch(std::iter::empty(), [system.clone(), Grant::NetView].iter()),
         Launch::Contained { grants: vec![system] }
     );
-    // A line of the network view rule holds no systemd tool, and a line with one gets no
-    // network view.
+    // The engine gives the views of `needs.view` in the order of the views, so a call that
+    // asks for both gets the network view only.
     let netview = AutoSupport { bus_proxy: true, netview: true, ..AutoSupport::default() };
     let engine = engine().with_support(netview);
-    let decision = decide(&engine, shell("ss -tln; systemctl --failed"));
-    let views: Vec<&Grant> = decision.view_grants().collect();
-    assert_eq!(views, [&Grant::BusFilter { bus: BusKind::System }]);
-    assert_eq!(kinds(&decision), [ExitKind::HostView]);
-    let decision = decide(&engine, shell("ss -tln | grep 8080"));
-    let views: Vec<&Grant> = decision.view_grants().collect();
-    assert_eq!(views, [&Grant::NetView]);
+    let both = Needs { view: vec![NeedView::Network, NeedView::SystemBus], ..Needs::default() };
+    let decision = decide(&engine, declared("ss -tln; systemctl --failed", both));
+    assert_eq!(kinds(&decision), []);
+    assert_eq!(grant(&decision), Launch::Contained { grants: vec![Grant::NetView] });
 }
 
-/// The record of a call whose line is `line`, with no facts and no messages.
-fn record_of(line: &str) -> ExitRecord {
+/// The record of a call whose line is `line` and whose needs are `needs`, with no facts
+/// and no messages.
+fn record_of(line: &str, needs: Needs) -> ExitRecord {
     let engine = engine();
-    let requirements = shell(line);
+    let requirements = declared(line, needs);
     let decision = decide(&engine, requirements.clone());
     let launch = grant(&decision);
     let action = Action {
@@ -390,22 +426,21 @@ fn record_of(line: &str) -> ExitRecord {
 }
 
 #[test]
-fn a_desktop_read_form_is_recorded_as_a_read() {
-    let read = record_of("hyprctl -j monitors");
-    assert!(read.facts.desktop_read);
+fn a_desktop_need_is_never_recorded_as_a_read() {
+    // NOTE: the desktop of `needs.desktop` is the user's; no line names a read form.
+    let read = record_of("hyprctl -j monitors", desktop_need(&[DesktopKind::Hyprland]));
+    assert!(!read.facts.desktop_read);
     assert_eq!(read.action.grants, [Grant::Desktop { desktop: DesktopKind::Hyprland }]);
-    for line in ["hyprctl dispatch exec kitty", "hyprctl monitors; hyprctl keyword x y", "ls"] {
-        assert!(!record_of(line).facts.desktop_read, "{line}");
-    }
 }
 
 #[test]
 fn a_floor_opens_nothing_and_is_named() {
     let engine = engine();
-    let decision = decide(&engine, shell("cat /etc/shadow").with_read("/etc/shadow"));
+    let unmask = |path: &str| Needs { unmask: vec![path.to_owned()], ..Needs::default() };
+    let decision = decide(&engine, declared("cat /etc/shadow", unmask("/etc/shadow")));
     assert_eq!(floor_kinds(&decision), vec![ExitKind::Secret]);
     // NOTE: a tool's key is no floor: it is a grant for one call after a review.
-    let key = decide(&engine, shell("cat ~/.ssh/id_ed25519").with_read("/home/u/.ssh/id_ed25519"));
+    let key = decide(&engine, declared("cat ~/.ssh/id_ed25519", unmask("~/.ssh/id_ed25519")));
     assert!(floor_kinds(&key).is_empty());
     assert_eq!(key.effect(), efr_permissions::Effect::Ask, "the path rule leaves it to the exit");
     assert_eq!(
@@ -413,7 +448,7 @@ fn a_floor_opens_nothing_and_is_named() {
         Launch::Contained { grants: vec![Grant::Unmask { path: "/home/u/.ssh".into() }] }
     );
     assert_eq!(grant(&decision), Launch::contained());
-    let config = decide(&engine, shell("true").with_write("/home/u/.config/efr/config.toml"));
+    let config = decide(&engine, declared("true", write_need("/home/u/.config/efr/config.toml")));
     assert_eq!(floor_kinds(&config), vec![ExitKind::Config]);
     assert!(floor_kinds(&decide(&engine, shell("cargo test"))).is_empty());
 }
@@ -421,32 +456,36 @@ fn a_floor_opens_nothing_and_is_named() {
 #[test]
 fn the_question_says_what_efr_knows_and_what_the_model_says() {
     let engine = engine();
-    let needs =
-        Needs { reason: Some("you asked me to add the alias".to_owned()), ..Needs::default() };
+    let needs = Needs {
+        write: vec!["~/notes/today.txt".to_owned()],
+        reason: Some("you asked me to add the note".to_owned()),
+        ..Needs::default()
+    };
     let facts = CallFacts {
-        targets: vec![("/home/u/.zshrc".into(), Some(TargetKind::File))],
+        targets: vec![("/home/u/notes/today.txt".into(), Some(TargetKind::File))],
         ..CallFacts::default()
     };
     let requirements =
-        shell("echo 'alias k=kubectl' >> ~/.zshrc").with_needs(needs).with_facts(facts);
+        shell("echo 'buy milk' >> ~/notes/today.txt").with_needs(needs).with_facts(facts);
     let decision = decide(&engine, requirements.clone());
     let launch = grant(&decision);
 
     let info = question(&decision, &requirements, &launch);
 
-    assert_eq!(info.kinds, vec![ExitKind::Persistence]);
-    assert_eq!(info.launch, Launch::Unsandboxed);
-    assert!(info.grants.is_empty());
+    assert_eq!(info.kinds, vec![ExitKind::Write]);
+    let notes = Grant::Write { path: "/home/u/notes".into() };
+    assert_eq!(info.launch, Launch::Contained { grants: vec![notes] });
     // A target that exists needs no fact: the question names it already.
     assert!(info.facts.is_empty(), "{:?}", info.facts);
-    assert_eq!(info.model_reason.as_deref(), Some("you asked me to add the alias"));
-    assert!(info.user_only);
+    assert_eq!(info.model_reason.as_deref(), Some("you asked me to add the note"));
+    assert!(!info.user_only);
     assert_eq!(info.judged, None);
 }
 
 #[test]
 fn the_question_of_a_network_exit_opens_the_network_by_its_launch() {
-    let requirements = shell("npm ci").with_network();
+    let needs = Needs { hosts: vec!["registry.example.org".to_owned()], ..Needs::default() };
+    let requirements = shell("npm ci").with_network().with_needs(needs);
     let decision = decide(&engine(), requirements.clone());
     let launch = grant(&decision);
 
@@ -552,8 +591,11 @@ fn the_user_messages_drop_the_oldest_first() {
 #[test]
 fn the_record_holds_the_line_the_facts_and_no_model_reason() {
     let engine = engine();
-    let needs =
-        Needs { reason: Some("SECRET-REASON".to_owned()), outside: true, ..Needs::default() };
+    let needs = Needs {
+        reason: Some("SECRET-REASON".to_owned()),
+        write: vec!["~/notes/today.txt".to_owned()],
+        ..Needs::default()
+    };
     let facts = CallFacts {
         targets: vec![("/home/u/notes".into(), None)],
         tracked_counts: Vec::new(),
@@ -605,7 +647,7 @@ fn the_record_holds_the_line_the_facts_and_no_model_reason() {
     assert_eq!(record.action.cwd, PathBuf::from(APP));
     assert_eq!(record.action.source, ExitSource::Needs);
     assert_eq!(record.action.exits, kinds(&decision));
-    assert!(record.action.exits.contains(&ExitKind::Outside), "{:?}", record.action.exits);
+    assert!(record.action.exits.contains(&ExitKind::Write), "{:?}", record.action.exits);
     assert_eq!(record.action.grants, launch.grants());
     let target = record
         .facts
@@ -632,7 +674,7 @@ fn the_record_holds_the_line_the_facts_and_no_model_reason() {
 }
 
 #[test]
-fn an_upload_names_its_pattern_and_a_host_its_naming() {
+fn a_host_need_names_its_host_and_no_upload_pattern() {
     let engine = engine();
     let needs = Needs { hosts: vec!["Example.COM".to_owned()], ..Needs::default() };
     let requirements = shell("git push origin main").with_needs(needs);
@@ -652,45 +694,11 @@ fn an_upload_names_its_pattern_and_a_host_its_naming() {
 
     let record = record(action, &["push it to example.com".to_owned()], &TurnExits::default());
 
-    assert_eq!(record.facts.upload_patterns, vec!["git push origin main"]);
-    // NOTE: the part of an exit is shared text in the engine; the record keeps its
-    // wire form, a list of strings.
-    let facts = serde_json::to_value(&record.facts).unwrap();
-    assert_eq!(facts["upload_patterns"], serde_json::json!(["git push origin main"]));
+    // NOTE: efr reads no upload from the line (efr's r014 plan).
+    assert!(record.facts.upload_patterns.is_empty());
     assert_eq!(record.facts.hosts.len(), 1);
     assert_eq!(record.facts.hosts[0].host, "example.com");
     assert!(record.facts.hosts[0].named_in_user_messages);
-}
-
-/// The live run: `reviewer allowed: uname for this call` for a line whose exit was
-/// `df`. The record names the command that leaves the sandbox.
-#[test]
-fn outside_commands_names_the_command_that_leaves() {
-    let engine = engine();
-    let requirements = shell("uname -a; df -h");
-    let decision = decide(&engine, requirements.clone());
-    assert!(decision.exits().any(|need| need.kind == ExitKind::Outside), "{decision:?}");
-    let launch = grant(&decision);
-    let action = Action {
-        tool: "shell",
-        decision: &decision,
-        requirements: &requirements,
-        launch: &launch,
-        cwd: Path::new(APP),
-        scope: &Scope::Project(app()),
-        scratch: Path::new(SCRATCH),
-        engine: &engine,
-        payload: None,
-    };
-
-    let leaving = record(action, &["how full are my disks".to_owned()], &TurnExits::default());
-
-    assert_eq!(leaving.facts.outside_commands, vec!["df -h"]);
-    let facts = serde_json::to_string(&leaving.facts).unwrap();
-    assert!(facts.contains(r#""outside_commands":["df -h"]"#), "{facts}");
-    let plain = decide(&engine, shell("uname -a"));
-    let action = Action { decision: &plain, ..action };
-    assert!(record(action, &[], &TurnExits::default()).facts.outside_commands.is_empty());
 }
 
 /// The review of fix batch A: an outside exit that the model asked for with
@@ -772,7 +780,7 @@ fn a_write_in_a_shared_directory_says_how_it_binds() {
         targets: vec![("/home/u/new.txt".into(), None), ("/home/u".into(), Some(TargetKind::Dir))],
         ..CallFacts::default()
     };
-    let requirements = shell("echo x > ~/new.txt").with_facts(made);
+    let requirements = declared("echo x > ~/new.txt", write_need("~/new.txt")).with_facts(made);
     let decision = decide(&engine, requirements.clone());
     let launch = grant(&decision);
     let made_first = question(&decision, &requirements, &launch);
@@ -783,12 +791,33 @@ fn a_write_in_a_shared_directory_says_how_it_binds() {
             "efr makes the empty file ~/new.txt first".to_owned()
         ]
     );
+    // A missing directory on the way: efr makes the first one.
+    let deep = CallFacts {
+        targets: vec![
+            ("/home/u/new/sub/a.txt".into(), None),
+            ("/home/u/new/sub".into(), None),
+            ("/home/u/new".into(), None),
+            ("/home/u".into(), Some(TargetKind::Dir)),
+        ],
+        ..CallFacts::default()
+    };
+    let requirements = declared("./setup.sh", write_need("~/new/sub/a.txt")).with_facts(deep);
+    let decision = decide(&engine, requirements.clone());
+    let launch = grant(&decision);
+    let info = question(&decision, &requirements, &launch);
+    assert_eq!(
+        info.facts,
+        vec![
+            "~/new/sub/a.txt does not exist yet".to_owned(),
+            "efr makes the directory ~/new first".to_owned()
+        ]
+    );
 
     let existing = CallFacts {
         targets: vec![("/home/u/.notes".into(), Some(TargetKind::File))],
         ..CallFacts::default()
     };
-    let requirements = shell("echo x >> ~/.notes").with_facts(existing);
+    let requirements = declared("echo x >> ~/.notes", write_need("~/.notes")).with_facts(existing);
     let decision = decide(&engine, requirements.clone());
     let launch = grant(&decision);
     let in_place = question(&decision, &requirements, &launch);
@@ -802,7 +831,8 @@ fn a_write_grant_of_a_directory_says_that_it_opens_every_file_in_it() {
         targets: vec![(documents.clone(), Some(TargetKind::Dir))],
         ..CallFacts::default()
     };
-    let requirements = shell("cp report.pdf ~/Documents/").with_write(&documents).with_facts(facts);
+    let requirements =
+        declared("cp report.pdf ~/Documents/", write_need("~/Documents")).with_facts(facts);
     let decision = decide(&engine(), requirements.clone());
     let launch = grant(&decision);
     assert_eq!(launch, Launch::Contained { grants: vec![Grant::Write { path: documents }] });
@@ -819,45 +849,8 @@ fn outside_question(line: &str, facts: CallFacts) -> ExitInfo {
     question(&decision, &requirements, &launch)
 }
 
-#[test]
-fn outside_with_only_a_bus_exit_says_that_the_bus_covers_the_line() {
-    let info = outside_question("systemctl --failed --no-pager", CallFacts::default());
-    // The model's request stands: the user decides, and the line runs outside on a yes.
-    assert_eq!(info.kinds, vec![ExitKind::Bus, ExitKind::Outside]);
-    assert_eq!(info.launch, Launch::Unsandboxed);
-    assert_eq!(
-        info.facts,
-        vec![
-            "a grant of the system bus covers what the line shows; the model asked for outside"
-                .to_owned(),
-            OUTSIDE.to_owned(),
-        ]
-    );
-}
-
 /// The note on every question of a line that the model asks to run outside.
 const OUTSIDE: &str = "runs outside the sandbox with all your rights, with the code that it starts";
-
-#[test]
-fn outside_with_only_a_write_exit_names_the_one_path() {
-    let facts = CallFacts {
-        targets: vec![
-            ("/home/u/efr-note.txt".into(), None),
-            ("/home/u".into(), Some(TargetKind::Dir)),
-        ],
-        ..CallFacts::default()
-    };
-    let info = outside_question("echo hi > ~/efr-note.txt", facts);
-    assert_eq!(info.launch, Launch::Unsandboxed);
-    assert!(
-        info.facts.iter().any(|fact| fact
-            == "a grant of ~/efr-note.txt writable covers what the line shows; the model asked \
-                for outside"),
-        "{:?}",
-        info.facts
-    );
-    assert_eq!(info.facts.last().map(String::as_str), Some(OUTSIDE));
-}
 
 #[test]
 fn outside_for_a_line_without_exits_says_that_the_line_shows_none() {
@@ -875,28 +868,20 @@ fn outside_for_a_line_without_exits_says_that_the_line_shows_none() {
 }
 
 #[test]
-fn outside_with_an_exit_that_runs_outside_gets_no_narrower_fact() {
-    let zshrc = CallFacts {
-        targets: vec![("/home/u/.zshrc".into(), Some(TargetKind::File))],
-        ..CallFacts::default()
-    };
-    for (line, facts) in [
-        ("sudo pacman -Syu", CallFacts::default()),
-        ("echo 'alias k=kubectl' >> ~/.zshrc", zshrc),
-        ("git push", CallFacts::default()),
-    ] {
-        let info = outside_question(line, facts);
-        assert!(
-            !info.facts.iter().any(|fact| fact.contains("the model asked for outside")),
-            "{line}: {:?}",
-            info.facts
-        );
-    }
+fn outside_with_a_privilege_label_gets_no_narrower_fact() {
+    let info = outside_question("sudo pacman -Syu", CallFacts::default());
+    assert_eq!(info.kinds, vec![ExitKind::Privilege]);
+    assert!(
+        !info.facts.iter().any(|fact| fact.contains("the model asked for outside")),
+        "{:?}",
+        info.facts
+    );
 }
 
 #[test]
 fn a_bus_exit_without_outside_gets_no_narrower_fact() {
-    let requirements = shell("systemctl --failed");
+    let requirements =
+        declared("systemctl --failed", Needs { bus: Some(BusKind::System), ..Needs::default() });
     let decision = decide(&engine(), requirements.clone());
     let launch = grant(&decision);
     let info = question(&decision, &requirements, &launch);
@@ -986,14 +971,14 @@ fn wake_turn_user_messages_exclude_later_prompts() {
     assert_eq!(super::wake_user_messages(&page, &waiting), vec!["run the server"]);
 }
 
-/// The record and the question of `line`, whose `git` is the real one.
-fn record_and_question(line: &str) -> (ExitRecord, ExitInfo) {
+/// The record and the question of `line` with `needs`, whose `git` is the real one.
+fn record_and_question(line: &str, needs: Needs) -> (ExitRecord, ExitInfo) {
     let engine = engine();
     let facts = CallFacts {
         programs: vec![("git".to_owned(), Some(PathBuf::from("/usr/bin/git")), false)],
         ..CallFacts::default()
     };
-    let requirements = shell(line).with_facts(facts);
+    let requirements = declared(line, needs).with_facts(facts);
     let decision = decide(&engine, requirements.clone());
     let launch = grant(&decision);
     let action = Action {
@@ -1013,14 +998,22 @@ fn record_and_question(line: &str) -> (ExitRecord, ExitInfo) {
 
 #[test]
 fn a_push_runs_in_the_sandbox() {
-    let (record, info) = record_and_question("git push https://git.test/r.git main");
+    let needs = Needs { hosts: vec!["git.test".to_owned()], ..Needs::default() };
+    let (record, info) = record_and_question("git push https://git.test/r.git main", needs);
     assert!(matches!(info.launch, Launch::Contained { .. }), "{:?}", info.launch);
     assert!(record.facts.programs.iter().any(|program| program.word == "git"));
 }
 
 #[test]
-fn a_publish_question_says_what_it_runs() {
-    let (_, info) = record_and_question("npm publish");
+fn a_publish_question_says_that_a_version_cannot_come_back() {
+    let needs = Needs { env: vec!["NPM_TOKEN".to_owned()], ..Needs::default() };
+    let (_, info) = record_and_question("npm publish", needs);
     assert!(info.user_only);
-    assert_eq!(info.facts, ["runs the project's prepublishOnly and prepack scripts"]);
+    assert_eq!(
+        info.facts,
+        [
+            "a login of a tool: the call can read it and act as you with it, for this one call",
+            "a package publish: a version can never be published again"
+        ]
+    );
 }

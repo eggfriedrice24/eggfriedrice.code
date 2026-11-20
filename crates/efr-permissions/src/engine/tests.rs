@@ -4,6 +4,7 @@ mod always;
 mod auto;
 mod commands;
 mod coverage;
+mod declared;
 mod destructive;
 mod full;
 mod git_rules;

@@ -192,12 +192,22 @@ fn marks(engine: &Engine) -> Vec<Option<AllowFloor>> {
     engine.allow_rules().iter().map(|(_, disabled)| disabled.clone()).collect()
 }
 
+/// A shell call of `line` that writes `paths`: the tool declares them from the line,
+/// and the model names them in `needs.write`, which gives the exits.
+fn writing(line: &str, paths: &[&str]) -> Requirements {
+    let mut requirements = shell(line);
+    for path in paths {
+        requirements = requirements.with_write(*path);
+    }
+    let write = paths.iter().map(|path| (*path).to_owned()).collect();
+    requirements.with_needs(Needs { write, ..Needs::default() })
+}
+
 /// A copy to a new file `~/notes/a.txt` in the existing dir `~/notes`: the "yes" binds
 /// the dir (`WriteBind::Parent`), because `cp` may make a temporary file there.
 fn notes_write() -> Requirements {
     let file = "/home/u/notes/a.txt";
-    shell("cp a.txt ~/notes/a.txt")
-        .with_write(file)
+    writing("cp a.txt ~/notes/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &same(&[file, "/home/u/notes"])))
 }
 
@@ -238,12 +248,12 @@ fn always_allow_rejects_privilege(#[case] path: &str) {
         assert!(decision.exits().any(|need| need.kind == ExitKind::Privilege), "{path}");
     }
     assert_eq!(verdict, AlwaysVerdict::None, "{path}");
-    // `sudo` and `docker` lines are privilege exits too.
-    for line in ["sudo tee /home/u/notes/a.txt", "docker run --rm alpine"] {
-        let (decision, verdict) = judge(&engine, shell(line));
-        assert!(decision.exits().any(|need| need.kind == ExitKind::Privilege), "{line}");
-        assert_eq!(verdict, AlwaysVerdict::None, "{line}");
-    }
+    // An `outside` line of `sudo` is a privilege exit too.
+    let outside = Needs { outside: true, ..Needs::default() };
+    let (decision, verdict) =
+        judge(&engine, shell("sudo tee /home/u/notes/a.txt").with_needs(outside));
+    assert!(decision.exits().any(|need| need.kind == ExitKind::Privilege));
+    assert_eq!(verdict, AlwaysVerdict::None);
 }
 
 #[rstest]
@@ -309,9 +319,10 @@ fn always_allow_rejects_desktop_ipc() {
     // A read form of a desktop program is a `desktop_ipc` exit, which no rule covers.
     let engine = engine(vec![socket("/run/user/1000/hypr/abc/.socket.sock"), write("~/notes")]);
     assert_eq!(marks(&engine), [Some(AllowFloor::DesktopSocket), None]);
-    let (decision, verdict) = judge(&engine, shell("hyprctl clients"));
+    let needs = Needs { desktop: vec![efr_protocol::DesktopKind::Hyprland], ..Needs::default() };
+    let (decision, verdict) = judge(&engine, shell("hyprctl clients").with_needs(needs));
     assert_eq!(decision.exits().next().unwrap().kind, ExitKind::DesktopIpc);
-    assert_eq!(decision.exits().next().unwrap().approver, Approver::Classifier);
+    assert_eq!(decision.exits().next().unwrap().approver, Approver::User);
     assert_eq!(verdict, AlwaysVerdict::None);
     for path in
         ["/run/user/1000/wayland-1", "/tmp/.X11-unix/X0", "/run/user/1000/sway-ipc.1000.1.sock"]
@@ -374,27 +385,15 @@ fn always_socket_rule_never_covers_a_link_or_a_socket_in_a_write_root() {
 #[test]
 fn always_allow_never_unsandboxed() {
     let engine = engine(vec![write("~/notes"), host("github.com", 443)]);
-    // A write that no contained bind serves runs in the exit child: a system path.
+    // A write that no contained bind serves is an error: a system path.
     let (decision, verdict) =
-        judge(&engine, shell("echo x > /etc/hosts.d/x").with_write("/etc/hosts.d/x"));
-    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::ExitChild));
+        judge(&engine, writing("echo x > /etc/hosts.d/x", &["/etc/hosts.d/x"]));
+    assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(verdict, AlwaysVerdict::None);
-    // A new file in a shared dir that the line's program does not make.
-    let file = "/home/u/.config/new.conf";
-    let requirements = shell("cp a.conf ~/.config/new.conf").with_write(file).with_facts(facts(
-        &[(file, None), ("/home/u/.config", DIR)],
-        &same(&[file, "/home/u/.config"]),
-    ));
-    let (decision, verdict) = judge(&engine, requirements);
-    assert!(decision.exits().all(|need| need.runs_unsandboxed()));
-    assert_eq!(verdict, AlwaysVerdict::None);
-    // An `outside` exit and an upload.
+    // An `outside` exit.
     let needs = Needs { outside: true, ..Needs::default() };
     let (decision, verdict) = judge(&engine, shell("make").with_needs(needs));
     assert_eq!(decision.exits().next().unwrap().kind, ExitKind::Outside);
-    assert_eq!(verdict, AlwaysVerdict::None);
-    let (decision, verdict) = judge(&engine, shell("git push https://github.com/o/r.git main"));
-    assert!(decision.exits().any(|need| need.kind == ExitKind::Upload));
     assert_eq!(verdict, AlwaysVerdict::None);
     // A write of the turn's project with the rule in place runs with no exit at all.
     let (decision, verdict) =
@@ -449,14 +448,17 @@ fn always_allow_rejects_named_persistence_kind() {
         marks(&engine)[0],
         Some(AllowFloor::UnderFloor { floor: "/home/u/.config/systemd".into() })
     );
+    // A floor file is no write that the sandbox can open: `needs.write` of it is an
+    // error, and a file tool's write of it a `persistence` exit.
     let unit = "/home/u/.config/systemd/user/x.service";
-    let requirements = shell("echo x > ~/.config/systemd/user/x.service")
-        .with_write(unit)
-        .with_facts(facts(&[(unit, FILE)], &same(&[unit, "/home/u/.config/systemd/user"])));
+    let unit_facts = facts(&[(unit, FILE)], &same(&[unit, "/home/u/.config/systemd/user"]));
+    let requirements = writing("echo x > ~/.config/systemd/user/x.service", &[unit])
+        .with_facts(unit_facts.clone());
     let (decision, verdict) = judge(&engine, requirements);
-    assert_eq!(decision.exits().next().unwrap().kind, ExitKind::Persistence);
+    assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(verdict, AlwaysVerdict::None);
-    let (decision, verdict) = judge(&engine, shell("systemctl --user enable --now x.service"));
+    let tool = Requirements::none().with_write(unit).with_facts(unit_facts);
+    let (decision, verdict) = judge(&engine, tool);
     assert_eq!(decision.exits().next().unwrap().kind, ExitKind::Persistence);
     assert_eq!(verdict, AlwaysVerdict::None);
 }
@@ -499,7 +501,7 @@ fn always_write_rule_never_covers_parent_above_under() {
     // The new dir `~/notes/sub` does not exist, so the "yes" binds `~/notes`, which lies
     // above the rule's dir.
     let file = "/home/u/notes/sub/a.txt";
-    let requirements = shell("cp a.txt ~/notes/sub/a.txt").with_write(file).with_facts(facts(
+    let requirements = writing("cp a.txt ~/notes/sub/a.txt", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/notes/sub", None), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes/sub", "/home/u/notes"]),
     ));
@@ -519,7 +521,7 @@ fn always_write_rule_never_covers_parent_above_under() {
 fn always_write_rule_never_covers_through_a_link() {
     // `~/n` links to `~/.config/hypr`: the real path of the bound dir is a floor.
     let file = "/home/u/n/a.conf";
-    let requirements = shell("cp a.conf ~/n/a.conf").with_write(file).with_facts(facts(
+    let requirements = writing("cp a.conf ~/n/a.conf", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/n", DIR)],
         &[(file, "/home/u/.config/hypr/a.conf"), ("/home/u/n", "/home/u/.config/hypr")],
     ));
@@ -527,7 +529,7 @@ fn always_write_rule_never_covers_through_a_link() {
     assert_eq!(verdict, AlwaysVerdict::None);
     // `~/n` links to `~/docs`: a rule for `~/n` does not cover it, one for the real dir
     // does, and the offer names the real dir.
-    let requirements = shell("cp a.txt ~/n/a.txt").with_write("/home/u/n/a.txt").with_facts(facts(
+    let requirements = writing("cp a.txt ~/n/a.txt", &["/home/u/n/a.txt"]).with_facts(facts(
         &[("/home/u/n/a.txt", None), ("/home/u/n", DIR)],
         &[("/home/u/n/a.txt", "/home/u/docs/a.txt"), ("/home/u/n", "/home/u/docs")],
     ));
@@ -546,8 +548,7 @@ fn always_write_rule_never_covers_dir_above_missing_floor() {
     let engine = engine(vec![write("~/work")]);
     assert_eq!(marks(&engine), [None]);
     let file = "/home/u/work/a.txt";
-    let dir_bind = shell("cp a.txt ~/work/a.txt")
-        .with_write(file)
+    let dir_bind = writing("cp a.txt ~/work/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/work", DIR)], &same(&[file, "/home/u/work"])));
     let (decision, verdict) = judge(&engine, dir_bind);
     assert_eq!(
@@ -555,49 +556,37 @@ fn always_write_rule_never_covers_dir_above_missing_floor() {
         Some(WriteBind::Parent("/home/u/work".into()))
     );
     assert_eq!(verdict, AlwaysVerdict::None);
-    // A bind of one new file stays eligible.
-    let file_bind = shell("touch ~/work/b.txt").with_write("/home/u/work/b.txt").with_facts(facts(
-        &[("/home/u/work/b.txt", None), ("/home/u/work", DIR)],
-        &same(&["/home/u/work/b.txt", "/home/u/work"]),
-    ));
-    let (decision, verdict) = judge(&engine, file_bind);
-    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
-    assert_eq!(verdict, AlwaysVerdict::Covered { index: 0 });
+    // A dir that holds no floor is covered.
+    let engine = self::engine(vec![write("~/notes")]);
+    assert_eq!(judge(&engine, notes_write()).1, AlwaysVerdict::Covered { index: 0 });
 }
 
 #[test]
 fn always_allow_under_dir_keeps_floor_binds() {
     // A rule above a project is allowed: the plan keeps the floor binds of the project
     // that exist. A dir bind with the project below it is never covered, because the
-    // project's floors may be missing; a file bind next to it is.
+    // project's floors may be missing.
     let engine = engine(vec![write("~/p/app/../x"), write("~/code")]);
     assert!(matches!(marks(&engine)[0], Some(AllowFloor::BadShape { .. })));
     let locations = machine().with_project(id(3), "/home/u/code/site").unwrap();
     let engine = Engine::with_defaults(locations).with_allow(vec![write("~/code")]);
     assert_eq!(marks(&engine), [None]);
-    let dir = shell("cp a.txt ~/code/a.txt").with_write("/home/u/code/a.txt").with_facts(facts(
+    let dir = writing("cp a.txt ~/code/a.txt", &["/home/u/code/a.txt"]).with_facts(facts(
         &[("/home/u/code/a.txt", None), ("/home/u/code", DIR)],
         &same(&["/home/u/code/a.txt", "/home/u/code"]),
     ));
     assert_eq!(judge(&engine, dir).1, AlwaysVerdict::None);
-    let file = shell("touch ~/code/b.txt").with_write("/home/u/code/b.txt").with_facts(facts(
-        &[("/home/u/code/b.txt", None), ("/home/u/code", DIR)],
-        &same(&["/home/u/code/b.txt", "/home/u/code"]),
-    ));
-    assert_eq!(judge(&engine, file).1, AlwaysVerdict::Covered { index: 0 });
 }
 
 #[test]
 fn always_needs_real_path_facts() {
     let engine = engine(vec![write("~/notes"), socket("/run/user/1000/mpd/socket")]);
     let file = "/home/u/notes/a.txt";
-    let no_fact = shell("cp a.txt ~/notes/a.txt")
-        .with_write(file)
+    let no_fact = writing("cp a.txt ~/notes/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &[]));
     assert_eq!(judge(&engine, no_fact).1, AlwaysVerdict::None);
     // A fact of the target but none of the bound dir is not enough either.
-    let target_only = shell("cp a.txt ~/notes/a.txt")
-        .with_write(file)
+    let target_only = writing("cp a.txt ~/notes/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &same(&[file])));
     assert_eq!(judge(&engine, target_only).1, AlwaysVerdict::None);
     let path = "/run/user/1000/mpd/socket";
@@ -635,30 +624,27 @@ fn always_covers_only_when_every_exit_is_covered() {
     let engine = engine(vec![write("~/notes"), host("download.example.org", 443)]);
     // Two writes, one outside the rule's dir.
     let (a, b) = ("/home/u/notes/a.txt", "/home/u/docs/b.txt");
-    let two = shell("cp a ~/notes/a.txt; cp b ~/docs/b.txt")
-        .with_write(a)
-        .with_write(b)
-        .with_facts(facts(
-            &[(a, None), ("/home/u/notes", DIR), (b, None), ("/home/u/docs", DIR)],
-            &same(&[a, "/home/u/notes", b, "/home/u/docs"]),
-        ));
+    let two = writing("cp a ~/notes/a.txt; cp b ~/docs/b.txt", &[a, b]).with_facts(facts(
+        &[(a, None), ("/home/u/notes", DIR), (b, None), ("/home/u/docs", DIR)],
+        &same(&[a, "/home/u/notes", b, "/home/u/docs"]),
+    ));
     let (decision, verdict) = judge(&engine, two);
     assert_eq!(decision.exits().count(), 2);
     assert_eq!(verdict, AlwaysVerdict::None, "no one rule covers both, and no one rule may");
     // A write and a host: one rule each, but one rule must cover the whole call.
-    let needs = Needs { hosts: vec!["download.example.org".to_owned()], ..Needs::default() };
-    let (decision, verdict) = judge(&engine, notes_write().with_needs(needs));
+    let mut both_needs = notes_write();
+    if let Some(needs) = both_needs.needs.as_mut() {
+        needs.hosts = vec!["download.example.org".to_owned()];
+    }
+    let (decision, verdict) = judge(&engine, both_needs);
     assert_eq!(decision.exits().count(), 2);
     assert_eq!(verdict, AlwaysVerdict::None);
     // Two writes below one dir: one rule covers both.
     let (a, b) = ("/home/u/notes/a.txt", "/home/u/notes/x/b.txt");
-    let both = shell("cp a ~/notes/a.txt; cp b ~/notes/x/b.txt")
-        .with_write(a)
-        .with_write(b)
-        .with_facts(facts(
-            &[(a, None), ("/home/u/notes", DIR), (b, None), ("/home/u/notes/x", DIR)],
-            &same(&[a, "/home/u/notes", b, "/home/u/notes/x"]),
-        ));
+    let both = writing("cp a ~/notes/a.txt; cp b ~/notes/x/b.txt", &[a, b]).with_facts(facts(
+        &[(a, None), ("/home/u/notes", DIR), (b, None), ("/home/u/notes/x", DIR)],
+        &same(&[a, "/home/u/notes", b, "/home/u/notes/x"]),
+    ));
     assert_eq!(judge(&engine, both.clone()).1, AlwaysVerdict::Covered { index: 0 });
     assert_eq!(
         judge(&self::engine(Vec::new()), both).1,
@@ -671,16 +657,15 @@ fn always_offer_names_the_grant_path() {
     let engine = engine(Vec::new());
     // A file in a shared dir is bound alone, so the offer names the file.
     let file = "/home/u/todo.txt";
-    let requirements = shell("echo x >> ~/todo.txt")
-        .with_write(file)
-        .with_facts(facts(&[(file, FILE)], &same(&[file])));
+    let requirements =
+        writing("echo x >> ~/todo.txt", &[file]).with_facts(facts(&[(file, FILE)], &same(&[file])));
     let (decision, verdict) = judge(&engine, requirements);
     assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::TargetOnly));
     assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/todo.txt", "~/p/app")));
     // An existing dir is bound whole.
     let dir = "/home/u/notes/x";
     let requirements =
-        shell("cp a.txt ~/notes/x").with_write(dir).with_facts(facts(&[(dir, DIR)], &same(&[dir])));
+        writing("cp a.txt ~/notes/x", &[dir]).with_facts(facts(&[(dir, DIR)], &same(&[dir])));
     let (decision, verdict) = judge(&engine, requirements);
     assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::Target));
     assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes/x", "~/p/app")));
@@ -792,7 +777,7 @@ proptest! {
         }
         let facts = CallFacts { targets, real_paths: real, ..CallFacts::default() };
         let line = format!("echo x > {}", file.display());
-        let requirements = shell(&line).with_write(&file).with_facts(facts);
+        let requirements = writing(&line, &[file.to_str().unwrap()]).with_facts(facts);
         let decision = decide_as(&engine, requirements, Origin::Shell);
         let verdict = engine.always(&decision, Some(Path::new(APP)));
         assert_sound(&engine, &decision, &verdict);
@@ -820,8 +805,7 @@ fn always_write_rule_never_covers_a_git_dir() {
     assert_eq!(marks(&engine), [None]);
     let hook = "/home/u/notes/.git/hooks/pre-commit";
     let hooks = "/home/u/notes/.git/hooks";
-    let copy = shell("cp hook ~/notes/.git/hooks/pre-commit")
-        .with_write(hook)
+    let copy = writing("cp hook ~/notes/.git/hooks/pre-commit", &[hook])
         .with_facts(facts(&[(hook, None), (hooks, DIR)], &same(&[hook, hooks])));
     let (decision, verdict) = judge(&engine, copy.clone());
     let need = decision.exits().next().unwrap();
@@ -831,7 +815,7 @@ fn always_write_rule_never_covers_a_git_dir() {
     assert_eq!(judge(&self::engine(Vec::new()), copy).1, AlwaysVerdict::None);
     // The config of the same repository.
     let config = "/home/u/notes/.git/config";
-    let append = shell("echo x >> ~/notes/.git/config").with_write(config).with_facts(facts(
+    let append = writing("echo x >> ~/notes/.git/config", &[config]).with_facts(facts(
         &[(config, FILE), ("/home/u/notes/.git", DIR)],
         &same(&[config, "/home/u/notes/.git"]),
     ));
@@ -840,7 +824,7 @@ fn always_write_rule_never_covers_a_git_dir() {
     assert_eq!(verdict, AlwaysVerdict::None);
     // A link that leads into the git dir.
     let file = "/home/u/notes/h/pre-commit";
-    let linked = shell("cp hook ~/notes/h/pre-commit").with_write(file).with_facts(facts(
+    let linked = writing("cp hook ~/notes/h/pre-commit", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/notes/h", DIR)],
         &[(file, hook), ("/home/u/notes/h", hooks)],
     ));
@@ -853,28 +837,34 @@ fn always_write_rule_never_covers_a_floor_through_a_link() {
     let engine = engine(vec![write("~/work")]);
     assert_eq!(marks(&engine), [None]);
     let (file, real) = ("/home/u/work/h/b.txt", "/home/u/work/hooks/b.txt");
-    let requirements = shell("touch ~/work/h/b.txt").with_write(file).with_facts(facts(
+    let requirements = writing("touch ~/work/h/b.txt", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/work/h", DIR)],
         &[(file, real), ("/home/u/work/h", "/home/u/work/hooks")],
     ));
     let (decision, verdict) = judge(&engine, requirements);
-    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
+    assert_eq!(
+        decision.exits().next().unwrap().bind,
+        Some(WriteBind::Parent("/home/u/work/h".into()))
+    );
     assert_eq!(verdict, AlwaysVerdict::None);
 }
 
 #[test]
-fn always_offers_no_rule_for_a_new_file() {
-    // A rule of a new file would be dead: once the file exists, a write of it binds its
-    // dir, and the rule never covers the dir.
+fn always_offers_the_dir_of_a_new_file() {
+    // A new file in a dir that holds other files binds the dir, so the offer names the
+    // dir, which serves the file also once it exists.
     let file = "/home/u/notes/b.txt";
-    let new = shell("touch ~/notes/b.txt").with_write(file).with_facts(facts(
+    let new = writing("touch ~/notes/b.txt", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes"]),
     ));
     let (decision, verdict) = judge(&engine(Vec::new()), new);
-    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
-    assert_eq!(verdict, AlwaysVerdict::None);
-    let again = shell("touch ~/notes/b.txt").with_write(file).with_facts(facts(
+    assert_eq!(
+        decision.exits().next().unwrap().bind,
+        Some(WriteBind::Parent("/home/u/notes".into()))
+    );
+    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
+    let again = writing("touch ~/notes/b.txt", &[file]).with_facts(facts(
         &[(file, FILE), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes"]),
     ));
@@ -887,7 +877,7 @@ fn always_offers_no_rule_for_a_new_file() {
     );
     assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
     // A rule of the dir still covers the new file.
-    let new = shell("touch ~/notes/c.txt").with_write("/home/u/notes/c.txt").with_facts(facts(
+    let new = writing("touch ~/notes/c.txt", &["/home/u/notes/c.txt"]).with_facts(facts(
         &[("/home/u/notes/c.txt", None), ("/home/u/notes", DIR)],
         &same(&["/home/u/notes/c.txt", "/home/u/notes"]),
     ));

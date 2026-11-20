@@ -158,9 +158,15 @@ impl Setup {
     }
 }
 
-/// A background job that runs `line`.
+/// A background job that runs `line` with the view of the filtered system bus, which the
+/// call declares (efr's r014 plan, 2.2).
 fn job(line: &str) -> Value {
-    json!({ "command": line, "background": true, "max_minutes": 1 })
+    json!({
+        "command": line,
+        "background": true,
+        "max_minutes": 1,
+        "needs": { "view": ["system_bus"], "reason": "systemctl reads the failed units" },
+    })
 }
 
 /// True while the process `pid` runs (a zombie has ended).
@@ -334,8 +340,11 @@ async fn shell_bus_refusals_reach_the_tool_result() {
         return;
     }
     let setup = Setup::new();
-    let (daemon, model) =
-        setup.daemon(json!({ "command": "systemctl --failed --no-pager" }), true).await;
+    let input = json!({
+        "command": "systemctl --failed --no-pager",
+        "needs": { "view": ["system_bus"], "reason": "systemctl reads the failed units" },
+    });
+    let (daemon, model) = setup.daemon(input, true).await;
 
     let (_, events) =
         run_turn(&daemon, "show the failed units", Mode::Auto, ApprovalDecision::Deny).await;

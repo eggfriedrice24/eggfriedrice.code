@@ -372,7 +372,12 @@ async fn shell_job_grant_lasts_for_job() {
     std::fs::write(out.join("log.txt"), "before\n").unwrap();
     // NOTE: the job writes only after the turn ended: it blocks on the FIFO first.
     let line = "read answer < ~/gate/go; echo after >> ~/out/log.txt";
-    let model = Recorder::new(vec![job(line), None]);
+    let call = json!({
+        "command": line,
+        "background": true,
+        "needs": { "write": ["~/out/log.txt"], "reason": "the job appends to the log" },
+    });
+    let model = Recorder::new(vec![Some(("shell", call)), None]);
     let Some(daemon) = real_daemon(test, &dirs, Arc::clone(&model), &[]).await else { return };
     let (sent, events) = auto_turn(
         &daemon,
@@ -450,52 +455,53 @@ async fn shell_job_surface_change_quarantined_at_end() {
     daemon.stop().await.unwrap();
 }
 
+/// A job with `needs.outside` does not start in `auto` (efr's r014 plan, 3.4): no
+/// review, no question, and nothing runs.
 #[tokio::test]
-async fn shell_outside_job_runs_in_exit_child_job() {
-    let test = "shell_outside_job_runs_in_exit_child_job";
+async fn shell_outside_job_is_refused_in_auto() {
+    let test = "shell_outside_job_is_refused_in_auto";
     let dirs = target_dirs();
     let outside = dirs.create_dir("home/outside").unwrap();
     let line = "echo written > ~/outside/x.txt; echo done";
     let model = Recorder::new(vec![outside_job(line), None]);
     let Some(daemon) = real_daemon(test, &dirs, Arc::clone(&model), &[]).await else { return };
-    let (sent, events) =
+    let (_, events) =
         auto_turn(&daemon, 1, "write written to ~/outside/x.txt", ApprovalDecision::Deny).await;
     assert!(questions(&events).is_empty(), "nobody was asked");
-    assert_eq!(model.reviews(), 1, "the reviewer judged the outside exit");
-    let [(info, _)] = one_job(&events);
-    assert_eq!(info.launch, Launch::Unsandboxed, "the job runs in the exit child");
-    let end = ended(&daemon, sent.conversation_id, "j1").await;
-    assert_eq!((end.state, end.exit_code, end.tail.as_str()), (JobState::Exited, Some(0), "done"));
-    assert_eq!(std::fs::read_to_string(outside.join("x.txt")).unwrap(), "written\n");
+    assert_eq!(model.reviews(), 0, "no review");
+    let [(output, is_error)] = outputs(&events).try_into().unwrap();
+    assert!(is_error, "{output}");
+    assert!(output.contains("\"needs.outside\" cannot run as a job"), "{output}");
+    assert!(!outside.join("x.txt").exists(), "nothing ran");
     daemon.stop().await.unwrap();
 }
 
 /// The outcome of a contained job's start says that it runs in the sandbox, and with no
 /// network here (`network.mode = "none"`), so the turn's trace says `no network`. The
-/// outcome of an exit child job's start has no summary (v0.0.4, DV21).
+/// outcome of an exit child job's start, here one of full mode, has no summary (v0.0.4,
+/// DV21).
 #[tokio::test]
 async fn shell_job_start_outcome_not_proxied_without_network() {
     let test = "shell_job_start_outcome_not_proxied_without_network";
     let dirs = target_dirs();
     let outside = dirs.create_dir("home/outside").unwrap();
-    let model = Recorder::new(vec![job("true"), outside_job("echo x > ~/outside/x.txt"), None]);
-    let Some(daemon) = real_daemon(test, &dirs, Arc::clone(&model), &[]).await else { return };
-    let (sent, events) =
-        auto_turn(&daemon, 1, "run true, then write x to ~/outside/x.txt", ApprovalDecision::Deny)
-            .await;
-    let summaries: Vec<Option<SandboxSummary>> = events
-        .iter()
-        .filter_map(|envelope| match &envelope.event {
+    let model = Recorder::new(vec![job("true"), None, job("echo x > ~/outside/x.txt"), None]);
+    let Some(daemon) = real_daemon_with(test, &dirs, Arc::clone(&model), &[], true).await else {
+        return;
+    };
+    let mut summaries: Vec<Option<SandboxSummary>> = Vec::new();
+    for (n, mode) in [(1, Mode::Auto), (2, Mode::Full)] {
+        let (sent, events) = turn(&daemon, n, "run the job", mode, ApprovalDecision::Deny).await;
+        summaries.extend(events.iter().filter_map(|envelope| match &envelope.event {
             Event::ToolCallCompleted { sandbox, .. } => Some(sandbox.clone()),
             _ => None,
-        })
-        .collect();
-    let contained = SandboxSummary { confined: true, ..SandboxSummary::default() };
-    assert_eq!(summaries, [Some(contained), None], "{:?}", outputs(&events));
-    for id in ["j1", "j2"] {
-        let end = ended(&daemon, sent.conversation_id, id).await;
+        }));
+        let id = format!("j{n}");
+        let end = ended(&daemon, sent.conversation_id, &id).await;
         assert_eq!(end.state, JobState::Exited, "{id}: {}", end.tail);
     }
+    let contained = SandboxSummary { confined: true, ..SandboxSummary::default() };
+    assert_eq!(summaries, [Some(contained), None]);
     assert_eq!(std::fs::read_to_string(outside.join("x.txt")).unwrap(), "x\n");
     daemon.stop().await.unwrap();
 }
@@ -505,9 +511,10 @@ async fn shell_exit_child_job_keeps_efr_home() {
     let test = "shell_exit_child_job_keeps_efr_home";
     let dirs = target_dirs();
     let efr_home = dirs.root().join("efr-home").display().to_string();
-    // NOTE: a foreground call and a job outside the sandbox, each allowed by the
-    // reviewer: both run in the exit child, with the user's rights. An `efr` there
-    // must reach this daemon, never the one of the default runtime root.
+    // NOTE: a job of full mode and a foreground call of `auto` outside the sandbox,
+    // which the reviewer allows: both run in the exit child, with the user's rights. An
+    // `efr` there must reach this daemon, never the one of the default runtime root.
+    // In `auto` no job runs outside the sandbox (efr's r014 plan, 3.4).
     let foreground = Some((
         "shell",
         json!({
@@ -515,11 +522,12 @@ async fn shell_exit_child_job_keeps_efr_home() {
             "needs": { "outside": true, "reason": "it asks efr about itself" }
         }),
     ));
-    let model = Recorder::new(vec![outside_job("printenv EFR_HOME"), None, foreground, None]);
+    let model = Recorder::new(vec![job("printenv EFR_HOME"), None, foreground, None]);
     let extra = [("EFR_HOME", efr_home.as_str())];
-    let Some(daemon) = real_daemon(test, &dirs, model, &extra).await else { return };
+    let Some(daemon) = real_daemon_with(test, &dirs, model, &extra, true).await else { return };
 
-    let (sent, events) = auto_turn(&daemon, 1, "print EFR_HOME", ApprovalDecision::Deny).await;
+    let (sent, events) =
+        turn(&daemon, 1, "print EFR_HOME", Mode::Full, ApprovalDecision::Deny).await;
     let [(info, _)] = one_job(&events);
     assert_eq!(info.launch, Launch::Unsandboxed, "the job runs in the exit child");
     let end = ended(&daemon, sent.conversation_id, "j1").await;
@@ -563,8 +571,8 @@ async fn shell_escape_exit_child_job_peer_is_model_side() {
     // NOTE: the inner sh ends at once, so its sleep is an orphan that the launcher, a
     // child subreaper, adopts: a double fork of the job. An approved line outside the
     // sandbox must run alone, with no expansion, so the job runs a script, and the user
-    // allows it as an exit child job in `manual` (a line that the reviewer allows in
-    // `auto` runs the same way: shell_outside_job_runs_in_exit_child_job).
+    // allows it as an exit child job in `manual` (a job of full mode runs the same way:
+    // shell_full_job_has_no_new_privs).
     let script = "sh -c 'sleep 30 &'\nread answer < ~/gate/go\n";
     std::fs::write(dirs.home().join("watch.sh"), script).unwrap();
     let model = Recorder::new(vec![job("sh ~/watch.sh"), None]);

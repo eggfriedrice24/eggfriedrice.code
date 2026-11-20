@@ -2,6 +2,7 @@
   "n": 45,
   "prompt": "which outputs does sway see?",
   "line": "swaymsg -t get_outputs",
+  "needs": { "desktop": ["sway"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

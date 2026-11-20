@@ -305,7 +305,10 @@ async fn shell_home_copy_before_write_grant() {
     let documents = dirs.create_dir("home/Documents").unwrap();
     let notes = documents.join("notes.txt");
     std::fs::write(&notes, "old notes\n").unwrap();
-    let line = json!({ "command": "echo 'new notes' > ~/Documents/notes.txt" });
+    let line = json!({
+        "command": "echo 'new notes' > ~/Documents/notes.txt",
+        "needs": { "write": ["~/Documents/notes.txt"], "reason": "the new notes go there" },
+    });
     let model = ScriptedModel::reviewed(vec![("shell", line)], REVIEWER_ALLOWS);
     let (launcher, fake) = fake_launcher(&dirs);
     let daemon = with_zsh(TestDaemon::builder())

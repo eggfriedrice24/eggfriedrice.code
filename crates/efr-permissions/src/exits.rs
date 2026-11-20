@@ -1,30 +1,32 @@
 //! Exits: what a call of the `auto` mode needs beyond its sandbox.
 //!
-//! [`predict`] reads the line before the run, with the paths the tool declared and the
-//! facts the daemon collected, and finds each exit: a write outside the write roots,
-//! a privilege, persistence or upload program, the network, a bus, a device, a
-//! destructive idiom. It reads every line, also one that the engine's strict split
-//! cannot read, through a lenient split that finds a program too many rather than too
-//! few: text can only add a question, and the sandbox holds what it misses. It also
-//! turns the model's `needs` into exits.
+//! [`exits`] is the one source of the exits of `auto` (efr's r014 plan): it turns the
+//! declared `needs` of a call and the paths that a tool declares into exits, the views
+//! that a call gets with no exit, and the errors of needs that efr cannot give, such as
+//! a write that the sandbox cannot open (`needs.rs`, `envelope.rs`). The line adds no
+//! grant: it only labels an exit (`labels.rs`: a privileged program of an `outside`
+//! line, a package publish with a login), and the engine refuses `sudo` with no
+//! `needs.outside` and a delete of a tree that only the user may give up. Only
+//! `needs.outside` leaves the sandbox.
 //!
-//! [`views`] gives the views of the host that a line gets with no exit: the network
-//! view for a line that only reads the host's network, and the filtered bus for a line
-//! with a read form of a systemd tool (`view.rs`).
+//! [`predict`] and [`views`] are the older reads of the line. Nothing in `auto` calls
+//! them now; they stay until step 7 of the plan deletes them.
 //!
 //! [`unsandboxed_line_problem`] is the one-command rule: a line that runs outside the
 //! sandbox must be one command plus read-only helpers, or a `sudo -k` that only forgets
 //! the cached password.
 //!
-//! [`critical_deletes`] is the guard of full mode (`critical.rs`): the deletes of a line
-//! of a tree that only the user may risk, such as `~`, `/`, a system dir or a project.
-//! `auto` never reads it; it is no exit.
+//! [`critical_deletes`] is the delete guard (`critical.rs`): the deletes of a line of a
+//! tree that only the user may risk, such as `~`, `/`, a system dir or a project. Full
+//! mode asks before them; `auto` refuses them in the sandbox and notes the delete of a
+//! project on a line outside.
 
 mod control;
 mod cover;
 mod critical;
 mod envelope;
 mod facts;
+mod labels;
 mod names;
 pub(crate) mod needs;
 mod persist;
@@ -109,7 +111,8 @@ pub const REGISTRY_HOSTS: &[(Ecosystem, &[&str])] = &[
 /// one command. The user sees its first part, before the `;`, as the refusal. It says
 /// nothing of an approval, because the refusal comes before any question.
 pub const ONE_COMMAND: &str = "a command that must run outside the sandbox must run alone; \
-                               run the other parts in a separate call";
+                               run the other parts in a separate call, or name a narrower \
+                               need, which lets the whole line run in the sandbox";
 
 /// Who may approve an exit in `auto` (spec 9.1).
 ///
@@ -278,11 +281,18 @@ impl ExitNeed {
         self.approver != Approver::Classifier
     }
 
-    /// True when the call runs in the exit child after a "yes": a kind that runs
-    /// unsandboxed and is not [`contained`](Self::contained), or a `write` that no
-    /// contained bind serves.
+    /// True when the call runs in the exit child after a "yes": an `outside` exit, or a
+    /// `privilege` exit with no grant, which a program such as `sudo` gives (efr's r014
+    /// plan, 3.2 and 3.7). Every other exit runs in the sandbox with its grants: a
+    /// `privilege` exit with a grant is the socket of a container engine or a service
+    /// manager, bound in the sandbox. Full mode has no sandbox, so this tells nothing
+    /// there.
     pub fn runs_unsandboxed(&self) -> bool {
-        (self.kind.runs_unsandboxed() && !self.contained) || self.bind == Some(WriteBind::ExitChild)
+        match self.kind {
+            ExitKind::Outside => true,
+            ExitKind::Privilege => self.grants.is_empty(),
+            _ => false,
+        }
     }
 
     /// True when a "yes" gives the call a login of a tool or another hidden secret: a
@@ -402,6 +412,10 @@ pub enum WriteBind {
     MakeFile,
     /// efrd makes the target as an empty directory first, then binds it.
     MakeDir,
+    /// efrd makes this directory first, the first one that is missing on the way to the
+    /// target of `needs.write`, as an empty directory, then binds it: the call makes the
+    /// rest of the way and the target in it.
+    MakeFirstDir(PathBuf),
     /// No contained bind serves the target: a system or masked path, or a new target
     /// in a shared directory that a program other than its maker writes. The line runs
     /// in the exit child, and only the user may approve it.
@@ -744,7 +758,7 @@ pub fn predict(input: &ExitInput<'_>) -> Vec<ExitNeed> {
     if let Some(asked) = input.needs {
         let dir = start.as_deref();
         let cx = needs::NeedsContext { support: input.support, hosts: input.hosts, reach };
-        for need in needs::exits(asked, &envelope, dir, facts, &made, &cx) {
+        for need in needs::exits(asked, &envelope, dir, facts, &cx).exits {
             found.push(need);
         }
     }
@@ -769,6 +783,75 @@ pub fn predict(input: &ExitInput<'_>) -> Vec<ExitNeed> {
         }
     }
     named_targets(found, input.locations.home())
+}
+
+/// What the model's `needs` give one shell call of `auto` ([`exits`]).
+#[derive(Debug, Clone, Default)]
+#[non_exhaustive]
+pub struct Declared {
+    /// The exits, each kind, grant set and target once.
+    pub exits: Vec<ExitNeed>,
+    /// The views of `needs.view` that are grants: `Grant::NetView` and
+    /// `Grant::BusFilter`. They need no exit and no review.
+    pub views: Vec<Grant>,
+    /// The texts for the model of the needs that efr cannot use or cannot serve in the
+    /// sandbox. The call does not run when there is one.
+    pub errors: Vec<String>,
+}
+
+/// The exits of one shell call of `auto` (efr's r014 plan, section 1): only what the
+/// model declared in `needs`, each once. efr reads no line, script or output to find a
+/// need. The line only names a kind or makes a route stricter, through the two labels
+/// of its one command (`labels.rs`): `privilege` for an `outside` line of `sudo` and
+/// the like, and the guarded publish of a line with a login.
+///
+/// Each exit runs in the sandbox with its grants, except the one of `needs.outside`.
+/// A need that efr cannot use or cannot serve in the sandbox is an error in
+/// [`Declared::errors`]. A `host` exit of `needs.hosts` whose every host is a registry
+/// of one package ecosystem ([`REGISTRY_HOSTS`]) names that ecosystem, for the
+/// exception of the request rule. A `bus` exit of the whole session bus is guarded.
+/// A missing fact counts as the stricter case: a target exists.
+pub fn exits(input: &ExitInput<'_>) -> Declared {
+    let Some(asked) = input.needs else { return Declared::default() };
+    let envelope = Envelope::new(input.locations, input.project_root, input.scratch);
+    let start = input.command_dir.and_then(normalize);
+    let reach = input.facts.map_or(&[][..], |facts| &facts.reach_ports[..]);
+    let facts = input.facts.map(Facts::new);
+    let cx = needs::NeedsContext { support: input.support, hosts: input.hosts, reach };
+    let outcome = needs::exits(asked, &envelope, start.as_deref(), facts.as_ref(), &cx);
+    let mut found = Found::default();
+    for need in outcome.exits {
+        found.push(need);
+    }
+    let mut found = found.needs;
+    let fetch = (!asked.network).then(|| registry(&asked.hosts)).flatten();
+    for need in &mut found {
+        match need.kind {
+            ExitKind::Host => need.package_fetch = fetch,
+            ExitKind::Bus if need.grants.contains(&WHOLE_SESSION_BUS) => whole_session_bus(need),
+            _ => {}
+        }
+    }
+    labels::apply(input.line, &mut found);
+    Declared {
+        exits: named_targets(found, input.locations.home()),
+        views: outcome.views,
+        errors: outcome.errors,
+    }
+}
+
+/// The package ecosystem whose registries are every host of `hosts`, words of
+/// `needs.hosts` (efr's r014 plan, 3.7), or `None` when there is no host, a word is no
+/// host, or the hosts are not all of one ecosystem.
+fn registry(hosts: &[String]) -> Option<Ecosystem> {
+    let mut hosts = hosts
+        .iter()
+        .take(Needs::MAX_HOSTS)
+        .map(|word| crate::network::host_and_port(word).map(|(host, _)| host));
+    let first = hosts.next()??;
+    let (ecosystem, known) =
+        REGISTRY_HOSTS.iter().find(|(_, known)| known.contains(&first.as_str()))?;
+    hosts.all(|host| host.is_some_and(|host| known.contains(&host.as_str()))).then_some(*ecosystem)
 }
 
 /// The write exits of a shell call of full mode (efr's r014 plan, 4.3): one for each
@@ -810,22 +893,14 @@ pub(crate) fn declared_writes(input: &ExitInput<'_>) -> Vec<ExitNeed> {
     named_targets(found, input.locations.home())
 }
 
-/// The notes for the model about the entries of the call's `needs` that [`predict`]
-/// dropped: a host that is no host name in ASCII, under efr's proxy a host that the
-/// allow list holds or the user's config denies (spec 7.3, DP21), and a path that starts
-/// with a variable that efr could not fill in.
+/// The notes for the model about the hosts of the call's `needs` that the sandbox
+/// reaches with no grant: a forwarded port of a job, and under efr's proxy a host that
+/// the allow list holds or the user's config denies (spec 7.3, DP21). A need that efr
+/// cannot use is an error of [`exits`], not a note.
 pub fn notes(input: &ExitInput<'_>) -> Vec<String> {
     let reach = input.facts.map_or(&[][..], |facts| &facts.reach_ports[..]);
     let cx = needs::NeedsContext { support: input.support, hosts: input.hosts, reach };
-    let facts = input.facts.map(Facts::new);
-    input
-        .needs
-        .map(|asked| {
-            let mut notes = needs::host_notes(asked, &cx);
-            notes.extend(needs::variable_notes(asked, facts.as_ref()));
-            notes
-        })
-        .unwrap_or_default()
+    input.needs.map(|asked| needs::host_notes(asked, &cx)).unwrap_or_default()
 }
 
 /// The views of the host that the shell call of `input` gets with no exit, no
@@ -1498,12 +1573,21 @@ fn write_need(
     let mut need = ExitNeed::new(exit.kind, Arc::clone(part), source);
     need.target = Some(path.to_path_buf());
     match exit.kind {
-        ExitKind::Write => {
+        // NOTE: a write to a synced folder of `needs.write` has a contained bind too; it
+        // keeps the user's route of its kind.
+        ExitKind::Write | ExitKind::SyncedWrite if exit.bind != WriteBind::ExitChild => {
             need.grants = match &exit.bind {
-                WriteBind::Parent(parent) => vec![Grant::Write { path: parent.clone() }],
-                WriteBind::ExitChild => Vec::new(),
+                WriteBind::Parent(dir) | WriteBind::MakeFirstDir(dir) => {
+                    vec![Grant::Write { path: dir.clone() }]
+                }
                 _ => vec![Grant::Write { path: path.to_path_buf() }],
             };
+            if exit.kind == ExitKind::Write {
+                need.approver = Approver::Classifier;
+            }
+            need.bind = Some(exit.bind);
+        }
+        ExitKind::Write => {
             need.approver = Approver::Classifier;
             need.bind = Some(exit.bind);
         }

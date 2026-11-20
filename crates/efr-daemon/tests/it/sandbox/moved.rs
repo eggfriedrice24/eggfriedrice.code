@@ -81,8 +81,18 @@ async fn start(
     client: &Client,
     text: &str,
 ) -> (ConversationId, CallId, ItemStream<ConversationSubscribeItem>) {
+    start_in(daemon, client, text, Mode::Auto).await
+}
+
+/// [`start`] in `mode`.
+async fn start_in(
+    daemon: &TestDaemon,
+    client: &Client,
+    text: &str,
+    mode: Mode,
+) -> (ConversationId, CallId, ItemStream<ConversationSubscribeItem>) {
     let Method::PromptSend(mut params) = daemon.prompt(1, text, TTY) else { unreachable!() };
-    params.settings = TurnSettings { mode: Some(Mode::Auto), ..TurnSettings::default() };
+    params.settings = TurnSettings { mode: Some(mode), ..TurnSettings::default() };
     let sent: PromptSendResult = client.call(Method::PromptSend(params)).await.unwrap();
     let conversation_id = sent.conversation_id;
     let subscribe = ConversationSubscribe {
@@ -420,9 +430,11 @@ async fn moved_exit_child_call_is_swept_at_stop() {
     let bin = dirs.create_dir("bin").unwrap();
     let user_runtime = dirs.create_dir("xrt").unwrap();
     let pid_file = dirs.root().join("child");
-    // A fake `scp` on the hidden shell's `PATH`, which the model asks to run outside
-    // (`needs.outside`), so it runs in the exit child after an answer. It leaves a process in a session of its own (`setsid`) and then
-    // runs until a signal ends it. `sh` runs no job control, so `setsid` is no group
+    // A fake `scp` on the hidden shell's `PATH`, which runs in `cautious` with no
+    // sandbox after the user's answer, so its move gives a job in the exit child. In
+    // `auto` a call with `needs.outside` cannot move to a job (efr's r014 plan, 3.4). It
+    // leaves a process in a session of its own (`setsid`) and then runs until a signal
+    // ends it. `sh` runs no job control, so `setsid` is no group
     // leader and execs the sleep at once: `$!` is its pid.
     script(
         &bin.join("scp"),
@@ -447,7 +459,6 @@ async fn moved_exit_child_call_is_swept_at_stop() {
     let model = ScriptedModel::new(vec![json!({
         "command": "scp notes.txt h:notes.txt",
         "timeout_seconds": 600,
-        "needs": { "outside": true, "reason": "the command runs outside the sandbox" },
     })]);
     // NOTE: the clock starts after the files of the test were written, so the fake
     // `scp` does not count as a program that changed in the turn.
@@ -483,7 +494,8 @@ async fn moved_exit_child_call_is_swept_at_stop() {
     });
     let _: AdminProjectAddResult = client.call(add).await.unwrap();
     std::fs::write(daemon.cwd().join("notes.txt"), "notes\n").unwrap();
-    let (conversation_id, call_id, mut stream) = start(&daemon, &client, "copy my notes").await;
+    let (conversation_id, call_id, mut stream) =
+        start_in(&daemon, &client, "copy my notes", Mode::Cautious).await;
     let child: u32 = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
     assert!(!gone(child), "the command left a process in a session of its own");
 

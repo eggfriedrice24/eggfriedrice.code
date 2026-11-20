@@ -12,7 +12,7 @@ use efr_protocol::{
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::review::{judgements, reviewed, run, shell, start};
+use super::review::{judgements, reviewed, run, start};
 use crate::ConversationError;
 use crate::exit::AWAY_EXPIRED;
 use crate::testing::{FakeJudge, Harness, Script, Setup, allows};
@@ -23,11 +23,28 @@ fn job(line: &str) -> (&'static str, Value) {
     ("shell", json!({ "command": line, "background": true }))
 }
 
+/// One background job of `line` that declares `needs`.
+fn job_with(line: &str, needs: Value) -> (&'static str, Value) {
+    let (tool, mut input) = super::review::declared(line, needs);
+    input["background"] = json!(true);
+    (tool, input)
+}
+
+/// A push as a job, with the host of its remote declared.
+fn push_job() -> (&'static str, Value) {
+    job_with("git push origin main", json!({ "hosts": ["github.com"] }))
+}
+
 #[tokio::test]
 async fn privilege_job_refused_as_job() {
     let judge = FakeJudge::answering(Vec::new());
-    let (h, script) =
-        run(reviewed(Some(Arc::clone(&judge))), vec![job("docker run --rm alpine")], "go").await;
+    let socket = json!({ "sockets": ["/run/docker.sock"] });
+    let (h, script) = run(
+        reviewed(Some(Arc::clone(&judge))),
+        vec![job_with("docker run --rm alpine", socket)],
+        "go",
+    )
+    .await;
 
     let results = script.results();
     assert_eq!(results.len(), 1);
@@ -35,8 +52,8 @@ async fn privilege_job_refused_as_job() {
     assert!(*is_error);
     assert_eq!(
         output,
-        "The shell call did not start a job: \"docker run --rm alpine\" cannot run as a job. \
-         Run that part in the foreground, and the rest as a job."
+        "The shell call did not start a job: \"needs.sockets /run/docker.sock\" cannot run as \
+         a job. Run that part in the foreground, and the rest as a job."
     );
     assert_eq!(judge.calls(), 0, "no review");
     assert!(h.toolbox.invoked().is_empty(), "no job started");
@@ -110,7 +127,7 @@ async fn job_exit_goes_to_classifier_with_background_fact() {
     let judge = FakeJudge::answering(vec![allows()]);
     let (h, _) = run(
         reviewed(Some(Arc::clone(&judge))),
-        vec![job("git push origin main")],
+        vec![push_job()],
         "push this branch when the tests pass",
     )
     .await;
@@ -126,17 +143,17 @@ async fn job_exit_goes_to_classifier_with_background_fact() {
 #[tokio::test]
 async fn background_record_has_max_minutes() {
     let judge = FakeJudge::answering(vec![allows()]);
-    let input = json!({ "command": "git push origin main", "background": true,
-                        "max_minutes": 180, "watch": { "pattern": "error" } });
-    let (_, _) = run(reviewed(Some(Arc::clone(&judge))), vec![("shell", input)], "push it").await;
+    let (tool, mut input) = push_job();
+    input["max_minutes"] = json!(180);
+    input["watch"] = json!({ "pattern": "error" });
+    let (_, _) = run(reviewed(Some(Arc::clone(&judge))), vec![(tool, input)], "push it").await;
 
     let action = &judge.seen()[0].record.action;
     assert_eq!((action.background, action.max_minutes, action.watch), (true, Some(180), true));
     // A call in the foreground names no job.
     let judge = FakeJudge::answering(vec![allows()]);
     let (_, _) =
-        run(reviewed(Some(Arc::clone(&judge))), vec![shell("git push origin main")], "push it")
-            .await;
+        run(reviewed(Some(Arc::clone(&judge))), vec![super::review::push()], "push it").await;
     let action = &judge.seen()[0].record.action;
     assert_eq!((action.background, action.max_minutes, action.watch), (false, None, false));
 }
@@ -144,25 +161,21 @@ async fn background_record_has_max_minutes() {
 #[tokio::test]
 async fn upload_job_goes_to_classifier() {
     let judge = FakeJudge::answering(vec![allows()]);
-    let (h, _) = run(
-        reviewed(Some(Arc::clone(&judge))),
-        vec![job("git push origin main")],
-        "push this branch",
-    )
-    .await;
+    let (h, _) =
+        run(reviewed(Some(Arc::clone(&judge))), vec![push_job()], "push this branch").await;
 
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Classifier, Verdict::Allow)]);
     let ran = h.toolbox.ran();
     assert_eq!(ran.len(), 1);
-    assert_eq!(ran[0].launch, Launch::contained(), "a push runs in the sandbox, also as a job");
+    let network = Launch::Contained { grants: vec![efr_protocol::Grant::OpenNetwork] };
+    assert_eq!(ran[0].launch, network, "a push runs in the sandbox, also as a job");
     assert_eq!(h.toolbox.invoked()[0].1["background"], json!(true));
 }
 
 #[tokio::test]
 async fn job_grant_lasts_for_job() {
-    let input = json!({ "command": "curl -sS https://example.com/feed", "background": true,
-                        "network": true });
-    let (mut h, _, turn_id) = start(reviewed(None), vec![("shell", input)], "watch the feed").await;
+    let call = job_with("curl -sS https://example.com/feed", json!({ "hosts": ["example.com"] }));
+    let (mut h, _, turn_id) = start(reviewed(None), vec![call], "watch the feed").await;
     let (call_id, _, exit) = asked(&mut h).await;
     let exit = exit.expect("the question shows the exit");
     assert!(
@@ -183,9 +196,10 @@ async fn job_grant_lasts_for_job() {
 
 #[tokio::test]
 async fn job_question_names_lifetime() {
-    let input = json!({ "command": "curl -sS https://example.com/feed", "background": true,
-                        "network": true, "max_minutes": 90 });
-    let (mut h, _, _) = start(reviewed(None), vec![("shell", input)], "watch the feed").await;
+    let (tool, mut input) =
+        job_with("curl -sS https://example.com/feed", json!({ "hosts": ["example.com"] }));
+    input["max_minutes"] = json!(90);
+    let (mut h, _, _) = start(reviewed(None), vec![(tool, input)], "watch the feed").await;
     let (_, _, exit) = asked(&mut h).await;
     let facts = exit.expect("the question shows the exit").facts;
     assert_eq!(

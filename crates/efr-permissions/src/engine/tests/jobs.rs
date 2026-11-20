@@ -2,7 +2,7 @@
 //! foreground, except that no delete of it counts as covered; the kinds that no job may
 //! hold are refused in every mode; outside `auto` and full mode each job asks the user.
 
-use efr_protocol::{BusKind, ExitKind, Grant, Mode, Needs, Origin, Scope};
+use efr_protocol::{BusKind, ExitKind, Grant, Mode, NeedView, Needs, Origin, Scope};
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
@@ -54,69 +54,51 @@ fn contained_job_runs_with_no_exit() {
 }
 
 #[test]
-fn job_destructive_not_routine() {
-    // A covered delete runs with no question in the foreground, but a job answers at
-    // once and may still write when the user undoes its turn.
+fn job_delete_in_the_write_roots_runs() {
+    // `auto` reviews no delete inside the write roots, also in a job (efr's r014 plan,
+    // decision 4): the snapshot and `efr undo` are the floor.
     let engine = undo_engine();
     for requirements in coverable() {
         let line = requirements.command.clone();
-        let foreground = decide_in(&engine, requirements.clone(), Mode::Auto, Origin::Shell);
-        assert_eq!(foreground.exits().count(), 0, "{line:?}");
         let background =
             decide_in(&engine, requirements.with_background(), Mode::Auto, Origin::Shell);
-        let kinds: Vec<ExitKind> = background.exits().map(|need| need.kind).collect();
-        assert!(kinds.contains(&ExitKind::Destructive), "{line:?}: {kinds:?}");
-        assert_eq!(background.effect(), Effect::Ask, "{line:?}");
-        assert_eq!(refused(&background), [], "{line:?}: a delete may run as a job");
+        assert_eq!(background.exits().count(), 0, "{line:?}");
+        assert_eq!(background.effect(), Effect::Contain, "{line:?}");
     }
 }
 
+/// A job declares needs as a call does; what no job may hold is refused, also after a
+/// "yes" (efr's r014 plan, 3.4 item 5).
 #[rstest]
-#[case::privilege(job("docker run --rm alpine"), ExitKind::Privilege)]
-#[case::pkexec(job("pkexec true"), ExitKind::Privilege)]
-fn privilege_job_refused(#[case] requirements: Requirements, #[case] kind: ExitKind) {
-    let decision = decide(requirements);
+#[case::outside(Needs { outside: true, ..Needs::default() }, ExitKind::Outside)]
+#[case::docker_socket(Needs { sockets: vec!["/var/run/docker.sock".to_owned()], ..Needs::default() }, ExitKind::Privilege)]
+#[case::unmask(Needs { unmask: vec![".env".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::env(Needs { env: vec!["GH_TOKEN".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::keyring(Needs { keyring: true, ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::bus(Needs { bus: Some(BusKind::Session), ..Needs::default() }, ExitKind::Bus)]
+#[case::desktop(Needs { desktop: vec![efr_protocol::DesktopKind::X11], ..Needs::default() }, ExitKind::DesktopIpc)]
+fn what_no_job_may_hold_is_refused(#[case] needs: Needs, #[case] kind: ExitKind) {
+    let decision = decide(job("my-tool").with_needs(needs));
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(refused(&decision), [kind]);
 }
 
 #[test]
-fn masked_read_job_refused() {
-    let decision = decide(job("cat .env").with_read("/home/u/p/app/.env"));
-    assert_eq!(decision.effect(), Effect::Deny);
-    assert_eq!(refused(&decision), [ExitKind::MaskedRead]);
-}
-
-#[rstest]
-#[case::zshrc("echo 'alias ll=ls' >> ~/.zshrc", "/home/u/.zshrc")]
-#[case::crontab("crontab -e", "")]
-fn persistence_job_refused(#[case] line: &str, #[case] written: &str) {
-    let mut requirements = job(line);
-    if !written.is_empty() {
-        requirements = requirements.with_write(written);
+fn a_job_with_no_need_is_refused_nothing() {
+    // The line gives no exit, so no part of it is refused: the sandbox holds it.
+    for line in ["xdotool type hello", "hostnamectl", "cat .env", "crontab -e", "docker run x"] {
+        let decision = decide(job(line));
+        assert_eq!((decision.effect(), refused(&decision)), (Effect::Contain, vec![]), "{line:?}");
     }
-    let decision = decide(requirements);
-    assert_eq!(decision.effect(), Effect::Deny);
-    assert!(refused(&decision).contains(&ExitKind::Persistence), "{:?}", refused(&decision));
-}
-
-#[test]
-fn desktop_type_job_refused() {
-    let decision = decide(job("xdotool type hello"));
-    assert_eq!(decision.effect(), Effect::Deny);
-    assert_eq!(refused(&decision), [ExitKind::DesktopIpc]);
-    // A read of the desktop's state is no job refusal.
-    let read = decide(job("hyprctl monitors"));
-    assert_eq!(refused(&read), []);
-}
-
-#[rstest]
-#[case::predicted(job("hostnamectl"))]
-#[case::needs(job("my-tool").with_needs(Needs { bus: Some(BusKind::Session), ..Needs::default() }))]
-fn bus_job_refused(#[case] requirements: Requirements) {
-    let decision = decide(requirements);
-    assert_eq!(decision.effect(), Effect::Deny);
-    assert_eq!(refused(&decision), [ExitKind::Bus]);
+    // A job may hold the whole network, a host and a write.
+    let needs = Needs {
+        network: true,
+        hosts: vec!["gitlab.com".to_owned()],
+        write: vec!["~/Documents".to_owned()],
+        ..Needs::default()
+    };
+    let decision = decide(job("bash netmon.sh").with_needs(needs));
+    assert_eq!((decision.effect(), refused(&decision)), (Effect::Ask, vec![]));
 }
 
 #[rstest]
@@ -137,12 +119,13 @@ fn container_socket_job_refused(#[case] socket: &str) {
 
 #[test]
 fn the_refusal_says_to_run_that_part_in_the_foreground() {
-    let decision = decide(job("cargo build && xdotool type done"));
+    let needs = Needs { desktop: vec![efr_protocol::DesktopKind::X11], ..Needs::default() };
+    let decision = decide(job("cargo build && xdotool type done").with_needs(needs));
     let reason = decision.deciding().next().unwrap();
     let text = reason.for_model().to_string();
     assert_eq!(
         text,
-        "run \"xdotool type done\" as a job (desktop_ipc): deny, because this cannot run as a \
+        "run \"needs.desktop x11\" as a job (desktop_ipc): deny, because this cannot run as a \
          job; run that part in the foreground, and the rest as a job"
     );
 }
@@ -255,60 +238,34 @@ fn jobs_tool_needs_no_question(#[case] mode: Mode) {
     }
 }
 
-#[test]
-fn nmcli_job_is_refused() {
-    // `nmcli` asks NetworkManager on the raw system bus, which no job may hold, also in
-    // a read form that the classifier could judge in the foreground.
-    for line in ["nmcli device status", "nmcli radio wifi off", "iwctl station wlan0 show"] {
-        let decision = decide(job(line));
-        assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
-        assert_eq!(refused(&decision), [ExitKind::Bus], "{line:?}");
-    }
-}
-
 /// The machine of [`engine`] with the filtered bus proxy (phase E).
 fn bus_proxy_engine() -> Engine {
     engine().with_support(AutoSupport { bus_proxy: true, ..AutoSupport::default() })
 }
 
 #[rstest]
-#[case::failed("systemctl --failed", BusKind::System)]
-#[case::user_failed("systemctl --user --failed", BusKind::Session)]
-#[case::watch("watch -n 60 systemctl list-units --state=failed", BusKind::System)]
-#[case::sessions("loginctl list-sessions", BusKind::System)]
-#[case::notify("notify-send done", BusKind::Session)]
-#[case::hostnamectl("hostnamectl", BusKind::System)]
-#[case::status("systemctl status x", BusKind::System)]
-fn job_with_bus_read_form_gets_the_view(#[case] line: &str, #[case] bus: BusKind) {
+#[case::system(NeedView::SystemBus, BusKind::System)]
+#[case::session(NeedView::SessionBus, BusKind::Session)]
+fn job_with_a_bus_view_gets_the_view(#[case] view: NeedView, #[case] bus: BusKind) {
     // A view is no exit, so `job_refusal` never sees it: the job reads its own filtered
     // bus for its whole life (Q63, DE12).
-    let decision = decide_in(&bus_proxy_engine(), job(line), Mode::Auto, Origin::Shell);
-    assert_eq!(decision.effect(), Effect::Contain, "{line:?}");
-    assert_eq!(refused(&decision), [], "{line:?}");
+    let needs = Needs { view: vec![view], ..Needs::default() };
+    let line = "watch -n 60 systemctl list-units --state=failed";
+    let decision = decide_in(
+        &bus_proxy_engine(),
+        job(line).with_needs(needs.clone()),
+        Mode::Auto,
+        Origin::Shell,
+    );
+    assert_eq!(decision.effect(), Effect::Contain);
+    assert_eq!(refused(&decision), []);
     let views: Vec<&Grant> = decision.view_grants().collect();
-    assert_eq!(views, [&Grant::BusFilter { bus }], "{line:?}");
-    // Without the proxy the read form is a `bus` exit, which no job may hold.
-    let decision = decide(job(line));
-    assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
-    assert_eq!(refused(&decision), [ExitKind::Bus], "{line:?}");
-}
-
-#[rstest]
-#[case::user_restart("systemctl --user restart x")]
-#[case::nmcli("nmcli device status")]
-#[case::notify_wait("notify-send --wait done")]
-#[case::remote("systemctl -H box status x")]
-#[case::beside_a_read_form("systemctl --failed; busctl list")]
-fn job_with_bus_change_form_stays_refused(#[case] line: &str) {
-    let engine = bus_proxy_engine();
-    let decision = decide_in(&engine, job(line), Mode::Auto, Origin::Shell);
-    assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
-    assert_eq!(refused(&decision), [ExitKind::Bus], "{line:?}");
-    // The model's own need of the whole bus stays refused for a job too.
-    let asked = Needs { bus: Some(BusKind::System), ..Needs::default() };
+    assert_eq!(views, [&Grant::BusFilter { bus }]);
+    // The model's own need of the whole bus stays refused for a job.
+    let asked = Needs { bus: Some(bus), ..Needs::default() };
     let decision =
-        decide_in(&engine, job("hostnamectl").with_needs(asked), Mode::Auto, Origin::Shell);
-    assert_eq!(refused(&decision), [ExitKind::Bus], "{line:?}");
+        decide_in(&bus_proxy_engine(), job(line).with_needs(asked), Mode::Auto, Origin::Shell);
+    assert_eq!(refused(&decision), [ExitKind::Bus]);
 }
 
 #[test]

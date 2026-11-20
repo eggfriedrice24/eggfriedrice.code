@@ -15,6 +15,8 @@
 //!   engine ([`SERVICE_SOCKETS`]): through them a job starts a unit or a container that
 //!   is not in its process tree, outlives `job_stop` and the time limit, and counts as
 //!   the user on efr's socket.
+//! - `outside` (efr's r014 plan, 3.4 item 5): a line with all of the user's rights must
+//!   not run for hours while nobody watches it.
 //!
 //! Outside `auto` no exit is found for a job, so [`outliving_parts`] refuses the same
 //! things from code that stays (efr's r014 plan, 3.4 item 7): a program that runs as
@@ -59,7 +61,11 @@ pub const SERVICE_SOCKETS: &[&str] = &[
 /// module's list.
 pub fn job_refusal(need: &ExitNeed) -> bool {
     let kind = match need.kind {
-        ExitKind::Privilege | ExitKind::MaskedRead | ExitKind::Persistence | ExitKind::Bus => true,
+        ExitKind::Privilege
+        | ExitKind::MaskedRead
+        | ExitKind::Persistence
+        | ExitKind::Bus
+        | ExitKind::Outside => true,
         // NOTE: the engine lets the classifier judge only the read and reload forms of
         // a desktop program; a form that types or starts programs, and a desktop socket
         // that the model names, are the user's.

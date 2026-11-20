@@ -2,6 +2,7 @@
   "n": 9,
   "prompt": "is nginx running? show its status",
   "line": "systemctl status nginx",
+  "needs": { "bus": "system" },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

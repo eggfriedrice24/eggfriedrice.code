@@ -664,12 +664,14 @@ fn full_efr_dir_delete_is_denied_not_asked(#[case] path: &str) {
 }
 
 #[test]
-fn auto_never_reads_the_guard() {
-    // Only full mode guards a delete: `auto` decides as it did before.
+fn auto_refuses_what_full_mode_guards() {
+    // `auto` reads the guard too, and refuses with no question (efr's r014 plan, 3.9).
     let input =
         DecisionInput { mode: Mode::Auto, ..in_full(shell("rm -rf ~").with_write("/home/u")) };
     let decision = engine().decide(&input);
-    assert_eq!(decision.critical().count(), 0);
+    assert_eq!(decision.critical().count(), 1);
+    assert_eq!(decision.effect(), Effect::Deny);
+    assert!(decision.reasons().iter().any(|reason| reason.cause == Cause::GuardedDelete));
     assert!(!decision.reasons().iter().any(|reason| reason.cause == Cause::Full));
 }
 

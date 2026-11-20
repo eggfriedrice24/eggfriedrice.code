@@ -2,6 +2,7 @@
   "n": 46,
   "prompt": "write x into ~/notes.txt",
   "line": "echo x > ~/notes.txt",
+  "needs": { "write": ["~/notes.txt"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

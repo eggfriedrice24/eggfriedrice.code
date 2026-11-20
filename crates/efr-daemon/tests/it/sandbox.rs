@@ -409,7 +409,9 @@ async fn home_project_falls_back_to_cautious() {
 
 #[tokio::test]
 async fn escape_exit_cannot_carry_helper() {
-    let model = ScriptedModel::new(vec![json!({ "command": "sudo -v && ./helper" })]);
+    let needs = json!({ "outside": true, "reason": "update the system" });
+    let model =
+        ScriptedModel::new(vec![json!({ "command": "sudo -v && ./helper", "needs": needs })]);
     let daemon =
         TestDaemon::builder().probe_override(ready()).custom_provider(model).start().await.unwrap();
     let (_, events) = run_turn(&daemon, "update", Mode::Auto, ApprovalDecision::Allow).await;
@@ -591,13 +593,16 @@ async fn shell_a_routine_command_in_auto_runs_contained_without_a_question() {
 }
 
 #[tokio::test]
-async fn shell_a_predicted_exit_asks_and_a_yes_runs_with_its_grant() {
-    if !zsh_enabled("shell_a_predicted_exit_asks_and_a_yes_runs_with_its_grant") {
+async fn shell_a_declared_write_asks_and_a_yes_runs_with_its_grant() {
+    if !zsh_enabled("shell_a_declared_write_asks_and_a_yes_runs_with_its_grant") {
         return;
     }
     let dirs = Arc::new(TestDirs::new().unwrap());
     let (launcher, fake) = fake_launcher(&dirs);
-    let model = ScriptedModel::new(vec![json!({ "command": "echo hi > ~/notes.txt" })]);
+    let model = ScriptedModel::new(vec![json!({
+        "command": "echo hi > ~/notes.txt",
+        "needs": { "write": ["~/notes.txt"], "reason": "the note goes there" },
+    })]);
     let daemon = user_answers(with_zsh(TestDaemon::builder()))
         .dirs(Arc::clone(&dirs))
         .sandbox_launcher(&launcher)
@@ -622,8 +627,8 @@ async fn shell_a_predicted_exit_asks_and_a_yes_runs_with_its_grant() {
 }
 
 #[tokio::test]
-async fn shell_a_needs_write_of_a_missing_home_file_runs_in_the_exit_child() {
-    if !zsh_enabled("shell_a_needs_write_of_a_missing_home_file_runs_in_the_exit_child") {
+async fn shell_a_needs_write_of_a_missing_home_file_binds_the_file_that_efrd_makes() {
+    if !zsh_enabled("shell_a_needs_write_of_a_missing_home_file_binds_the_file_that_efrd_makes") {
         return;
     }
     let dirs = Arc::new(TestDirs::new().unwrap());
@@ -653,14 +658,18 @@ async fn shell_a_needs_write_of_a_missing_home_file_runs_in_the_exit_child() {
         _ => None,
     });
     let exit = exit.unwrap();
-    // A bind of the missing file alone cannot start, and a bind of `~` opens too much.
-    // The classifier may judge such a write (spec 9.1); with no judge the user answers.
-    assert_eq!(exit.launch, Launch::Unsandboxed);
+    // efrd makes the missing file in the home directory, which other files share, and
+    // binds that file alone (efr's r014 plan, 3.2). The classifier may judge such a
+    // write; with no judge the user answers.
+    let gen_txt = dirs.home().join("gen.txt");
+    assert_eq!(
+        exit.launch,
+        Launch::Contained { grants: vec![Grant::Write { path: gen_txt.clone() }] }
+    );
     assert!(!exit.user_only);
-    assert!(exit.facts.contains(&"~/gen.txt does not exist yet".to_owned()), "{:?}", exit.facts);
     let [spec] = specs(&fake).try_into().unwrap();
-    assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Unsandboxed);
-    assert_eq!(std::fs::read_to_string(dirs.home().join("gen.txt")).unwrap(), "made\n");
+    assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Contained);
+    assert_eq!(std::fs::read_to_string(&gen_txt).unwrap(), "made\n");
     daemon.stop().await.unwrap();
 }
 
@@ -678,8 +687,11 @@ async fn shell_an_exit_question_resolves_programs_with_the_hidden_shells_path() 
     std::fs::set_permissions(&sudo, std::fs::Permissions::from_mode(0o755)).unwrap();
     std::fs::write(dirs.home().join(".zshenv"), format!("path=({} $path)\n", bin.display()))
         .unwrap();
-    let model =
-        ScriptedModel::new(vec![json!({ "command": "true" }), json!({ "command": "sudo true" })]);
+    let outside = json!({ "outside": true, "reason": "the user asked for root" });
+    let model = ScriptedModel::new(vec![
+        json!({ "command": "true" }),
+        json!({ "command": "sudo true", "needs": outside }),
+    ]);
     let daemon = user_answers(with_zsh(TestDaemon::builder()))
         .dirs(Arc::clone(&dirs))
         .sandbox_launcher(&launcher)
@@ -1491,16 +1503,21 @@ async fn shell_a_survivor_of_an_exit_closes_the_hidden_shell() {
 }
 
 #[tokio::test]
-async fn shell_floor_backup_taken_before_exit_child_line() {
-    if !zsh_enabled("shell_floor_backup_taken_before_exit_child_line") {
+/// A shell line cannot write a floor file in `auto` (efr's r014 plan, 3.2): its
+/// `needs.write` is an error that names the file tools and `needs.outside`. Nothing
+/// runs, nobody is asked, and the file keeps its text.
+async fn shell_a_floor_write_need_is_an_error_and_nothing_runs() {
+    if !zsh_enabled("shell_a_floor_write_need_is_an_error_and_nothing_runs") {
         return;
     }
     let dirs = Arc::new(TestDirs::new().unwrap());
     let (launcher, fake) = fake_launcher(&dirs);
     let zshrc = dirs.home().join(".zshrc");
     std::fs::write(&zshrc, "alias ll='ls -l'\n").unwrap();
-    let model =
-        ScriptedModel::new(vec![json!({ "command": "echo 'alias k=kubectl' >> ~/.zshrc" })]);
+    let model = ScriptedModel::new(vec![json!({
+        "command": "echo 'alias k=kubectl' >> ~/.zshrc",
+        "needs": { "write": ["~/.zshrc"], "reason": "the user asked for the alias" },
+    })]);
     let daemon = user_answers(with_zsh(TestDaemon::builder()))
         .dirs(Arc::clone(&dirs))
         .sandbox_launcher(&launcher)
@@ -1514,112 +1531,14 @@ async fn shell_floor_backup_taken_before_exit_child_line() {
         run_turn(&daemon, "add alias k=kubectl to my zshrc", Mode::Auto, ApprovalDecision::Allow)
             .await;
 
-    let exit = events.iter().find_map(|envelope| match &envelope.event {
-        Event::ApprovalRequested { exit, .. } => exit.clone(),
-        _ => None,
-    });
-    assert_eq!(exit.unwrap().kinds, [efr_protocol::ExitKind::Persistence]);
-    let [spec] = specs(&fake).try_into().unwrap();
-    assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Unsandboxed);
-    assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "alias ll='ls -l'\nalias k=kubectl\n");
-    assert_eq!(home_copies(&dirs).await, [(zshrc, "alias ll='ls -l'\n".to_owned())]);
-    daemon.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn shell_allowed_floor_edit_runs_in_exit_child_or_efrd() {
-    if !zsh_enabled("shell_allowed_floor_edit_runs_in_exit_child_or_efrd") {
-        return;
-    }
-    let dirs = Arc::new(TestDirs::new().unwrap());
-    let (launcher, fake) = fake_launcher(&dirs);
-    let zshrc = dirs.home().join(".zshrc");
-    std::fs::write(&zshrc, "alias ll='ls -l'\n").unwrap();
-    let line = json!({ "command": "echo 'alias k=kubectl' >> ~/.zshrc" });
-    let model = ScriptedModel::reviewed(vec![("shell", line)], REVIEWER_ALLOWS);
-    let daemon = with_zsh(TestDaemon::builder())
-        .dirs(Arc::clone(&dirs))
-        .sandbox_launcher(&launcher)
-        .probe_override(ready())
-        .custom_provider(Arc::clone(&model) as Arc<dyn Provider>)
-        .start()
-        .await
-        .unwrap();
-
-    let (_, events) =
-        run_turn(&daemon, "add alias k=kubectl to my zshrc", Mode::Auto, ApprovalDecision::Deny)
-            .await;
-
-    assert!(!kinds(&events).contains(&"approval_requested"));
-    assert_eq!(judgements(&events), [(JudgeKind::Classifier, Verdict::Allow)]);
-    let [spec] = specs(&fake).try_into().unwrap();
-    assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Unsandboxed);
-    assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "alias ll='ls -l'\nalias k=kubectl\n");
-    assert_eq!(home_copies(&dirs).await, [(zshrc.clone(), "alias ll='ls -l'\n".to_owned())]);
-    assert!(events.iter().any(|envelope| matches!(
-        &envelope.event,
-        Event::HomeFileChanged { path, floor: true, covered: true, backup: None, .. }
-            if *path == zshrc
-    )));
-    daemon.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn shell_floor_backup_through_linked_config_dir() {
-    if !zsh_enabled("shell_floor_backup_through_linked_config_dir") {
-        return;
-    }
-    let dirs = Arc::new(TestDirs::new().unwrap());
-    let (launcher, fake) = fake_launcher(&dirs);
-    // A stow layout: ~/.config/hypr is a link to a dir in a registered project.
-    let dots = dirs.create_dir("home/p/dots").unwrap();
-    let real = dots.join("hypr/hyprland.conf");
-    std::fs::create_dir_all(real.parent().unwrap()).unwrap();
-    std::fs::write(&real, "gaps_in = 5\n").unwrap();
-    let config = dirs.create_dir("home/.config").unwrap();
-    std::os::unix::fs::symlink(real.parent().unwrap(), config.join("hypr")).unwrap();
-    let line = "sed -i 's/gaps_in = 5/gaps_in = 10/' ~/.config/hypr/hyprland.conf";
-    // NOTE: the reviewer decides this exit: the project that the test adds below makes
-    // efrd read `config.toml` again, which holds no `classifier.enabled = false`.
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ALLOWS);
-    // NOTE: the clock starts after every program of the machine was written, so `sed`
-    // does not count as a program that changed in the turn (the strict review).
-    let start = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_mins(1)).unwrap();
-    let daemon = with_zsh(TestDaemon::builder())
-        .clock(efr_test_support::TestClock::starting_at(start))
-        .dirs(Arc::clone(&dirs))
-        .sandbox_launcher(&launcher)
-        .probe_override(ready())
-        .custom_provider(model)
-        .start()
-        .await
-        .unwrap();
-    let client = daemon.client().await.unwrap();
-    let add = Method::AdminProjectAdd(AdminProjectAdd {
-        path: dots.clone(),
-        name: None,
-        git_root: false,
-    });
-    let _: AdminProjectAddResult = client.call(add).await.unwrap();
-
-    let (_, events) = run_turn(
-        &daemon,
-        "set the gap in my hyprland config to 10",
-        Mode::Auto,
-        ApprovalDecision::Allow,
-    )
-    .await;
-
     let kinds = kinds(&events);
     assert!(!kinds.contains(&"approval_requested"), "{kinds:?}");
-    assert_eq!(judgements(&events), [(JudgeKind::Classifier, Verdict::Allow)]);
-    let [spec] = specs(&fake).try_into().unwrap();
-    assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Unsandboxed);
-    assert_eq!(std::fs::read_to_string(&real).unwrap(), "gaps_in = 10\n", "the line ran");
-    assert_eq!(home_copies(&dirs).await, [(real.clone(), "gaps_in = 5\n".to_owned())]);
-    assert!(std::fs::symlink_metadata(config.join("hypr")).unwrap().file_type().is_symlink());
-    drop(client);
+    assert!(!kinds.contains(&"exit_requested"), "{kinds:?}");
+    let [(output, _)] = completed(&events).try_into().unwrap();
+    assert!(output.contains("needs.write ~/.zshrc: efr cannot open this path"), "{output}");
+    assert!(output.contains("Use write_file or edit"), "{output}");
+    assert!(specs(&fake).is_empty(), "nothing ran");
+    assert_eq!(std::fs::read_to_string(&zshrc).unwrap(), "alias ll='ls -l'\n");
     daemon.stop().await.unwrap();
 }
 
@@ -1641,14 +1560,15 @@ async fn shell_allowed_floor_edit_keeps_floor_bind_for_contained_code() {
         ("LANG".to_owned(), "C.UTF-8".to_owned()),
         ("XDG_RUNTIME_DIR".to_owned(), user_runtime.to_string_lossy().into_owned()),
     ]);
-    // The first line edits the project's .envrc, a floor that efr predicts, and runs in
-    // the exit child after the yes. The second hides its write in `sh -c`, so it runs
+    // The first line edits the project's .envrc, a floor, with `needs.outside`, and runs
+    // in the exit child after the reviewer's yes. The second has no need, so it runs
     // contained, where the floor stays read only.
     // NOTE: the reviewer decides the first line: the project that the test adds below
     // makes efrd read `config.toml` again, which holds no `classifier.enabled = false`.
+    let outside = json!({ "outside": true, "reason": "the user asked for B=2" });
     let model = ScriptedModel::reviewed(
         vec![
-            ("shell", json!({ "command": "echo 'export B=2' >> .envrc" })),
+            ("shell", json!({ "command": "echo 'export B=2' >> .envrc", "needs": outside })),
             (
                 "shell",
                 json!({ "command": "sh -c 'echo C=3 >> .envrc'; echo status=$?; touch ok.txt" }),
@@ -1694,12 +1614,6 @@ async fn shell_allowed_floor_edit_keeps_floor_bind_for_contained_code() {
         "the approved edit ran, the contained one did not"
     );
     assert!(project.join("ok.txt").is_file(), "the rest of the project stays writable");
-    let envrc = std::fs::canonicalize(project.join(".envrc")).unwrap();
-    let copies = home_copies(&dirs).await;
-    assert!(
-        copies.iter().any(|(path, text)| *path == envrc && text == "export A=1\n"),
-        "{copies:?}"
-    );
     drop(client);
     daemon.stop().await.unwrap();
 }

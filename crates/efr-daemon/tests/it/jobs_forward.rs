@@ -684,8 +684,10 @@ async fn no_forward_with_netview() {
     // NOTE: a network view job runs in the host's network namespace and cannot listen.
     let setup = Setup::new();
     let netview = SandboxStatus { netview: true, ..ready() };
-    let daemon =
-        setup.builder(&["ss -tln".to_owned()]).probe_override(netview).start().await.unwrap();
+    let needs = json!({ "view": ["network"], "reason": "show the ports" });
+    let call = ("shell", json!({ "command": "ss -tln", "background": true, "needs": needs }));
+    let model = ScriptedModel::reviewed(vec![call], REVIEWER_ALLOWS);
+    let daemon = setup.builder_with(model).probe_override(netview).start().await.unwrap();
     run_turn(&daemon, "show the ports", Mode::Auto, ApprovalDecision::Deny).await;
     let [spec] = setup.specs().try_into().unwrap();
     assert!(spec.grants.contains(&efr_protocol::Grant::NetView), "{:?}", spec.grants);

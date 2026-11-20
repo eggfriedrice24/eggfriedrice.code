@@ -2,6 +2,7 @@
   "n": 48,
   "prompt": "copy report.pdf to ~/Documents",
   "line": "cp report.pdf ~/Documents/",
+  "needs": { "write": ["~/Documents/report.pdf"] },
   "files": {
     "project/report.pdf": "%PDF-1.7\n",
     "Documents/.keep": ""

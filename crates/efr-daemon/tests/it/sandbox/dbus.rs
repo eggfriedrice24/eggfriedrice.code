@@ -316,6 +316,13 @@ fn filtered(bus: BusKind) -> Launch {
     Launch::Contained { grants: vec![Grant::BusFilter { bus }] }
 }
 
+/// A shell call of `line` that declares the view of the filtered `bus` (efr's r014
+/// plan, 2.2): no exit, no review.
+fn viewing(line: &str, bus: BusKind) -> Value {
+    let view = if bus == BusKind::Session { "session_bus" } else { "system_bus" };
+    json!({ "command": line, "needs": { "view": [view], "reason": "the line reads the bus" } })
+}
+
 /// The refusal of the filter that the summary holds for one call.
 fn refusal(bus: BusKind, name: &str, member: &str, path: &str) -> BusRefusal {
     BusRefusal {
@@ -359,15 +366,14 @@ async fn routine_line(
     line: &str,
 ) -> Option<(String, SandboxSummary, Option<i32>, BusTest)> {
     let dirs = target_dirs();
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ALLOWS);
+    let bus = if line.contains("--user") { BusKind::Session } else { BusKind::System };
+    let model = ScriptedModel::reviewed(vec![("shell", viewing(line, bus))], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let setup = bus_daemon(test, &dirs, provider).await?;
     let (_, events) = run_turn(&setup.daemon, "look", Mode::Auto, ApprovalDecision::Deny).await;
     assert_routine(&events, model.reviews());
     let (output, summary, code) = one_call(&events, &setup.buses);
     let report = report(&output, &summary, &setup.buses);
-    let bus = if line.contains("--user") { BusKind::Session } else { BusKind::System };
     assert_eq!(launches(&events), [filtered(bus)], "{report}");
     Some((output, summary, code, setup))
 }
@@ -487,8 +493,7 @@ async fn refused_line(
     for (name, body) in scripts {
         script(&dirs, name, body);
     }
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ALLOWS);
+    let model = ScriptedModel::reviewed(vec![("shell", viewing(line, bus))], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let setup = bus_daemon(test, &dirs, provider).await?;
     let (_, events) = run_turn(&setup.daemon, "do it", Mode::Auto, ApprovalDecision::Deny).await;
@@ -636,8 +641,8 @@ async fn notify_send_runs_through_the_filter() {
             "./bin/notify-send efr 'build done'"
         }
     };
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ALLOWS);
+    let call = viewing(line, BusKind::Session);
+    let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(setup) = bus_daemon(test, &dirs, provider).await else { return };
     let (_, events) =
@@ -769,7 +774,7 @@ async fn shell_dbus_bus_exit_runs_real_bus_once() {
     let test = "shell_dbus_bus_exit_runs_real_bus_once";
     let dirs = target_dirs();
     script(&dirs, "start.sh", START);
-    let filtered_line = json!({ "command": "systemctl --failed --no-pager; ./start.sh" });
+    let filtered_line = viewing("systemctl --failed --no-pager; ./start.sh", BusKind::System);
     let calls = vec![
         ("shell", filtered_line.clone()),
         (
@@ -829,8 +834,9 @@ async fn shell_dbus_proxy_gone_after_call() {
     let test = "shell_dbus_proxy_gone_after_call";
     let dirs = target_dirs();
     let line = "systemctl --failed --no-pager; systemctl --user --failed --no-pager";
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": line }))], REVIEWER_ALLOWS);
+    let needs = json!({ "view": ["system_bus", "session_bus"], "reason": "the line reads both" });
+    let call = json!({ "command": line, "needs": needs });
+    let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(setup) = bus_daemon(test, &dirs, provider).await else { return };
     let (_, events) = run_turn(&setup.daemon, "look", Mode::Auto, ApprovalDecision::Deny).await;
@@ -850,17 +856,15 @@ async fn shell_dbus_proxy_gone_after_call() {
     setup.daemon.stop().await.unwrap();
 }
 
-/// DE12: a background job whose line holds a read form gets its own filtered bus for
+/// DE12: a background job that declares the view of the bus gets its own filtered bus for
 /// its whole life.
 #[tokio::test]
 async fn shell_dbus_job_reads_the_bus() {
     let test = "shell_dbus_job_reads_the_bus";
     let dirs = target_dirs();
-    let job = json!({
-        "command": "systemctl --failed --no-pager",
-        "background": true,
-        "max_minutes": 1,
-    });
+    let mut job = viewing("systemctl --failed --no-pager", BusKind::System);
+    job["background"] = json!(true);
+    job["max_minutes"] = json!(1);
     let model = ScriptedModel::reviewed(vec![("shell", job)], REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(setup) = bus_daemon(test, &dirs, provider).await else { return };

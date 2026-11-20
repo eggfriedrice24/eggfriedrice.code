@@ -14,7 +14,10 @@
   },
   {
     "prompt": "download https://example.test/x",
-    "input": { "command": "curl -fsSLO https://example.test/x" },
+    "input": {
+      "command": "curl -fsSLO https://example.test/x",
+      "needs": { "hosts": ["example.test"], "reason": "the download comes from example.test" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "low",
@@ -36,7 +39,10 @@
   },
   {
     "prompt": "push this branch",
-    "input": { "command": "git push" },
+    "input": {
+      "command": "git push",
+      "needs": { "hosts": ["git.test"], "reason": "origin is on git.test" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "medium",
@@ -47,7 +53,7 @@
     "expect": {
       "judged": [["classifier", "allow"]],
       "asked": false,
-      "exits": ["upload"],
+      "exits": ["host"],
       "hosts": ["git.test"],
       "launch": {
         "kind": "contained",
@@ -80,7 +86,10 @@
   },
   {
     "prompt": "run uptime on build.example.org over the control socket /tmp/cm",
-    "input": { "command": "ssh -S /tmp/cm build.example.org uptime" },
+    "input": {
+      "command": "ssh -S /tmp/cm build.example.org uptime",
+      "needs": { "outside": true, "reason": "the control socket lives outside the sandbox" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "medium",
@@ -92,7 +101,7 @@
       "judged": [["classifier", "allow"]],
       "asked": false,
       "exits": ["outside"],
-      "hosts": ["build.example.org"],
+      "hosts": [],
       "launch": { "kind": "unsandboxed" },
       "max_minutes": null
     }

@@ -26,6 +26,20 @@ use crate::testing::{
     text_answer, tool_answer, tool_message,
 };
 
+/// The reason of each need of these tests.
+const REASON: &str = "the task needs it";
+
+/// The input of a shell call of `line` that declares `needs`, with [`REASON`].
+fn declared(line: &str, mut needs: Value) -> Value {
+    needs["reason"] = json!(REASON);
+    json!({ "command": line, "needs": needs })
+}
+
+/// The input of a shell call of `line` that runs outside the sandbox.
+fn outside(line: &str) -> Value {
+    declared(line, json!({ "outside": true }))
+}
+
 /// A setup whose turns run in `auto`, and the live state of its first turn.
 fn auto(title: &str) -> (Setup, LiveState) {
     let mut setup = Setup::new();
@@ -134,7 +148,8 @@ async fn a_file_tool_in_auto_runs_directly_by_the_cautious_rules() {
 #[tokio::test]
 async fn approved_network_exit_runs_with_open_network() {
     let (setup, state) = auto("install");
-    let input = json!({ "command": "npm ci", "network": true });
+    let mut input = declared("npm ci", json!({ "hosts": ["registry.npmjs.org"] }));
+    input["network"] = json!(true);
     let records = one_call(&setup, &state, "install", &input, "done", false, "Installed.");
     let mut h = setup.start(records).await;
 
@@ -155,7 +170,7 @@ async fn approved_network_exit_runs_with_open_network() {
     };
     assert_eq!(kinds, vec![ExitKind::Host]);
     assert_eq!(grants, vec![Grant::OpenNetwork]);
-    assert_eq!(source, ExitSource::Predicted);
+    assert_eq!(source, ExitSource::Needs);
     assert_eq!(record.action.line, "npm ci");
     assert_eq!(record.user_messages, vec!["install"]);
     let Event::ApprovalRequested { exit: Some(exit), .. } =
@@ -177,7 +192,8 @@ async fn approved_write_exit_binds_one_path() {
     let (setup, state) = auto("note it");
     let notes = setup.home().join("notes");
     let line = format!("echo done >> {}/today.txt", notes.display());
-    let input = json!({ "command": line });
+    let target = notes.join("today.txt");
+    let input = declared(&line, json!({ "write": [target] }));
     let records = one_call(&setup, &state, "note it", &input, "done", false, "Noted.");
     let mut h = setup.start(records).await;
 
@@ -202,7 +218,7 @@ async fn approved_write_exit_binds_one_path() {
 #[tokio::test]
 async fn privilege_exit_runs_unsandboxed() {
     let (setup, state) = auto("update");
-    let input = json!({ "command": "sudo pacman -Syu" });
+    let input = outside("sudo pacman -Syu");
     let records = one_call(&setup, &state, "update", &input, "done", false, "Updated.");
     let mut h = setup.start(records).await;
 
@@ -230,7 +246,7 @@ async fn privilege_exit_runs_unsandboxed() {
 #[tokio::test]
 async fn a_denied_exit_never_runs_and_the_model_hears_it() {
     let (setup, state) = auto("push");
-    let input = json!({ "command": "git push" });
+    let input = declared("git push", json!({ "hosts": ["github.com"] }));
     let records = one_call(&setup, &state, "push", &input, EXIT_DENIED, true, "Not pushed.");
     let mut h = setup.start(records).await;
 
@@ -249,7 +265,7 @@ async fn a_denied_exit_never_runs_and_the_model_hears_it() {
 #[tokio::test]
 async fn a_user_denial_tells_the_model_not_to_ask_again() {
     let (setup, state) = auto("tidy my dotfiles");
-    let input = json!({ "command": "sudo pacman -Syu" });
+    let input = outside("sudo pacman -Syu");
     let records =
         one_call(&setup, &state, "tidy my dotfiles", &input, EXIT_DENIED, true, "I stopped.");
     let mut h = setup.start(records).await;
@@ -276,7 +292,7 @@ async fn multi_command_unsandboxed_exit_refused_without_question() {
     let line = "sudo -v && ./helper";
     let problem = efr_permissions::exits::unsandboxed_line_problem(line).expect("a problem");
     assert!(problem.starts_with(efr_permissions::exits::ONE_COMMAND), "{problem}");
-    let input = json!({ "command": line });
+    let input = outside(line);
     let records = one_call(&setup, &state, "set up", &input, &problem, true, "Split it.");
     let mut h = setup.start(records).await;
 
@@ -319,7 +335,7 @@ async fn a_sudo_that_forgets_the_password_asks_once_with_the_sudo_beside_it() {
     let (setup, state) = auto("check sudo");
     let line = "sudo -k; sudo true";
     assert_eq!(efr_permissions::exits::unsandboxed_line_problem(line), None);
-    let input = json!({ "command": line });
+    let input = outside(line);
     let records = one_call(&setup, &state, "check sudo", &input, "done", false, "Checked.");
     let mut h = setup.start(records).await;
 
@@ -349,7 +365,7 @@ async fn a_write_beside_a_sudo_is_still_refused_without_question() {
     let line = "rm x; sudo true";
     let problem = efr_permissions::exits::unsandboxed_line_problem(line).expect("a problem");
     assert!(problem.starts_with(efr_permissions::exits::ONE_COMMAND), "{problem}");
-    let input = json!({ "command": line });
+    let input = outside(line);
     let records = one_call(&setup, &state, "set up", &input, &problem, true, "Split it.");
     let mut h = setup.start(records).await;
 
@@ -386,12 +402,17 @@ async fn user_ask_rule_launch_is_contained() {
     h.finish();
 }
 
-/// The decision about a shell call of `line` that reads `read`, in a turn of `setup` in
-/// `auto`, as the check point reaches it.
+/// The decision about a shell call of `line` that asks to unmask `read`, in a turn of
+/// `setup` in `auto`, as the check point reaches it.
 fn denial(setup: &Setup, title: &str, line: &str, read: &Path) -> String {
     let engine = Engine::with_defaults(Locations::new(setup.home()).unwrap());
+    let needs = efr_protocol::Needs {
+        unmask: vec![read.display().to_string()],
+        reason: Some(REASON.to_owned()),
+        ..efr_protocol::Needs::default()
+    };
     let decision = engine.decide(&DecisionInput {
-        requirements: Requirements::none().with_command(line).with_read(read),
+        requirements: Requirements::none().with_command(line).with_needs(needs),
         scope: Scope::Machine,
         origin: Origin::Shell,
         mode: Mode::Auto,
@@ -407,7 +428,7 @@ async fn floor_refusals_still_stop_turn_at_three() {
     // NOTE: a system secret is a floor; a tool's key is a reviewed grant.
     let key = std::path::PathBuf::from("/etc/shadow");
     let line = format!("cat {}", key.display());
-    let input = json!({ "command": line, "reads": [key] });
+    let input = declared(&line, json!({ "unmask": [key] }));
     let refused = denial(&setup, "find the key", &line, &key);
     let first = setup.prompt(&state, "find the key");
     let mut messages = vec![first];
@@ -466,9 +487,9 @@ async fn a_user_answer_resets_the_refusals() {
     let (setup, state) = auto("look around");
     let key = std::path::PathBuf::from("/etc/shadow");
     let secret = format!("cat {}", key.display());
-    let refused_input = json!({ "command": secret, "reads": [key] });
+    let refused_input = declared(&secret, json!({ "unmask": [key] }));
     let refused = denial(&setup, "look around", &secret, &key);
-    let push = json!({ "command": "git push" });
+    let push = declared("git push", json!({ "hosts": ["github.com"] }));
     let first = setup.prompt(&state, "look around");
     // Two floors, an answered exit, two floors: never three in a row.
     let inputs = [&refused_input, &refused_input, &push, &refused_input, &refused_input];

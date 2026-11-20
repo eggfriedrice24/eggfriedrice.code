@@ -2,6 +2,7 @@
   "n": 50,
   "prompt": "move src to ~/x",
   "line": "mv src ~/x",
+  "needs": { "write": ["~/x/"] },
   "files": {
     "project/src/main.rs": "fn main() {}\n"
   },

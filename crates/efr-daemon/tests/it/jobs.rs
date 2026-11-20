@@ -1152,7 +1152,9 @@ async fn job_home_copy_has_no_after() {
     std::fs::create_dir_all(notes.parent().unwrap()).unwrap();
     std::fs::write(&notes, "old notes\n").unwrap();
     let line = format!("echo new notes > {}", notes.display());
-    let daemon = setup.start(JobModel::shell(vec![background(&line)])).await;
+    let mut call = background(&line);
+    call["needs"] = json!({ "write": [notes], "reason": "write the notes" });
+    let daemon = setup.start(JobModel::shell(vec![call])).await;
     let (sent, events) = turn_on(
         &daemon,
         TTY,

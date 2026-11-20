@@ -10,7 +10,7 @@ use efr_protocol::{
 use pretty_assertions::assert_eq;
 use serde_json::Value;
 
-use super::review::{judgements, reviewed, shell};
+use super::review::{declared, judgements, push, reviewed};
 use crate::JudgeOutcome;
 use crate::exit::refusals_stopped;
 use crate::testing::{FakeJudge, Harness, Script, allows, denies, unanswered};
@@ -63,7 +63,12 @@ async fn answer_until_end(h: &mut Harness, turn_id: TurnId, answer: ApprovalDeci
 
 /// `n` pushes.
 fn pushes(n: usize) -> Vec<(&'static str, Value)> {
-    (0..n).map(|_| shell("git push origin main")).collect()
+    (0..n).map(|_| push()).collect()
+}
+
+/// A read of `/etc/shadow` that the model asks to unmask: a `secret` floor.
+fn shadow() -> (&'static str, Value) {
+    declared("cat /etc/shadow", serde_json::json!({ "unmask": ["/etc/shadow"] }))
 }
 
 /// The `classifier_paused` events of the log.
@@ -196,13 +201,9 @@ async fn a_silent_reviewer_does_not_reset_the_count() {
 async fn classifier_allow_keeps_floor_count() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let key = std::path::PathBuf::from("/etc/shadow");
-    let line = format!("cat {}", key.display());
-    let calls = vec![shell(&line), shell(&line), shell("git push origin main"), shell(&line)];
+    let calls = vec![shadow(), shadow(), push(), shadow()];
     let script = Script::new(calls);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
-    let requirements = Requirements::none().with_command(&line).with_read(&key);
-    h.toolbox.declared.lock().unwrap().insert(line.clone(), requirements);
     let sent = h.prompt("push this branch").await;
     let end = answer_until_end(&mut h, sent.turn_id, ApprovalDecision::Deny).await;
 
@@ -226,17 +227,8 @@ async fn classifier_allow_keeps_floor_count() {
 #[tokio::test]
 async fn a_floor_refusal_sends_its_text() {
     let judge = FakeJudge::answering(Vec::new());
-    let key = std::path::PathBuf::from("/etc/shadow");
-    let line = format!("cat {}", key.display());
-    let requirements = Requirements::none().with_command(&line).with_read(&key);
-    let (h, _, _) = run_answering(
-        &judge,
-        false,
-        vec![shell(&line)],
-        vec![(line.clone(), requirements)],
-        ApprovalDecision::Deny,
-    )
-    .await;
+    let (h, _, _) =
+        run_answering(&judge, false, vec![shadow()], Vec::new(), ApprovalDecision::Deny).await;
 
     let events = h.events().await;
     let rationale = events.iter().find_map(|event| match event {

@@ -2,7 +2,7 @@
 //! probe, engine and launch, the real `efr-sbx` of `just test-sandbox`
 //! (`EFR_TEST_SBX_BIN`) and a real hidden zsh (`EFR_TEST_ZSH=1`).
 //!
-//! A line that only reads the host's network runs in the sandbox with
+//! A call that declares `needs.view` `network` runs in the sandbox with
 //! `Grant::NetView`, with no review and no question, and sees the host's sockets: a
 //! listener that the test binds on `127.0.0.1:0` is the marker. Any code in such a call
 //! runs in the host's network namespace, so a test also runs code that tries to send:
@@ -26,7 +26,7 @@ use efr_provider::Provider;
 use efr_test_daemon::TestDaemon;
 use efr_test_support::{TestDirs, Wait};
 use pretty_assertions::assert_eq;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{REVIEWER_ALLOWS, ScriptedModel, kinds, real_launcher, run_turn, skip, with_zsh};
 use crate::jobs_wake::{REVIEWER_ASKS, Recorder, turn};
@@ -126,6 +126,11 @@ pub(super) fn assert_routine(events: &[EventEnvelope], reviews: usize) {
     assert_eq!(reviews, 0, "no review");
 }
 
+/// A shell call of `line` that declares the network view (efr's r014 plan, 2.2).
+fn viewing(line: &str) -> Value {
+    json!({ "command": line, "needs": { "view": ["network"], "reason": "the line reads it" } })
+}
+
 /// A listener on the host's loopback, the test's own marker: its port shows in the
 /// host's socket table only.
 fn listener() -> (TcpListener, u16) {
@@ -140,8 +145,7 @@ async fn shell_netview_line_runs_routine_without_classifier() {
     let test = "shell_netview_line_runs_routine_without_classifier";
     let dirs = target_dirs();
     let (_listener, port) = listener();
-    let model =
-        ScriptedModel::reviewed(vec![("shell", json!({ "command": "ss -Htln" }))], REVIEWER_ASKS);
+    let model = ScriptedModel::reviewed(vec![("shell", viewing("ss -Htln"))], REVIEWER_ASKS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(daemon) = real_daemon(test, &dirs, provider, &["ss"]).await else { return };
     let (_, events) =
@@ -159,30 +163,26 @@ async fn shell_netview_send_fails_in_the_call() {
     let test = "shell_netview_send_fails_in_the_call";
     let dirs = target_dirs();
     let (listener, port) = listener();
-    // NOTE: the hidden shell drops a function of its rc file that is named like a
-    // program that a rule trusts, such as `ss`, so the function comes from the state of
-    // an earlier call: the first line defines it (the reviewer allows the network that
-    // `ztcp` names). efr reads only `ss -tln` in the second line, so that call gets the
-    // network view, and the function runs any code there: the launcher's self-test of a
-    // TCP socket, then a connect to the test's listener with zsh's own TCP module.
+    // NOTE: the first call defines a function named `ss` in the state of the hidden
+    // shell. The second call declares the network view for `ss -tln`, so it gets the
+    // view, and the function runs any code there: the launcher's self-test of a TCP
+    // socket, then a connect to the test's listener with zsh's own TCP module.
     let define = format!(
         "ss() {{ \"$_efr_child_dir/efr-sbx\" self-test --net-view --check tcp4; \
          zmodload zsh/net/tcp && ztcp 127.0.0.1 {port}; print -r -- ztcp=$? }}"
     );
-    let calls =
-        vec![("shell", json!({ "command": define })), ("shell", json!({ "command": "ss -tln" }))];
+    let calls = vec![("shell", json!({ "command": define })), ("shell", viewing("ss -tln"))];
     let model = ScriptedModel::reviewed(calls, REVIEWER_ALLOWS);
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let Some(daemon) = real_daemon(test, &dirs, provider, &["ss"]).await else { return };
     let (_, events) =
         run_turn(&daemon, "what listens on my machine?", Mode::Auto, ApprovalDecision::Deny).await;
-    let exits = kinds(&events).iter().filter(|kind| **kind == "exit_requested").count();
-    assert_eq!((exits, model.reviews()), (1, 1), "only the definition was reviewed");
+    assert_routine(&events, model.reviews());
     assert_eq!(
         launches(&events),
         [
-            Launch::Contained { grants: vec![Grant::OpenNetwork] },
-            Launch::Contained { grants: vec![Grant::NetView] },
+            Launch::Contained { grants: Vec::new() },
+            Launch::Contained { grants: vec![Grant::NetView] }
         ]
     );
     let [_, output] = outputs(&events).try_into().unwrap();
@@ -206,7 +206,9 @@ async fn shell_netview_job_runs_routine() {
     let accepted =
         Wait::new("the marker's connection").until_some(|| listener.accept().ok()).await.unwrap();
     let line = "while :; do ss -tin; sleep 1; done";
-    let job = json!({ "command": line, "background": true, "max_minutes": 1 });
+    let mut job = viewing(line);
+    job["background"] = json!(true);
+    job["max_minutes"] = json!(1);
     let model = Recorder::reviewed(
         vec![Some(("shell", job)), None, Some(("job_stop", json!({ "id": "j1" }))), None],
         REVIEWER_ASKS,

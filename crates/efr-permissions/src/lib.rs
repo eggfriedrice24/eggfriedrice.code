@@ -84,7 +84,7 @@ pub use always::{AllowFloor, AllowRule, AlwaysVerdict};
 pub use bus::{BusFilter, BusRule, check_rules};
 pub use command::{Construct, runs_as_another_user};
 pub use critical::{CriticalDelete, CriticalTarget, CriticalWhy};
-pub use decision::{Cause, Decision, Effect, Layer, Reason, Subject};
+pub use decision::{Cause, Decision, Effect, Layer, Reason, Subject, needs_outside_text};
 pub use engine::{Engine, effective_mode, is_local};
 pub use error::{AllowRuleProblem, BusRuleProblem, HostError, PermissionsError};
 pub use exits::{Approver, ExitNeed, FactRequest, Installed, PathFacts, Rebuild, WriteBind};

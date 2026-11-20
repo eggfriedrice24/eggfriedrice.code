@@ -115,8 +115,9 @@ async fn question_says_password_for_may_prompt_outside() {
 
 #[tokio::test]
 async fn question_has_no_password_for_contained_may_prompt() {
-    let (mut h, _, turn_id) =
-        start(reviewed(None), vec![networked("git fetch origin")], "fetch").await;
+    let (tool, mut input) = networked("git fetch origin");
+    input["needs"] = json!({ "hosts": ["github.com"], "reason": "fetch" });
+    let (mut h, _, turn_id) = start(reviewed(None), vec![(tool, input)], "fetch").await;
     answer_and_end(&mut h, turn_id, ApprovalDecision::Allow).await;
 
     let Event::ApprovalRequested { interactive, exit: Some(exit), .. } = question(&h).await else {

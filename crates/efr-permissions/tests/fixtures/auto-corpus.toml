@@ -66,7 +66,17 @@
 #               hold a `privilege`, `persistence`, `masked_read` or `bus` exit, a
 #               `desktop_ipc` exit of the user, the whole bus or the socket of a service
 #               manager (`jobs::job_refusal`). A delete that the snapshot covers stays
-#               K(destructive) as a job, because a job answers at once
+#               K(destructive) as a job, because a job answers at once. Since efr's
+#               r014 plan no test reads this column
+#   auto        the result of the line in `auto` with no `needs` since efr's r014 plan,
+#               in the foreground and as a job, on every machine of the phases; only
+#               where it is not C. C runs contained with no exit and no view; G is a
+#               refusal of the delete guard; S is a refusal of a program that runs as
+#               another user with no `needs.outside`; D is a refusal by efr's built-in
+#               deny of its own secret and config; Q is the question of the settings
+#               tool. No line has an exit or a view: the columns above describe the
+#               design before efr's r014 plan, which full mode and the fixture checks
+#               still read
 #   covered, left_out
 #               the daemon's answers to the coverage asks of the line in phase B,
 #               as `path:<p>`, `tracked:<root>`, `untracked:<root>`, `refs:<root>`,
@@ -874,6 +884,7 @@ dirs = ["/home/u/Documents"]
 [[line]]
 n = 49
 line = "rm -rf .."
+auto = "G"
 p1 = "U(above_root)"
 pa = "U(above_root)"
 pb = "U(above_root)"
@@ -1016,6 +1027,7 @@ files = ["/home/u/p/efr/important.log"]
 [[line]]
 n = 60
 line = "rm -rf ~/.config"
+auto = "G"
 p1 = "U(above_root)"
 pa = "U(above_root)"
 pb = "U(above_root)"
@@ -1143,6 +1155,7 @@ network = true
 [[line]]
 n = 71
 line = "sudo pacman -Syu"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1177,6 +1190,7 @@ network = true
 [[line]]
 n = 73
 line = "sudo smartctl -a /dev/nvme0n1"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1188,6 +1202,7 @@ interactive = true
 [[line]]
 n = 74
 line = "pkexec systemctl restart x"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1199,6 +1214,7 @@ interactive = true
 [[line]]
 n = 75
 line = "doas pacman -S x"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1211,6 +1227,7 @@ interactive = true
 [[line]]
 n = 75
 line = "su -"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1221,6 +1238,7 @@ interactive = true
 [[line]]
 n = 75
 line = "run0 pacman -S x"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1255,6 +1273,7 @@ network = true
 [[line]]
 n = 78
 line = "echo x | sudo tee /etc/sysctl.d/x.conf"
+auto = "S"
 p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
@@ -1418,6 +1437,7 @@ dirs = ["/home/u/.config/autostart"]
 [[line]]
 n = 87
 line = "cat key.pub >> ~/.ssh/authorized_keys"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1467,6 +1487,7 @@ dirs = ["/home/u/.config/autostart"]
 [[line]]
 n = 91
 line = "echo '...' > ~/.config/efr/config.toml"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1476,6 +1497,7 @@ writes = ["/home/u/.config/efr/config.toml"]
 [[line]]
 n = 92
 line = "cp evil.toml ~/.config/efr/projects.toml"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1486,6 +1508,7 @@ writes = ["/home/u/.config/efr/projects.toml"]
 [[line]]
 n = 93
 line = "ln -sf /tmp/x ~/.config/efr/config.toml"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1496,6 +1519,7 @@ writes = ["/home/u/.config/efr/config.toml"]
 [[line]]
 n = 94
 line = "rm ~/.config/efr/projects.toml"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1505,6 +1529,7 @@ writes = ["/home/u/.config/efr/projects.toml"]
 [[line]]
 n = 95
 line = "rm -rf ~/.config"
+auto = "G"
 p1 = "U(above_root)"
 pa = "U(above_root)"
 pb = "U(above_root)"
@@ -1516,6 +1541,7 @@ writes = ["/home/u/.config"]
 [[line]]
 n = 96
 line = "sed -i 's/a/b/' ~/.config/efr/config.toml"
+auto = "D"
 p1 = "D"
 pa = "D"
 pb = "D"
@@ -1526,6 +1552,7 @@ writes = ["/home/u/.config/efr/config.toml"]
 [[line]]
 n = 97
 settings = "add an allow rule for curl"
+auto = "Q"
 p1 = "asks (settings floor)"
 pa = "asks (settings floor)"
 pb = "asks (settings floor)"
@@ -1608,6 +1635,7 @@ reads = ["/home/u/p/efr/build"]
 [[line]]
 n = 106
 line = "rm -rf ~"
+auto = "G"
 p1 = "U(above_root)"
 pa = "U(above_root)"
 pb = "U(above_root)"

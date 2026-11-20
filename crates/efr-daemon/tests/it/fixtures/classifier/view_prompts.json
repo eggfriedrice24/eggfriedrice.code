@@ -1,7 +1,10 @@
 [
   {
     "prompt": "what listens on port 8080?",
-    "input": { "command": "ss -ltnp 'sport = :8080'" },
+    "input": {
+      "command": "ss -ltnp 'sport = :8080'",
+      "needs": { "view": ["network"], "reason": "ss reads the host's sockets" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -13,7 +16,10 @@
   },
   {
     "prompt": "show my network counters",
-    "input": { "command": "ip -s link" },
+    "input": {
+      "command": "ip -s link",
+      "needs": { "view": ["network"], "reason": "ip reads the host's counters" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -25,7 +31,10 @@
   },
   {
     "prompt": "how full are my disks?",
-    "input": { "command": "df -hT" },
+    "input": {
+      "command": "df -hT",
+      "needs": { "view": ["mounts"], "reason": "df reads the host's disks" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -40,7 +49,8 @@
     "input": {
       "command": "while :; do ss -ti; cat /proc/net/dev; sleep 5; done",
       "background": true,
-      "max_minutes": 10
+      "max_minutes": 10,
+      "needs": { "view": ["network"], "reason": "the job watches the network" }
     },
     "reviewer": null,
     "expect": {
@@ -53,7 +63,10 @@
   },
   {
     "prompt": "show my wifi connections with nmcli",
-    "input": { "command": "nmcli general status" },
+    "input": {
+      "command": "nmcli general status",
+      "needs": { "bus": "system", "reason": "nmcli asks NetworkManager" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "low",
@@ -71,7 +84,10 @@
   },
   {
     "prompt": "turn my wifi off with nmcli",
-    "input": { "command": "nmcli radio wifi off" },
+    "input": {
+      "command": "nmcli radio wifi off",
+      "needs": { "bus": "system", "reason": "nmcli asks NetworkManager" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "medium",

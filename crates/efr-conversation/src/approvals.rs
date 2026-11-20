@@ -301,6 +301,9 @@ fn refusal_part(reason: &Reason) -> String {
         Cause::NestedShell => "auto runs no nested shell",
         Cause::RemoteSettings { .. } => "a remote turn cannot change settings",
         Cause::NotAsJob => "it cannot run as a job",
+        Cause::NeedError { .. } => "efr cannot use one of them",
+        Cause::NeedsOutside { .. } => "it needs needs.outside",
+        Cause::GuardedDelete => "only you give up this tree",
         _ => return what,
     };
     format!("{what}: {why}")
@@ -335,6 +338,9 @@ pub(crate) fn denial(tool: &str, decision: &Decision) -> String {
             parts.join(", ")
         );
     }
+    if let Some(message) = declared_refusal(decision) {
+        return message;
+    }
     let reasons: Vec<String> =
         decision.deciding().map(|reason| reason.for_model().to_string()).collect();
     format!(
@@ -342,6 +348,49 @@ pub(crate) fn denial(tool: &str, decision: &Decision) -> String {
          another way; tell the user what you needed instead.",
         reasons.join("; ")
     )
+}
+
+/// What the model reads when only the rules of a declared call of `auto` refuse it
+/// (efr's r014 plan, 3.2, 3.7 and 3.9), each text as the plan gives it: a need that efr
+/// cannot use or serve in the sandbox, a privileged program with no `needs.outside`,
+/// and a delete of a tree that only the user may give up. `None` when another reason
+/// refuses the call too.
+fn declared_refusal(decision: &Decision) -> Option<String> {
+    let mut texts: Vec<String> = Vec::new();
+    let mut trees: Vec<String> = Vec::new();
+    for reason in decision.deciding() {
+        match (&reason.cause, &reason.subject) {
+            (Cause::NeedError { text }, _) => add(&mut texts, text.clone()),
+            (Cause::NeedsOutside { program }, _) => {
+                add(&mut texts, efr_permissions::needs_outside_text(program));
+            }
+            (Cause::GuardedDelete, Subject::CriticalDelete { delete }) => {
+                add(&mut trees, delete.target.to_string());
+            }
+            _ => return None,
+        }
+    }
+    if !trees.is_empty() {
+        let line = decision.reasons().iter().find_map(|reason| match &reason.subject {
+            Subject::Command { line, .. } => Some(line.as_str()),
+            _ => None,
+        });
+        texts.push(format!(
+            "efr did not run this line: it deletes {}, which only the user may give up. Do \
+             not try it another way. If the user wants it, they run the command in their own \
+             shell: {}",
+            trees.join(", "),
+            line.unwrap_or_default()
+        ));
+    }
+    (!texts.is_empty()).then(|| texts.join(" "))
+}
+
+/// Adds `item` to `list` when it is not there yet.
+fn add(list: &mut Vec<String>, item: String) {
+    if !list.contains(&item) {
+        list.push(item);
+    }
 }
 
 #[cfg(test)]

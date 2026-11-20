@@ -85,7 +85,9 @@ fn move_refused_with_layer_lock() {
 fn move_refused_for_not_as_job() {
     // NOTE: the hard flag stops `sudo` before the decision; without it the job decision
     // still refuses the privilege exit, in every mode.
-    let running = call(1, Mode::Auto, Launch::Unsandboxed, line("sudo pacman -Syu"));
+    let outside = efr_protocol::Needs { outside: true, ..efr_protocol::Needs::default() };
+    let requirements = line("sudo pacman -Syu").with_needs(outside);
+    let running = call(1, Mode::Auto, Launch::Unsandboxed, requirements);
     assert_eq!(check(&engine(), &running, &Settings::default()), Err(NOT_AS_JOB));
 }
 
@@ -112,11 +114,16 @@ fn move_in_cautious_records_the_answer_and_exits() {
 
 #[test]
 fn preview_lists_the_job_exits() {
-    // NOTE: in `auto` an uncovered delete of a job is an exit of the job decision.
-    let running = call(1, Mode::Auto, Launch::Unsandboxed, line("rm -rf build"));
+    // NOTE: in `auto` a declared need of a job is an exit of the job decision.
+    let write = efr_protocol::Needs {
+        write: vec!["/home/u/notes.txt".to_owned()],
+        ..efr_protocol::Needs::default()
+    };
+    let requirements = line("./log.sh").with_needs(write);
+    let running = call(1, Mode::Auto, Launch::contained(), requirements);
     let found = check(&engine(), &running, &Settings::default()).unwrap();
     let kinds: Vec<ExitKind> = found.exits.iter().flat_map(|exit| exit.kinds.clone()).collect();
-    assert!(kinds.contains(&ExitKind::Destructive), "{found:?}");
+    assert!(kinds.contains(&ExitKind::Write), "{found:?}");
 }
 
 #[test]

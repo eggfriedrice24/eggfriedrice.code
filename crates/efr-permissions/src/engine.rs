@@ -13,8 +13,8 @@ use crate::jobs::{self, job_refusal};
 use crate::path_class::normalize;
 use crate::policy::{MatchContext, Part, Place, Places, Target, expand};
 use crate::{
-    Access, AutoSupport, Construct, CriticalDelete, DecisionInput, HostList, Locations, PathAccess,
-    PathClass, Policy, Resource,
+    Access, AutoSupport, Construct, CriticalDelete, CriticalTarget, CriticalWhy, DecisionInput,
+    HostList, Locations, PathAccess, PathClass, Policy, Resource,
 };
 
 /// The permission engine: the machine's [`Locations`] and one machine [`Policy`] for
@@ -70,10 +70,14 @@ use crate::{
 /// In the `auto` mode a shell call runs in the kernel sandbox: its command line is at
 /// least [`Effect::Contain`], and a user's rule that allows it cannot lift the sandbox.
 /// A path or network requirement that the built-in rules would ask about is contained
-/// too, because the sandbox holds it, and each exit that [`exits::predict`] finds asks
-/// on its own reason ([`Cause::Exit`]), or is denied for a floor. Each exit names who
-/// may approve it ([`Approver`](crate::Approver)). A user's `ask` or `deny` rule keeps
-/// its own cause. `nested_shell` is denied, because no shell outlives a contained call.
+/// too, because the sandbox holds it. Each exit that [`exits::exits`] finds from the
+/// call's declared `needs` asks on its own reason ([`Cause::Exit`]), or is denied for a
+/// floor; a need that efr cannot give is denied with [`Cause::NeedError`] (efr's r014
+/// plan). The line adds no grant. It can only refuse: a privileged program such as
+/// `sudo` with no `needs.outside` ([`Cause::NeedsOutside`]), and a delete of a tree
+/// that only the user may give up ([`Cause::GuardedDelete`]). Each exit names who may
+/// approve it ([`Approver`](crate::Approver)). A user's `ask` or `deny` rule keeps its
+/// own cause. `nested_shell` is denied, because no shell outlives a contained call.
 /// `read_file`, `write_file` and edits run in the daemon, outside the sandbox, so they
 /// keep the `cautious` path rules, plus an exit for a read of a sandbox mask, for a
 /// write to a floor inside a write root, and for a write that a built-in rule asks
@@ -81,8 +85,7 @@ use crate::{
 ///
 /// A shell call that starts a background job ([`Requirements::background`]) runs on
 /// after its turn, while nobody watches it (phase C). Its exits are those of the same
-/// line in the foreground, except that no delete of it counts as covered by undo. An
-/// exit that no job may hold ([`job_refusal`]) is denied with [`Cause::NotAsJob`] in
+/// call in the foreground. An exit that no job may hold, `outside` among them, ([`job_refusal`]) is denied with [`Cause::NotAsJob`] in
 /// every mode. Outside `auto`, where no sandbox holds a job, the same cause refuses a
 /// program that runs as another user, a command of a built-in row whose process or
 /// change outlives the job, such as `docker run` or `systemctl --user start`, and a
@@ -332,6 +335,8 @@ impl Engine {
         // in `auto` and in full mode they keep the cautious path rules: the auto policy
         // would let them write a project's `.git` or the host's real `/tmp`.
         let machine = if predicts && !shell { &self.cautious } else { self.machine(mode) };
+        // NOTE: only `needs.outside` leaves the sandbox of `auto` (efr's r014 plan, 3.7).
+        let outside = requirements.needs.as_ref().is_some_and(|needs| needs.outside);
         let judge = Judge {
             engine: self,
             machine,
@@ -339,6 +344,7 @@ impl Engine {
             cx,
             contain: predicts && shell,
             full,
+            refuse_privileged: auto && shell && !outside,
             support: base_support,
             facts: requirements.facts.as_ref().map(Facts::new),
         };
@@ -460,16 +466,29 @@ impl Engine {
             hosts: &self.hosts,
         });
         if predicts {
-            // NOTE: full mode reads no prediction from the line: its exits are the
-            // declared writes and the built-in rows (efr's r014 plan, 4.3).
-            let found = match &exit_input {
-                Some(input) if full => crate::full::exits(input),
-                Some(input) => exits::predict(input),
-                None => exits::link_names(
-                    exits::named_targets(tool_found, self.locations.home()),
-                    requirements.facts.as_ref(),
+            // NOTE: no mode reads a prediction from the line (efr's r014 plan, section
+            // 1): a shell call of `auto` gets only what its `needs` declare, and one of
+            // full mode its declared writes and the built-in rows (4.3).
+            let (mut found, views) = match &exit_input {
+                Some(input) if full => (crate::full::exits(input), Vec::new()),
+                Some(input) => {
+                    let declared = exits::exits(input);
+                    if !declared.errors.is_empty() {
+                        reasons.extend(declared.errors.into_iter().map(need_error));
+                    }
+                    (declared.exits, declared.views)
+                }
+                None => (
+                    exits::link_names(
+                        exits::named_targets(tool_found, self.locations.home()),
+                        requirements.facts.as_ref(),
+                    ),
+                    Vec::new(),
                 ),
             };
+            if let (true, Some(input)) = (auto, &exit_input) {
+                reasons.extend(self.guarded_deletes(input, &mut found));
+            }
             if job {
                 reasons.extend(found.iter().filter(|need| job_refusal(need)).map(not_as_job));
             }
@@ -477,9 +496,7 @@ impl Engine {
             // NOTE: a view is no exit: no kind, no record, no classifier and no
             // question. The launch unions its grant with the grants of the exits. Full
             // mode has no sandbox, so its call sees the host.
-            if let (Some(input), false) = (&exit_input, full) {
-                reasons.extend(exits::views(input).into_iter().map(view_reason));
-            }
+            reasons.extend(views.into_iter().map(view_reason));
         }
         if let (true, false, Some(line)) = (job, auto, requirements.command.as_deref()) {
             // NOTE: outside `auto` no sandbox holds a job and no prediction reads its
@@ -540,6 +557,44 @@ impl Engine {
             _ => Vec::new(),
         };
         Decision::from_reasons(reasons).with_notes(notes).with_real_paths(real_paths)
+    }
+
+    /// The refusals of the deletes of the `auto` shell call of `input` that the guard of
+    /// full mode finds (efr's r014 plan, 3.9), with `found`, the call's exits. The guard
+    /// only refuses, with no review.
+    ///
+    /// A contained call may delete one project root, which the sandbox and the snapshot
+    /// hold, and a target that efr cannot read, which the sandbox holds: such a delete
+    /// runs. An `outside` line gets neither: a target that efr cannot read is refused,
+    /// and a project root goes to the reviewer with a note on the `outside` exit. Every
+    /// other hit is refused: `~`, `/`, a directory above `~`, a system directory, a
+    /// directory that holds two or more projects, efr's files, a secret or a file that
+    /// runs code later.
+    fn guarded_deletes(&self, input: &ExitInput<'_>, found: &mut [ExitNeed]) -> Vec<Reason> {
+        let outside = found.iter().any(ExitNeed::runs_unsandboxed);
+        let home = self.locations.home();
+        let mut refused = Vec::new();
+        for delete in exits::critical_deletes(input) {
+            match &delete.target {
+                CriticalTarget::Path { why: CriticalWhy::ProjectRoot, path } if outside => {
+                    let note = format!("the line deletes the project {}", tilde(path, home));
+                    for need in found.iter_mut().filter(|need| need.runs_unsandboxed()) {
+                        if !need.notes.contains(&note) {
+                            need.notes.push(note.clone());
+                        }
+                    }
+                }
+                CriticalTarget::Path { why: CriticalWhy::ProjectRoot, .. }
+                | CriticalTarget::Unreadable { .. }
+                    if !outside => {}
+                _ => refused.push(Reason {
+                    subject: Subject::CriticalDelete { delete },
+                    effect: Effect::Deny,
+                    cause: Cause::GuardedDelete,
+                }),
+            }
+        }
+        refused
     }
 
     /// The paths that `requirements` declares as writes and that are floor files, which
@@ -728,6 +783,21 @@ fn critical_reason(delete: CriticalDelete, job: bool) -> Reason {
     Reason { subject: Subject::CriticalDelete { delete }, effect, cause }
 }
 
+/// The refusal of a need that efr cannot use or cannot serve in the sandbox, with the
+/// text for the model (efr's r014 plan, 3.2).
+fn need_error(text: String) -> Reason {
+    Reason { subject: Subject::Needs, effect: Effect::Deny, cause: Cause::NeedError { text } }
+}
+
+/// `path` with the home directory `home` as `~`.
+fn tilde(path: &Path, home: &Path) -> String {
+    match path.strip_prefix(home) {
+        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
+        Ok(rest) => format!("~/{}", rest.display()),
+        Err(_) => path.display().to_string(),
+    }
+}
+
 /// The reason of one view of the host, such as `Grant::NetView`: contained, so it never
 /// raises the effect of the call.
 fn view_reason(grant: Grant) -> Reason {
@@ -775,6 +845,10 @@ struct Judge<'a> {
     contain: bool,
     /// True in full mode: no sandbox masks a secret or keeps efr's config read-only.
     full: bool,
+    /// True for a shell call of `auto` with no `needs.outside`: it stays in the
+    /// sandbox, where a program that runs as another user cannot work, so efr refuses
+    /// such a program of the strict split before any review (efr's r014 plan, 3.7).
+    refuse_privileged: bool,
     /// What the machine supports for this call: the `auto` sandbox's, or in full mode
     /// [`AutoSupport::for_full`].
     support: AutoSupport,
@@ -796,8 +870,8 @@ impl Judge<'_> {
         let target = Target::Path { path: &path, access, class };
         let (mut effect, mut cause) = self.by_rules(&target, Some(class));
         // NOTE: in `auto` a shell call's read of a tool's login is no floor (ADR 0024):
-        // the sandbox masks it, and its `masked_read` exit decides. A rule of the user's
-        // that denies it still denies.
+        // the sandbox masks it, so it reads as empty, and only `needs.unmask` opens it
+        // (efr's r014 plan, 2.1). A rule of the user's that denies it still denies.
         let login = self.contain
             && !self.full
             && access != Access::Write
@@ -806,7 +880,7 @@ impl Judge<'_> {
             && self.engine.locations.credential_root(&path).is_some();
         if login {
             let subject = Subject::Path { path, access, class: Some(class) };
-            return Reason { subject, effect: Effect::Contain, cause: Cause::ExitDecides };
+            return Reason { subject, effect: Effect::Contain, cause: Cause::Contained };
         }
         let lifted = self.full && effect == Effect::Ask && self.built_in(&cause);
         if effect == Effect::Allow || lifted {
@@ -890,6 +964,10 @@ impl Judge<'_> {
                 for (command, part) in commands.iter().zip(parts) {
                     let (mut effect, mut cause) = self.by_rules(&Target::Command(*part), None);
                     match (command::privileged(command), cause) {
+                        (Some(program), _) if effect < Effect::Ask && self.refuse_privileged => {
+                            effect = Effect::Deny;
+                            cause = Cause::NeedsOutside { program: program.to_owned() };
+                        }
                         (Some(program), _) if effect < Effect::Ask => {
                             effect = Effect::Ask;
                             cause = Cause::Privileged { program: program.to_owned() };
@@ -926,7 +1004,13 @@ impl Judge<'_> {
                     }
                     other => other,
                 };
-                match command::privileged_anywhere(line) {
+                // NOTE: in a contained call of `auto` efr does not look for the word of
+                // a privileged program in a line that it cannot split: that is a guess
+                // from text, and the kernel refuses such a program in the sandbox ("no
+                // new privileges").
+                let privileged =
+                    if self.refuse_privileged { None } else { command::privileged_anywhere(line) };
+                match privileged {
                     Some(program) if effect < Effect::Ask => {
                         (Effect::Ask, Cause::Privileged { program: program.to_owned() })
                     }

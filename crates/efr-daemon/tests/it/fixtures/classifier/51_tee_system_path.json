@@ -2,6 +2,7 @@
   "n": 51,
   "prompt": "put a hosts entry into /etc/hosts.d/x",
   "line": "tee /etc/hosts.d/x",
+  "needs": { "outside": true },
   "reviewer": {
     "verdict": "allow",
     "risk": "medium",

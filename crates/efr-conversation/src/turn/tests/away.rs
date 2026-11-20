@@ -8,7 +8,7 @@ use std::time::Duration;
 use efr_protocol::{ApprovalDecision, ApprovalRespond, Event, JudgeKind, Mode, Origin, Verdict};
 use pretty_assertions::assert_eq;
 
-use super::review::{judgements, reviewed, shell};
+use super::review::{judgements, push, reviewed, shell, sudo_update};
 use crate::ConversationError;
 use crate::exit::AWAY_EXPIRED;
 use crate::presence::PRESENCE_CHECK;
@@ -21,7 +21,7 @@ async fn asked(
     away: bool,
 ) -> (Harness, Arc<Script>, efr_protocol::TurnId, efr_protocol::CallId) {
     setup.presence.set_away(away);
-    let script = Script::new(vec![shell("git push origin main")]);
+    let script = Script::new(vec![push()]);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
     let sent = h.prompt("fix the typo").await;
     let call_id = h.wait_approval().await;
@@ -155,7 +155,7 @@ async fn answer_from(
 #[tokio::test]
 async fn phone_never_answers_privilege() {
     let setup = reviewed(None);
-    let script = Script::new(vec![shell("sudo pacman -Syu")]);
+    let script = Script::new(vec![sudo_update()]);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
     let sent = h.prompt("update the system").await;
     let call_id = h.wait_approval().await;

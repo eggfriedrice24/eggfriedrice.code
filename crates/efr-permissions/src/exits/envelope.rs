@@ -437,6 +437,69 @@ impl<'a> Envelope<'a> {
         WriteExit::write(self.bind(path, facts, made))
     }
 
+    /// The exit of a path of `needs.write` (efr's r014 plan, 3.2), or `None` when the
+    /// sandbox lets the call write it already. `dir` is true when the model's word ends
+    /// with `/`, so a new path there is a directory. efr's own secret and config stay
+    /// floors. A path that no contained bind can serve is an error: the text says why,
+    /// in the words that the model reads after "efr cannot open this path in the
+    /// sandbox". Such a path never runs the line outside the sandbox.
+    pub(super) fn declared_write(
+        &self,
+        path: &Path,
+        facts: Option<&Facts<'_>>,
+        dir: bool,
+    ) -> Result<Option<WriteExit>, &'static str> {
+        let locations = self.locations;
+        if locations.is_sealed(path) || locations.is_secret(path) {
+            return Ok(WriteExit::of(ExitKind::Secret));
+        }
+        if locations.is_write_sealed(path) || locations.is_efr_own(path) {
+            return Ok(WriteExit::of(ExitKind::Config));
+        }
+        // NOTE: a bind of a tree of two or more projects opens all of them.
+        if self.at_or_above_root(path) || self.holds(path) == Some(CriticalWhy::HoldsProjects) {
+            return Err(ABOVE_ROOT);
+        }
+        if self.is_floor(path) {
+            return Err("it runs code later");
+        }
+        if self.mask_of(path).is_some() {
+            return Err("the sandbox hides it");
+        }
+        if self.root_of(path).is_some() || is_sandbox_device(path) {
+            return Ok(None);
+        }
+        if !path.starts_with(locations.home()) {
+            return Err("it is outside the home directory");
+        }
+        let bind = self.declared_bind(path, facts, dir);
+        if locations.synced_roots().iter().any(|synced| path.starts_with(synced)) {
+            return Ok(Some(WriteExit { kind: ExitKind::SyncedWrite, bind }));
+        }
+        Ok(WriteExit::write(bind))
+    }
+
+    /// How a contained call writes `path`, a path of `needs.write` outside every root:
+    /// as [`Envelope::bind`], except that a new path in a shared directory is made by
+    /// efrd and bound. The model's word decides what efrd makes (`dir`), so efr guesses
+    /// nothing from the line. When a directory on the way is missing too, efrd makes the
+    /// first missing one and binds it ([`WriteBind::MakeFirstDir`]).
+    fn declared_bind(&self, path: &Path, facts: Option<&Facts<'_>>, dir: bool) -> WriteBind {
+        let parent = nearest_existing_parent(path, facts);
+        if existing_kind(facts, path) != Some(None) || !self.is_shared(&parent) {
+            return self.bind(path, facts, &HashMap::new());
+        }
+        let first = path
+            .ancestors()
+            .find(|ancestor| ancestor.parent() == Some(parent.as_path()))
+            .unwrap_or(path);
+        match (first == path, dir) {
+            (true, true) => WriteBind::MakeDir,
+            (true, false) => WriteBind::MakeFile,
+            (false, _) => WriteBind::MakeFirstDir(first.to_path_buf()),
+        }
+    }
+
     /// How a contained call may write `path`, a user path outside every root (spec
     /// 7.5). A missing fact counts as an existing target.
     fn bind(
@@ -577,6 +640,10 @@ impl<'a> Envelope<'a> {
         Some(need)
     }
 }
+
+/// Why efr cannot open a path of `needs.write` at or above a write root, or one that
+/// holds two or more projects.
+const ABOVE_ROOT: &str = "it is at or above a write root";
 
 /// The note on the question about a credential grant.
 pub(crate) const CREDENTIAL_NOTE: &str =

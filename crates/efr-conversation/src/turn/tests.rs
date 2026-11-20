@@ -653,7 +653,11 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
     };
     let config = setup.home().join(".config/efr/config.toml");
     let line = format!("echo x >> {}", config.display());
-    let decision = decide(Requirements::none().with_command(&line).with_write(&config), Mode::Auto);
+    let needs = efr_protocol::Needs {
+        write: vec![config.display().to_string()],
+        ..efr_protocol::Needs::default()
+    };
+    let decision = decide(Requirements::none().with_command(&line).with_needs(needs), Mode::Auto);
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(approvals::refusal(&decision), "efr's config (floor)");
     let decision = decide(Requirements::none().with_write(&config), Mode::Cautious);

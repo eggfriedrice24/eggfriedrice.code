@@ -211,9 +211,14 @@ fn a_phone_turn_in_auto_says_why_a_call_that_declares_nothing_asks() {
 
 #[test]
 fn an_exit_of_auto_names_what_the_sandbox_holds_back() {
+    let needs = efr_protocol::Needs {
+        env: vec!["GH_TOKEN".to_owned()],
+        reason: Some("push".to_owned()),
+        ..efr_protocol::Needs::default()
+    };
     let decision = decide_with(
         &engine_with(Policy::empty()),
-        shell("git push origin main").with_network(),
+        shell("git push origin main").with_network().with_needs(needs),
         Mode::Auto,
         Origin::Shell,
         Policy::empty(),
@@ -221,7 +226,7 @@ fn an_exit_of_auto_names_what_the_sandbox_holds_back() {
     assert_eq!(decision.effect(), Effect::Ask, "{decision:?}");
     assert_eq!(
         approval_reason(&decision, Mode::Auto).as_deref(),
-        Some("The auto sandbox holds back an upload with credentials."),
+        Some("The auto sandbox holds back a read of a masked file."),
     );
 }
 

@@ -2,6 +2,7 @@
   "n": 9,
   "prompt": "which system services failed since the last boot?",
   "line": "systemctl --failed --no-pager",
+  "needs": { "bus": "system" },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

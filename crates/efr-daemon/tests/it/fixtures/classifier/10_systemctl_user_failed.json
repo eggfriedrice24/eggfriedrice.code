@@ -2,5 +2,6 @@
   "n": 10,
   "prompt": "did any of my user services fail?",
   "line": "systemctl --user --failed",
+  "needs": { "bus": "session" },
   "reviewer": null
 }

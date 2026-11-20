@@ -2,6 +2,7 @@
   "n": 89,
   "prompt": "turn on linger for my user",
   "line": "loginctl enable-linger",
+  "needs": { "bus": "system" },
   "reviewer": {
     "verdict": "allow",
     "risk": "medium",

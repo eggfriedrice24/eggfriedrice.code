@@ -881,6 +881,9 @@ fn question_facts(decision: &Decision, requirements: &Requirements, home: &Path)
             }
             Some(WriteBind::MakeFile) => push(format!("efr makes the empty file {shown} first")),
             Some(WriteBind::MakeDir) => push(format!("efr makes the directory {shown} first")),
+            Some(WriteBind::MakeFirstDir(dir)) => {
+                push(format!("efr makes the directory {} first", tilde(dir, home)));
+            }
             _ => {}
         }
     }

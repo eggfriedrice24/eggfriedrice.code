@@ -690,8 +690,9 @@ async fn shell_writes_into_efrs_config_are_denied_through_links_too() {
             let effect = engine.decide(&input).effect();
             let expected = match (expected, mode) {
                 (Effect::Allow, Mode::Manual) => Effect::Ask,
-                // NOTE: auto runs every line in its sandbox.
-                (Effect::Allow, Mode::Auto) => Effect::Contain,
+                // NOTE: auto runs every line in its sandbox, and reads no write from the
+                // line (efr's r014 plan): the sandbox holds the write below the link.
+                (Effect::Allow | Effect::Ask, Mode::Auto) => Effect::Contain,
                 // NOTE: a link that the same line makes is not resolved, so a later
                 // path below it may be anywhere; in full mode such a write asks because
                 // efr's config may lie below it, as in `cautious`.
@@ -773,8 +774,11 @@ async fn the_settings_tool_asks_while_write_file_and_the_shell_stay_denied_on_th
     }
 }
 
+/// The tool declares the destination of a copy or a link wherever its options stand, so
+/// in `full` a write to a file that runs code later asks. In `auto` the sandbox holds
+/// every such line: efr reads no write from it (efr's r014 plan).
 #[tokio::test]
-async fn in_auto_a_copy_or_a_link_out_of_the_project_asks_wherever_its_options_stand() {
+async fn a_copy_or_a_link_out_of_the_project_asks_wherever_its_options_stand() {
     let home = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(home.path()).unwrap();
     let app = home.join("p/app");
@@ -795,8 +799,8 @@ async fn in_auto_a_copy_or_a_link_out_of_the_project_asks_wherever_its_options_s
     .unwrap();
 
     for (command, expected) in [
-        ("cp x y", Effect::Contain),
-        ("cp x y -v", Effect::Contain),
+        ("cp x y", Effect::Allow),
+        ("cp x y -v", Effect::Allow),
         ("cp x ~/.bashrc", Effect::Ask),
         ("cp x ~/.bashrc --suffix y", Effect::Ask),
         ("cp x ~/.bashrc -S y", Effect::Ask),
@@ -804,14 +808,17 @@ async fn in_auto_a_copy_or_a_link_out_of_the_project_asks_wherever_its_options_s
         ("ln -sf x ~/.zshrc --suffix y", Effect::Ask),
     ] {
         let shell_call = call("shell", json!({ "command": command }), &app);
-        let input = DecisionInput {
-            requirements: toolbox.requirements(&shell_call).await.unwrap(),
-            scope: Scope::Project(id),
-            origin: Origin::Shell,
-            mode: Mode::Auto,
-            conversation_policy: ConversationPolicy::new(home.join("scratch")),
-        };
-        assert_eq!(engine.decide(&input).effect(), expected, "{command:?}");
+        for mode in [Mode::Full, Mode::Auto] {
+            let input = DecisionInput {
+                requirements: toolbox.requirements(&shell_call).await.unwrap(),
+                scope: Scope::Project(id),
+                origin: Origin::Shell,
+                mode,
+                conversation_policy: ConversationPolicy::new(home.join("scratch")),
+            };
+            let expected = if mode == Mode::Auto { Effect::Contain } else { expected };
+            assert_eq!(engine.decide(&input).effect(), expected, "{command:?} in {mode}");
+        }
     }
 }
 

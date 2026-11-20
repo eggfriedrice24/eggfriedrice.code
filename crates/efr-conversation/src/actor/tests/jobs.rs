@@ -30,6 +30,11 @@ fn shell(line: &str) -> (&'static str, Value) {
     ("shell", json!({ "command": line }))
 }
 
+/// `sudo true`, which runs outside the sandbox and asks the user.
+fn sudo() -> (&'static str, Value) {
+    ("shell", json!({ "command": "sudo true", "needs": { "outside": true, "reason": "sudo" } }))
+}
+
 /// A setup whose turns run in `auto`.
 fn auto() -> Setup {
     let mut setup = Setup::new();
@@ -219,7 +224,7 @@ async fn notice_during_turn_is_not_steering() {
     // The model of the second turn asks a question, and the notice comes while it waits.
     let mut setup = auto();
     setup.config.mode = Mode::Auto;
-    let (mut h, script, _) = with_job(setup, vec![shell("sudo true"), (DONE, Value::Null)]).await;
+    let (mut h, script, _) = with_job(setup, vec![sudo(), (DONE, Value::Null)]).await;
     let sent = h.prompt("check sudo").await;
     let call_id = h.wait_approval().await;
     notify(&h, ended(&h, 1, 900, true)).await;
@@ -242,7 +247,7 @@ async fn notice_during_turn_is_not_steering() {
 
 #[tokio::test]
 async fn job_notice_never_answers_pending_question() {
-    let (mut h, _, _) = with_job(auto(), vec![shell("sudo true")]).await;
+    let (mut h, _, _) = with_job(auto(), vec![sudo()]).await;
     let sent = h.prompt("check sudo").await;
     let call_id = h.wait_approval().await;
     notify(&h, ended(&h, 1, 900, true)).await;
@@ -362,7 +367,7 @@ async fn started_mode(h: &Harness, turn_id: TurnId) -> Mode {
 async fn wake_turn_runs_in_cautious_and_asks() {
     // The job started in a `cautious` turn, after the user said yes. Its end wakes the
     // model in `cautious`, and a call of the wake turn asks.
-    let script = Script::new(vec![job("npm run dev"), (DONE, Value::Null), shell("sudo true")]);
+    let script = Script::new(vec![job("npm run dev"), (DONE, Value::Null), sudo()]);
     let mut h =
         Setup::new().start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
     let sent = h.prompt("run the dev server").await;
@@ -411,7 +416,7 @@ async fn a_wake_turn_asks_and_with_nobody_there_waits_the_away_wait() {
 
 #[tokio::test]
 async fn wake_turn_follows_newest_prompt_mode() {
-    let (mut h, _, _) = with_job(auto(), vec![(DONE, Value::Null), shell("sudo true")]).await;
+    let (mut h, _, _) = with_job(auto(), vec![(DONE, Value::Null), sudo()]).await;
     let cwd = h.cwd.clone();
     let mut params = h.prompt_params(&cwd, "thanks");
     params.settings = TurnSettings { mode: Some(Mode::Manual), ..TurnSettings::default() };
@@ -723,7 +728,7 @@ async fn wake_turn_started_has_start_turn_cwd() {
 
 #[tokio::test]
 async fn user_prompt_queues_behind_wake_turn() {
-    let (mut h, _, _) = with_job(auto(), vec![shell("sudo true")]).await;
+    let (mut h, _, _) = with_job(auto(), vec![sudo()]).await;
     notify(&h, ended(&h, 1, 900, true)).await;
     let event = h.wait_for(|e| matches!(e, Event::JobNotice { woke: true, .. })).await;
     let woke = event.turn_id().unwrap();
@@ -737,7 +742,7 @@ async fn user_prompt_queues_behind_wake_turn() {
 
 #[tokio::test]
 async fn wake_turn_question_marked() {
-    let (mut h, _, _) = with_job(auto(), vec![shell("sudo true")]).await;
+    let (mut h, _, _) = with_job(auto(), vec![sudo()]).await;
     h.presence.set_followed(true);
     notify(&h, ended(&h, 1, 900, true)).await;
     let asked = h.wait_for(|e| matches!(e, Event::ApprovalRequested { .. })).await;
@@ -753,7 +758,7 @@ async fn wake_turn_question_marked() {
 async fn wake_turn_question_away_without_follower() {
     // The user typed a minute ago, but no client that can answer follows the
     // conversation: the question of a wake turn waits only the away wait.
-    let (mut h, _, _) = with_job(auto(), vec![shell("sudo true")]).await;
+    let (mut h, _, _) = with_job(auto(), vec![sudo()]).await;
     notify(&h, ended(&h, 1, 900, true)).await;
     let event = h.wait_for(|e| matches!(e, Event::JobNotice { woke: true, .. })).await;
     let woke = event.turn_id().unwrap();
@@ -768,7 +773,7 @@ async fn wake_turn_question_away_without_follower() {
 
 #[tokio::test]
 async fn away_wake_turn_question_expires() {
-    let (mut h, script, _) = with_job(auto(), vec![shell("sudo true")]).await;
+    let (mut h, script, _) = with_job(auto(), vec![sudo()]).await;
     h.presence.set_away(true);
     h.presence.set_followed(true);
     notify(&h, ended(&h, 1, 900, true)).await;
@@ -849,7 +854,8 @@ async fn wake_turn_history_rebuilds_notice() {
 /// A shell call that writes `~/notes.txt`, an exit that the classifier judges.
 fn write_notes(h: &Setup) -> (&'static str, Value) {
     let path = h.home().join("notes.txt");
-    ("shell", json!({ "command": "echo x > ~/notes.txt", "writes": [path] }))
+    let needs = json!({ "write": [path], "reason": "keep the note" });
+    ("shell", json!({ "command": "echo x > ~/notes.txt", "writes": [path], "needs": needs }))
 }
 
 #[tokio::test]

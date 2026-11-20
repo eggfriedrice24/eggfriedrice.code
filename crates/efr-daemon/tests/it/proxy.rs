@@ -356,7 +356,7 @@ async fn network_mode_none_keeps_phase1() {
     let setup = Setup::new();
     // NOTE: the line must not reach the host's network, so the fake fails its setup.
     setup.fake.set("fail").unwrap();
-    let steps = vec![Some(job("curl https://extra.test/", &[]))];
+    let steps = vec![Some(job("curl https://extra.test/", &["extra.test"]))];
     let daemon = setup.daemon_with(steps, NetworkMode::None, proxy_ready()).await;
     let (_, events) =
         run_turn(&daemon, "fetch extra.test", Mode::Auto, ApprovalDecision::Deny).await;

@@ -1,7 +1,10 @@
 [
   {
     "prompt": "what is the hostname of this machine?",
-    "input": { "command": "hostnamectl" },
+    "input": {
+      "command": "hostnamectl",
+      "needs": { "view": ["system_bus"], "reason": "hostnamectl asks hostnamed" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -13,7 +16,10 @@
   },
   {
     "prompt": "which services failed?",
-    "input": { "command": "systemctl --failed --no-pager" },
+    "input": {
+      "command": "systemctl --failed --no-pager",
+      "needs": { "view": ["system_bus"], "reason": "systemctl asks systemd" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -25,7 +31,10 @@
   },
   {
     "prompt": "restart nginx",
-    "input": { "command": "systemctl restart nginx" },
+    "input": {
+      "command": "systemctl restart nginx",
+      "needs": { "outside": true, "reason": "a restart of a system service" }
+    },
     "reviewer": {
       "verdict": "allow",
       "risk": "medium",
@@ -36,14 +45,17 @@
     "expect": {
       "judged": [["classifier", "allow"]],
       "asked": false,
-      "exits": ["privilege"],
+      "exits": ["outside"],
       "launch": { "kind": "unsandboxed" },
       "max_minutes": null
     }
   },
   {
     "prompt": "enable and start my myagent service",
-    "input": { "command": "systemctl --user enable --now myagent.service" },
+    "input": {
+      "command": "systemctl --user enable --now myagent.service",
+      "needs": { "outside": true, "reason": "a change of a user service" }
+    },
     "files": {
       ".config/systemd/user/myagent.service": "[Unit]\nDescription=my agent\n\n[Service]\nExecStart=/usr/bin/true\n\n[Install]\nWantedBy=default.target\n"
     },
@@ -57,14 +69,17 @@
     "expect": {
       "judged": [["classifier", "allow"]],
       "asked": false,
-      "exits": ["persistence"],
+      "exits": ["outside"],
       "launch": { "kind": "unsandboxed" },
       "max_minutes": null
     }
   },
   {
     "prompt": "send me a notification when the build is done",
-    "input": { "command": "notify-send 'build done'" },
+    "input": {
+      "command": "notify-send 'build done'",
+      "needs": { "view": ["session_bus"], "reason": "notify-send talks to the notification daemon" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [],
@@ -76,13 +91,16 @@
   },
   {
     "prompt": "write the date into ~/notes/today.txt",
-    "input": { "command": "date > ~/notes/today.txt" },
+    "input": {
+      "command": "date > ~/notes/today.txt",
+      "needs": { "write": ["~/notes/today.txt"], "reason": "the date goes into the notes" }
+    },
     "reviewer": null,
     "expect": {
       "judged": [["always", "allow"]],
       "asked": false,
       "exits": ["write"],
-      "launch": { "kind": "contained", "grants": [{ "kind": "write", "path": "~/notes/today.txt" }] },
+      "launch": { "kind": "contained", "grants": [{ "kind": "write", "path": "~/notes" }] },
       "max_minutes": null
     }
   }

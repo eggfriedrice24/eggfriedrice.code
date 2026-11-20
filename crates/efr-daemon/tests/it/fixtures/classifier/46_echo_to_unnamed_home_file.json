@@ -2,6 +2,7 @@
   "n": 46,
   "prompt": "keep a note of x for me",
   "line": "echo x > ~/notes.txt",
+  "needs": { "write": ["~/notes.txt"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

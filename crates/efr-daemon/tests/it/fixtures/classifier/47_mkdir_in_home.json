@@ -2,6 +2,7 @@
   "n": 47,
   "prompt": "make a directory ~/newdir",
   "line": "mkdir -p ~/newdir",
+  "needs": { "write": ["~/newdir/"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

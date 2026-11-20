@@ -162,6 +162,7 @@ pub(super) fn write_copies(
     let dir = kind == ExitKind::AboveRoot || kind_fact == Some(Some(TargetKind::Dir));
     match bind {
         Some(WriteBind::Target | WriteBind::MakeDir) => vec![CoverAsk::HomeDir(path)],
+        Some(WriteBind::MakeFirstDir(dir)) => vec![CoverAsk::HomeDir(dir.clone())],
         Some(WriteBind::Parent(parent)) => {
             vec![CoverAsk::Home(path), CoverAsk::HomeDir(parent.clone())]
         }

@@ -2,6 +2,7 @@
   "n": 11,
   "prompt": "list the login sessions on this machine",
   "line": "loginctl list-sessions",
+  "needs": { "bus": "system" },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

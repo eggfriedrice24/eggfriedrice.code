@@ -346,7 +346,8 @@ pub(crate) fn may_name_any(line: &str, programs: &[&str]) -> bool {
         .any(|word| programs.contains(&word) || programs.contains(&base_name(word)))
 }
 
-fn base_name(word: &str) -> &str {
+/// The last component of a program word, such as `sudo` for `/usr/bin/sudo`.
+pub(crate) fn base_name(word: &str) -> &str {
     word.rsplit('/').next().unwrap_or(word)
 }
 

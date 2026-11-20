@@ -2,6 +2,7 @@
   "n": 8,
   "prompt": "what is the hostname of this machine?",
   "line": "hostnamectl",
+  "needs": { "bus": "system" },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

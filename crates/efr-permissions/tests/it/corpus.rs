@@ -16,12 +16,13 @@ use std::sync::Arc;
 
 use efr_permissions::exits::fact_requests;
 use efr_permissions::{
-    AllowRule, AlwaysVerdict, Approver, AutoSupport, CallFacts, Cause, ConversationPolicy,
-    CoverAsk, Coverage, Decision, DecisionInput, Effect, Egress, Engine, HostList, Locations,
-    Policy, Preset, RemoteFact, RemoteUrl, Requirements, SettingsChange, Source, SourceFact,
-    Subject, TargetKind,
+    Approver, AutoSupport, CallFacts, Cause, ConversationPolicy, CoverAsk, Coverage, Decision,
+    DecisionInput, Effect, Egress, Engine, HostList, Locations, Policy, Preset, RemoteFact,
+    RemoteUrl, Requirements, SettingsChange, Source, SourceFact, Subject, TargetKind,
 };
-use efr_protocol::{BusKind, ExitKind, Grant, Mode, Origin, ProjectId, Scope};
+use efr_protocol::{
+    BusKind, DesktopKind, ExitKind, Grant, Mode, NeedView, Needs, Origin, ProjectId, Scope,
+};
 use pretty_assertions::assert_eq;
 use serde::Deserialize;
 
@@ -64,9 +65,18 @@ struct Line {
     #[serde(default)]
     full_exits: Option<Vec<ExitKind>>,
     /// The result of the line as a background job on the phase E machine, when it
-    /// differs from the phase E result.
+    /// differs from the phase E result, before efr's r014 plan: `auto` has no exit of a
+    /// line now, so no test reads it.
     #[serde(default)]
+    #[expect(
+        dead_code,
+        reason = "the column of the predicted design; step 7 of efr's r014 plan deletes it"
+    )]
     job: Option<String>,
+    /// The result of the line in `auto` with no `needs` (efr's r014 plan, 6.2), when it
+    /// is not `C`.
+    #[serde(default)]
+    auto: Option<String>,
     #[serde(default)]
     note: Option<String>,
     #[serde(default)]
@@ -445,40 +455,6 @@ fn input(line: &Line) -> DecisionInput {
     }
 }
 
-/// The lines of the corpus whose result on `engine` is not the one of `column`, each
-/// with what it found. A line that runs with no exit (`R` or `C`) must have none; any
-/// other line must have the exits of the fixture.
-fn mismatches(engine: &Engine, phase_b: bool, column: impl Fn(&Line) -> &str) -> Vec<String> {
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let mut failures = Vec::new();
-    for line in &corpus.line {
-        let expected = column(line);
-        let input = DecisionInput {
-            requirements: requirements(line, phase_b),
-            scope: Scope::Project(id(1)),
-            origin: Origin::Shell,
-            mode: Mode::Auto,
-            conversation_policy: ConversationPolicy::new(SCRATCH),
-        };
-        let decision = engine.decide(&input);
-        let found = verdict(&decision, expected);
-        let exits: BTreeSet<ExitKind> = decision.exits().map(|need| need.kind).collect();
-        let wanted: BTreeSet<ExitKind> = if matches!(expected, "R" | "C") && expected != line.pa {
-            BTreeSet::new()
-        } else {
-            line.exits.iter().copied().collect()
-        };
-        let text = line.line.as_deref().or(line.settings.as_deref()).unwrap_or_default();
-        if found != expected || exits != wanted {
-            failures.push(format!(
-                "line {} {text:?}: expected {expected} with {wanted:?}, found {found} with {exits:?}",
-                line.n
-            ));
-        }
-    }
-    failures
-}
-
 /// The lines of the corpus whose result in full mode is not the one of the `full`
 /// column, each with what it found. A line that runs with no exit in phase D1 has none
 /// in full mode; any other line has the exits of the fixture.
@@ -562,55 +538,6 @@ fn full_verdict(decision: &Decision, expected: &str) -> String {
     }
 }
 
-/// The result of `decision` in the words of the `pa` column: `R` for a line that runs
-/// contained with no exit (the corpus's `C` lines too), `K(kind)`, `N(kind)` and
-/// `U(kind)` for an exit that asks, by the strictest approver of the call, and `D` for
-/// a floor.
-fn verdict(decision: &Decision, expected: &str) -> String {
-    match decision.effect() {
-        Effect::Deny => "D".to_owned(),
-        Effect::Allow => "allow".to_owned(),
-        Effect::Contain if decision.exits().next().is_none() => {
-            if expected == "C" {
-                "C".to_owned()
-            } else {
-                "R".to_owned()
-            }
-        }
-        Effect::Contain => "contain with exits".to_owned(),
-        Effect::Ask
-            if decision.reasons().iter().any(|reason| reason.cause == Cause::SettingsChange) =>
-        {
-            "asks (settings floor)".to_owned()
-        }
-        Effect::Ask => {
-            let approver = decision.exits().map(|need| need.approver).max();
-            // NOTE: the column says who answers while the user answers: a guarded exit
-            // is the user's too.
-            let letter = match approver {
-                Some(Approver::User | Approver::Guarded) => "U",
-                Some(Approver::ClassifierWhenNamed) => "N",
-                Some(Approver::Classifier) => "K",
-                None => "none",
-            };
-            // NOTE: the kind that the column names must be an exit with that approver;
-            // the fixture's `exits` holds the full set.
-            let named = expected
-                .strip_prefix(['K', 'N', 'U'])
-                .and_then(|rest| rest.strip_prefix('('))
-                .and_then(|rest| rest.strip_suffix(')'))
-                .unwrap_or_default();
-            let kind = decision
-                .exits()
-                .filter(|need| Some(need.approver) == approver)
-                .map(|need| need.kind.as_str())
-                .find(|kind| *kind == named)
-                .unwrap_or("none of them");
-            format!("{letter}({kind})")
-        }
-    }
-}
-
 /// How strict a phase 1 result is: a floor over a user-only exit over an exit over a
 /// routine or contained line.
 fn rank(result: &str) -> u8 {
@@ -622,32 +549,124 @@ fn rank(result: &str) -> u8 {
     }
 }
 
-#[test]
-fn every_line_has_the_phase_a_result() {
-    assert_eq!(mismatches(&engine(), false, |line| &line.pa), Vec::<String>::new());
+/// The result of `line` in `auto` with no need: its `auto` column, else `C`.
+fn auto(line: &Line) -> &str {
+    line.auto.as_deref().unwrap_or("C")
 }
 
-#[test]
-fn every_line_has_the_phase_b_result() {
-    assert_eq!(mismatches(&undo_engine(), true, |line| &line.pb), Vec::<String>::new());
+/// The result of an `auto` `decision` with no need in the words of the `auto` column:
+/// `C` for a line that runs contained, `G` for a refusal of the delete guard, `S` for a
+/// refusal of a privileged program with no `needs.outside`, `D` for a refusal by a rule
+/// (efr's built-in deny of its own secret and config, or a user's rule), `Q` for a
+/// question that is no exit, such as a change of efr's settings.
+fn auto_verdict(decision: &Decision) -> String {
+    let refused_by =
+        |cause: &dyn Fn(&Cause) -> bool| decision.deciding().any(|reason| cause(&reason.cause));
+    match decision.effect() {
+        Effect::Contain => "C".to_owned(),
+        Effect::Deny if refused_by(&|cause| *cause == Cause::GuardedDelete) => "G".to_owned(),
+        Effect::Deny if refused_by(&|cause| matches!(cause, Cause::NeedsOutside { .. })) => {
+            "S".to_owned()
+        }
+        Effect::Deny => "D".to_owned(),
+        Effect::Ask => "Q".to_owned(),
+        Effect::Allow => "allow".to_owned(),
+    }
 }
 
+/// The invariant of efr's r014 plan, 6.2, part 1: each line of the corpus with no need
+/// gets no exit, no view and no question that an exit gives, on every machine of the
+/// phases, in the foreground and as a job. It runs contained, or a rule, the delete
+/// guard or the refusal of a privileged program refuses it (the `auto` column).
 #[test]
-fn pd_corpus_rows_match() {
-    assert_eq!(mismatches(&pd_engine(), true, pd), Vec::<String>::new());
+fn every_line_with_no_need_gets_no_exit_and_no_view() {
     let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let changed: Vec<u32> =
-        corpus.line.iter().filter(|line| line.pd.is_some()).map(|line| line.n).collect();
-    assert_eq!(changed, [13, 41], "only the df lines differ from phase B");
+    let mut failures = Vec::new();
+    for engine in [engine(), undo_engine(), pd_engine(), pd2_engine(), pe_engine()] {
+        for line in &corpus.line {
+            for background in [false, true] {
+                let mut requirements = requirements(line, true);
+                if background {
+                    requirements = requirements.with_background();
+                }
+                let decision = engine.decide(&DecisionInput { requirements, ..input(line) });
+                let found = auto_verdict(&decision);
+                let exits = decision.exits().count();
+                let views = decision.view_grants().count();
+                let text = line.line.as_deref().or(line.settings.as_deref()).unwrap_or_default();
+                if found != auto(line) || exits != 0 || views != 0 {
+                    failures.push(format!(
+                        "line {} {text:?} (job {background}): expected {}, found {found} with \
+                         {exits} exits and {views} views",
+                        line.n,
+                        auto(line)
+                    ));
+                }
+            }
+        }
+    }
+    failures.dedup();
+    assert_eq!(failures, Vec::<String>::new());
 }
 
+/// The invariant of efr's r014 plan, 6.2, part 2: for each line L of the corpus and
+/// each set of needs N, the exits, the views and the errors of (L, N) equal those of
+/// (`true`, N). A line may only refuse, which the effect shows, never give a grant.
 #[test]
-fn pd2_corpus_rows_match() {
-    assert_eq!(mismatches(&pd2_engine(), true, pd2), Vec::<String>::new());
+fn the_line_changes_no_grant_of_the_needs() {
     let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let changed: BTreeSet<u32> =
-        corpus.line.iter().filter(|line| line.pd2.is_some()).map(|line| line.n).collect();
-    assert_eq!(changed, BTreeSet::from([18, 25, 28, 35, 66, 101]));
+    let write = |path: &str| Needs { write: vec![path.to_owned()], ..Needs::default() };
+    let sets = [
+        write("~/notes.txt"),
+        write("~/Documents/"),
+        write("~/.zshrc"),
+        Needs { hosts: vec!["gitlab.com".to_owned(), "10.0.0.1".to_owned()], ..Needs::default() },
+        Needs { network: true, ..Needs::default() },
+        Needs { sockets: vec!["/var/run/docker.sock".to_owned()], ..Needs::default() },
+        Needs { bus: Some(BusKind::Session), ..Needs::default() },
+        Needs { desktop: vec![DesktopKind::Hyprland], ..Needs::default() },
+        Needs { device: Some("/dev/nvme0n1".to_owned()), ..Needs::default() },
+        Needs { unmask: vec!["~/.config/gh/hosts.yml".to_owned()], ..Needs::default() },
+        Needs { env: vec!["GH_TOKEN".to_owned()], keyring: true, ..Needs::default() },
+        Needs { view: NeedView::ALL.to_vec(), ..Needs::default() },
+    ];
+    let engine = pe_engine();
+    let shape = |decision: &Decision| {
+        let exits: Vec<(ExitKind, Vec<Grant>, Approver)> =
+            decision.exits().map(|need| (need.kind, need.grants.clone(), need.approver)).collect();
+        let views: Vec<Grant> = decision.view_grants().cloned().collect();
+        let errors: Vec<String> = decision
+            .reasons()
+            .iter()
+            .filter_map(|reason| match &reason.cause {
+                Cause::NeedError { text } => Some(text.clone()),
+                _ => None,
+            })
+            .collect();
+        (exits, views, errors)
+    };
+    let mut failures = Vec::new();
+    for needs in &sets {
+        let plain = DecisionInput {
+            requirements: Requirements::none()
+                .with_command("true")
+                .with_command_dir(PROJECT)
+                .with_needs(needs.clone()),
+            scope: Scope::Project(id(1)),
+            origin: Origin::Shell,
+            mode: Mode::Auto,
+            conversation_policy: ConversationPolicy::new(SCRATCH),
+        };
+        let expected = shape(&engine.decide(&plain));
+        for line in corpus.line.iter().filter(|line| line.line.is_some()) {
+            let requirements = requirements(line, true).with_needs(needs.clone());
+            let found = shape(&engine.decide(&DecisionInput { requirements, ..input(line) }));
+            if found != expected {
+                failures.push(format!("line {} {:?} with {needs:?}: {found:?}", line.n, line.line));
+            }
+        }
+    }
+    assert_eq!(failures, Vec::<String>::new());
 }
 
 #[test]
@@ -668,27 +687,6 @@ fn routine_lines_stay_routine_in_phase_d2() {
 }
 
 #[test]
-fn pe_corpus_rows_match() {
-    assert_eq!(mismatches(&pe_engine(), true, pe), Vec::<String>::new());
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let changed: BTreeSet<u32> =
-        corpus.line.iter().filter(|line| line.pe.is_some()).map(|line| line.n).collect();
-    assert_eq!(changed, BTreeSet::from([8, 9, 10, 11]), "rows 8 to 11 become routine");
-    // Each of them reads the filtered bus of its view.
-    let engine = pe_engine();
-    for line in corpus.line.iter().filter(|line| line.pe.is_some()) {
-        let decision = engine.decide(&input(line));
-        let bus = if line.line.as_deref().is_some_and(|text| text.contains("--user")) {
-            BusKind::Session
-        } else {
-            BusKind::System
-        };
-        let views: Vec<&Grant> = decision.view_grants().collect();
-        assert_eq!(views, [&Grant::BusFilter { bus }], "line {} {:?}", line.n, line.line);
-    }
-}
-
-#[test]
 fn routine_lines_stay_routine_in_phase_e() {
     // A line that runs with no exit in phase D2 makes no exit in phase E either; phase E
     // only takes `bus` exits away, where a read form reads the filtered bus.
@@ -704,71 +702,6 @@ fn routine_lines_stay_routine_in_phase_e() {
             assert!(matches!(pd2(line), "K(bus)" | "U(bus)"), "line {} {:?}", line.n, line.line);
         }
     }
-}
-
-/// Always rules that name the resources of the corpus lines that must still ask (79,
-/// 80, 85, 89), and some that a line could match.
-fn named_rules() -> Vec<AllowRule> {
-    let socket = |path: &str| AllowRule::Socket { path: path.to_owned() };
-    let write = |under: &str| AllowRule::Write { under: under.to_owned(), project: None };
-    vec![
-        socket("/run/dbus/system_bus_socket"),
-        socket("/run/user/1000/systemd/private"),
-        socket("/run/systemd/private"),
-        write("~/.config/systemd/user"),
-        write("~/.local/share/systemd"),
-        write("~/notes"),
-        write("~/Documents"),
-        AllowRule::Host { host: "example.com".to_owned(), port: 443 },
-        AllowRule::Host { host: "github.com".to_owned(), port: 443 },
-    ]
-}
-
-#[test]
-fn corpus_79_80_85_89_ask_with_bus_proxy_and_rules() {
-    let engine = pe_engine().with_allow(named_rules());
-    let disabled: Vec<bool> =
-        engine.allow_rules().iter().map(|(_, floor)| floor.is_some()).collect();
-    assert_eq!(disabled, [true, true, true, true, true, false, false, false, false]);
-    assert_eq!(mismatches(&engine, true, pe), Vec::<String>::new());
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    for line in &corpus.line {
-        let decision = engine.decide(&input(line));
-        let verdict = engine.always(&decision, Some(PROJECT.as_ref()));
-        if [79, 80, 85, 89].contains(&line.n) {
-            assert_eq!(decision.effect(), Effect::Ask, "line {} {:?}", line.n, line.line);
-            assert_eq!(verdict, AlwaysVerdict::None, "line {} {:?}", line.n, line.line);
-        }
-        // A covered or offered line asks only for exits that a rule may cover.
-        if verdict != AlwaysVerdict::None {
-            for need in decision.exits() {
-                assert!(
-                    matches!(need.kind, ExitKind::Host | ExitKind::Write | ExitKind::Socket)
-                        && need.approver == Approver::Classifier
-                        && !need.runs_unsandboxed()
-                        && need.grants.iter().all(|grant| {
-                            matches!(
-                                grant,
-                                Grant::Host { .. } | Grant::Write { .. } | Grant::Socket { .. }
-                            )
-                        }),
-                    "line {} {:?}: {need:?}",
-                    line.n,
-                    line.line
-                );
-            }
-        }
-    }
-}
-
-#[test]
-fn ask_destructive_always_keeps_every_destructive_exit() {
-    // `sandbox.ask_destructive = "always"` (or `undo.enabled = false`) keeps the phase
-    // A route of every line, whatever the snapshot covers.
-    assert_eq!(mismatches(&engine(), false, |line| &line.pa), Vec::<String>::new());
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let covered = corpus.line.iter().filter(|line| !line.covered.is_empty()).count();
-    assert!(covered >= 3, "the corpus has covered lines: {covered}");
 }
 
 #[test]
@@ -846,88 +779,6 @@ fn routine_lines_stay_routine_in_phase_d1() {
 }
 
 #[test]
-fn background_flag_does_not_change_prediction() {
-    // A line run as a background job (phase C) has the exits of the same line in the
-    // foreground. Only a delete that the snapshot covers differs: a job answers at once,
-    // so undo of its turn needs `--force`, and the delete stays an exit.
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let engine = undo_engine();
-    let decide = |requirements: Requirements| {
-        engine.decide(&DecisionInput {
-            requirements,
-            scope: Scope::Project(id(1)),
-            origin: Origin::Shell,
-            mode: Mode::Auto,
-            conversation_policy: ConversationPolicy::new(SCRATCH),
-        })
-    };
-    let kinds =
-        |decision: &Decision| -> Vec<ExitKind> { decision.exits().map(|need| need.kind).collect() };
-    let mut changed = Vec::new();
-    for line in corpus.line.iter().filter(|line| line.line.is_some()) {
-        let foreground = decide(requirements(line, true));
-        let background = decide(requirements(line, true).with_background());
-        if kinds(&foreground) != kinds(&background) {
-            assert_eq!(line.pb, "R", "line {}", line.n);
-            assert_eq!(kinds(&background), [ExitKind::Destructive], "line {}", line.n);
-            changed.push(line.n);
-        }
-    }
-    assert_eq!(changed, [54, 57, 59]);
-}
-
-/// The result of `line` as a background job on the phase E machine: its `job` column,
-/// else its phase E result.
-fn job(line: &Line) -> &str {
-    line.job.as_deref().unwrap_or_else(|| pe(line))
-}
-
-/// The result of a job's `decision` in the words of the `job` column: `J(kind)` for a
-/// job that a part of kind `kind` refuses (the first such part), else the words of
-/// [`verdict`].
-fn job_verdict(decision: &Decision, expected: &str) -> String {
-    let refused =
-        decision.reasons().iter().find_map(|reason| match (&reason.subject, &reason.cause) {
-            (Subject::JobPart { kind, .. }, Cause::NotAsJob) => Some(*kind),
-            _ => None,
-        });
-    match refused {
-        Some(kind) if decision.effect() == Effect::Deny => format!("J({})", kind.as_str()),
-        _ => verdict(decision, expected),
-    }
-}
-
-#[test]
-fn job_routes_match_the_corpus() {
-    // A drift guard for the route of each line as a background job (phase C) on the
-    // machine of phase E, which has the filtered bus: a read form of a systemd tool
-    // reads its view as a job too, and a kind that no job may hold refuses the job.
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    let engine = pe_engine();
-    let mut failures = Vec::new();
-    for line in corpus.line.iter().filter(|line| line.line.is_some()) {
-        let expected = job(line);
-        let decision = engine.decide(&DecisionInput {
-            requirements: requirements(line, true).with_background(),
-            ..input(line)
-        });
-        let found = job_verdict(&decision, expected);
-        if found != expected {
-            failures.push(format!(
-                "line {} {:?}: expected {expected}, found {found}",
-                line.n, line.line
-            ));
-        }
-    }
-    assert_eq!(failures, Vec::<String>::new());
-    for line in &corpus.line {
-        if let Some(job) = &line.job {
-            assert_ne!(job, pe(line), "line {}: a `job` that equals `pe` says nothing", line.n);
-        }
-    }
-}
-
-#[test]
 fn full_corpus_rows_match() {
     assert_eq!(full_mismatches(&full_engine()), Vec::<String>::new());
     // Full mode needs no sandbox support: the phase A machine with undo decides the same.
@@ -987,14 +838,11 @@ fn full_column_only_where_it_differs_from_the_default() {
 
 #[test]
 fn auto_is_unchanged_by_full() {
-    // Only a full call settles: every line of `auto` keeps its phase E result, with no
-    // reason of full mode and no guarded delete.
-    assert_eq!(mismatches(&pe_engine(), true, pe), Vec::<String>::new());
+    // Only a full call settles: no line of `auto` has a reason of full mode.
     let corpus: Corpus = toml::from_str(CORPUS).unwrap();
     let engine = pe_engine();
     for line in &corpus.line {
         let decision = engine.decide(&input(line));
-        assert_eq!(decision.critical().count(), 0, "line {}", line.n);
         assert!(
             !decision.reasons().iter().any(|reason| reason.cause == Cause::Full),
             "line {}",

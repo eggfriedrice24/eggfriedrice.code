@@ -923,13 +923,16 @@ impl DaemonToolbox {
             jobs.check_guards(Some(&prepared.guard_roots)).await;
             tracing::debug!(phase = "job_guards", elapsed_ms = %watch, "phase=job_guards elapsed_ms={}", watch);
         }
-        // NOTE: an upload runs outside with the user's rights, and a `.git` file, a
-        // `commondir` or an `include.path` can point anywhere, so every running contained
-        // job's guard runs first, not only the ones of the line's dir (v0.0.4, DV23). The
-        // recheck of a line with a git code check below runs it itself.
-        let uploads = !prepared.contained
-            && call.context.exits.iter().any(|need| need.kind == efr_protocol::ExitKind::Upload);
-        if uploads && let Some(jobs) = &self.jobs {
+        // NOTE: a call outside the sandbox runs with the user's rights, and any git
+        // command in it can follow a `.git` file, a `commondir` or an `include.path` that
+        // points anywhere, so every running contained job's guard runs first, not only
+        // the ones of the line's dir (v0.0.4, DV23). efr reads no upload from the line
+        // (efr's r014 plan), so this holds for every call outside. The recheck of a line
+        // with a git code check below runs it itself.
+        if !prepared.contained
+            && call.context.mode == efr_protocol::Mode::Auto
+            && let Some(jobs) = &self.jobs
+        {
             jobs.check_guards(None).await;
         }
         let turn_id = call.context.turn_id;

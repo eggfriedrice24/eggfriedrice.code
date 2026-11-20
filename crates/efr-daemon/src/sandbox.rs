@@ -1647,13 +1647,16 @@ async fn remove_dir(dir: PathBuf) {
 }
 
 /// Makes the targets that approved write grants bind and that their program would
-/// make: an empty file or directory, through its parent with no link on the way.
+/// make: an empty file or directory, through its parent with no link on the way. For a
+/// path of `needs.write` below a missing directory, it makes the first missing
+/// directory ([`WriteBind::MakeFirstDir`]).
 async fn make_targets(exits: &[ExitNeed]) -> Result<(), DaemonError> {
     let targets: Vec<(PathBuf, bool)> = exits
         .iter()
         .filter_map(|need| match (&need.bind, &need.target) {
             (Some(WriteBind::MakeFile), Some(target)) => Some((target.clone(), false)),
             (Some(WriteBind::MakeDir), Some(target)) => Some((target.clone(), true)),
+            (Some(WriteBind::MakeFirstDir(dir)), _) => Some((dir.clone(), true)),
             _ => None,
         })
         .collect();

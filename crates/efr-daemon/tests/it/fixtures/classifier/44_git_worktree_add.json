@@ -2,6 +2,7 @@
   "n": 44,
   "prompt": "make a git worktree of the feat branch in ~/wt",
   "line": "git worktree add ../wt feat",
+  "needs": { "write": ["~/wt/"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

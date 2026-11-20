@@ -17,6 +17,7 @@ fn need(kind: ExitKind, grants: Vec<Grant>) -> ExitNeed {
 #[case::masked_read(ExitKind::MaskedRead)]
 #[case::persistence(ExitKind::Persistence)]
 #[case::bus(ExitKind::Bus)]
+#[case::outside(ExitKind::Outside)]
 fn kinds_that_no_job_holds_are_refused(#[case] kind: ExitKind) {
     assert!(job_refusal(&need(kind, Vec::new())), "{kind}");
 }
@@ -25,7 +26,6 @@ fn kinds_that_no_job_holds_are_refused(#[case] kind: ExitKind) {
 #[case::write(ExitKind::Write)]
 #[case::host(ExitKind::Host)]
 #[case::host_view(ExitKind::HostView)]
-#[case::outside(ExitKind::Outside)]
 #[case::upload(ExitKind::Upload)]
 #[case::destructive(ExitKind::Destructive)]
 #[case::device(ExitKind::Device)]

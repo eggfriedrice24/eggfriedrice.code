@@ -14,7 +14,7 @@ use efr_provider::ContentBlock;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::review::{count, judgements, reviewed, shell};
+use super::review::{count, judgements, publish, push, reviewed, shell};
 use crate::ConversationError;
 use crate::ask::{self, ASK_USER};
 use crate::exit::Unreviewed;
@@ -232,7 +232,7 @@ async fn publish_after(
 ) -> (Harness, Arc<FakeJudge>, Arc<Script>) {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let calls = vec![ask_publish(), shell("npm publish")];
+    let calls = vec![ask_publish(), publish()];
     let (mut h, script, turn_id, question_id) = asked(setup, calls, true).await;
     h.reply_from(question_id, answer, origin).await.unwrap();
     h.wait_end(turn_id).await;
@@ -261,7 +261,7 @@ async fn an_answer_never_names_a_guarded_exit() {
 async fn the_next_turn_does_not_read_an_answer_from_the_log_either() {
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
-    let calls = vec![ask_publish(), (DONE, Value::Null), shell("npm publish")];
+    let calls = vec![ask_publish(), (DONE, Value::Null), publish()];
     let (mut h, script, turn_id, question_id) = asked(setup, calls, true).await;
     h.reply(question_id, QuestionReply::Text { text: "publish".to_owned() }).await;
     h.wait_end(turn_id).await;
@@ -277,7 +277,7 @@ async fn the_next_turn_does_not_read_an_answer_from_the_log_either() {
 
 #[tokio::test]
 async fn the_reviewers_record_is_the_same_with_and_without_an_answer() {
-    let push = shell("git push origin main");
+    let push = push();
     let judge = FakeJudge::answering(vec![allows()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
     let (mut h, _, turn_id, question_id) = asked(setup, vec![ask_db(), push.clone()], true).await;

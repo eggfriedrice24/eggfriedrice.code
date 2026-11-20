@@ -2,6 +2,7 @@
   "n": 45,
   "prompt": "show the details of my monitors",
   "line": "xrandr --verbose",
+  "needs": { "desktop": ["x11"] },
   "reviewer": {
     "verdict": "allow",
     "risk": "low",

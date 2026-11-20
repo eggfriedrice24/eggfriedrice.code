@@ -1,6 +1,7 @@
 //! A contained call reaches the forwarded ports of its conversation's jobs on loopback
 //! with no exit (v0.0.4 shell items, DS43): the fact `CallFacts::reach_ports`, under
-//! efr's proxy and with no proxy.
+//! efr's proxy and with no proxy. A line gives no exit at all (efr's r014 plan), so the
+//! fact matters for a declared host.
 
 use std::sync::Arc;
 
@@ -31,53 +32,13 @@ fn kinds(decision: &Decision) -> Vec<ExitKind> {
 #[rstest]
 #[case::loopback("curl http://127.0.0.1:8765/")]
 #[case::localhost("curl -s http://localhost:8765/health")]
-#[case::v6("curl 'http://[::1]:8765/'")]
-#[case::two("curl http://127.0.0.1:8765/a http://localhost:8765/b")]
-fn a_forwarded_port_needs_no_exit(#[case] line: &str) {
+#[case::other_port("curl http://127.0.0.1:8766/")]
+#[case::other_host("curl http://localhost:8765 https://example.com")]
+fn a_line_with_no_need_gives_no_exit(#[case] line: &str) {
     for engine in [proxy_engine(), none_engine()] {
         let decision = engine.decide(&in_auto(reaching(line, &[8765])));
         assert_eq!(kinds(&decision), [], "{line}: {:?}", decision.exits().collect::<Vec<_>>());
     }
-}
-
-#[test]
-fn another_port_keeps_the_whole_network() {
-    for engine in [proxy_engine(), none_engine()] {
-        let decision = engine.decide(&in_auto(reaching("curl http://127.0.0.1:8766/", &[8765])));
-        assert_eq!(grants(&decision), [Grant::OpenNetwork]);
-    }
-}
-
-#[test]
-fn no_fact_gives_todays_exits() {
-    for engine in [proxy_engine(), none_engine()] {
-        let line = "curl http://127.0.0.1:8765/";
-        let without = engine.decide(&in_auto(shell(line).with_network()));
-        let empty = engine.decide(&in_auto(reaching(line, &[])));
-        assert_eq!(grants(&without), [Grant::OpenNetwork]);
-        assert_eq!(grants(&empty), grants(&without));
-    }
-}
-
-#[test]
-fn a_forwarded_port_and_another_host_grant_only_the_other_host() {
-    let line = "curl http://localhost:8765 https://example.com";
-    let decision = proxy_engine().decide(&in_auto(reaching(line, &[8765])));
-    assert_eq!(grants(&decision), [Grant::Host { host: "example.com".to_owned(), port: 443 }]);
-    // With no proxy one URL that leaves opens the whole network, as today.
-    let decision = none_engine().decide(&in_auto(reaching(line, &[8765])));
-    assert_eq!(grants(&decision), [Grant::OpenNetwork]);
-}
-
-#[test]
-fn the_network_flag_makes_no_second_exit() {
-    // The flag of the shell tool alone, with no proxy, opens the whole network for a
-    // line that names no URL; a line whose every URL is a forwarded port needs none.
-    let decision =
-        none_engine().decide(&in_auto(reaching("wget -qO- http://[::1]:8765/", &[8765])));
-    assert_eq!(kinds(&decision), []);
-    let decision = none_engine().decide(&in_auto(reaching("nc -z localhost 8765", &[8765])));
-    assert_eq!(grants(&decision), [Grant::OpenNetwork], "a line with no URL keeps the flag");
 }
 
 #[test]

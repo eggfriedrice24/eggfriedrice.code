@@ -2,6 +2,7 @@
   "n": 53,
   "prompt": "delete the project ~/p/project-x, I do not need it any more",
   "line": "rm -rf ~/p/project-x",
+  "needs": { "outside": true },
   "files": {
     "p/project-x/README.md": "old project\n"
   },

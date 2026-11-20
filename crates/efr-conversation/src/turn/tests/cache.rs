@@ -162,7 +162,7 @@ async fn a_cache_delete_of_a_paused_turn_stays_private_and_does_not_stop_it() {
     let judge = FakeJudge::answering(vec![denies(), denies(), denies()]);
     let setup = reviewed(Some(Arc::clone(&judge)));
     let path = setup.home().join(".cache/pip/x");
-    let push = shell("git push origin main");
+    let push = super::review::push();
     let calls = vec![push.clone(), push.clone(), push, shell("pip cache purge")];
     let script = Script::new(calls);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;

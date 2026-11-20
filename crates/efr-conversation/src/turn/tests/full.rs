@@ -45,8 +45,17 @@ fn notes_copy(home: &Path, name: &str) -> (String, Requirements) {
         real_paths: vec![(file.clone(), file.clone()), (notes.clone(), notes)],
         ..CallFacts::default()
     };
-    let requirements =
-        Requirements::none().with_command(line.clone()).with_write(file).with_facts(facts);
+    // NOTE: `auto` reads the write from `needs.write`, full mode from the declared path.
+    let needs = efr_protocol::Needs {
+        write: vec![file.display().to_string()],
+        reason: Some("copy the note".to_owned()),
+        ..efr_protocol::Needs::default()
+    };
+    let requirements = Requirements::none()
+        .with_command(line.clone())
+        .with_write(file)
+        .with_needs(needs)
+        .with_facts(facts);
     (line, requirements)
 }
 

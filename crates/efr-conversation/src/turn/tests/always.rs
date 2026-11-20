@@ -54,8 +54,16 @@ fn notes_copy(home: &Path, name: &str) -> (String, Requirements) {
         real_paths: vec![(file.clone(), file.clone()), (notes.clone(), notes)],
         ..CallFacts::default()
     };
-    let requirements =
-        Requirements::none().with_command(line.clone()).with_write(file).with_facts(facts);
+    let needs = Needs {
+        write: vec![file.display().to_string()],
+        reason: Some("copy the note".to_owned()),
+        ..Needs::default()
+    };
+    let requirements = Requirements::none()
+        .with_command(line.clone())
+        .with_write(file)
+        .with_needs(needs)
+        .with_facts(facts);
     (line, requirements)
 }
 
@@ -329,18 +337,19 @@ async fn always_allow_never_unsandboxed() {
 }
 
 #[tokio::test]
-async fn always_allow_rejects_named_persistence_kind() {
+async fn always_allow_rejects_an_outside_unit_change() {
     let allow = vec![write("~/.config/systemd/user"), write("~/notes")];
     let setup = ruled(allow, Vec::new(), None, Some(FakeAllowWriter::saving()));
     let line = "systemctl --user enable --now x.service";
+    let input = json!({ "command": line, "needs": { "outside": true, "reason": "enable it" } });
     let (mut h, turn_id) =
-        start(setup, vec![shell(line)], Vec::new(), "enable x.service for my user").await;
+        start(setup, vec![("shell", input)], Vec::new(), "enable x.service for my user").await;
     let (call_id, offered) = question(&mut h).await;
-    assert_eq!(offered, None, "no rule may cover a persistence exit");
+    assert_eq!(offered, None, "no rule may cover an outside exit");
     h.answer(call_id, ApprovalDecision::Deny).await;
     h.wait_end(turn_id).await;
     assert_eq!(always_judged(&h).await, Vec::new());
-    assert_eq!(requested(&h).await, vec![vec![ExitKind::Persistence]]);
+    assert_eq!(requested(&h).await, vec![vec![ExitKind::Outside]]);
 }
 
 /// Runs a turn with two classifier denials, a covered copy, a third denial and a second
@@ -350,8 +359,8 @@ async fn denials_around_rules() -> (Harness, usize, Vec<(PauseReason, u8)>) {
     let setup = ruled(vec![write("~/notes")], Vec::new(), Some(Arc::clone(&judge)), None);
     let (a, a_declared) = notes_copy(setup.home(), "a.txt");
     let (b, b_declared) = notes_copy(setup.home(), "b.txt");
-    let push = "git push origin main";
-    let calls = vec![shell(push), shell(push), shell(&a), shell(push), shell(&b)];
+    let push = super::review::push;
+    let calls = vec![push(), push(), shell(&a), push(), shell(&b)];
     let declared = vec![(a, a_declared), (b, b_declared)];
     let said = "push this branch, then copy the notes";
     let (mut h, turn_id) = start(setup, calls, declared, said).await;
@@ -404,11 +413,11 @@ async fn always_runs_while_away() {
 }
 
 #[tokio::test]
-async fn always_allow_under_dir_keeps_floor_binds() {
-    // `~/.zshrc` is a link into `~/dotfiles`. A rule under `~/dotfiles` covers a new file
-    // there, and the call runs with exactly the grant that a "yes" gives; the plan of
-    // that grant keeps the floor read-only (`efr-sandbox`, the test of this name). The
-    // engine never covers a dir bind that holds a floor (`efr-permissions`).
+async fn always_allow_never_covers_a_dir_bind_above_a_floor() {
+    // `~/.zshrc` is a link into `~/dotfiles`. A rule under `~/dotfiles` may load, but a
+    // new file of `needs.write` there binds `~/dotfiles`, which holds the floor's real
+    // file: the engine never covers a dir bind that holds a floor (`efr-permissions`),
+    // so the user answers.
     let mut setup = ruled(vec![write("~/dotfiles")], Vec::new(), None, None);
     let home = setup.home().to_path_buf();
     let dotfiles = home.join("dotfiles");
@@ -430,19 +439,23 @@ async fn always_allow_under_dir_keeps_floor_binds() {
         real_paths: vec![(file.clone(), file.clone()), (dotfiles.clone(), dotfiles.clone())],
         ..CallFacts::default()
     };
-    let declared =
-        Requirements::none().with_command(line.clone()).with_write(file.clone()).with_facts(facts);
+    let needs = Needs {
+        write: vec![file.display().to_string()],
+        reason: Some("a note".to_owned()),
+        ..Needs::default()
+    };
+    let declared = Requirements::none()
+        .with_command(line.clone())
+        .with_write(file.clone())
+        .with_needs(needs)
+        .with_facts(facts);
     let (mut h, turn_id) =
         start(setup, vec![shell(&line)], vec![(line, declared)], "touch a note").await;
+    let (call_id, _) = question(&mut h).await;
+    h.answer(call_id, ApprovalDecision::Deny).await;
     h.wait_end(turn_id).await;
-    assert_eq!(always_judged(&h).await.len(), 1);
-    let ran = h.toolbox.ran();
-    assert_eq!(ran.len(), 1);
-    let Launch::Contained { grants } = &ran[0].launch else { panic!("{:?}", ran[0].launch) };
-    assert_eq!(grants.len(), 1, "{grants:?}");
-    let Grant::Write { path } = &grants[0] else { panic!("{grants:?}") };
-    assert!(path.starts_with(&dotfiles), "{path:?}");
-    assert!(!home.join(".zshrc").starts_with(path), "the grant never holds the floor's link");
+    assert_eq!(always_judged(&h).await, Vec::new());
+    assert!(h.toolbox.ran().is_empty());
 }
 
 #[tokio::test]

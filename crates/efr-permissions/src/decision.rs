@@ -226,6 +226,8 @@ pub enum Subject {
     },
     /// The call declared no requirement.
     Nothing,
+    /// The model's `needs` of a shell call in `auto` (efr's r014 plan, 3.2).
+    Needs,
 }
 
 /// What set the effect of a [`Reason`].
@@ -346,6 +348,31 @@ pub enum Cause {
     /// A delete that full mode guards: only the user approves it, at their own
     /// machine, whatever the rules say.
     CriticalDelete,
+    /// A need of the call that efr cannot use, or cannot serve in the `auto` sandbox
+    /// (efr's r014 plan, 3.2). The call does not run, and the model reads the text.
+    NeedError {
+        /// What the model reads, one or two sentences that say what to change.
+        text: String,
+    },
+    /// A contained call of `auto` runs a program as another user, such as `sudo`, with
+    /// no `needs.outside` (efr's r014 plan, 3.7). It cannot work in the sandbox, so efr
+    /// refuses it before any review and names the need.
+    NeedsOutside {
+        /// The program, such as `sudo`.
+        program: String,
+    },
+    /// A delete of a tree that only the user may give up, in `auto` (efr's r014 plan,
+    /// 3.9): the guard of full mode refuses it before any review.
+    GuardedDelete,
+}
+
+/// What the model reads when a contained call of `auto` runs `program`, a program that
+/// runs as another user, with no `needs.outside` ([`Cause::NeedsOutside`]).
+pub fn needs_outside_text(program: &str) -> String {
+    format!(
+        "{program} does not work in the auto sandbox. Call again with needs.outside, with \
+         this command alone in the line."
+    )
 }
 
 /// The policy that a rule belongs to.
@@ -469,6 +496,11 @@ impl Reason {
                 ", because full mode still asks before a delete of this tree, and only the \
                  user's own machine answers",
             ),
+            Cause::NeedError { text } => write!(f, ": {text}"),
+            Cause::NeedsOutside { program } => write!(f, ": {}", needs_outside_text(program)),
+            Cause::GuardedDelete => {
+                f.write_str(", because only the user may give up this tree, also in auto")
+            }
         }
     }
 }
@@ -522,6 +554,7 @@ impl fmt::Display for Subject {
             Subject::CriticalDelete { delete } => write!(f, "delete {}", delete.target),
             Subject::View { .. } => f.write_str("a view of the host"),
             Subject::Nothing => f.write_str("no requirements"),
+            Subject::Needs => f.write_str("the needs of the call"),
         }
     }
 }

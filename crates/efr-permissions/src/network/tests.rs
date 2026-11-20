@@ -484,12 +484,10 @@ fn engine_keeps_the_host_list_and_decides_as_before() {
         let before = plain.decide(&input(requirements.clone().with_facts(CallFacts::default())));
         let after = engine.decide(&input(requirements.clone().with_facts(refused.clone())));
         assert_eq!(before, after, "{line}");
+        // NOTE: `auto` reads no host from the line or its remotes (efr's r014 plan): a
+        // call with no need gets no exit.
         let remotes = engine.decide(&input(requirements.with_facts(facts.clone())));
-        let hosts: Vec<&str> =
-            remotes.exits().flat_map(|need| need.hosts.iter().map(String::as_str)).collect();
-        if line.starts_with("git") {
-            assert_eq!(hosts, ["github.com"], "{line}");
-        }
+        assert_eq!(remotes.exits().count(), 0, "{line}");
     }
 }
 
