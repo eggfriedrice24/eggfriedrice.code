@@ -16,7 +16,6 @@ use efr_provider::{Message, ProviderId, Request};
 use efr_stdx::id::uuid_v7;
 use efr_stdx::rng::Rng as _;
 use efr_store::Batch;
-use efr_store::conversations::TurnStatus;
 use efr_store::turn_messages::NewTurnMessages;
 use efr_test_support::{TestClock, TestRng, TestStore};
 use pretty_assertions::assert_eq;
@@ -79,19 +78,9 @@ async fn assert_same(
             checked.fewer_events += 1;
         }
         for view in [&mut skipped, &mut kept] {
-            for turn in &mut view.turns {
-                if Some(turn.id) == running && turn.status == TurnStatus::Running {
-                    turn.status = TurnStatus::Completed;
-                }
-            }
+            view.end_running(running);
         }
-        let numbers: HashMap<TurnId, u32> = kept
-            .turns
-            .iter()
-            .filter(|turn| turn.started_at.is_some())
-            .zip(1_u32..)
-            .map(|(turn, number)| (turn.id, number))
-            .collect();
+        let numbers = kept.turn_numbers();
         let full: HashMap<TurnId, Arc<CachedTurn>> =
             kept.saved.iter().map(|(id, turn)| (*id, Arc::clone(turn))).collect();
         for cache in [HashMap::new(), full] {

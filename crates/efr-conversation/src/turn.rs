@@ -842,19 +842,15 @@ impl Turn {
         window.placed.push(Placed { turn: turn_id, index: 0, message: prompt });
         efr_stdx::mark::hit("turn.window");
         self.edit_tool = edit_tool(&*provider, &settings.model);
-        let base = Request {
-            model: settings.model.clone(),
-            system: config.system_prompt.clone().filter(|system| !system.is_empty()),
-            messages: Vec::new(),
-            tools: ask::definitions(&*shared.deps.toolbox, self.edit_tool, &config),
-            hosted: web::hosted_tools(self.web.plan, settings.mode, config.web.max_searches),
-            max_output_tokens: config.max_output_tokens,
-            effort: settings.effort.clone(),
-            side_call: false,
-            output: None,
-            one_shot: false,
-            provider_options: provider_options(&config, shared.conversation_id),
-        };
+        let base = base_request(
+            &config,
+            &*shared.deps.toolbox,
+            self.edit_tool,
+            settings.model.clone(),
+            settings.effort.clone(),
+            web::hosted_tools(self.web.plan, settings.mode, config.web.max_searches),
+            shared.conversation_id,
+        );
 
         efr_stdx::mark::hit("turn.base");
         for _ in 0..config.max_model_calls {
@@ -2380,12 +2376,40 @@ pub(crate) fn user_denied(tool: &str) -> String {
     )
 }
 
+/// The request of a turn of the conversation `conversation_id` with no messages yet:
+/// the model, the system prompt, the tools and the options. The summary request of a
+/// manual compaction and the count of the context start from it too, so they send and
+/// count what a turn's requests send.
+pub(crate) fn base_request(
+    config: &ConversationConfig,
+    toolbox: &dyn Toolbox,
+    edit_tool: EditTool,
+    model: String,
+    effort: Option<String>,
+    hosted: Vec<efr_provider::HostedTool>,
+    conversation_id: ConversationId,
+) -> Request {
+    Request {
+        model,
+        system: config.system_prompt.clone().filter(|system| !system.is_empty()),
+        messages: Vec::new(),
+        tools: ask::definitions(toolbox, edit_tool, config),
+        hosted,
+        max_output_tokens: config.max_output_tokens,
+        effort,
+        side_call: false,
+        output: None,
+        one_shot: false,
+        provider_options: provider_options(config, conversation_id),
+    }
+}
+
 /// The `provider_options` of a request of the conversation `conversation_id`: those of
 /// the config, and the conversation id as the prompt cache key unless the config names
 /// one. The key sends every request of the conversation, the summary requests too, to
 /// the same prompt cache, as Codex does with its session id. The effort is not here: it
 /// is the request's own `effort`.
-pub(crate) fn provider_options(
+fn provider_options(
     config: &ConversationConfig,
     conversation_id: ConversationId,
 ) -> serde_json::Map<String, Value> {

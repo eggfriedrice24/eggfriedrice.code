@@ -16,7 +16,6 @@ use efr_protocol::{
     Compaction, ConversationContext, ConversationContextResult, ConversationId, EventEnvelope,
     TurnId,
 };
-use efr_provider::Request;
 use efr_store::Readers;
 use efr_store::compactions;
 use efr_store::conversations::{Turn, TurnStatus};
@@ -75,38 +74,20 @@ pub(super) async fn run(
     // turns change for it, and they change back after it: the ends below read them.
     let mut snapshot = snapshot;
     let turns = snapshot.turns.clone();
-    for turn in &mut snapshot.turns {
-        if Some(turn.id) == running && turn.status == TurnStatus::Running {
-            turn.status = TurnStatus::Completed;
-        }
-    }
+    snapshot.end_running(running);
     let history = config.history.for_window(limits.window);
     let window = snapshot.window(None, &cache, &key, history, head.as_deref());
     snapshot.turns = turns;
-    let base = Request {
-        model: model.clone(),
-        system: config.system_prompt.clone().filter(|system| !system.is_empty()),
-        messages: Vec::new(),
-        tools: crate::ask::definitions(
-            &*shared.deps.toolbox,
-            crate::turn::edit_tool(&*provider, &model),
-            &config,
-        ),
-        hosted,
-        max_output_tokens: config.max_output_tokens,
+    let base = crate::turn::base_request(
+        &config,
+        &*shared.deps.toolbox,
+        crate::turn::edit_tool(&*provider, &model),
+        model.clone(),
         effort,
-        side_call: false,
-        output: None,
-        one_shot: false,
-        provider_options: crate::turn::provider_options(&config, conversation_id),
-    };
-    let numbers: HashMap<TurnId, u32> = snapshot
-        .turns
-        .iter()
-        .filter(|turn| turn.started_at.is_some())
-        .zip(1_u32..)
-        .map(|(turn, number)| (turn.id, number))
-        .collect();
+        hosted,
+        conversation_id,
+    );
+    let numbers = snapshot.turn_numbers();
     let attachments =
         TurnAttachments::new(&snapshot.attachments, crate::turn::model_inputs(&*provider, &model));
     let measured = breakdown::measure(&base, &window, &numbers, &attachments);

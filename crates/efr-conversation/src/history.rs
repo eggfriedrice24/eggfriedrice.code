@@ -400,6 +400,28 @@ impl Snapshot {
         })
     }
 
+    /// Marks the turn `running` as completed while it still runs, so that the window
+    /// rebuilds its messages so far from the page, with a result for each call that
+    /// still runs.
+    pub(crate) fn end_running(&mut self, running: Option<TurnId>) {
+        for turn in &mut self.turns {
+            if Some(turn.id) == running && turn.status == TurnStatus::Running {
+                turn.status = TurnStatus::Completed;
+            }
+        }
+    }
+
+    /// The number of each turn that started, from 1 for the oldest, as the breakdown of
+    /// the context names the turns.
+    pub(crate) fn turn_numbers(&self) -> HashMap<TurnId, u32> {
+        self.turns
+            .iter()
+            .filter(|turn| turn.started_at.is_some())
+            .zip(1_u32..)
+            .map(|(turn, number)| (turn.id, number))
+            .collect()
+    }
+
     /// The earlier turns as messages, oldest first, within `limits`; see
     /// [`window`](Self::window).
     #[cfg(test)]

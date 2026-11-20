@@ -11,7 +11,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use efr_protocol::{Event, TurnId};
 use efr_provider::{ContentBlock, Message, Request, Role};
 use efr_stdx::rng::Rng as _;
-use efr_store::conversations::TurnStatus;
 use efr_test_support::{TestRng, TestStore};
 use pretty_assertions::assert_eq;
 use tracing::Subscriber;
@@ -95,19 +94,9 @@ async fn assert_same(
             }
             let mut kept = full.clone();
             for view in [&mut held, &mut kept] {
-                for turn in &mut view.turns {
-                    if Some(turn.id) == running && turn.status == TurnStatus::Running {
-                        turn.status = TurnStatus::Completed;
-                    }
-                }
+                view.end_running(running);
             }
-            let numbers: HashMap<TurnId, u32> = full
-                .turns
-                .iter()
-                .filter(|turn| turn.started_at.is_some())
-                .zip(1_u32..)
-                .map(|(turn, number)| (turn.id, number))
-                .collect();
+            let numbers = full.turn_numbers();
             for model in [key("replay", "m"), key("other", "m")] {
                 let window = |snapshot: &Snapshot| {
                     snapshot.window(current, &cache, &model, limits, Some("fresh"))

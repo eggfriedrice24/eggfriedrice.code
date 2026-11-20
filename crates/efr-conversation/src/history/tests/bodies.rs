@@ -10,7 +10,6 @@ use std::collections::HashMap;
 
 use efr_protocol::{EventEnvelope, TurnId};
 use efr_provider::{Message, Request};
-use efr_store::conversations::TurnStatus;
 use efr_store::events::BODY_KINDS;
 use efr_test_support::{TestRng, TestStore};
 use pretty_assertions::assert_eq;
@@ -108,19 +107,9 @@ async fn assert_same(
             assert_same_facts(&thin, &full, &what);
 
             for view in [&mut thin, &mut full] {
-                for turn in &mut view.turns {
-                    if Some(turn.id) == running && turn.status == TurnStatus::Running {
-                        turn.status = TurnStatus::Completed;
-                    }
-                }
+                view.end_running(running);
             }
-            let numbers: HashMap<TurnId, u32> = full
-                .turns
-                .iter()
-                .filter(|turn| turn.started_at.is_some())
-                .zip(1_u32..)
-                .map(|(turn, number)| (turn.id, number))
-                .collect();
+            let numbers = full.turn_numbers();
             // NOTE: the window may take another cache than the read, as after a trim
             // between the two; a turn without bodies is always in `saved`.
             for window_cache in [&cache, &none] {

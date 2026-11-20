@@ -14,7 +14,6 @@ use efr_protocol::{
     Compaction, CompactionId, CompactionTrigger, ConversationCompact, ConversationCompactResult,
     Event, Seq, TurnId,
 };
-use efr_provider::Request;
 use efr_stdx::id::uuid_v7;
 use efr_store::Batch;
 
@@ -25,7 +24,7 @@ use crate::compaction::{self, Job, Outcome, window_tokens};
 use crate::context::ContextLimits;
 use crate::fresh::{self, Fresh};
 use crate::history::{CachedTurn, ModelKey, Snapshot};
-use crate::turn::{Shared, read_fresh, summarized, wire_usage};
+use crate::turn::{Shared, base_request, read_fresh, summarized, wire_usage};
 
 /// The method of the receipt.
 pub(super) const CONVERSATION_COMPACT: &str = "conversation.compact";
@@ -97,27 +96,19 @@ async fn compact(
     let key = ModelKey::new(provider.id().clone(), model.clone());
     let history = config.history.for_window(limits.window);
     let window = snapshot.window(None, cache, &key, history, head.as_deref());
-    let base = Request {
-        model: model.clone(),
-        system: config.system_prompt.clone().filter(|system| !system.is_empty()),
-        messages: Vec::new(),
-        tools: crate::ask::definitions(
-            &*shared.deps.toolbox,
-            crate::turn::edit_tool(&*provider, &model),
-            &config,
-        ),
-        // NOTE: the hosted tools of the newest turn's settings, so the summary request
-        // sends what the turn's requests sent; before any turn there is none.
-        hosted: settings.map_or_else(Vec::new, |settings| {
-            crate::web::hosted_for(settings, &config, &*provider)
-        }),
-        max_output_tokens: config.max_output_tokens,
+    // NOTE: the hosted tools of the newest turn's settings, so the summary request sends
+    // what the turn's requests sent; before any turn there is none.
+    let hosted = settings
+        .map_or_else(Vec::new, |settings| crate::web::hosted_for(settings, &config, &*provider));
+    let base = base_request(
+        &config,
+        &*shared.deps.toolbox,
+        crate::turn::edit_tool(&*provider, &model),
+        model.clone(),
         effort,
-        side_call: false,
-        output: None,
-        one_shot: false,
-        provider_options: crate::turn::provider_options(&config, shared.conversation_id),
-    };
+        hosted,
+        shared.conversation_id,
+    );
     // NOTE: the window of the actor holds no data, so the attachments that the model
     // gets as content count by the rule of a turn.
     let attachments =
