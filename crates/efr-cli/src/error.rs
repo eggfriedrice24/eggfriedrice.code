@@ -254,6 +254,15 @@ pub(crate) enum CliError {
     #[error("the current directory is unknown; name the directory with an absolute path")]
     NoWorkingDirectory,
 
+    /// `efr project icon --clear` got an icon as well as a path.
+    #[error("efr project icon --clear takes no icon; give only the PATH")]
+    IconWithClear,
+
+    /// The daemon refused `efr project icon` as invalid: its reason is a full message
+    /// that names the icon and says what to use (TM-Scope 29).
+    #[error("{reason}")]
+    IconRefused { reason: String },
+
     /// There is no prompt text to send.
     #[error("the prompt is empty")]
     EmptyPrompt,
@@ -580,6 +589,7 @@ impl CliError {
             | CliError::NewWithoutPrompt
             | CliError::SteerNeedsConversation
             | CliError::NoWorkingDirectory
+            | CliError::IconWithClear
             | CliError::KeyVariableUnset { .. }
             | CliError::NoKey { .. }
             | CliError::KeyTooLong { .. }

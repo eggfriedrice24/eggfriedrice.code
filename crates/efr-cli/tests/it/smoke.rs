@@ -291,7 +291,7 @@ async fn a_turn_uses_its_prompts_settings_and_after_a_reload_the_new_defaults() 
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn project_add_list_rename_and_remove_change_the_registry_through_the_daemon() {
+async fn project_add_list_rename_icon_and_remove_change_the_registry_through_the_daemon() {
     let daemon = TestDaemon::start().await.unwrap();
     let app = daemon.dirs().home().join("app");
     std::fs::create_dir_all(&app).unwrap();
@@ -339,6 +339,30 @@ async fn project_add_list_rename_and_remove_change_the_registry_through_the_daem
         "{}",
         text(&unknown.stderr)
     );
+
+    let icon = run(efr_with(&["project", "icon", "🍳", app_arg])).await;
+    assert!(icon.status.success(), "{}", text(&icon.stderr));
+    assert_eq!(text(&icon.stdout), format!("set the icon of the project app 🍳 to 🍳  {shown}\n"));
+    let listed = run(efr_with(&["project", "list"])).await;
+    assert_eq!(text(&listed.stdout), format!("🍳 app 🍳  {}\n", real.display()));
+    let corner = daemon.dirs().dirs().runtime().join("projects.tsv");
+    assert_eq!(
+        std::fs::read_to_string(&corner).unwrap(),
+        format!("{}\tapp 🍳\t🍳\n", real.display())
+    );
+    let file = std::fs::read_to_string(&registry).unwrap();
+    assert!(file.ends_with("name = \"app 🍳\"\nicon = \"🍳\"\n"), "{file}");
+    let joined = run(efr_with(&["project", "icon", "👩\u{200d}💻", app_arg])).await;
+    assert_eq!(joined.status.code(), Some(1));
+    assert_eq!(
+        text(&joined.stderr),
+        "efr: 👩\u{200d}💻 joins 2 emoji. zsh and the terminal count its width differently. Use one emoji or symbol.\n"
+    );
+    let cleared = run(efr_with(&["project", "icon", "--clear", app_arg])).await;
+    assert!(cleared.status.success(), "{}", text(&cleared.stderr));
+    assert_eq!(text(&cleared.stdout), format!("removed the icon of the project app 🍳  {shown}\n"));
+    assert_eq!(std::fs::read_to_string(&corner).unwrap(), format!("{}\tapp 🍳\n", real.display()));
+    assert_eq!(std::fs::read_to_string(&registry).unwrap(), file.replace("icon = \"🍳\"\n", ""));
 
     let removed = run(efr_with(&["project", "remove", app_arg])).await;
     assert!(removed.status.success(), "{}", text(&removed.stderr));

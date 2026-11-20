@@ -1,9 +1,10 @@
 use std::path::PathBuf;
 
 use efr_protocol::{
-    AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult, AdminProjectRemove,
-    AdminProjectRemoveResult, AdminProjectRename, AdminProjectRenameResult, ConfigFileError,
-    ErrorBody, ErrorCode, Method, Origin, ProjectInfo, ProjectsListResult,
+    AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult, AdminProjectIcon,
+    AdminProjectIconResult, AdminProjectRemove, AdminProjectRemoveResult, AdminProjectRename,
+    AdminProjectRenameResult, ConfigFileError, ErrorBody, ErrorCode, Method, Origin, ProjectInfo,
+    ProjectsListResult,
 };
 use pretty_assertions::assert_eq;
 
@@ -11,7 +12,7 @@ use efr_test_support::design::{Depth, Frame, assert_rows};
 
 use super::{changed_line, listing};
 use crate::context::Context;
-use crate::error::Exit;
+use crate::error::{CliError, Exit};
 use crate::run;
 use crate::testing::{TestEnv, capture, command, design_options};
 
@@ -222,6 +223,151 @@ async fn rename_with_a_path_sends_it_against_the_current_directory() {
 }
 
 #[tokio::test]
+async fn icon_without_a_path_sets_the_icon_of_the_project_of_the_current_directory() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let expected = Method::AdminProjectIcon(AdminProjectIcon {
+        path: "/home/user/project".into(),
+        icon: Some("🍳".into()),
+        git_root: true,
+    });
+    let answer = AdminProjectIconResult {
+        project: ProjectInfo { icon: Some("🍳".into()), ..app() },
+        file: "/home/user/.config/efr/projects.toml".into(),
+        reload: applied(),
+    };
+
+    let args = ["project", "icon", "🍳"];
+    let (exit, stdout, stderr) = against(&ctx, &env, &args, expected, Ok(answer)).await;
+
+    assert_eq!(exit, Exit::Success, "{stderr}");
+    assert_eq!(stdout, "set the icon of the project project to 🍳  ~/project\n");
+    assert_eq!(stderr, "");
+}
+
+#[tokio::test]
+async fn icon_clear_takes_the_one_word_after_it_as_the_path() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let expected = Method::AdminProjectIcon(AdminProjectIcon {
+        path: "/home/user/project/../site".into(),
+        icon: None,
+        git_root: false,
+    });
+    let answer = AdminProjectIconResult {
+        project: ProjectInfo { root: "/home/user/site".into(), name: None, ..app() },
+        file: "/home/user/.config/efr/projects.toml".into(),
+        reload: applied(),
+    };
+
+    let args = ["project", "icon", "--clear", "../site"];
+    let (exit, stdout, stderr) = against(&ctx, &env, &args, expected, Ok(answer)).await;
+
+    assert_eq!(exit, Exit::Success, "{stderr}");
+    assert_eq!(stdout, "removed the icon of the project at ~/site\n");
+}
+
+#[tokio::test]
+async fn an_icon_that_the_daemon_refuses_is_its_reason_and_exit_one() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let expected = Method::AdminProjectIcon(AdminProjectIcon {
+        path: "/home/user/project".into(),
+        icon: Some("👩\u{200d}💻".into()),
+        git_root: true,
+    });
+    let reason = "👩\u{200d}💻 joins 2 emoji. zsh and the terminal count its width differently. Use one emoji or symbol.";
+    let body = ErrorBody::new(ErrorCode::Invalid, reason);
+
+    let args = ["project", "icon", "👩\u{200d}💻"];
+    let (exit, stdout, stderr) =
+        against::<AdminProjectIconResult>(&ctx, &env, &args, expected, Err(body)).await;
+
+    assert_eq!(exit, Exit::DaemonError);
+    assert_eq!(stdout, "");
+    assert_eq!(stderr, format!("efr: {reason}\n"));
+}
+
+#[tokio::test]
+async fn icon_clear_with_an_icon_and_a_path_is_a_usage_error() {
+    let env = TestEnv::new();
+    let (mut out, captured) = capture();
+    let args = ["project", "icon", "--clear", "🍳", "../site"];
+    let exit = run::run(&command(&args), &env.context(), &mut out).await;
+    assert_eq!(exit, Exit::Usage);
+    assert!(captured.stderr().contains("--clear takes no icon"), "{}", captured.stderr());
+}
+
+/// TM-Scope 29: `efr project icon 🍳` says `set the icon of the project app to 🍳  ~/p/app`
+/// and `--clear` says `removed the icon of the project app  ~/p/app`: the name bold in
+/// the text role, the icon plain, the root muted, in each depth.
+#[test]
+fn the_lines_of_a_set_and_a_cleared_icon_are_the_board() {
+    let frame = Frame::load("TM-Scope", 29).unwrap();
+    let row = |start: &str| frame.rows.iter().position(|row| row.text.starts_with(start)).unwrap();
+    let (set, removed) = (row("set the icon"), row("removed the icon"));
+    let app =
+        ProjectInfo { root: "/home/user/p/app".into(), name: Some("app".to_owned()), ..app() };
+    let with_icon = ProjectInfo { icon: Some("🍳".into()), ..app.clone() };
+    let home = Some("/home/user".as_ref());
+    for depth in Depth::ALL {
+        let options = design_options(depth, frame.cols);
+        assert_rows(&frame, set..=set, &super::icon_line(&with_icon, home, &options), depth);
+        assert_rows(&frame, removed..=removed, &super::icon_line(&app, home, &options), depth);
+    }
+}
+
+/// TM-Scope 29: a refused icon is the daemon's reason after `efr:` in the error role,
+/// the joined emoji and the flag as typed.
+#[test]
+fn the_lines_of_a_refused_icon_are_the_board() {
+    let frame = Frame::load("TM-Scope", 29).unwrap();
+    let reasons = [
+        "👩\u{200d}💻 joins 2 emoji. zsh and the terminal count its width differently. Use one emoji or symbol.",
+        "🇩🇪 is a flag. zsh and the terminal count its width differently. Use one emoji or symbol.",
+    ];
+    for reason in reasons {
+        let row = frame.rows.iter().position(|row| row.text == format!("efr: {reason}")).unwrap();
+        let error = CliError::IconRefused { reason: reason.to_owned() };
+        for depth in Depth::ALL {
+            let options = design_options(depth, frame.cols);
+            let line = crate::run::message_for(&error, "openai", &options);
+            assert_rows(&frame, row..=row, &line, depth);
+        }
+    }
+}
+
+/// TM-Scope 30: `efr project list` puts a column of 2 cells before the names when a
+/// project has an icon: the icon (an emoji of 2 columns, a Nerd Font glyph of 1), or
+/// blanks.
+#[test]
+fn the_listing_with_icons_is_the_board() {
+    let frame = Frame::load("TM-Scope", 30).unwrap();
+    let project = |n: u8, root: &str, name: &str, icon: Option<&str>| ProjectInfo {
+        id: format!("0192f0c1-7a00-7000-8000-0000000000{n:02}").parse().unwrap(),
+        root: root.into(),
+        name: Some(name.to_owned()),
+        icon: icon.map(str::to_owned),
+    };
+    let list = ProjectsListResult {
+        file: "/home/me/.config/efr/projects.toml".into(),
+        projects: vec![
+            project(1, "/home/me/p/app", "app", Some("🍳")),
+            project(2, "/home/me/p/parser", "parser", Some("\u{e7a8}")),
+            project(3, "/home/me/src/tool", "tool", None),
+        ],
+    };
+    let text = listing(&list);
+    for depth in Depth::ALL {
+        assert_rows(&frame, 1..=3, &text, depth);
+    }
+    let without: Vec<ProjectInfo> =
+        list.projects.iter().map(|p| ProjectInfo { icon: None, ..p.clone() }).collect();
+    let plain = listing(&ProjectsListResult { projects: without, ..list });
+    assert!(plain.starts_with("app     /home/me/p/app\n"), "{plain}");
+}
+
+#[tokio::test]
 async fn a_refusal_of_the_daemon_is_its_message_and_exit_one() {
     let env = TestEnv::new();
     let ctx = env.context();
@@ -242,9 +388,12 @@ async fn a_refusal_of_the_daemon_is_its_message_and_exit_one() {
 async fn without_a_current_directory_a_relative_path_is_a_usage_error() {
     let env = TestEnv::new();
     let ctx = Context { cwd: None, ..env.context() };
-    for args in
-        [&["project", "add"][..], &["project", "remove", "sub"], &["project", "rename", "x"]]
-    {
+    for args in [
+        &["project", "add"][..],
+        &["project", "remove", "sub"],
+        &["project", "rename", "x"],
+        &["project", "icon", "--clear"],
+    ] {
         let (mut out, captured) = capture();
         let exit = run::run(&command(args), &ctx, &mut out).await;
         assert_eq!(exit, Exit::Usage, "{args:?}");

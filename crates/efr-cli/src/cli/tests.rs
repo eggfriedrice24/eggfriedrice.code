@@ -458,6 +458,45 @@ fn project_rename_needs_a_name_that_is_not_empty() {
 }
 
 #[test]
+fn project_icon_help_is_a_snapshot() {
+    let mut cli = Cli::command();
+    cli.build();
+    let project = cli.find_subcommand_mut("project").unwrap();
+    project.build();
+    let icon = project.find_subcommand_mut("icon").unwrap();
+    insta::assert_snapshot!(icon.render_help().to_string());
+}
+
+#[test]
+fn project_icon_takes_an_icon_or_clear_and_a_path() {
+    let parse = |args: &[&str]| {
+        let mut argv = vec!["efr", "project", "icon"];
+        argv.extend_from_slice(args);
+        Cli::try_parse_from(argv).map(|cli| cli.command)
+    };
+    assert!(matches!(
+        parse(&["🍳"]),
+        Ok(Command::Project(ProjectCommand::Icon { icon: Some(icon), path: None, clear: false }))
+            if icon == "🍳"
+    ));
+    assert!(matches!(
+        parse(&["\u{e7a8}", "../site"]),
+        Ok(Command::Project(ProjectCommand::Icon { icon: Some(_), path: Some(_), clear: false }))
+    ));
+    assert!(matches!(
+        parse(&["--clear"]),
+        Ok(Command::Project(ProjectCommand::Icon { icon: None, path: None, clear: true }))
+    ));
+    // NOTE: clap reads the one word after --clear as the ICON; the command takes it as
+    // the PATH.
+    assert!(matches!(
+        parse(&["--clear", "../site"]),
+        Ok(Command::Project(ProjectCommand::Icon { icon: Some(_), path: None, clear: true }))
+    ));
+    assert_eq!(parse(&[]).unwrap_err().kind(), ErrorKind::MissingRequiredArgument);
+}
+
+#[test]
 fn project_paths_parse_and_remove_needs_one() {
     let parse = |args: &[&str]| {
         let mut argv = vec!["efr", "project"];

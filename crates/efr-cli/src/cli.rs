@@ -130,7 +130,7 @@ pub(crate) enum Command {
     /// Show, check, edit and change config.toml.
     #[command(subcommand)]
     Config(ConfigCommand),
-    /// List, add, rename and remove the projects that the permission modes trust.
+    /// List, add, rename and remove the projects that the permission modes trust, and set their icons.
     #[command(subcommand)]
     Project(ProjectCommand),
     /// Show where efr keeps its files, and where the daemon keeps them.
@@ -867,6 +867,25 @@ pub(crate) enum ProjectCommand {
         /// The project's root directory; relative to the current directory.
         #[arg(value_name = "PATH")]
         path: Option<PathBuf>,
+    },
+    /// Give a project an icon, which the prompt corner shows in place of its name, or
+    /// take it away with --clear: the project with the root PATH, or without one the
+    /// project of the git work tree that holds the current directory (else of the
+    /// directory itself).
+    #[command(
+        override_usage = "efr project icon <ICON> [PATH]\n       efr project icon --clear [PATH]"
+    )]
+    Icon {
+        /// One emoji or symbol, 1 or 2 columns wide, such as 🍳; a Nerd Font glyph works
+        /// too. Joined emoji, flags, skin tones and variation selectors are refused.
+        #[arg(value_name = "ICON", required_unless_present = "clear")]
+        icon: Option<String>,
+        /// The project's root directory; relative to the current directory.
+        #[arg(value_name = "PATH")]
+        path: Option<PathBuf>,
+        /// Take the icon away, so the corner shows the name again.
+        #[arg(long)]
+        clear: bool,
     },
     /// Take the project with this root out of the registry.
     Remove {

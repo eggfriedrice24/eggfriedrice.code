@@ -121,8 +121,14 @@ pub(crate) fn message(error: &CliError) -> String {
 /// rows are whole: a terminal wraps a long one, and a copy of the fix stays one line.
 pub(crate) fn message_for(error: &CliError, provider: &str, options: &RenderOptions) -> String {
     let text = efr_stdx::with_causes(error);
+    // NOTE: a refused icon names the icon as the user typed it, and the joiner of 👩‍💻
+    // is what the message is about.
+    let text = match error {
+        CliError::IconRefused { .. } => format::one_line_words(&text),
+        _ => format::one_line(&text),
+    };
     let mut out = format::paint("efr:", Tone::FailureBold, options);
-    out.push_str(&format::paint(&format!(" {}", format::one_line(&text)), Tone::Text, options));
+    out.push_str(&format::paint(&format!(" {text}"), Tone::Text, options));
     out.push('\n');
     if let Some(fix) = error.hint_for(provider) {
         out.push_str("  ");

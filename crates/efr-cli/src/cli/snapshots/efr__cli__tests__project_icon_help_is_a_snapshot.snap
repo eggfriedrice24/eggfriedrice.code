@@ -1,0 +1,16 @@
+---
+source: crates/efr-cli/src/cli/tests.rs
+expression: icon.render_help().to_string()
+---
+Give a project an icon, which the prompt corner shows in place of its name, or take it away with --clear: the project with the root PATH, or without one the project of the git work tree that holds the current directory (else of the directory itself)
+
+Usage: efr project icon <ICON> [PATH]
+       efr project icon --clear [PATH]
+
+Arguments:
+  [ICON]  One emoji or symbol, 1 or 2 columns wide, such as 🍳; a Nerd Font glyph works too. Joined emoji, flags, skin tones and variation selectors are refused
+  [PATH]  The project's root directory; relative to the current directory
+
+Options:
+      --clear  Take the icon away, so the corner shows the name again
+  -h, --help   Print help
