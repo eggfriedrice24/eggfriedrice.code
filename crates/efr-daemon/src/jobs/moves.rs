@@ -337,6 +337,21 @@ struct Preview {
     at: Timestamp,
 }
 
+impl Preview {
+    /// Ok when the user answered this preview with `token` at `now`, while it was fresh,
+    /// and the job decision still finds `exits`.
+    fn check(self, token: u64, exits: &[ExitInfo], now: Timestamp) -> Result<(), &'static str> {
+        let age = Duration::try_from(now.duration_since(self.at)).unwrap_or(Duration::MAX);
+        if self.token != token || age > PREVIEW_LIFE {
+            return Err(EXPIRED);
+        }
+        if self.exits != exits {
+            return Err(CHANGED);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Debug)]
 struct Entry {
     call: RunningCall,
@@ -423,15 +438,7 @@ impl Moves {
     ) -> Result<(), &'static str> {
         let mut calls = self.lock();
         let entry = calls.get_mut(&call).ok_or(NOT_RUNNING)?;
-        let preview = entry.preview.take().ok_or(EXPIRED)?;
-        let age = Duration::try_from(now.duration_since(preview.at)).unwrap_or(Duration::MAX);
-        if preview.token != token || age > PREVIEW_LIFE {
-            return Err(EXPIRED);
-        }
-        if preview.exits != exits {
-            return Err(CHANGED);
-        }
-        Ok(())
+        entry.preview.take().ok_or(EXPIRED)?.check(token, exits, now)
     }
 
     /// Puts the move `confirmed` in the entry of `call`; gives it back when the call no
@@ -510,15 +517,7 @@ impl Moves {
     ) -> Result<(), &'static str> {
         let mut left = self.left_lock();
         let entry = left.get_mut(&call).ok_or(NOT_RUNNING)?;
-        let preview = entry.preview.take().ok_or(EXPIRED)?;
-        let age = Duration::try_from(now.duration_since(preview.at)).unwrap_or(Duration::MAX);
-        if preview.token != token || age > PREVIEW_LIFE {
-            return Err(EXPIRED);
-        }
-        if preview.exits != exits {
-            return Err(CHANGED);
-        }
-        Ok(())
+        entry.preview.take().ok_or(EXPIRED)?.check(token, exits, now)
     }
 
     /// Takes the left call `call` for its move, so a second move of it finds none.

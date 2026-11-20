@@ -36,13 +36,15 @@
 
 use std::sync::Arc;
 
-use efr_protocol::{CallBackground, CallBackgroundResult, InputWait};
+use efr_protocol::{CallBackground, CallBackgroundResult, ExitInfo, InputWait};
 use efr_shell::ShellError;
 use efr_stdx::time::Clock as _;
 use efr_transport::Responder;
+use jiff::Timestamp;
 use tokio::sync::oneshot;
 
-use crate::jobs::moves::{self, Confirmed, MovedParts, RunningCall};
+use crate::jobs::Slot;
+use crate::jobs::moves::{self, Confirmed, JobCheck, MovedParts, RunningCall};
 use crate::methods::prompt_send::ensure_exists;
 use crate::state::State;
 use crate::{DaemonError, receipts};
@@ -85,33 +87,20 @@ async fn background(
             moves.left_call(conversation_id, call_id).ok_or_else(|| refuse(moves::NOT_RUNNING))?;
         return left_command(state, left, confirm).await;
     };
-    let settings = Arc::clone(&state.settings.borrow());
-    let engine = Arc::clone(&state.engine.borrow());
-    let check = moves::check(&engine, &call, &settings).map_err(refuse)?;
-    // NOTE: the preview only checks the place; the move holds it from here on.
-    let slot = state
-        .jobs
-        .reserve(conversation_id, &settings.jobs)
-        .map_err(|_| refuse(moves::JOBS_FULL))?;
-    let now = state.clock.now();
-    if !call.contained {
-        match confirm {
-            None => {
-                drop(slot);
-                let token = moves
-                    .preview(call_id, check.exits.clone(), now)
-                    .ok_or_else(|| refuse(moves::ENDED))?;
-                tracing::info!("a move of a call outside the sandbox waits for the user's answer");
-                return Ok(CallBackgroundResult::Preview {
-                    token,
-                    command: call.command.clone(),
-                    max_minutes: check.minutes,
-                    exits: check.exits,
-                });
-            }
-            Some(token) => moves.answered(call_id, token, &check.exits, now).map_err(refuse)?,
+    let gate = checked(
+        state,
+        &call,
+        confirm,
+        |exits, now| moves.preview(call_id, exits, now),
+        |token, exits, now| moves.answered(call_id, token, exits, now),
+    )?;
+    let (slot, check, _) = match gate {
+        Ok(go) => go,
+        Err(preview) => {
+            tracing::info!("a move of a call outside the sandbox waits for the user's answer");
+            return Ok(preview);
         }
-    }
+    };
     let (to, adopted) = oneshot::channel();
     let (reply, answer) = oneshot::channel();
     let confirmed = Confirmed { slot, adopted, reply, check };
@@ -154,36 +143,22 @@ async fn left_command(
     if busy.input != InputWait::None {
         return Err(refuse(moves::WAITS));
     }
-    let settings = Arc::clone(&state.settings.borrow());
-    let engine = Arc::clone(&state.engine.borrow());
-    let check = moves::check(&engine, &call, &settings).map_err(refuse)?;
-    let slot = state
-        .jobs
-        .reserve(conversation_id, &settings.jobs)
-        .map_err(|_| refuse(moves::JOBS_FULL))?;
-    let now = state.clock.now();
-    if !call.contained {
-        match confirm {
-            None => {
-                drop(slot);
-                let token = moves
-                    .preview_left(call_id, check.exits.clone(), now)
-                    .ok_or_else(|| refuse(moves::ENDED))?;
-                tracing::info!(
-                    "a move of a command left running outside the sandbox waits for the user's answer"
-                );
-                return Ok(CallBackgroundResult::Preview {
-                    token,
-                    command: call.command.clone(),
-                    max_minutes: check.minutes,
-                    exits: check.exits,
-                });
-            }
-            Some(token) => {
-                moves.answered_left(call_id, token, &check.exits, now).map_err(refuse)?
-            }
+    let gate = checked(
+        state,
+        &call,
+        confirm,
+        |exits, now| moves.preview_left(call_id, exits, now),
+        |token, exits, now| moves.answered_left(call_id, token, exits, now),
+    )?;
+    let (slot, check, now) = match gate {
+        Ok(go) => go,
+        Err(preview) => {
+            tracing::info!(
+                "a move of a command left running outside the sandbox waits for the user's answer"
+            );
+            return Ok(preview);
         }
-    }
+    };
     let (running, parts) = moves.take_left(call_id).ok_or_else(|| refuse(moves::ENDED))?;
     let (to, adopted) = oneshot::channel();
     if let Err(error) = state.shells.request_left_move(conversation_id, call_id, to).await {
@@ -206,6 +181,47 @@ async fn left_command(
         .map_err(refuse)?;
     tracing::info!(job = %info.id, "a command left running moved to the background");
     Ok(CallBackgroundResult::Moved { job_id: info.id })
+}
+
+/// Checks a move of `call` and holds the job's place for it, at the time it gives back
+/// with them. A call outside the sandbox also needs the user's answer: with no token in
+/// `confirm`, `Err` holds the preview, whose token `preview` gives; else `answered`
+/// checks the token.
+fn checked(
+    state: &State,
+    call: &RunningCall,
+    confirm: Option<u64>,
+    preview: impl FnOnce(Vec<ExitInfo>, Timestamp) -> Option<u64>,
+    answered: impl FnOnce(u64, &[ExitInfo], Timestamp) -> Result<(), &'static str>,
+) -> Result<Result<(Slot, JobCheck, Timestamp), CallBackgroundResult>, DaemonError> {
+    let (conversation_id, call_id) = (call.context.conversation_id, call.context.call_id);
+    let refuse = |reason| DaemonError::NotMoved { call_id, reason };
+    let settings = Arc::clone(&state.settings.borrow());
+    let engine = Arc::clone(&state.engine.borrow());
+    let check = moves::check(&engine, call, &settings).map_err(refuse)?;
+    // NOTE: the preview only checks the place; the move holds it from here on.
+    let slot = state
+        .jobs
+        .reserve(conversation_id, &settings.jobs)
+        .map_err(|_| refuse(moves::JOBS_FULL))?;
+    let now = state.clock.now();
+    if !call.contained {
+        match confirm {
+            None => {
+                drop(slot);
+                let token =
+                    preview(check.exits.clone(), now).ok_or_else(|| refuse(moves::ENDED))?;
+                return Ok(Err(CallBackgroundResult::Preview {
+                    token,
+                    command: call.command.clone(),
+                    max_minutes: check.minutes,
+                    exits: check.exits,
+                }));
+            }
+            Some(token) => answered(token, &check.exits, now).map_err(refuse)?,
+        }
+    }
+    Ok(Ok((slot, check, now)))
 }
 
 /// The reason of efr-shell's refusal of a hand-over, for the person.
