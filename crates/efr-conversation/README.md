@@ -202,13 +202,21 @@ turns.
   `CallFacts::refused_hosts`) is a fact, never a name. The host facts come from the
   exits' grants and `ExitNeed::hosts`, so the model's `needs.hosts` words reach the
   record in their normal form. An
-  allow runs the call with its launch and `ApprovedBy::Reviewer`. A deny gives
-  the model the reviewer's text ("The auto reviewer refused this action ..."), and a
-  refusal of efr's rules gives it the rule (`exit::Refusal`); `exit_judged` holds the
-  verdict and the reason that efr applied. A judge that gave no answer (every step of
-  its chain failed) runs nothing, and `exit_judged` names the steps that failed; it is
-  no denial, and the third such review in a row stops the turn
-  (`exit::reviewer_down`).
+  allow runs the call with its launch and `ApprovedBy::Reviewer`. The record lists the
+  declared needs (`action.needs`: an id `n1`, `n2`, the name, the kind and the grants
+  of each) and `action.contained`; the reviewer's answer names the ids that it refuses
+  (`refused`). An `allow` with a refused id counts as a denial of those ids, an id
+  that the record does not have is dropped, and a `deny` with an empty `refused`
+  refuses the whole call (ADR 0029). A deny gives the model the refused needs and the
+  ones that passed ("efr did not run this call. The auto reviewer refused
+  needs.network (...): ... It did not refuse: ... If a narrower need is enough for
+  what the user asked, call again with it. ..."), or, with no refused id, "efr did not
+  run this call. The auto reviewer refused it (...)"; a refusal of efr's rules gives it
+  the rule (`exit::Refusal`); `exit_judged` holds the verdict, the refused ids and the
+  reason that efr applied. A judge that gave no answer (every step of its chain
+  failed) runs nothing, the model reads "The auto reviewer gave no answer, so this
+  call did not run. ...", and `exit_judged` names the steps that failed; it is no
+  denial, and the third such review in a row stops the turn (`exit::reviewer_down`).
 - Always-allow rules (phase E, `turn/always.rs`). They come after the floors and the
   user's rules, which the engine applied, and before the classifier. When the turn runs
   in `auto`, the launcher runs the call, and `efr_permissions::Engine::always` says that
@@ -234,9 +242,10 @@ turns.
   approve it. A "yes" runs the call with the narrowest launch (`exit::grant`): the
   plain sandbox for a question of a user's `ask` rule or a `destructive` exit, the
   sandbox plus the union of the exits' grants (a write bind, the open network, a
-  socket, a bus, a device, an unmask), or `Launch::Unsandboxed` (the exit child) when
-  an exit cannot run in the sandbox. The grants of the line's views
-  (`Decision::view_grants`, such as `Grant::NetView`, which needs no question) join
+  socket, a bus, a device, an unmask), or `Launch::Unsandboxed` (the exit child) only
+  for `needs.outside` (ADR 0029). The grants of the declared views
+  (`Decision::view_grants` from `needs.view`, such as `Grant::NetView`, which needs no
+  question) join
   after the exits' grants by an allow list (`exit::view_fits`): `NetView` stays only
   beside `Write` and `Unmask` grants, and drops beside any other grant (a network,
   host, socket, bus, desktop or device grant). `BusFilter { bus }` (phase E, the
@@ -262,7 +271,10 @@ turns.
   for the rest of the turn (`classifier_paused`). The model can finish the work that
   stays in the sandbox, and its next exit stops the turn ("auto stopped this turn: 3
   actions in a row were refused. ...", `exit::reviewer_stopped`). A classifier allow
-  resets the denials in a row; an error and a step of the chain count as none. The
+  resets the denials in a row; an error and a step of the chain count as none. Each
+  denial counts in the 10 of a turn, but in the 3 in a row only when the call holds a
+  need that an earlier denial of the turn refused, or when the denial names no need,
+  so a narrower call after a refusal for width does not count in the row. The
   counts live in the turn, so the model cannot reset them.
 - Presence (`PresenceReader`, `ConversationDeps::presence`). A question reads it when
   it parks and again every 15 seconds while it waits (`PRESENCE_CHECK`), so a user who
@@ -529,8 +541,9 @@ request:
    `,effort`, or a bare `mode auto` line in sticky mode) while the settings tool
    changes only the defaults in `config.toml` after an approval, so the model never
    claims to have switched one. The `auto` line ends with what can differ in the
-   sandbox, `tty` and `$$`; `df` and `findmnt` show the host's mounts there (the
-   mount view of efrd). These rules ride in the preamble, not the system
+   sandbox, `tty` and `$$`. The rule of `auto` says that every shell command runs in
+   the sandbox and gets more only through `needs`, because efr does not read the
+   command to find what it needs (ADR 0029). These rules ride in the preamble, not the system
    prompt, so a system prompt replaced in `config.toml` cannot drop them. The turn
    saves the prompt with its preamble, and later requests send both again unchanged
    (see "The history only grows");

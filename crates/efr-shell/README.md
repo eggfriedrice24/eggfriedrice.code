@@ -635,7 +635,7 @@ shell tool's notes read) on the `RunRequest`, and the run changes like this:
   `efr_sandbox::parse_records` on descriptor 3: the cwd, changed and removed exports,
   functions and aliases, and the status.
 - The mount view: when `DIR/mounts` exists (efrd wrote the snapshot of the host's
-  mounts for a line with `df` or `findmnt`), the child defines `df` and `findmnt`
+  mounts for a call with `needs.view` `mounts`), the child defines `df` and `findmnt`
   after the snapshot and the state, unless one of them defined a function of that
   name. `df` with options only runs `DIR/efr-sbx mounts df`, which prints the host's
   mounts and sizes; with an operand, `--`, or exit status 2 from the launcher (an

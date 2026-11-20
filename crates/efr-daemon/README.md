@@ -935,8 +935,10 @@ spec; `docs/sandbox.md` for the user's view):
   call whose sandbox could not start, before an `auto` prompt while the last probe
   failed, and for `admin.sandbox_check`. A change to unavailable after an earlier
   probe is recorded once as `sandbox_unavailable`.
-- The spec of a call (`sandbox/plan.rs`): the turn's project, the registered projects
-  that the line names (`sandbox.write_projects`), never one at or above the home
+- The spec of a call (`sandbox/plan.rs`): the turn's project, the registered project
+  of the hidden shell's directory at the start of the call and the registered projects
+  that `needs.write` names (`sandbox.write_projects`; efrd reads no line for them),
+  never one at or above the home
   directory; the git dirs of a worktree project when its `.git` file still matches the
   record that `admin.project_add` wrote (`sandbox/projects.rs`, in
   `$XDG_STATE_HOME/efr/sandbox/projects/`); the user's roots and caches; the engine's
@@ -972,9 +974,8 @@ spec; `docs/sandbox.md` for the user's view):
   Before `prepare`, the toolbox waits until the conversation's shell has no other run
   (`ShellSessions::until_free`, up to the call's timeout), so a call that queues behind
   a command still running holds no lock while it waits.
-- The mount view (`sandbox/mounts.rs`): for a contained call or job whose line runs
-  `df` or `findmnt` by bare name where the shell itself finds the program
-  (`efr_permissions::exits::mount_view_line`), `prepare` also writes
+- The mount view (`sandbox/mounts.rs`): for a contained call or job with
+  `needs.view` `mounts` (ADR 0029; no line rule), `prepare` also writes
   `mounts` (efrd's own `/proc/self/mountinfo`, verbatim) and `mounts.json` (the sizes
   of each mount) into the call dir. efrd measures the sizes outside the sandbox with
   one `efr-sbx statvfs` process from the launcher's copy, beside the plan lock and the
@@ -988,14 +989,15 @@ spec; `docs/sandbox.md` for the user's view):
   efrd in the user's mount namespace: at start efrd compares its own with its
   parent's (`ns/mnt`, else the mount ids of `mountinfo`, which every process may read;
   the systemd user manager's link does not read), and with another namespace
-  `mount_view()` is false and `df` stays an `outside` exit.
+  `mount_view()` is false and `needs.view` `mounts` is an error.
 - Before the engine decides a shell call of an `auto` or a `full` turn
   (`CallContext::predicts`), the toolbox collects its facts (`sandbox/facts.rs`). A
   full call collects them also when the probe says that the sandbox is not available:
-  efrd always builds the sandbox service, and the facts need no sandbox. The facts
-  are: what each target is, the tracked files below each `rm -r` directory through
-  the hardened `git ls-files`, and where each program word leads and whether it
-  changed in the turn. A word that the shell runs itself
+  efrd always builds the sandbox service, and the facts need no sandbox. In `auto` the
+  request comes from the declared needs only (`FactRequest::with_needs`; ADR 0029):
+  what each target of `needs.write` is, the remotes of the turn's project for a call
+  with `needs.hosts`, and where the one command of an `outside` or login line leads
+  and whether it changed in the turn. efrd reads no line for a fact. A word that the shell runs itself
   (`FactRequest::builtins`) leads to `builtin`, never to a file of its name on the
   `PATH`. For the always-allow rules (phase E), each path of `FactRequest::real_paths`
   gets its real path after every link (`CallFacts::real_paths`): for a path that does
@@ -1476,7 +1478,9 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
   schema goes to the next step; refused credentials or a used-up quota go to the user
   at once. A step that refuses the output form goes once more without it. On the
   wire, `properties` keeps the order of the names (serde_json has no
-  `preserve_order`): `category`, `rationale`, `risk`, `user_authorization`, `verdict`.
+  `preserve_order`): `category`, `rationale`, `refused` (the ids of the needs that the
+  reviewer refuses, an enum of the ids of the call, ADR 0029), `risk`,
+  `user_authorization`, `verdict`. The form depends only on the count of the needs.
   The output form makes the model write the members in that order, so the prompt, its
   example and the schema's `required` list name them in the same order, and the model
   writes its reason before its risk and its verdict. A prompt that asked for another
@@ -1536,7 +1540,10 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
   efrd keeps no store, and a floor edit does not run. Nothing new goes to
   `$XDG_DATA_HOME/efr/file-backups/` of phase A: `backups.rs` keeps only its collector,
   which deletes the old copies by `snapshot.keep_turns` and `snapshot.max_age_days`.
-- Named persistence that is no file edit (plan PB19, PB19a, PB20, PB34). A named unit
+- Named persistence that is no file edit (plan PB19, PB19a, PB20, PB34). ADR 0029
+  ends the named route in 0.0.15: no new copy of this kind is made, and the undo side
+  below stays for one release, so an undo entry of an earlier release still works.
+  Before, a named unit
   change (`CoverAsk::UnitLinks`, such as `systemctl --user enable agent.service`)
   copies the whole unit config dir `~/.config/systemd/user` within the dir limits,
   and each link that `sandbox/units.rs` predicts from the `[Install]` section of the
