@@ -180,13 +180,64 @@ fn an_auto_job_from_a_phone_is_judged_as_a_local_one() {
 #[rstest]
 #[case::cautious(Mode::Cautious)]
 #[case::manual(Mode::Manual)]
-fn a_refused_kind_stays_refused_outside_auto(#[case] mode: Mode) {
-    for (line, kind) in
-        [("docker run --rm alpine", ExitKind::Privilege), ("xdotool type x", ExitKind::DesktopIpc)]
-    {
-        let decision = decide_in(&engine(), job(line), mode, Origin::Shell);
-        assert_eq!(decision.effect(), Effect::Deny, "{mode}: {line}");
-        assert_eq!(refused(&decision), [kind], "{mode}: {line}");
+fn what_outlives_a_job_stays_refused_outside_auto(#[case] mode: Mode) {
+    // Efr's r014 plan, 3.4 item 7: from code that stays, with no prediction. Also a rule
+    // of the user's that allows everything leaves the refusal.
+    let allow_all =
+        Policy::new(vec![Rule::new(Action::Any, Resource::Any, Effect::Allow)]).unwrap();
+    let floor = job("echo 'alias ll=ls' >> ~/.zshrc").with_write("/home/u/.zshrc");
+    for engine in [engine(), Engine::with_rules(auto_locations(), allow_all)] {
+        for (requirements, kind) in [
+            (job("run0 true"), ExitKind::Privilege),
+            (job("sudo make install"), ExitKind::Privilege),
+            (job("echo $(sudo id)"), ExitKind::Privilege),
+            (job("docker run -d alpine"), ExitKind::Privilege),
+            (job("podman run alpine"), ExitKind::Privilege),
+            (job("systemd-run --user x"), ExitKind::Persistence),
+            (job("systemd-run --scope x"), ExitKind::Privilege),
+            (job("systemctl --user start x.service"), ExitKind::Persistence),
+            (job("systemctl --user enable x.service"), ExitKind::Persistence),
+            (job("systemctl restart nginx"), ExitKind::Privilege),
+            (job("busctl call org.x /x org.x M"), ExitKind::Privilege),
+            (job("crontab -e"), ExitKind::Persistence),
+            (job("at now"), ExitKind::Persistence),
+            (job("batch"), ExitKind::Persistence),
+            (job("loginctl enable-linger"), ExitKind::Persistence),
+            (floor.clone(), ExitKind::Persistence),
+        ] {
+            let line = requirements.command.clone();
+            let decision = decide_in(&engine, requirements, mode, Origin::Shell);
+            assert_eq!(decision.effect(), Effect::Deny, "{mode}: {line:?}");
+            assert_eq!(refused(&decision), [kind], "{mode}: {line:?}");
+            assert_eq!(decision.exits().count(), 0, "{mode}: {line:?}");
+        }
+    }
+}
+
+#[rstest]
+#[case::cautious(Mode::Cautious)]
+#[case::manual(Mode::Manual)]
+fn a_job_outside_auto_that_outlives_nothing_asks(#[case] mode: Mode) {
+    // The user approves each such job: the refusals of a desktop form, a bus, a mask and
+    // a program that a full row only asks about went with the prediction.
+    for requirements in [
+        job("xdotool type x"),
+        job("hostnamectl"),
+        job("systemctl --user status x"),
+        job("cat .env").with_read("/home/u/p/app/.env"),
+        job("docker ps"),
+        job("yay -Syu"),
+        job("crontab -l"),
+        job("bash -c 'docker run x'"),
+    ] {
+        let line = requirements.command.clone();
+        let decision = decide_in(&engine(), requirements, mode, Origin::Shell);
+        assert_eq!(decision.effect(), Effect::Ask, "{mode}: {line:?}");
+        assert_eq!(refused(&decision), [], "{mode}: {line:?}");
+        assert!(
+            decision.reasons().iter().any(|reason| reason.cause == Cause::JobAsks),
+            "{mode}: {line:?}"
+        );
     }
 }
 
@@ -275,21 +326,21 @@ fn full_job_starts_without_a_question() {
 }
 
 #[rstest]
-#[case::privilege(job("docker run --rm alpine"), ExitKind::Privilege)]
+#[case::docker_run(job("docker run --rm alpine"), ExitKind::Privilege)]
+#[case::yay(job("yay -Syu"), ExitKind::Privilege)]
 #[case::pkexec(job("pkexec true"), ExitKind::Privilege)]
-#[case::masked_read(job("cat .env").with_read("/home/u/p/app/.env"), ExitKind::MaskedRead)]
+#[case::sudo(job("sudo ls"), ExitKind::Privilege)]
 #[case::persistence(job("crontab -e"), ExitKind::Persistence)]
+#[case::user_start(job("systemctl --user start x.service"), ExitKind::Persistence)]
 #[case::zshrc(
     job("echo 'alias ll=ls' >> ~/.zshrc").with_write("/home/u/.zshrc"),
     ExitKind::Persistence
 )]
-#[case::desktop(job("xdotool type hello"), ExitKind::DesktopIpc)]
-#[case::bus(job("hostnamectl"), ExitKind::Bus)]
 fn full_job_refusals_hold(#[case] requirements: Requirements, #[case] kind: ExitKind) {
     for engine in [engine(), bus_proxy_engine()] {
         let decision = decide_in(&engine, requirements.clone(), Mode::Full, Origin::Shell);
         assert_eq!(decision.effect(), Effect::Deny, "{kind}");
-        assert!(refused(&decision).contains(&kind), "{kind}: {:?}", refused(&decision));
+        assert_eq!(refused(&decision), [kind], "{kind}");
     }
 }
 
@@ -297,21 +348,15 @@ fn full_job_refusals_hold(#[case] requirements: Requirements, #[case] kind: Exit
 #[case::failed("systemctl --failed")]
 #[case::user_failed("systemctl --user --failed")]
 #[case::sessions("loginctl list-sessions")]
-fn full_job_bus_query_refused(#[case] line: &str) {
-    // B19, OQF27: with no sandbox efr cannot hold a job's bus to a filter, so a read
-    // form that an `auto` job runs through its filtered bus is a `bus` exit, which no
-    // job may hold, also on a machine with the bus proxy.
-    let auto = decide_in(&bus_proxy_engine(), job(line), Mode::Auto, Origin::Shell);
-    assert_eq!(auto.effect(), Effect::Contain, "{line:?}");
+#[case::hostnamectl("hostnamectl")]
+#[case::desktop("xdotool type hello")]
+fn full_job_with_no_row_runs(#[case] line: &str) {
+    // Efr's r014 plan, 4.3: full mode reads no bus, desktop or mask exit from the line,
+    // so a job with such a command runs at once.
     let full = decide_in(&bus_proxy_engine(), job(line), Mode::Full, Origin::Shell);
-    assert_eq!(full.effect(), Effect::Deny, "{line:?}");
-    assert_eq!(refused(&full), [ExitKind::Bus], "{line:?}");
-    assert_eq!(full.view_grants().count(), 0, "{line:?}");
-    // In the foreground it runs and is recorded.
-    let foreground = Requirements::none().with_command(line).with_command_dir(APP);
-    let full = decide_in(&bus_proxy_engine(), foreground, Mode::Full, Origin::Shell);
     assert_eq!(full.effect(), Effect::Allow, "{line:?}");
-    assert!(full.exits().any(|need| need.kind == ExitKind::Bus), "{line:?}");
+    assert_eq!(refused(&full), [], "{line:?}");
+    assert_eq!(full.view_grants().count(), 0, "{line:?}");
 }
 
 #[rstest]

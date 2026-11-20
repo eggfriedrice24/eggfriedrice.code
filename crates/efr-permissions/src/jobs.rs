@@ -16,12 +16,20 @@
 //!   is not in its process tree, outlives `job_stop` and the time limit, and counts as
 //!   the user on efr's socket.
 //!
+//! Outside `auto` no exit is found for a job, so [`outliving_parts`] refuses the same
+//! things from code that stays (efr's r014 plan, 3.4 item 7): a program that runs as
+//! another user, a command of a built-in row whose process or change outlives the job
+//! ([`crate::rows`], such as `docker run`, `systemd-run` or `systemctl --user start`),
+//! and a declared write of a floor file.
+//!
 //! The model runs such a part in the foreground and the rest as a job.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use efr_protocol::{ExitKind, Grant};
 
+use crate::command::{self, SimpleCommand};
+use crate::rows;
 use crate::{Approver, ExitNeed};
 
 /// What the model reads for a part of a line that cannot run as a job.
@@ -74,6 +82,50 @@ fn refused_grant(grant: &Grant) -> bool {
 /// True when `path` ends with the components of one of [`SERVICE_SOCKETS`].
 pub fn service_socket(path: &Path) -> bool {
     SERVICE_SOCKETS.iter().any(|socket| path.ends_with(socket))
+}
+
+/// The parts of the background job `line` that no job may hold outside `auto`, each with
+/// the kind that its refusal names (efr's r014 plan, 3.4 item 7), in this order:
+///
+/// - each simple command of `commands`, the strict split of the line, that runs a
+///   program as another user, such as `sudo` or `run0` (`privilege`); for a line that
+///   cannot be split (`commands` is `None`), the whole line when it names such a
+///   program anywhere;
+/// - each command of a row that a job may not hold ([`rows::hits`]); in full mode
+///   (`full`) only the rows that full mode does not ask about, because the exits of the
+///   others are refused through [`job_refusal`];
+/// - each of `floor_writes`, the declared writes of a floor file (`persistence`).
+///
+/// It only refuses: a part that it misses still asks the user ([`Cause::JobAsks`]).
+///
+/// [`Cause::JobAsks`]: crate::Cause::JobAsks
+pub(crate) fn outliving_parts(
+    line: &str,
+    commands: Option<&[SimpleCommand]>,
+    floor_writes: &[PathBuf],
+    full: bool,
+) -> Vec<(String, ExitKind)> {
+    let mut parts: Vec<(String, ExitKind)> = match commands {
+        Some(commands) => commands
+            .iter()
+            .filter(|command| command::privileged(command).is_some())
+            .map(|command| (command.text(), ExitKind::Privilege))
+            .collect(),
+        None => command::privileged_anywhere(line)
+            .map(|_| (line.to_owned(), ExitKind::Privilege))
+            .into_iter()
+            .collect(),
+    };
+    parts.extend(
+        rows::hits(line)
+            .into_iter()
+            .filter(|hit| hit.row.job && !(full && hit.row.full))
+            .map(|hit| (hit.part, hit.row.kind)),
+    );
+    parts.extend(
+        floor_writes.iter().map(|path| (path.display().to_string(), ExitKind::Persistence)),
+    );
+    parts
 }
 
 #[cfg(test)]

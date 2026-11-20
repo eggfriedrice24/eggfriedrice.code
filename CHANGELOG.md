@@ -36,6 +36,20 @@ into the GitHub release notes, and it stops when the section is missing.
   notice say how often the job tried to reach the network outside the proxy, and the
   agent gets one notice when that happens later. npm's update notifier goes off with
   `sandbox.offline_hints`.
+- Full mode no longer reads hosts, uploads, buses or deletes from a command line. It
+  asks before `sudo` and the like, before a fixed list of programs that give more
+  rights or make a change that runs later (such as `docker`, `yay`, `systemctl restart`,
+  `crontab -e`, `systemd-run`, linger), and before a write of a file that runs code
+  later. It records each declared write outside the project and copies the file first,
+  as before. A delete inside the project runs with no question, because `efr undo`
+  brings it back; the guard of `~`, `/` and the other large trees stays.
+- In manual and cautious, a background job is still refused when it runs a program as
+  another user, writes a file that runs code later, or starts something that outlives
+  the job (`docker run`, `systemd-run`, `systemctl --user start`, `crontab`, `at`,
+  linger). A desktop program that types, a bus or a masked file no longer refuses a
+  job there; you approve each such job.
+- `sed -i` and `dd of=` now count as writes of their files in every mode, so efr's
+  config stays closed to them also in full mode.
 
 ### Fixed
 

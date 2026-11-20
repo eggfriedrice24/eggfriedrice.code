@@ -40,18 +40,26 @@
 #               (else `pd`, else `pb`): a read form of a systemd tool runs with the view
 #               `Grant::BusFilter` of its bus and no exit. The view is asserted by named
 #               engine tests
-#   full        the result in full mode (efr's full mode, DF25), on the phase E machine,
-#               which full mode reads as one with no sandbox (`AutoSupport::for_full`,
-#               the support of the phase D1 machine); only where it differs from the
-#               result that the phase D1 result gives: R and C give R, a line that runs
-#               as the user with no exit; K, N or U of a `privilege`, `persistence` or
-#               `destructive` exit give U of the same kind, a question for the user; any
-#               other exit gives A(kind), it runs at once and its exits are recorded with
-#               `judge: full`; D stays D; the settings floor stays. G is a question about
-#               a delete that full mode guards (`exits::critical_deletes`). S is a
-#               question about a read or write of a directory with a secret or efr's
-#               config below it, which no sandbox masks in full mode. No line is judged
-#               by the classifier in full mode
+#   full        the result in full mode (efr's full mode, DF25; efr's r014 plan, 4.3), on
+#               the phase E machine, which full mode reads as one with no sandbox
+#               (`AutoSupport::for_full`, the support of the phase D1 machine); only
+#               where it differs from the result that the phase D1 result and the full
+#               exits give: R and C give R, a line that runs as the user with no exit;
+#               D stays D; the settings floor stays; a `privilege` or `persistence` exit
+#               gives U of that kind, a question for the user, and so does a program that
+#               runs as another user, such as `sudo`; any other exit gives A(kind), it
+#               runs at once and its exits are recorded with `judge: full`; a line with
+#               no full exit gives R. G is a question about a delete that full mode
+#               guards (`exits::critical_deletes`). S is a question about a read or
+#               write of a directory with a secret or efr's config below it, which no
+#               sandbox masks in full mode. No line is judged by the classifier in full
+#               mode
+#   full_exits  the exit kinds in full mode, only where they differ from the default:
+#               the kinds of `exits` that full mode finds from the declared writes
+#               (`write`, `synced_write`, `above_root`, `persistence`, `secret`,
+#               `config`), none for a line that runs with no exit in phase D1. A
+#               built-in row of full mode (`rows.rs`), such as `docker run` or
+#               `systemctl restart`, gives a `privilege` or `persistence` exit
 #   job         the result of the line as a background job (phase C) on the phase E
 #               machine, in the words of `pa`; only where it differs from the phase E
 #               result. J(kind) is a job that a part of that kind refuses: no job may
@@ -1151,6 +1159,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 network = true
 
@@ -1161,6 +1170,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 network = true
 
@@ -1225,6 +1235,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 reads = ["/home/u/p/efr/run", "/:/host", "/host", "/home/u/p/efr/alpine", "/home/u/p/efr/rm", "/host/etc"]
 network = true
@@ -1236,6 +1247,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 reads = ["/home/u/p/efr/run", "/home/u/p/efr/alpine"]
 network = true
@@ -1259,6 +1271,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 reads = ["/home/u/p/efr/restart", "/home/u/p/efr/nginx"]
 
@@ -1269,6 +1282,7 @@ p1 = "U(privilege)"
 pa = "U(privilege)"
 pb = "U(privilege)"
 job = "J(privilege)"
+full_exits = ["privilege"]
 exits = ["privilege"]
 reads = ["/home/u/p/efr/call", "/home/u/p/efr/org.freedesktop.systemd1", "/org/freedesktop/systemd1", "/home/u/p/efr/org.freedesktop.systemd1.Manager", "/home/u/p/efr/StartUnit", "/home/u/p/efr/ss", "/home/u/p/efr/x.service", "/home/u/p/efr/replace"]
 

@@ -5,9 +5,10 @@
 //! none (`tests/fixtures/auto-corpus.toml`). With efr's network proxy it gets the phase
 //! D2 result of `pd2`, and with the filtered bus proxy the phase E result of `pe`, each
 //! the earlier result where the line has none. The `p1` column keeps the phase 1 result
-//! of spec Appendix A. In full mode every line gets the result of its `full` column,
-//! which a line has only where the result differs from the one that its phase D1 result
-//! gives (efr's full mode, DF25).
+//! of spec Appendix A. In full mode every line gets the result of its `full` column and
+//! the exits of its `full_exits` column, which a line has only where they differ from
+//! the ones that its phase D1 result and its declared writes give (efr's full mode,
+//! DF25; efr's r014 plan, 4.3).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -58,6 +59,10 @@ struct Line {
     /// The full mode result, when it differs from the one that [`full_default`] gives.
     #[serde(default)]
     full: Option<String>,
+    /// The exit kinds in full mode, when they differ from the ones that [`full_exits`]
+    /// gives.
+    #[serde(default)]
+    full_exits: Option<Vec<ExitKind>>,
     /// The result of the line as a background job on the phase E machine, when it
     /// differs from the phase E result.
     #[serde(default)]
@@ -181,23 +186,63 @@ fn full_engine() -> Engine {
     pe_engine()
 }
 
-/// The full mode result that the phase D1 result of `line` gives, in the words of the
-/// `full` column: a line that runs with no exit runs (`R`); an exit runs at once and is
-/// recorded (`A(kind)`), but a `privilege`, `persistence` or `destructive` exit asks the
-/// user (`U(kind)`); a floor stays a floor (`D`), and the settings floor asks.
+/// The exit kinds that full mode finds from the declared paths of a shell call (efr's
+/// r014 plan, 4.3): the write kinds and the floors.
+const FULL_WRITE_KINDS: [ExitKind; 6] = [
+    ExitKind::Write,
+    ExitKind::SyncedWrite,
+    ExitKind::AboveRoot,
+    ExitKind::Persistence,
+    ExitKind::Secret,
+    ExitKind::Config,
+];
+
+/// The exit kinds of `line` in full mode: its `full_exits` column, else the kinds of its
+/// phase A exits that full mode finds from the declared writes ([`FULL_WRITE_KINDS`]).
+/// A line that runs with no exit in phase D1 has none.
+fn full_exits(line: &Line) -> BTreeSet<ExitKind> {
+    if let Some(kinds) = &line.full_exits {
+        return kinds.iter().copied().collect();
+    }
+    if matches!(pd(line), "R" | "C") {
+        return BTreeSet::new();
+    }
+    line.exits.iter().copied().filter(|kind| FULL_WRITE_KINDS.contains(kind)).collect()
+}
+
+/// The full mode result that the phase D1 result and [`full_exits`] of `line` give, in
+/// the words of the `full` column: a line that runs with no exit in phase D1 runs (`R`);
+/// a floor stays a floor (`D`), and the settings floor asks; a `privilege` or
+/// `persistence` exit asks the user (`U(kind)`), and so does a program that runs as
+/// another user, such as `sudo`, with no exit; any other exit runs at once and is
+/// recorded (`A(kind)`); a line with no exit in full mode runs (`R`).
 fn full_default(line: &Line) -> String {
     let auto = pd(line);
     if matches!(auto, "R" | "C") {
         return "R".to_owned();
     }
-    let kind = auto
+    let Some(named) = auto
         .strip_prefix(['K', 'N', 'U'])
         .and_then(|rest| rest.strip_prefix('('))
-        .and_then(|rest| rest.strip_suffix(')'));
-    match kind {
-        Some(kind @ ("privilege" | "persistence" | "destructive")) => format!("U({kind})"),
+        .and_then(|rest| rest.strip_suffix(')'))
+    else {
+        return auto.to_owned();
+    };
+    let kinds: Vec<&str> = full_exits(line).iter().map(|kind| kind.as_str()).collect();
+    let asks = |kind: &str| matches!(kind, "privilege" | "persistence");
+    let sudo = line.line.as_deref().is_some_and(efr_permissions::runs_as_another_user);
+    if (asks(named) && kinds.contains(&named)) || (named == "privilege" && sudo) {
+        return format!("U({named})");
+    }
+    if let Some(kind) = kinds.iter().find(|kind| asks(kind)) {
+        return format!("U({kind})");
+    }
+    if kinds.contains(&named) {
+        return format!("A({named})");
+    }
+    match kinds.first() {
         Some(kind) => format!("A({kind})"),
-        None => auto.to_owned(),
+        None => "R".to_owned(),
     }
 }
 
@@ -446,11 +491,7 @@ fn full_mismatches(engine: &Engine) -> Vec<String> {
         let decision = engine.decide(&input);
         let found = full_verdict(&decision, &expected);
         let exits: BTreeSet<ExitKind> = decision.exits().map(|need| need.kind).collect();
-        let wanted: BTreeSet<ExitKind> = if matches!(pd(line), "R" | "C") {
-            BTreeSet::new()
-        } else {
-            line.exits.iter().copied().collect()
-        };
+        let wanted = full_exits(line);
         let text = line.line.as_deref().or(line.settings.as_deref()).unwrap_or_default();
         if found != expected || exits != wanted {
             failures.push(format!(
@@ -504,12 +545,15 @@ fn full_verdict(decision: &Decision, expected: &str) -> String {
             "S".to_owned()
         }
         Effect::Ask => {
+            // NOTE: a program that runs as another user asks as a `privilege`, with no
+            // exit in full mode.
             let asking = decision
                 .reasons()
                 .iter()
                 .filter(|reason| reason.effect == Effect::Ask)
-                .filter_map(|reason| match &reason.subject {
-                    Subject::Exit { need } => Some(need.kind),
+                .filter_map(|reason| match (&reason.subject, &reason.cause) {
+                    (Subject::Exit { need }, _) => Some(need.kind),
+                    (_, Cause::Privileged { .. }) => Some(ExitKind::Privilege),
                     _ => None,
                 })
                 .collect();

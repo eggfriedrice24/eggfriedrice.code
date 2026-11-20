@@ -46,10 +46,11 @@ async fn privilege_job_refused_as_job() {
 
 #[tokio::test]
 async fn job_refused_kind_refused_in_cautious() {
-    let script = Script::new(vec![job("xdotool type hello")]);
+    // A container outlives the job (efr's r014 plan, 3.4 item 7).
+    let script = Script::new(vec![job("docker run -d alpine")]);
     let mut h =
         Setup::new().start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
-    let sent = h.prompt("type hello for me later").await;
+    let sent = h.prompt("start a container for me").await;
     h.wait_end(sent.turn_id).await;
 
     let (output, is_error) = &script.results()[0];
@@ -63,7 +64,7 @@ async fn job_refused_kind_refused_in_cautious() {
     });
     assert_eq!(
         refusal.as_deref(),
-        Some("run \"xdotool type hello\" as a job (desktop_ipc): it cannot run as a job")
+        Some("run \"docker run -d alpine\" as a job (privilege): it cannot run as a job")
     );
 }
 

@@ -28,13 +28,16 @@
 //!   outside the sandbox. [`secret_paths`], [`SANDBOX_MASKS`], [`PROTECTED_NAMES`],
 //!   [`PERSISTENCE_FLOORS`] and [`ZSH_STARTUP_FILES`] are the tables the engine and the
 //!   sandbox share.
-//! - Full mode: [`Engine::decide`] decides a full call as an `auto` call with
+//! - Full mode: [`Engine::decide`] judges a full call by the rules of `auto` with
 //!   [`AutoSupport::for_full`], then lets it run with no sandbox and no question where
-//!   only the sandbox or a built-in row held it; floors, privilege, persistence, a
-//!   delete that undo does not cover, the user's rules and the deletes that full mode
-//!   guards ([`exits::critical_deletes`], [`CriticalDelete`]) still hold.
+//!   only the sandbox or a built-in rule held it. A shell call's exits are its declared
+//!   writes and the commands of the built-in rows of full mode (`rows.rs`), never a
+//!   prediction; floors, privilege, persistence, the user's rules and the deletes that
+//!   full mode guards ([`exits::critical_deletes`], [`CriticalDelete`]) still hold.
 //! - Background jobs (phase C): [`job_refusal`] names the exits that no job may hold,
-//!   in every mode; outside `auto` a job asks the user before it starts.
+//!   in every mode; outside `auto` the same refusal reads the strict split, the rows and
+//!   the declared floor writes, and outside `auto` and full mode a job asks the user
+//!   before it starts.
 //! - The network proxy (phase D2): [`network`] holds the [`Preset`]s and the
 //!   [`HostList`] that the config check, the engine and the proxy share, the pacman
 //!   mirror parser, and [`network::tokens`], the scans for credentials in files that
@@ -73,6 +76,7 @@ pub mod network;
 mod path_class;
 mod policy;
 mod request;
+mod rows;
 mod support;
 mod tables;
 

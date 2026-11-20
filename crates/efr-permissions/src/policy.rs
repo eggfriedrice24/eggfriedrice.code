@@ -411,7 +411,7 @@ impl CommandPattern {
 
 /// True when the forbidden `entry` matches `word`, by the rules of
 /// [`CommandPattern::forbid`].
-fn forbids(entry: &str, word: &str) -> bool {
+pub(crate) fn forbids(entry: &str, word: &str) -> bool {
     let (option, wild) = match entry.strip_suffix('*') {
         Some(start) => (start, true),
         None => (entry, false),

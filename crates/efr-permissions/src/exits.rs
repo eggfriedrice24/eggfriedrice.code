@@ -771,6 +771,45 @@ pub fn predict(input: &ExitInput<'_>) -> Vec<ExitNeed> {
     named_targets(found, input.locations.home())
 }
 
+/// The write exits of a shell call of full mode (efr's r014 plan, 4.3): one for each
+/// path that the tool declared as a write and that is outside the write roots, each
+/// once. The kind, the home copy before the write and the names come from the same
+/// envelope as in `auto`, so a floor file is a `persistence` exit that asks, a secret
+/// or efr's config is a floor, and the record lists each write. The line itself gives
+/// no write: the paths come from the tool's declaration only.
+pub(crate) fn declared_writes(input: &ExitInput<'_>) -> Vec<ExitNeed> {
+    let mut writes = input
+        .paths
+        .iter()
+        .filter(|declared| declared.access == Access::Write)
+        .filter_map(|declared| normalize(&declared.path))
+        .map(|path| input.locations.rehome(&path).into_owned())
+        .peekable();
+    if writes.peek().is_none() {
+        return Vec::new();
+    }
+    let envelope = Envelope::new(input.locations, input.project_root, input.scratch);
+    let facts = input.facts.map(Facts::new);
+    let facts = facts.as_ref();
+    let cx = WriteFacts { facts, support: input.support, linked: &[], installs: &[] };
+    let start = input.command_dir.and_then(normalize);
+    let segments = scan::scan(input.line);
+    let mut naming = Naming::new(&segments, start.as_deref(), input.locations);
+    let whole_line: Arc<str> = Arc::from(input.line);
+    let made = HashMap::new();
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut found = Vec::new();
+    for path in writes {
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let part = naming.part(&path).unwrap_or_else(|| Arc::clone(&whole_line));
+        let exit = envelope.write_exit(&path, facts, &made);
+        found.extend(write_need(&envelope, &cx, exit, &path, &part, ExitSource::Predicted));
+    }
+    named_targets(found, input.locations.home())
+}
+
 /// The notes for the model about the entries of the call's `needs` that [`predict`]
 /// dropped: a host that is no host name in ASCII, under efr's proxy a host that the
 /// allow list holds or the user's config denies (spec 7.3, DP21), and a path that starts
@@ -1499,7 +1538,13 @@ fn existing_kind(facts: Option<&Facts<'_>>, path: &Path) -> Option<Option<Target
 /// The words of a segment for a reason's text, with what only the shell knows shown as
 /// `...`.
 fn part_text(segment: &Segment) -> String {
-    let words: Vec<String> = segment.words.iter().map(|word| word.replace(OPAQUE, "...")).collect();
+    command_text(&segment.words)
+}
+
+/// The words of a command of [`lenient_commands`] for a reason's text, with what only
+/// the shell knows shown as `...`.
+pub(crate) fn command_text(words: &[String]) -> String {
+    let words: Vec<String> = words.iter().map(|word| word.replace(OPAQUE, "...")).collect();
     words.join(" ")
 }
 

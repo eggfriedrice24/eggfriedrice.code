@@ -9,7 +9,7 @@ use crate::always::{self, AllowFloor, AllowRule, AlwaysVerdict};
 use crate::command::{self, SimpleCommand};
 use crate::decision::{Cause, Decision, Effect, Layer, Reason, Subject};
 use crate::exits::{self, Approver, Envelope, ExitInput, ExitNeed, Facts, PathFacts, Rebuild};
-use crate::jobs::job_refusal;
+use crate::jobs::{self, job_refusal};
 use crate::path_class::normalize;
 use crate::policy::{MatchContext, Part, Place, Places, Target, expand};
 use crate::{
@@ -83,21 +83,26 @@ use crate::{
 /// after its turn, while nobody watches it (phase C). Its exits are those of the same
 /// line in the foreground, except that no delete of it counts as covered by undo. An
 /// exit that no job may hold ([`job_refusal`]) is denied with [`Cause::NotAsJob`] in
-/// every mode. Outside `auto` a job asks the user ([`Cause::JobAsks`]), whatever the
-/// rules say.
+/// every mode. Outside `auto`, where no sandbox holds a job, the same cause refuses a
+/// program that runs as another user, a command of a built-in row whose process or
+/// change outlives the job, such as `docker run` or `systemctl --user start`, and a
+/// declared write of a floor file (`jobs.rs`). Outside `auto` and full
+/// mode a job asks the user ([`Cause::JobAsks`]), whatever the rules say.
 ///
 /// Full mode ([`Mode::Full`]) runs a call as the user, with no sandbox and no question.
-/// The engine decides it as an `auto` call on a machine with no sandbox
-/// ([`AutoSupport::for_full`]), so it finds the same exits, and then lets run what the
-/// sandbox would hold and what a built-in row asks about. Each exit that runs keeps its
-/// reason, so [`Decision::exits`] lists it for the record. A floor stays denied; a
-/// privileged program, a `privilege`, `persistence` or `destructive` exit, a change of
-/// efr's settings, a file tool delete that undo does not cover, a read or write of a
-/// directory with a secret or efr's config below it ([`Cause::ReachesSecret`],
-/// [`Cause::ReachesWriteSealed`]) and a user's or a conversation's `ask` rule still ask. A delete of a tree that full mode guards
-/// ([`exits::critical_deletes`]) asks too, with [`Cause::CriticalDelete`], whatever the
-/// rules say. In a background job such a delete and a `destructive` exit are refused
-/// with [`Cause::NotAsJob`]. `nested_shell` runs.
+/// The engine judges it by the rules of `auto` on a machine with no sandbox
+/// ([`AutoSupport::for_full`]), and then lets run what the sandbox would hold and what
+/// a built-in rule asks about. A shell call's exits are its declared writes and the
+/// commands of the built-in rows of full mode (`rows.rs`), never a prediction from the
+/// line (efr's r014 plan, 4.3). Each exit that runs keeps its reason, so
+/// [`Decision::exits`] lists it for the record. A floor stays denied; a privileged
+/// program, a `privilege` or `persistence` exit, a change of efr's settings, a file
+/// tool delete that undo does not cover, a read or write of a directory with a secret
+/// or efr's config below it ([`Cause::ReachesSecret`], [`Cause::ReachesWriteSealed`])
+/// and a user's or a conversation's `ask` rule still ask. A delete of a tree that full
+/// mode guards ([`exits::critical_deletes`]) asks too, with [`Cause::CriticalDelete`],
+/// whatever the rules say. In a background job such a delete is refused with
+/// [`Cause::NotAsJob`]. `nested_shell` runs.
 ///
 /// [`Requirements::background`]: crate::Requirements::background
 #[derive(Debug, Clone)]
@@ -455,7 +460,10 @@ impl Engine {
             hosts: &self.hosts,
         });
         if predicts {
+            // NOTE: full mode reads no prediction from the line: its exits are the
+            // declared writes and the built-in rows (efr's r014 plan, 4.3).
             let found = match &exit_input {
+                Some(input) if full => crate::full::exits(input),
                 Some(input) => exits::predict(input),
                 None => exits::link_names(
                     exits::named_targets(tool_found, self.locations.home()),
@@ -467,21 +475,35 @@ impl Engine {
             }
             reasons.extend(found.into_iter().map(exit_reason));
             // NOTE: a view is no exit: no kind, no record, no classifier and no
-            // question. The launch unions its grant with the grants of the exits.
-            if let Some(input) = &exit_input {
+            // question. The launch unions its grant with the grants of the exits. Full
+            // mode has no sandbox, so its call sees the host.
+            if let (Some(input), false) = (&exit_input, full) {
                 reasons.extend(exits::views(input).into_iter().map(view_reason));
             }
-        } else if let (true, Some(input)) = (job, &exit_input) {
-            // NOTE: outside `auto` the user approves each job before it starts, and no
-            // rule decides it. The kinds that no job may hold stay refused in every mode,
-            // also after a "yes".
-            let found = exits::predict(input);
-            reasons.extend(found.iter().filter(|need| job_refusal(need)).map(not_as_job));
-            reasons.push(Reason {
-                subject: Subject::Job,
-                effect: Effect::Ask,
-                cause: Cause::JobAsks,
-            });
+        }
+        if let (true, false, Some(line)) = (job, auto, requirements.command.as_deref()) {
+            // NOTE: outside `auto` no sandbox holds a job and no prediction reads its
+            // line. What no job may hold stays refused in every mode, also after a "yes".
+            let commands = analyzed.as_ref().and_then(|analyzed| analyzed.as_deref().ok());
+            let floor_writes = if full {
+                Vec::new()
+            } else {
+                self.floor_writes(requirements, project_root, scratch.as_deref())
+            };
+            reasons.extend(
+                jobs::outliving_parts(line, commands, &floor_writes, full)
+                    .into_iter()
+                    .map(|(part, kind)| job_part_refused(part, kind)),
+            );
+            // NOTE: outside `auto` and full mode the user approves each job before it
+            // starts, and no rule decides it.
+            if !full {
+                reasons.push(Reason {
+                    subject: Subject::Job,
+                    effect: Effect::Ask,
+                    cause: Cause::JobAsks,
+                });
+            }
         }
         if let (true, Some(input)) = (full, &exit_input) {
             // NOTE: no rule is read: only the user approves a delete of a tree that full
@@ -493,7 +515,7 @@ impl Engine {
             );
         }
         if full {
-            reasons = crate::full::settle(reasons, job, |cause| judge.built_in(cause));
+            reasons = crate::full::settle(reasons, |cause| judge.built_in(cause));
         }
         if reasons.is_empty() {
             // NOTE: `Mode::Cautious` in place of the turn's mode: a remote turn asks for
@@ -518,6 +540,26 @@ impl Engine {
             _ => Vec::new(),
         };
         Decision::from_reasons(reasons).with_notes(notes).with_real_paths(real_paths)
+    }
+
+    /// The paths that `requirements` declares as writes and that are floor files, which
+    /// run code later, such as `~/.zshrc`, in a turn whose project root is `project_root`
+    /// and whose `$SCRATCH` is `scratch`.
+    fn floor_writes(
+        &self,
+        requirements: &crate::Requirements,
+        project_root: Option<&Path>,
+        scratch: Option<&Path>,
+    ) -> Vec<PathBuf> {
+        let envelope = Envelope::new(&self.locations, project_root, scratch);
+        requirements
+            .paths
+            .iter()
+            .filter(|access| access.access == Access::Write)
+            .filter_map(|access| normalize(&access.path))
+            .map(|path| self.locations.rehome(&path).into_owned())
+            .filter(|path| envelope.is_floor(path))
+            .collect()
     }
 
     /// True when `efr undo` can bring back every file that a file tool call of
@@ -665,8 +707,14 @@ impl Engine {
 /// The refusal of the part of a background job's line that `need` leaves the sandbox
 /// for: no job may hold it ([`job_refusal`]).
 fn not_as_job(need: &ExitNeed) -> Reason {
+    job_part_refused(need.part.to_string(), need.kind)
+}
+
+/// The refusal of the part `part` of a background job's line, which no job may hold for
+/// what `kind` names.
+fn job_part_refused(part: String, kind: ExitKind) -> Reason {
     Reason {
-        subject: Subject::JobPart { part: need.part.to_string(), kind: need.kind },
+        subject: Subject::JobPart { part, kind },
         effect: Effect::Deny,
         cause: Cause::NotAsJob,
     }
