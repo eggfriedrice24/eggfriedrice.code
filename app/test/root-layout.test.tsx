@@ -16,6 +16,7 @@ import { RootStack } from "@/features/navigation/components/root-stack";
 import {
   DESKTOP,
   conversationId,
+  propValues,
   testServices,
   type TestServices,
 } from "@/features/navigation/model/testing";
@@ -61,31 +62,9 @@ async function setup(records?: Parameters<typeof testServices>[0]) {
   return parts;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null;
-}
-
 /** The value of the prop `name` on the screen on top of the stack. */
 function newestProp(name: string): unknown {
-  let found: unknown;
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        visit(child);
-      }
-      return;
-    }
-    if (!isRecord(node)) {
-      return;
-    }
-    const props = node["props"];
-    if (isRecord(props) && name in props) {
-      found = props[name];
-    }
-    visit(node["children"]);
-  };
-  visit(screen.toJSON());
-  return found ?? [];
+  return propValues(screen.toJSON(), name).at(-1) ?? [];
 }
 
 describe("the machine menu of the blank root", () => {

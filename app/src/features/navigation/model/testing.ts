@@ -292,3 +292,33 @@ export function setRecent(client: QueryClient, machine: MachineId, rows: readonl
 export function conversationId(n: number): string {
   return `019a9b1c-3d00-7a10-8b20-${String(1000 + n).padStart(12, "0")}`;
 }
+
+function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
+  return typeof value === "object" && value !== null;
+}
+
+/**
+ * Every value of the prop `name` in a rendered tree (the `toJSON()` of a screen), in the
+ * order of the tree: the oldest screen of a stack first.
+ */
+export function propValues(tree: unknown, name: string): unknown[] {
+  const found: unknown[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const child of node) {
+        visit(child);
+      }
+      return;
+    }
+    if (!isRecord(node)) {
+      return;
+    }
+    const props = node["props"];
+    if (isRecord(props) && name in props) {
+      found.push(props[name]);
+    }
+    visit(node["children"]);
+  };
+  visit(tree);
+  return found;
+}

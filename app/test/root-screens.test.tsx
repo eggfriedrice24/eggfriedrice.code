@@ -15,10 +15,12 @@ import { RootStack } from "@/features/navigation/components/root-stack";
 import {
   DESKTOP,
   conversationId,
+  propValues,
   testServices,
   type TestServices,
 } from "@/features/navigation/model/testing";
 import { NoMachineRootScreen } from "@/features/pairing/screens/no-machine-root-screen";
+import { isJsonObject } from "@/lib/protocol/envelope";
 
 jest.mock("@shopify/flash-list", () => ({ FlashList: () => null }));
 jest.mock("react-native-keyboard-controller", () =>
@@ -64,38 +66,11 @@ async function setup(records?: Parameters<typeof testServices>[0]) {
   return parts;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null;
-}
-
-/** Every value of the prop `name` in the rendered tree, in order. */
-function propValues(name: string): unknown[] {
-  const found: unknown[] = [];
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        visit(child);
-      }
-      return;
-    }
-    if (!isRecord(node)) {
-      return;
-    }
-    const props = node["props"];
-    if (isRecord(props) && name in props) {
-      found.push(props[name]);
-    }
-    visit(node["children"]);
-  };
-  visit(screen.toJSON());
-  return found;
-}
-
 /** The accessibility labels of the bar buttons on the right of the screen on top. */
 function rightButtons(): unknown[] {
-  const items = propValues("headerRightBarButtonItems").at(-1);
+  const items = propValues(screen.toJSON(), "headerRightBarButtonItems").at(-1);
   return Array.isArray(items)
-    ? items.map((item: unknown) => (isRecord(item) ? item["accessibilityLabel"] : undefined))
+    ? items.map((item: unknown) => (isJsonObject(item) ? item["accessibilityLabel"] : undefined))
     : [];
 }
 

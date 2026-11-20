@@ -16,6 +16,7 @@ import {
   TEST_NOW,
   conversationId,
   lastSocket,
+  propValues,
   setRecent,
   testServices,
   type TestServices,
@@ -92,36 +93,9 @@ function rendered(): RenderRouterResult {
   return view;
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === "object" && value !== null;
-}
-
-/** The values of the prop `name` in the rendered tree, oldest screen first. */
-function propValues(name: string): unknown[] {
-  const found: unknown[] = [];
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        visit(child);
-      }
-      return;
-    }
-    if (!isRecord(node)) {
-      return;
-    }
-    const props = node["props"];
-    if (isRecord(props) && name in props) {
-      found.push(props[name]);
-    }
-    visit(node["children"]);
-  };
-  visit(screen.toJSON());
-  return found;
-}
-
 /** The value of the prop `name` on the screen on top of the stack. */
 function newestProp(name: string): unknown {
-  return propValues(name).at(-1);
+  return propValues(screen.toJSON(), name).at(-1);
 }
 
 /** The native bar items on one side of the screen on top of the stack. */
