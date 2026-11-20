@@ -13,11 +13,11 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{CallId, Event, Presence, QuestionId};
+use efr_stdx::time::sleep_or_pending;
 use jiff::Timestamp;
 use tokio::sync::oneshot;
 
 use super::Turn;
-use super::coalesce::sleep_or_pending;
 use crate::ConversationError;
 use crate::presence::PRESENCE_CHECK;
 use crate::questions::Questions;

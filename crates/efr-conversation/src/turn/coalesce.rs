@@ -10,7 +10,6 @@
 
 use std::time::Duration;
 
-use efr_stdx::time::Clock;
 use jiff::Timestamp;
 
 /// When the next update of one value may be sent.
@@ -55,15 +54,6 @@ impl Coalescer {
     fn since_last(&self, now: Timestamp) -> Option<Duration> {
         // A clock that went back counts as no time passed.
         self.last.map(|last| Duration::try_from(now.duration_since(last)).unwrap_or_default())
-    }
-}
-
-/// Sleeps for `after` on `clock`, or forever when there is nothing to wait for, so a
-/// `select!` branch can be switched off without a guard.
-pub(crate) async fn sleep_or_pending(clock: &dyn Clock, after: Option<Duration>) {
-    match after {
-        Some(after) => clock.sleep(after).await,
-        None => std::future::pending().await,
     }
 }
 

@@ -152,6 +152,15 @@ impl Clock for SystemClock {
     }
 }
 
+/// Sleeps for `after` on `clock`, or forever when there is nothing to wait for, so a
+/// `select!` branch can be switched off without a guard.
+pub async fn sleep_or_pending(clock: &dyn Clock, after: Option<Duration>) {
+    match after {
+        Some(after) => clock.sleep(after).await,
+        None => std::future::pending().await,
+    }
+}
+
 /// `Clock::now` cannot fail, so a system time outside the range of `Timestamp` (the
 /// years -9999 to 9999) becomes the nearest end of that range.
 fn timestamp_from(time: SystemTime) -> Timestamp {

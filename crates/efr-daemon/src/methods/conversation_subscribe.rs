@@ -62,7 +62,7 @@ use efr_protocol::{
     ConversationId, ConversationSnapshot, ConversationSubscribe, ConversationSubscribeItem, Draft,
     Event, EventEnvelope, ScopeName, Seq,
 };
-use efr_stdx::time::Clock;
+use efr_stdx::time::{Clock, sleep_or_pending};
 use efr_store::Committed;
 use efr_transport::{
     ConnectionContext, LossyOffer, Offer, Responder, SubscriptionSender, TransportError,
@@ -564,15 +564,6 @@ impl Live {
             gate.sent(self.clock.now());
         }
         true
-    }
-}
-
-/// Sleeps for `after` on `clock`, or forever when there is nothing to wait for, so a
-/// `select!` branch can be switched off without a guard.
-async fn sleep_or_pending(clock: &dyn Clock, after: Option<Duration>) {
-    match after {
-        Some(after) => clock.sleep(after).await,
-        None => std::future::pending().await,
     }
 }
 

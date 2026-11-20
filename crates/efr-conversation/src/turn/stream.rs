@@ -20,12 +20,12 @@ use std::sync::Arc;
 use efr_protocol::{AccountLimits, CallId, Event};
 use efr_provider::{CompletionBuilder, Message, ProviderError, ProviderEvent, Request, StopReason};
 use efr_stdx::id::uuid_v7;
-use efr_stdx::time::Stopwatch;
+use efr_stdx::time::{Stopwatch, sleep_or_pending};
 use futures::StreamExt as _;
 use tracing::Instrument as _;
 
 use super::Turn;
-use super::coalesce::{Coalescer, sleep_or_pending};
+use super::coalesce::Coalescer;
 use crate::{ConversationError, gap};
 
 /// The log target of the usage line of each model call.

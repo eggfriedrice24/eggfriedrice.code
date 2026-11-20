@@ -79,7 +79,7 @@ use efr_provider::{
     Role, StopReason, TokenUsage, fit,
 };
 use efr_stdx::id::uuid_v7;
-use efr_stdx::time::Stopwatch;
+use efr_stdx::time::{Stopwatch, sleep_or_pending};
 use efr_store::conversations::TurnStatus;
 use efr_store::turn_messages::NewTurnMessages;
 use efr_store::{Batch, Committed};
@@ -89,7 +89,7 @@ use tracing::Instrument as _;
 
 pub(crate) use self::compact::{read_fresh, summarized, wire_usage};
 
-use self::coalesce::{Coalescer, sleep_or_pending};
+use self::coalesce::Coalescer;
 use self::compact::{Guard, Recovered};
 use self::drafter::Drafter;
 use self::hosted::{MAX_PAUSES, WebState};

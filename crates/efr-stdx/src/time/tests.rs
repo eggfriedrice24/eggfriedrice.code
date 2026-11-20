@@ -1,12 +1,13 @@
-use std::future::{pending, ready};
+use std::future::{Future as _, pending, ready};
 use std::sync::Arc;
+use std::task::{Context, Waker};
 use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use pretty_assertions::assert_eq;
 use tokio::sync::Notify;
 
-use super::{Clock, Sleep, SystemClock, timestamp_from};
+use super::{Clock, Sleep, SystemClock, sleep_or_pending, timestamp_from};
 use crate::StdxError;
 
 /// A clock whose timers have either all elapsed or never elapse.
@@ -119,6 +120,27 @@ async fn future_that_finishes_before_the_timer_fires_wins() {
     let timeout = clock.timeout(AFTER, receiver);
     sender.send(9).unwrap();
     assert_eq!(timeout.await.unwrap().unwrap(), 9);
+}
+
+#[tokio::test]
+async fn sleep_or_pending_sleeps_on_the_clock() {
+    let clock = Arc::new(GatedClock::default());
+    let sleeper = Arc::clone(&clock);
+    let task = tokio::spawn(async move {
+        sleep_or_pending(&*sleeper, Some(Duration::from_secs(1))).await;
+    });
+    clock.fire();
+    task.await.expect("the sleep ends");
+}
+
+#[test]
+fn sleep_or_pending_without_a_duration_never_ends() {
+    // Every sleep of this clock is over at once, so only a wait without a sleep stays
+    // pending.
+    let clock = FixedClock { elapsed: true };
+    let mut never = Box::pin(sleep_or_pending(&clock, None));
+    let mut cx = Context::from_waker(Waker::noop());
+    assert!(never.as_mut().poll(&mut cx).is_pending(), "nothing was scheduled");
 }
 
 #[test]
