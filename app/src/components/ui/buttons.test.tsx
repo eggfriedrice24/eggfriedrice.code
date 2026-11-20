@@ -1,9 +1,8 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { View } from "react-native";
 
 import { BorderedButton } from "./bordered-button";
-import { GlassButton, GlassGroup, GlassGroupItem } from "./glass-button";
+import { GlassButton } from "./glass-button";
 import { PlainButton } from "./plain-button";
 import { PrimaryButton } from "./primary-button";
 
@@ -142,22 +141,5 @@ describe("the glass buttons", () => {
       />,
     );
     expect(screen.getByRole("button", { name: "Machine: desktop" })).toBeExpanded();
-  });
-
-  it("put items in one group", async () => {
-    const settings = jest.fn<() => void>();
-    const add = jest.fn<() => void>();
-    await render(
-      <View>
-        <GlassGroup>
-          <GlassGroupItem symbol="gearshape" symbolSize={21} label="Settings" onPress={settings} />
-          <GlassGroupItem symbol="plus" symbolSize={20} label="New conversation" onPress={add} />
-        </GlassGroup>
-      </View>,
-    );
-    await fireEvent.press(screen.getByRole("button", { name: "Settings" }));
-    await fireEvent.press(screen.getByRole("button", { name: "New conversation" }));
-    expect(settings).toHaveBeenCalledTimes(1);
-    expect(add).toHaveBeenCalledTimes(1);
   });
 });

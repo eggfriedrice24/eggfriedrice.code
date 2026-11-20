@@ -1,10 +1,8 @@
 // Glass buttons (design section 2 and 3.12): a 44 pt glass circle with one SF Symbol in
-// text_bright, such as the close button of pairing and "Jump to latest", and a glass group
-// of 46 x 44 items. The fill turns to selection_bg while the button is pressed or while
-// its menu is open. The header buttons of the native bar are native (Stack.Toolbar), not
-// these.
+// text_bright, such as the close button of pairing and "Jump to latest". The fill turns
+// to selection_bg while the button is pressed or while its menu is open. The header
+// buttons of the native bar are native (Stack.Toolbar), not these.
 
-import type { ReactNode } from "react";
 import { Pressable, View } from "react-native";
 
 import { SPACING } from "@/theme/metrics";
@@ -57,47 +55,6 @@ export function GlassButton(props: GlassButtonProps) {
               weight="semibold"
             />
           ) : null}
-        </>
-      )}
-    </Pressable>
-  );
-}
-
-export interface GlassGroupProps {
-  /** The items: GlassGroupItem elements. */
-  readonly children: ReactNode;
-}
-
-/** A glass group of buttons, 44 pt high, such as Settings and New. */
-export function GlassGroup(props: GlassGroupProps) {
-  return (
-    <View className="h-hit flex-row overflow-hidden rounded-full">
-      <Material kind="glass" radius={CIRCLE_RADIUS} />
-      {props.children}
-    </View>
-  );
-}
-
-export interface GlassGroupItemProps {
-  readonly symbol: SymbolName;
-  readonly symbolSize: number;
-  readonly label: string;
-  readonly onPress: () => void;
-}
-
-/** One 46 x 44 item of a glass group. */
-export function GlassGroupItem(props: GlassGroupItemProps) {
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={props.label}
-      onPress={props.onPress}
-      className="w-46 h-hit items-center justify-center"
-    >
-      {({ pressed }) => (
-        <>
-          <PressedFill shown={pressed} />
-          <SymbolIcon name={props.symbol} size={props.symbolSize} tone="text_bright" />
         </>
       )}
     </Pressable>
