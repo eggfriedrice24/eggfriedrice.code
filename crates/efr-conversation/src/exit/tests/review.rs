@@ -711,6 +711,24 @@ fn deny_message_names_the_refused_needs() {
          work, then tell the user what is blocked and why; the user can ask for it in the next \
          message."
     );
+    // An allow that names a refused need is a refusal, and its own rationale argues for
+    // the call, so the texts give a fixed reason in its place.
+    let mut allow = verdict(Verdict::Allow, Risk::Low, UserAuthorization::High);
+    allow.category = "fits the request".to_owned();
+    allow.rationale = "the user asked to open a PR".to_owned();
+    assert_eq!(
+        reviewer_denied(&allow, &needs),
+        "efr did not run this call. The auto reviewer refused needs.network (refused in an \
+         allow): the reviewer allowed the call but refused these needs. It did not refuse: \
+         needs.write ~/report.txt. Do not get the same result in another way. If a narrower \
+         need is enough for what the user asked, call again with it. Else finish the other \
+         work, then tell the user what is blocked and why; the user can ask for it in the next \
+         message."
+    );
+    assert_eq!(
+        Refusal::Reviewer.for_user(&allow, &needs),
+        "needs.network (the reviewer allowed the call but refused these needs)"
+    );
 }
 
 /// A record with the needs `names`, `n1` and on.

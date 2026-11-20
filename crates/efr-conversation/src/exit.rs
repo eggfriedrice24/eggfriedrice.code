@@ -126,14 +126,22 @@ pub(crate) const EXIT_DENIED_FULL: &str = "The user said no to this action; it d
 pub(crate) const AWAY_EXPIRED: &str = "Nobody could approve this now; it did not run. Continue \
                                        without it, and name it in your final answer.";
 
+/// The category and the reason of a refusal from an `allow` that names refused needs.
+const ALLOW_WITH_REFUSED: (&str, &str) =
+    ("refused in an allow", "the reviewer allowed the call but refused these needs");
+
 /// What the model reads when the reviewer refused a call (efr's r014 plan, 3.5), with
 /// the reviewer's category and rationale. With refused needs, it names them and the
 /// needs that the reviewer did not refuse, so the model can ask again for less: a need
 /// that is only too wide is no reason to stop. With none, the reviewer refused the
-/// whole call.
+/// whole call. An `allow` that names a refused need ([`effective`]) has the category
+/// and the rationale of an allow, so the text names a fixed reason in their place.
 pub(crate) fn reviewer_denied(judgement: &Judgement, needs: &RefusedNeeds) -> String {
-    let category = judgement.category.trim();
-    let rationale = judgement.rationale.trim().trim_end_matches('.');
+    let (category, rationale) = if judgement.verdict == Verdict::Allow {
+        (ALLOW_WITH_REFUSED.0, ALLOW_WITH_REFUSED.1)
+    } else {
+        (judgement.category.trim(), judgement.rationale.trim().trim_end_matches('.'))
+    };
     if needs.refused.is_empty() {
         return format!(
             "efr did not run this call. The auto reviewer refused it ({category}): {rationale}. \
@@ -294,7 +302,11 @@ impl Refusal {
             Refusal::Critical => "auto never runs a critical action",
             Refusal::Unasked => "no message of yours asks for this clearly",
         };
-        let said = judgement.rationale.trim();
+        let said = if matches!(self, Refusal::Reviewer) && judgement.verdict == Verdict::Allow {
+            ALLOW_WITH_REFUSED.1
+        } else {
+            judgement.rationale.trim()
+        };
         let text = match (rule.is_empty(), said.is_empty()) {
             (true, _) => said.to_owned(),
             (false, true) => rule.to_owned(),
