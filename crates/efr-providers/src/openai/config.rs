@@ -35,23 +35,6 @@ pub enum Backend {
     Api,
 }
 
-/// Whether a request asks the model to reason.
-///
-/// A reasoning request carries the `reasoning` parameter and asks for
-/// `reasoning.encrypted_content`, which a model outside the reasoning families refuses.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum ReasoningMode {
-    /// Decide by the model id: the `gpt-5`, `gpt-6`, `o1`, `o3`, `o4` and `codex-`
-    /// families reason, their `-chat` variants and every other model do not.
-    #[default]
-    ByModel,
-    /// Every request reasons.
-    Always,
-    /// No request reasons.
-    Never,
-}
-
 /// Whether model calls go over the Responses WebSocket transport.
 ///
 /// A WebSocket keeps one connection open for each conversation, so a model call skips
@@ -74,9 +57,7 @@ pub enum WebSocketMode {
 /// from its config file.
 ///
 /// Start from [`OpenAiConfig::subscription`] or [`OpenAiConfig::api`] and adjust it
-/// with the `with_` methods. Settings that a request's `provider_options` can also set
-/// (reasoning effort and summary, parallel tool calls) are defaults the request
-/// overrides.
+/// with the `with_` methods.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpenAiConfig {
     backend: Backend,
@@ -86,19 +67,13 @@ pub struct OpenAiConfig {
     project: Option<String>,
     models: Vec<ModelInfo>,
     retry: RetryPolicy,
-    reasoning: ReasoningMode,
-    reasoning_effort: Option<String>,
-    reasoning_summary: Option<String>,
-    parallel_tool_calls: bool,
     websocket: WebSocketMode,
 }
 
 impl OpenAiConfig {
     /// The ChatGPT subscription backend at [`SUBSCRIPTION_BASE_URL`], with the
     /// [`DEFAULT_ORIGINATOR`], no models of its own (the
-    /// [catalog](crate::openai::ModelCatalog) lists them), the default retry policy, the
-    /// backend's default reasoning effort, `auto` reasoning summaries and parallel tool
-    /// calls on.
+    /// [catalog](crate::openai::ModelCatalog) lists them) and the default retry policy.
     pub fn subscription() -> Self {
         OpenAiConfig::with_backend(Backend::Subscription, SUBSCRIPTION_BASE_URL)
     }
@@ -118,10 +93,6 @@ impl OpenAiConfig {
             project: None,
             models: Vec::new(),
             retry: RetryPolicy::default(),
-            reasoning: ReasoningMode::ByModel,
-            reasoning_effort: None,
-            reasoning_summary: Some("auto".to_owned()),
-            parallel_tool_calls: true,
             websocket: WebSocketMode::Auto,
         }
     }
@@ -188,37 +159,6 @@ impl OpenAiConfig {
         self
     }
 
-    /// The same config deciding with `reasoning` whether requests reason.
-    #[must_use]
-    pub fn with_reasoning(mut self, reasoning: ReasoningMode) -> Self {
-        self.reasoning = reasoning;
-        self
-    }
-
-    /// The same config asking for `effort` (such as `low` or `high`) as the default
-    /// reasoning effort, or for the backend's default with `None`.
-    #[must_use]
-    pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
-        self.reasoning_effort = effort;
-        self
-    }
-
-    /// The same config asking for `summary` (such as `auto`, `concise` or `detailed`)
-    /// as the default reasoning summary, or for none with `None`.
-    #[must_use]
-    pub fn with_reasoning_summary(mut self, summary: Option<String>) -> Self {
-        self.reasoning_summary = summary;
-        self
-    }
-
-    /// The same config allowing, or not, several tool calls in one answer by default.
-    /// The conversation runs the calls of one answer one after another either way.
-    #[must_use]
-    pub fn with_parallel_tool_calls(mut self, parallel: bool) -> Self {
-        self.parallel_tool_calls = parallel;
-        self
-    }
-
     /// The same config choosing with `mode` whether model calls go over a WebSocket.
     #[must_use]
     pub fn with_websocket(mut self, mode: WebSocketMode) -> Self {
@@ -269,26 +209,6 @@ impl OpenAiConfig {
     /// The retry policy.
     pub fn retry(&self) -> &RetryPolicy {
         &self.retry
-    }
-
-    /// How requests decide whether to reason.
-    pub fn reasoning(&self) -> ReasoningMode {
-        self.reasoning
-    }
-
-    /// The default reasoning effort, when one is set.
-    pub fn reasoning_effort(&self) -> Option<&str> {
-        self.reasoning_effort.as_deref()
-    }
-
-    /// The default reasoning summary, when one is asked for.
-    pub fn reasoning_summary(&self) -> Option<&str> {
-        self.reasoning_summary.as_deref()
-    }
-
-    /// Whether one answer may hold several tool calls by default.
-    pub fn parallel_tool_calls(&self) -> bool {
-        self.parallel_tool_calls
     }
 
     /// Whether model calls go over a WebSocket.

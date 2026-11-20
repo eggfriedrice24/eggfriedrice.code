@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{OutputItem, input_items, provider_raw, request_body, tool_definition, web_tool};
 use crate::openai::catalog::with_extra;
-use crate::openai::{Catalog, OpenAiConfig, ReasoningMode};
+use crate::openai::{Catalog, OpenAiConfig};
 use crate::testing::{self, shell_tool};
 
 fn patch_tool() -> ToolDefinition {
@@ -136,41 +136,15 @@ fn a_model_outside_the_reasoning_families_asks_for_no_reasoning() {
 }
 
 #[test]
-fn the_reasoning_mode_overrides_the_model_family() {
-    let always = OpenAiConfig::api().with_reasoning(ReasoningMode::Always);
-    let body_always = body(&Request::new("my-fine-tune"), &always);
-    assert_eq!(body_always["reasoning"], json!({"summary": "auto"}));
-    assert_eq!(body_always["include"], json!(["reasoning.encrypted_content"]));
-
-    let never = OpenAiConfig::subscription().with_reasoning(ReasoningMode::Never);
-    let body_never = body(&Request::new("gpt-5.5"), &never);
-    assert_eq!(body_never.get("reasoning"), None);
-    assert_eq!(body_never["include"], json!([]));
-}
-
-#[test]
-fn the_config_sets_the_default_effort_and_summary() {
-    let config = OpenAiConfig::subscription()
-        .with_reasoning_effort(Some("high".to_owned()))
-        .with_reasoning_summary(Some("detailed".to_owned()))
-        .with_parallel_tool_calls(false);
-    let mut request = Request::new("gpt-5.5");
-    request.tools = vec![shell_tool()];
-    let body = body(&request, &config);
-    assert_eq!(body["reasoning"], json!({"effort": "high", "summary": "detailed"}));
-    assert_eq!(body["parallel_tool_calls"], json!(false));
-}
-
-#[test]
-fn the_request_effort_overrides_the_config() {
-    let config = OpenAiConfig::subscription().with_reasoning_effort(Some("high".to_owned()));
+fn the_request_sets_the_effort() {
+    let config = OpenAiConfig::subscription();
     let mut request = Request::new("gpt-5.5");
     request.effort = Some("low".to_owned());
     assert_eq!(body(&request, &config)["reasoning"], json!({"effort": "low", "summary": "auto"}));
     // NOTE: the effort is a typed field now; the old option key is an unknown key.
     let mut old = Request::new("gpt-5.5");
     old.provider_options.insert("reasoning_effort".to_owned(), json!("low"));
-    assert_eq!(body(&old, &config)["reasoning"], json!({"effort": "high", "summary": "auto"}));
+    assert_eq!(body(&old, &config)["reasoning"], json!({"summary": "auto"}));
 }
 
 #[test]
@@ -187,8 +161,7 @@ fn provider_options_override_the_config() {
         "temperature": 0.2,
     }))
     .unwrap();
-    let config = OpenAiConfig::subscription().with_reasoning_effort(Some("high".to_owned()));
-    let body = body(&request, &config);
+    let body = body(&request, &OpenAiConfig::subscription());
     assert_eq!(body["reasoning"], json!({"effort": "low"}));
     assert_eq!(body["parallel_tool_calls"], json!(false));
     assert_eq!(body["prompt_cache_key"], json!("conversation-0192"));
@@ -200,6 +173,7 @@ fn provider_options_override_the_config() {
 #[test]
 fn provider_options_of_the_wrong_type_are_ignored() {
     let mut request = Request::new("gpt-5.5");
+    request.effort = Some("high".to_owned());
     request.tools = vec![shell_tool()];
     request.provider_options = serde_json::from_value(json!({
         "reasoning_summary": ["auto"],
@@ -207,8 +181,7 @@ fn provider_options_of_the_wrong_type_are_ignored() {
         "prompt_cache_key": 7,
     }))
     .unwrap();
-    let config = OpenAiConfig::subscription().with_reasoning_effort(Some("high".to_owned()));
-    let body = body(&request, &config);
+    let body = body(&request, &OpenAiConfig::subscription());
     assert_eq!(body["reasoning"], json!({"effort": "high", "summary": "auto"}));
     assert_eq!(body["parallel_tool_calls"], json!(true));
     assert_eq!(body.get("prompt_cache_key"), None);
@@ -1003,9 +976,6 @@ fn the_minimal_effort_gets_no_web_tool() {
     let mut request = web_request(Some(WebAccess::Live));
     request.effort = Some("minimal".to_owned());
     assert_eq!(web_tools(&body(&request, &OpenAiConfig::subscription())), Vec::<Value>::new());
-
-    let config = OpenAiConfig::api().with_reasoning_effort(Some("minimal".to_owned()));
-    assert_eq!(web_tools(&body(&web_request(Some(WebAccess::Live)), &config)), Vec::<Value>::new());
 
     // A model that does not reason sends no effort, so the tool goes.
     let mut plain = web_request(Some(WebAccess::Live));

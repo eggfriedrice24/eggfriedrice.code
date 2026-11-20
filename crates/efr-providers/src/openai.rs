@@ -46,8 +46,7 @@ pub use catalog::{
     check_key, read_cache, write_cache,
 };
 pub use config::{
-    API_BASE_URL, Backend, DEFAULT_ORIGINATOR, OpenAiConfig, ReasoningMode, SUBSCRIPTION_BASE_URL,
-    WebSocketMode,
+    API_BASE_URL, Backend, DEFAULT_ORIGINATOR, OpenAiConfig, SUBSCRIPTION_BASE_URL, WebSocketMode,
 };
 pub use error::OpenAiError;
 pub use models::CLASSIFIER_MODEL;

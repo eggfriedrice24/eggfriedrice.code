@@ -53,7 +53,7 @@ use serde::Serialize;
 use serde_json::{Map, Value, json};
 use sha2::{Digest as _, Sha256};
 
-use crate::openai::config::{Backend, OpenAiConfig, ReasoningMode};
+use crate::openai::config::{Backend, OpenAiConfig};
 use crate::openai::models::is_reasoning_model;
 
 /// The item type of a call of a freeform tool.
@@ -141,12 +141,12 @@ struct TextFormat {
 /// lists, which then gets the function form of each freeform tool and the request's
 /// output limit.
 ///
-/// The request's `effort` is the reasoning effort, else the config's default, else the
-/// backend's default for the model.
+/// A model of the reasoning families reasons ([`is_reasoning_model`]). The request's
+/// `effort` is the reasoning effort, else the backend's default for the model.
 ///
-/// `provider_options` keys this provider reads, each overriding the config:
-/// `reasoning_summary` (a string, or `null` for no summary), `parallel_tool_calls`
-/// (a boolean), `prompt_cache_key`, `service_tier` and `text_verbosity` (strings).
+/// `provider_options` keys this provider reads: `reasoning_summary` (a string, or
+/// `null` for no summary; `auto` without the key), `parallel_tool_calls` (a boolean;
+/// true without the key), `prompt_cache_key`, `service_tier` and `text_verbosity` (strings).
 /// Other keys, and known keys with a value of the wrong type, are ignored.
 pub(crate) fn request_body(
     request: &Request,
@@ -154,14 +154,10 @@ pub(crate) fn request_body(
     model: Option<&ModelInfo>,
 ) -> ResponsesBody {
     let options = Options(&request.provider_options);
-    let reasons = match config.reasoning() {
-        ReasoningMode::Always => true,
-        ReasoningMode::Never => false,
-        ReasoningMode::ByModel => is_reasoning_model(&request.model),
-    };
+    let reasons = is_reasoning_model(&request.model);
     let reasoning = reasons.then(|| ReasoningParam {
-        effort: request.effort.clone().or_else(|| config.reasoning_effort().map(str::to_owned)),
-        summary: options.nullable_string("reasoning_summary", config.reasoning_summary()),
+        effort: request.effort.clone(),
+        summary: options.nullable_string("reasoning_summary", Some("auto")),
     });
     let minimal = !takes_web(reasoning.as_ref().and_then(|reasoning| reasoning.effort.as_deref()));
     let web = web_tool(&request.hosted, minimal);
@@ -198,8 +194,7 @@ pub(crate) fn request_body(
         input: input_items(&request.messages, freeform, carries_web, |name| request.offers(name)),
         tools,
         tool_choice: calls_tools.then_some("auto"),
-        parallel_tool_calls: calls_tools
-            .then(|| options.bool("parallel_tool_calls", config.parallel_tool_calls())),
+        parallel_tool_calls: calls_tools.then(|| options.bool("parallel_tool_calls", true)),
         reasoning,
         store: false,
         include: if reasons { vec![ENCRYPTED_REASONING] } else { Vec::new() },

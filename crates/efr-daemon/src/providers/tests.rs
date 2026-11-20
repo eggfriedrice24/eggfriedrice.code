@@ -108,7 +108,6 @@ fn the_openai_settings_reach_the_provider_config() {
     assert_eq!(ids, ["m1", "gpt-next"], "the configured models lie over the catalog");
     assert_eq!(config.models()[1].context_window, Some(1_000_000));
     assert_eq!(config.models()[1].max_output_tokens, Some(64_000));
-    assert_eq!(config.reasoning_effort(), None, "each turn sends its own effort");
 }
 
 #[test]

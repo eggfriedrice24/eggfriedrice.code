@@ -34,13 +34,12 @@ over a streaming `POST <base_url>/responses`, or over a WebSocket to the same UR
 Modules:
 
 - `config`: `OpenAiConfig` (backend, base URL, originator, organization and project of
-  the API path, the models that the config
-  lays over the catalog, retry policy, reasoning mode, default reasoning effort and
-  summary, parallel tool calls, the WebSocket switch) and the `Backend`,
-  `ReasoningMode` and `WebSocketMode` enums. A request's `effort` overrides the
-  default reasoning effort, and its `provider_options` override the other defaults:
-  `reasoning_summary`, `parallel_tool_calls`, `prompt_cache_key`, `service_tier` and
-  `text_verbosity`; other keys are ignored.
+  the API path, the models that the config lays over the catalog, retry policy, the
+  WebSocket switch) and the `Backend` and `WebSocketMode` enums. A model of the
+  reasoning families reasons; a request's `effort` is its reasoning effort, else the
+  backend's default. Its `provider_options` set `reasoning_summary` (`auto` without
+  the key), `parallel_tool_calls` (on without the key), `prompt_cache_key`,
+  `service_tier` and `text_verbosity`; other keys are ignored.
 - `catalog`: the model catalog. The backend lists its models at
   `GET <base_url>/models?client_version=<efr's version>`, as Codex asks for a ChatGPT
   login, with the same token, `originator` and account headers as a model request.
@@ -177,8 +176,8 @@ Modules:
   `ProviderEvent::Raw` and are logged at debug, never dropped silently.
 - `responses`: `OpenAiProvider`, the HTTP exchange, the choice of the transport and
   the event stream. `web_search(effort)` is `WebSupport::StoredOrLive` on both
-  backends, and `None` at the effort `minimal` (the request's, else `reasoning_effort`
-  of the config), so the turn plans no search and its preamble names none.
+  backends, and `None` at the effort `minimal` of the request, so the turn plans no
+  search and its preamble names none.
 - `websocket`: `Sockets`, the WebSocket connection of each conversation; its
   `connection` module holds the task that owns one connection, and its
   `continuation` module decides when a call sends only its new input.

@@ -5,8 +5,7 @@ use efr_provider::ModelInfo;
 use pretty_assertions::assert_eq;
 
 use super::{
-    API_BASE_URL, Backend, DEFAULT_ORIGINATOR, OpenAiConfig, ReasoningMode, SUBSCRIPTION_BASE_URL,
-    WebSocketMode,
+    API_BASE_URL, Backend, DEFAULT_ORIGINATOR, OpenAiConfig, SUBSCRIPTION_BASE_URL, WebSocketMode,
 };
 use crate::openai::OpenAiError;
 
@@ -52,10 +51,6 @@ fn the_subscription_defaults_follow_codex() {
     assert_eq!(config.originator(), DEFAULT_ORIGINATOR);
     assert!(config.models().is_empty(), "the catalog lists the models");
     assert_eq!(config.retry(), &RetryPolicy::default());
-    assert_eq!(config.reasoning(), ReasoningMode::ByModel);
-    assert_eq!(config.reasoning_effort(), None);
-    assert_eq!(config.reasoning_summary(), Some("auto"));
-    assert!(config.parallel_tool_calls());
 }
 
 #[test]
@@ -88,17 +83,9 @@ fn the_setters_replace_each_setting() {
         .with_originator("efr-test")
         .unwrap()
         .with_models(vec![ModelInfo::new("gpt-test")])
-        .with_retry(retry.clone())
-        .with_reasoning(ReasoningMode::Never)
-        .with_reasoning_effort(Some("high".to_owned()))
-        .with_reasoning_summary(None)
-        .with_parallel_tool_calls(false);
+        .with_retry(retry.clone());
     assert_eq!(config.originator(), "efr-test");
     assert_eq!(config.models(), &[ModelInfo::new("gpt-test")]);
     assert_eq!(config.retry(), &retry);
     assert_eq!(config.retry().initial_backoff, Duration::from_millis(500));
-    assert_eq!(config.reasoning(), ReasoningMode::Never);
-    assert_eq!(config.reasoning_effort(), Some("high"));
-    assert_eq!(config.reasoning_summary(), None);
-    assert!(!config.parallel_tool_calls());
 }

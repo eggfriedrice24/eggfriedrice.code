@@ -423,10 +423,10 @@ impl Provider for OpenAiProvider {
     /// The `web_search` tool, with the stored copy or the live web, on both backends:
     /// the guide documents it for the API, and Codex sends the same tool on the
     /// subscription path (`codex-rs/core/src/tools/hosted_spec.rs`). None at the effort
-    /// `minimal`, the effort of the request or else the config's default, where the
-    /// request carries no web tool (`convert::web_tool`).
+    /// `minimal` of the request, where the request carries no web tool
+    /// (`convert::web_tool`).
     fn web_search(&self, effort: Option<&str>) -> WebSupport {
-        if crate::openai::convert::takes_web(effort.or(self.config.reasoning_effort())) {
+        if crate::openai::convert::takes_web(effort) {
             WebSupport::StoredOrLive
         } else {
             WebSupport::None
