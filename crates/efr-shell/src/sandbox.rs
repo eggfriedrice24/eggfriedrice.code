@@ -20,7 +20,7 @@ use efr_sandbox::{
 };
 
 use crate::ShellError;
-use crate::run::Facts;
+use crate::run::{Facts, check_command};
 
 /// One sandboxed call, as the daemon prepared it.
 ///
@@ -100,13 +100,7 @@ pub(crate) fn check(
     if run.dir != conversation_dir(root, conversation).join(run.call.to_string()) {
         return Err(invalid("the call's dir is not where the wrapper looks for it"));
     }
-    if command.contains('\0') {
-        return Err(ShellError::InvalidCommand { reason: "it contains a NUL byte" });
-    }
-    if command.trim().is_empty() {
-        return Err(ShellError::InvalidCommand { reason: "it is empty" });
-    }
-    Ok(())
+    check_command(command)
 }
 
 /// Writes the model's line to `$CALL/line` (mode 0600). The file must not exist yet,

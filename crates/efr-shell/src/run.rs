@@ -492,21 +492,30 @@ pub(crate) const CLEAR_LINE: &[u8] = b"\x1b[efr-clear~";
 /// between.
 pub(crate) const FORGET_CREDENTIALS: &[u8] = b"\x1b[efr-forget~";
 
+/// Refuses a command line that no shell can be given: one with a NUL byte, or one of
+/// blanks only.
+pub(crate) fn check_command(command: &str) -> Result<(), ShellError> {
+    if command.contains('\0') {
+        return Err(ShellError::InvalidCommand { reason: "it contains a NUL byte" });
+    }
+    if command.trim().is_empty() {
+        return Err(ShellError::InvalidCommand { reason: "it is empty" });
+    }
+    Ok(())
+}
+
 /// The bytes that type `command` at a zsh prompt: the clear key, one bracketed paste,
 /// so newlines and tabs are inserted rather than acted on, then Enter.
 pub(crate) fn marked_line(command: &str) -> Result<Bytes, ShellError> {
     const PASTE_START: &[u8] = b"\x1b[200~";
     const PASTE_END: &[u8] = b"\x1b[201~";
-    if command.contains('\0') {
-        return Err(ShellError::InvalidCommand { reason: "it contains a NUL byte" });
-    }
+    // NOTE: a command with the end of a paste is never blank, so the order of the
+    // checks changes no answer.
+    check_command(command)?;
     if command.contains("\x1b[201~") {
         return Err(ShellError::InvalidCommand {
             reason: "it contains the end of a bracketed paste",
         });
-    }
-    if command.trim().is_empty() {
-        return Err(ShellError::InvalidCommand { reason: "it is empty" });
     }
     let mut line = Vec::with_capacity(
         CLEAR_LINE.len() + PASTE_START.len() + command.len() + PASTE_END.len() + 1,

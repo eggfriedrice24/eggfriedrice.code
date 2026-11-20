@@ -25,7 +25,7 @@ use efr_stdx::rng::Rng;
 
 use crate::ShellError;
 use crate::capture::{Capture, Kept};
-use crate::run::{Completion, RunOutput};
+use crate::run::{Completion, RunOutput, check_command};
 
 /// A new token: 16 hex digits from `rng`.
 pub(crate) fn token(rng: &dyn Rng) -> String {
@@ -34,12 +34,7 @@ pub(crate) fn token(rng: &dyn Rng) -> String {
 
 /// The bytes that type `command` with sentinels around it, then Enter.
 pub(crate) fn sentinel_line(command: &str, token: &str) -> Result<Bytes, ShellError> {
-    if command.contains('\0') {
-        return Err(ShellError::InvalidCommand { reason: "it contains a NUL byte" });
-    }
-    if command.trim().is_empty() {
-        return Err(ShellError::InvalidCommand { reason: "it is empty" });
-    }
+    check_command(command)?;
     let line = format!(
         "printf '__efr_%s_b\\n' {token}; eval {}; printf '\\n__efr_%s_e:%s:%s\\n' {token} \"$?\" \"$PWD\"\r",
         quote(command)
