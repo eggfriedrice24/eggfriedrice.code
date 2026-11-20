@@ -65,8 +65,10 @@ pub use output::{DEFAULT_OUTPUT_LIMIT, Truncated, truncate_middle};
 pub use read_file::ReadFileTool;
 pub use registry::ToolRegistry;
 pub use shell_tool::{
-    JobRequest, NotReady, ShellTool, WatchInput, blocked_note, bus_note, job_moved_text,
-    job_request, job_started_text, not_ready_text,
+    JobRequest, JobStartFacts, JobStartState, MOUNTS_NOTE, NotReady, ShellTool, WatchInput,
+    blocked_note, bus_note, grant_words, grants_list, grants_note, job_moved_text,
+    job_no_route_note, job_refused_text, job_request, job_start_note, job_started_text,
+    no_route_note, not_ready_text,
 };
 pub use tool::{
     AccessMode, FREEFORM_INPUT, NoOutput, PathAccess, Tool, ToolGrammar, ToolMedia, ToolOutputSink,

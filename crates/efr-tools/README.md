@@ -133,8 +133,13 @@ The tools:
   no longer reaches the forwarded ports of other jobs. efrd writes it after the output
   so far. After
   a run through the sandbox's launcher, the answer names what `result.json` reports:
-  the sandbox note after a contained command that failed (where it writes and that
-  secrets read as empty, never a list of what it cannot do), the exports that stay in the
+  the grants line after a contained command that failed (`grants_note`: the real
+  grants of the launch, which efrd hands over in `SandboxRun::grants`, or "no grants";
+  never a list of what it cannot do), the sends that found no route
+  (`no_route_note`, from `summary.no_route`, the kernel's count, also for a command
+  that worked: the text fits the network mode, `SandboxRun::proxied`, and names
+  `needs.network`, or `needs.hosts` with no proxy), a `df` or `findmnt` that showed the
+  sandbox's mounts (`MOUNTS_NOTE`, from `summary.mounts_hidden`), the exports that stay in the
   sandbox or were dropped, the background processes that stopped (with the advice to
   start such a process with `background: true`), the hosts that the proxy
   refused (`blocked_note`: one sentence per reason, with the hosts that got it, and one

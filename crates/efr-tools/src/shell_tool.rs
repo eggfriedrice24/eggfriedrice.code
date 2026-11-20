@@ -2,10 +2,16 @@
 //! `efr_shell::CommandRunner`.
 
 mod declare;
+mod facts;
 mod prompts;
 mod reads;
 mod words;
 mod writes;
+
+pub use facts::{
+    JobStartFacts, JobStartState, MOUNTS_NOTE, grant_words, grants_list, grants_note,
+    job_no_route_note, job_refused_text, job_start_note, no_route_note,
+};
 
 use std::borrow::Cow;
 use std::path::Path;
@@ -416,9 +422,15 @@ impl ShellTool {
     }
 
     /// The model's answer for `result`, after the command ran for `waited`, with what
-    /// the sandbox reports after it. `contained` is true for a call that ran in the
-    /// auto sandbox, not in the exit child.
-    fn render(&self, result: &CommandResult, waited: Duration, contained: bool) -> ToolResult {
+    /// the sandbox reports after it. `launch` says how the call ran: in the auto
+    /// sandbox with its grants, in the exit child, or typed into the hidden shell.
+    fn render(
+        &self,
+        result: &CommandResult,
+        waited: Duration,
+        launch: &Launched<'_>,
+    ) -> ToolResult {
+        let contained = launch.run.is_some_and(efr_shell::SandboxRun::contained);
         let mut summary = result.sandbox.as_ref().map(|sandbox| sandbox.summary.clone());
         let mut tainted = summary.as_ref().is_some_and(|summary| !summary.survivors.is_empty());
         if result.completion == Completion::SandboxFailed {
@@ -452,7 +464,7 @@ impl ShellTool {
                 if sandbox.started && !sandbox.state_kept {
                     notes.push("[efr: the shell state of this call was not kept.]".to_owned());
                 }
-                notes.push(sandbox_notes(&sandbox.summary, failed));
+                notes.push(sandbox_notes(&sandbox.summary, failed, launch));
                 notes.retain(|note| !note.is_empty());
                 let notes = notes.join("\n");
                 if notes.is_empty() {
@@ -730,8 +742,8 @@ impl Tool for ShellTool {
                 // the model must learn how long it really waited.
                 let ran =
                     Duration::try_from(ctx.clock.now().duration_since(started)).unwrap_or_default();
-                let contained = ctx.sandbox.as_ref().is_some_and(efr_shell::SandboxRun::contained);
-                Ok(self.render(&result, timeout.max(ran), contained))
+                let launch = Launched { run: ctx.sandbox.as_ref(), home: ctx.home.path() };
+                Ok(self.render(&result, timeout.max(ran), &launch))
             }
             // NOTE: nothing clears a busy shell from here: an interrupt reaches the shell
             // only for a call in flight, and this one never started.
@@ -874,15 +886,14 @@ fn rough(duration: Duration) -> String {
     }
 }
 
-/// The line after the output of a contained call that failed (spec 4.3). efr never
-/// reads the output for a denial, because the command wrote it: injected text must
-/// not steer the model toward a grant. The note lists no limits of the sandbox, so the
-/// model does not read it as a refusal.
-const SANDBOX_NOTE: &str = "[efr: this ran in the auto sandbox (writes in the turn's \
-                            project, registered projects that the command names, $SCRATCH, \
-                            /tmp and the tool caches; secrets read as empty). If it failed \
-                            for access, call shell again with the narrowest needs; efr \
-                            decides.]";
+/// How a call ran, for the notes after its output.
+struct Launched<'a> {
+    /// The sandboxed call as efrd prepared it, with the grants of its launch; `None`
+    /// for a line typed into the hidden shell.
+    run: Option<&'a efr_shell::SandboxRun>,
+    /// The user's home directory, which a grant's path names as `~`.
+    home: &'a Path,
+}
 
 /// How a sandboxed run failed, with the launcher's reason.
 enum SandboxFailure {
@@ -906,10 +917,22 @@ fn sandbox_failure(result: &CommandResult) -> SandboxFailure {
 }
 
 /// What the launcher reported about a call, for the model: names only, never values.
-fn sandbox_notes(summary: &SandboxSummary, failed: bool) -> String {
+///
+/// A contained call that failed gets the grants of its launch (F4); one whose sends
+/// found no route, the kernel's count (F3); one whose `df` showed the sandbox's mounts,
+/// a note of its own (F5). efr never reads the output for a denial, because the
+/// command wrote it: injected text must not steer the model toward a grant.
+fn sandbox_notes(summary: &SandboxSummary, failed: bool, launch: &Launched<'_>) -> String {
     let mut notes: Vec<String> = Vec::new();
-    if summary.confined && failed {
-        notes.push(SANDBOX_NOTE.to_owned());
+    let run = launch.run.filter(|run| run.contained());
+    if let Some(run) = run.filter(|_| summary.confined) {
+        if failed {
+            notes.push(grants_note(&run.grants, launch.home));
+        }
+        notes.extend(no_route_note(summary.no_route, run.proxied));
+        if summary.mounts_hidden {
+            notes.push(MOUNTS_NOTE.to_owned());
+        }
     }
     if !summary.kept_out.is_empty() {
         notes.push(format!(

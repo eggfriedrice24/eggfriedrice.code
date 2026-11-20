@@ -1,9 +1,9 @@
 //! The shell tool in the `auto` mode: `needs`, `nested_shell`, the launcher's call and
 //! what a contained call reports back.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use efr_protocol::{BusKind, CallId, Needs};
+use efr_protocol::{BusKind, CallId, Grant, Needs};
 use efr_shell::{CommandResult, Completion, SandboxRun};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -141,29 +141,70 @@ async fn the_launchers_call_reaches_the_run_request() {
 async fn answer(exit_code: i32, mut sandbox: Value) -> String {
     // The launcher keeps the state of a call that started, unless a test says not.
     sandbox.as_object_mut().unwrap().entry("state_kept").or_insert(json!(true));
+    answer_with(exit_code, sandbox, sandbox_run()).await
+}
+
+/// [`answer`] for the call `run`, with the launcher's report `sandbox` as it is.
+async fn answer_with(exit_code: i32, sandbox: Value, run: SandboxRun) -> String {
     let fixture = Fixture::new();
     let result = CommandResult::finished(Some(exit_code), "out", "/tmp")
         .with_sandbox(serde_json::from_value(sandbox).unwrap());
     let tool = super::super::ShellTool::new(FakeRunner::answering(Ok(result)));
-    let context = fixture.context().with_sandbox(Some(sandbox_run()));
+    let context = fixture.context().with_sandbox(Some(run));
     tool.invoke(context, json!({"command": "make"}), &mut NoOutput).await.unwrap().output
 }
 
 #[tokio::test]
-async fn a_failed_contained_call_ends_with_the_sandbox_note() {
+async fn a_failed_contained_call_ends_with_its_grants() {
     let output = answer(1, json!({ "started": true, "summary": { "confined": true } })).await;
     assert_eq!(
         output,
-        "out\n[exit code 1, cwd /tmp]\n[efr: this ran in the auto sandbox (writes in the \
-         turn's project, registered projects that the command names, $SCRATCH, /tmp and the \
-         tool caches; secrets read as empty). If it failed for access, call shell again with \
-         the narrowest needs; efr decides.]"
+        "out\n[exit code 1, cwd /tmp]\n[efr: this ran in the auto sandbox with no grants. If it \
+         failed for access, call shell again with the narrowest need that fits.]"
+    );
+    // The grants are those of the launch, which efrd hands over with the call.
+    let grants = vec![
+        Grant::Host { host: "gitlab.com".to_owned(), port: 443 },
+        Grant::Write { path: PathBuf::from("/home/u/notes") },
+    ];
+    let run = sandbox_run().with_launch_facts(grants, true);
+    let summary = json!({ "started": true, "state_kept": true, "summary": { "confined": true } });
+    let output = answer_with(1, summary, run).await;
+    assert!(
+        output.ends_with(
+            "[efr: this ran in the auto sandbox with these grants: host gitlab.com:443, write \
+             /home/u/notes. If it failed for access to something else, call shell again and \
+             add that need.]"
+        ),
+        "{output}"
     );
     // No note for a call that worked, nor for one that ran in the exit child.
     let worked = answer(0, json!({ "started": true, "summary": { "confined": true } })).await;
     assert_eq!(worked, "out\n[exit code 0, cwd /tmp]");
     let outside = answer(1, json!({ "started": true, "summary": { "confined": false } })).await;
     assert_eq!(outside, "out\n[exit code 1, cwd /tmp]");
+}
+
+#[tokio::test]
+async fn the_kernels_count_and_the_df_flag_follow_the_output() {
+    let summary = json!({
+        "started": true,
+        "state_kept": true,
+        "summary": { "confined": true, "no_route": 4, "mounts_hidden": true }
+    });
+    // A call that worked gets them too: the command can hide its errors.
+    let proxied = answer_with(0, summary.clone(), sandbox_run().with_launch_facts(vec![], true));
+    let lines: Vec<String> = proxied.await.lines().map(str::to_owned).collect();
+    assert_eq!(
+        lines[2..],
+        [super::super::no_route_note(4, true).unwrap(), super::super::MOUNTS_NOTE.to_owned(),]
+    );
+    let offline = answer_with(0, summary, sandbox_run()).await;
+    assert!(offline.contains("tried 4 times to reach the network, and the sandbox has none"));
+    // Never for the exit child.
+    let summary = json!({ "started": true, "summary": { "confined": false, "no_route": 4 } });
+    let outside = answer(0, summary).await;
+    assert_eq!(outside, "out\n[exit code 0, cwd /tmp]");
 }
 
 #[tokio::test]
@@ -284,13 +325,12 @@ fn shell_tool_auto_text_says_try_first() {
 }
 
 #[test]
-fn sandbox_note_has_no_cannot_list() {
-    let note = super::super::SANDBOX_NOTE;
+fn the_grants_note_has_no_cannot_list() {
+    let note = super::super::grants_note(&[], Path::new("/home/u"));
     for limit in ["cannot", "no network", "sudo", "D-Bus", "can write only", "needs.bus"] {
         assert!(!note.contains(limit), "{limit:?} in {note}");
     }
-    assert!(note.contains("narrowest needs") && note.contains("efr decides"), "{note}");
-    assert!(note.contains("secrets read as empty"), "{note}");
+    assert!(note.contains("narrowest need that fits"), "{note}");
 }
 
 /// The model's answer to `result` of a call with the launch `launch`.

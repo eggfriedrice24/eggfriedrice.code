@@ -1293,7 +1293,13 @@ impl SandboxService {
             SpecLaunch::Unsandboxed => SpecLaunch::Unsandboxed,
             _ => SpecLaunch::Contained,
         };
-        let run = SandboxRun::new(call_dir.clone(), call.call_id, nonce, launch);
+        // NOTE: the shell tool names the grants of a failed call and the network mode of
+        // a call whose sends found no route; both are the launch's own (r015).
+        let run = match launch {
+            SpecLaunch::Contained => SandboxRun::new(call_dir.clone(), call.call_id, nonce, launch)
+                .with_launch_facts(spec.grants.clone(), proxy.is_some()),
+            _ => SandboxRun::new(call_dir.clone(), call.call_id, nonce, launch),
+        };
         Ok(Prepared {
             run,
             guard,

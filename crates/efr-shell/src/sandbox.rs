@@ -14,7 +14,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use efr_holder::{PtyHolder, PtyId};
-use efr_protocol::{CallId, ConversationId};
+use efr_protocol::{CallId, ConversationId, Grant};
 use efr_sandbox::{
     LINE_FILE, MAX_RESULT_BYTES, RESULT_FILE, STARTED_FILE, SandboxResult, SpecLaunch, TIMES_FILE,
 };
@@ -39,12 +39,27 @@ pub struct SandboxRun {
     /// Contained in the sandbox, or the exit child of an approved exit. Hidden input
     /// reaches only the exit child.
     pub launch: SpecLaunch,
+    /// The grants of a contained call as the launcher gets them, for the model's note
+    /// after a failed call; none for the exit child.
+    pub grants: Vec<Grant>,
+    /// True when the call reaches the network through efr's proxy; false with no
+    /// network, an open one, or the exit child.
+    pub proxied: bool,
 }
 
 impl SandboxRun {
-    /// A sandboxed call in `dir`.
+    /// A sandboxed call in `dir`, with no grant and no proxy.
     pub fn new(dir: impl Into<PathBuf>, call: CallId, nonce: [u8; 16], launch: SpecLaunch) -> Self {
-        SandboxRun { dir: dir.into(), call, nonce, launch }
+        SandboxRun { dir: dir.into(), call, nonce, launch, grants: Vec::new(), proxied: false }
+    }
+
+    /// The same call with the `grants` of its launch, through efr's proxy when
+    /// `proxied`.
+    #[must_use]
+    pub fn with_launch_facts(mut self, grants: Vec<Grant>, proxied: bool) -> Self {
+        self.grants = grants;
+        self.proxied = proxied;
+        self
     }
 
     /// True when the command runs in the sandbox, false for the exit child.
@@ -60,6 +75,8 @@ impl fmt::Debug for SandboxRun {
             .field("call", &self.call)
             .field("nonce", &format_args!("[{} bytes]", self.nonce.len()))
             .field("launch", &self.launch)
+            .field("grants", &self.grants)
+            .field("proxied", &self.proxied)
             .finish()
     }
 }

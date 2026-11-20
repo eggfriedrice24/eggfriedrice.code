@@ -591,8 +591,9 @@ The zsh integration (`assets/zsh/`, embedded with `include_str!`, written to
 
 The auto mode's sandbox (efr's auto spec, sections 3.8 to 3.16 and 6.4). The daemon
 puts a `SandboxRun` (the call's dir `$R/sbx/<conversation>/<call>`, the call id, the
-nonce and whether the call is contained or the exit child of an approved exit) on the
-`RunRequest`, and the run changes like this:
+nonce and whether the call is contained or the exit child of an approved exit; for a
+contained call also its grants and whether it goes through efr's proxy, which only the
+shell tool's notes read) on the `RunRequest`, and the run changes like this:
 
 - The model's line goes to `$CALL/line` (mode 0600, a new file only). The shell gets one
   fixed line as a bracketed paste: a check that the three wrapper functions are the
