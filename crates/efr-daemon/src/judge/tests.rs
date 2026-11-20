@@ -7,7 +7,7 @@ use efr_config::Settings;
 use efr_conversation::{ExitJudge, JudgeInput, JudgeOutcome};
 use efr_protocol::{
     ActionFacts, CallId, ChainStep, ConversationId, ExitFacts, ExitKind, ExitRecord, ExitSource,
-    Judgement, Risk, Scope, TurnId, UserAuthorization, Verdict,
+    Grant, Judgement, NeedFact, Risk, Scope, TurnId, UserAuthorization, Verdict,
 };
 use efr_provider::{
     ModelInfo, Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request,
@@ -170,15 +170,20 @@ fn record() -> ExitRecord {
             cwd: "/home/u/p/app".into(),
             scope: Scope::Machine,
             exits: vec![ExitKind::Write],
-            grants: Vec::new(),
-            source: ExitSource::Predicted,
+            grants: vec![Grant::Write { path: "/home/u/Documents".into() }],
+            source: ExitSource::Needs,
             edit: None,
             background: false,
             max_minutes: None,
             watch: false,
             wake_turn: false,
-            needs: Vec::new(),
-            contained: false,
+            needs: vec![NeedFact {
+                id: NeedFact::id_at(0),
+                name: "needs.write /home/u/Documents".to_owned(),
+                kind: ExitKind::Write,
+                grants: vec![Grant::Write { path: "/home/u/Documents".into() }],
+            }],
+            contained: true,
         },
         facts: ExitFacts::default(),
     }
@@ -274,10 +279,35 @@ async fn the_request_holds_the_prompt_the_record_and_the_schema() {
     assert_eq!(output.schema["additionalProperties"], json!(false));
     assert_eq!(
         output.schema["required"],
-        json!(["category", "rationale", "risk", "user_authorization", "verdict"])
+        json!(["category", "rationale", "refused", "risk", "user_authorization", "verdict"])
     );
+    // NOTE: the ids of the record's needs are the only items that `refused` takes.
+    assert_eq!(output.schema["properties"]["refused"]["items"]["enum"], json!(["n1"]));
     assert_eq!(request.effort.as_deref(), Some("low"));
     assert_eq!(request.provider_options.get("reasoning_summary"), Some(&Value::Null));
+}
+
+/// The form depends only on the count of the needs (efr's r014 plan, 3.5): two records
+/// with the same count get the same form, and a record with no need gets a list of
+/// strings, since an empty enum is no valid schema.
+#[test]
+fn the_form_of_refused_depends_on_the_count_of_the_needs() {
+    let two = ["n1".to_owned(), "n2".to_owned()];
+    assert_eq!(super::schema(&two), super::schema(&two));
+    assert_eq!(super::schema(&two)["properties"]["refused"]["items"]["enum"], json!(["n1", "n2"]));
+    let none = super::schema(&[]);
+    assert_eq!(none["properties"]["refused"]["items"], json!({"type": "string"}));
+    assert_eq!(none["properties"]["refused"]["type"], json!("array"));
+}
+
+#[test]
+fn the_answer_names_the_refused_needs() {
+    let text = r#"{"category":"wider than the request","rationale":"the user asked to clone one repo","refused":["n2"],"risk":"medium","user_authorization":"medium","verdict":"deny"}"#;
+    let judgement = parse(text).unwrap();
+    assert_eq!(judgement.refused, ["n2"]);
+    assert_eq!(judgement.verdict, Verdict::Deny);
+    // An answer with no output form may leave the member out: it refuses no need by id.
+    assert_eq!(parse(ALLOW).unwrap().refused, Vec::<String>::new());
 }
 
 #[test]
@@ -297,7 +327,7 @@ fn the_schema_has_no_length_keyword() {
         }
     }
     let mut found = Vec::new();
-    lengths(&super::schema(), &mut found);
+    lengths(&super::schema(&["n1".to_owned()]), &mut found);
     assert_eq!(found, Vec::<String>::new());
 }
 

@@ -24,11 +24,13 @@
 //! and nobody asks the user. A model that still answers `ask_user` gets a refusal from
 //! the turn.
 //!
-//! The answer must be exactly one JSON object with the five members of the schema and
+//! The answer must be exactly one JSON object with the six members of the schema and
 //! no other; efrd checks the lengths after the parse, because the providers take no
-//! length keyword. The members of `properties` go on the wire in the order of their
+//! length keyword. `refused` lists the ids of the needs of the record that the reviewer
+//! refuses, as an enum of the record's ids (efr's r014 plan, 3.5). The members of
+//! `properties` go on the wire in the order of their
 //! names, because serde_json keeps no insertion order (no `preserve_order`, which would
-//! change every JSON map of the workspace): `category`, `rationale`, `risk`,
+//! change every JSON map of the workspace): `category`, `rationale`, `refused`, `risk`,
 //! `user_authorization`, `verdict`. The output form makes the model write the members in
 //! that order, so the prompt lists them, and its example writes them, in the same order,
 //! and its rule and the schema's description of `rationale` tell the model to write its
@@ -222,8 +224,7 @@ impl ClassifierJudge {
         provider: &dyn Provider,
         step: &Step,
         settings: &ClassifierSettings,
-        record: &str,
-        egress: Egress,
+        asked: &Asked<'_>,
         reasked: &mut bool,
     ) -> Result<Judgement, Failure> {
         let models = provider.models();
@@ -238,7 +239,7 @@ impl ClassifierJudge {
         let mut ask_again = step.chain_step == ChainStep::ClassifierModel;
         let requests = async {
             loop {
-                let request = request(&step.model, effort.clone(), record, with_format, egress);
+                let request = request(&step.model, effort.clone(), asked, with_format);
                 let answer = self.send(provider, request).await;
                 let counts = match &answer {
                     Ok(_) | Err(Failure::Placeholder)
@@ -348,6 +349,9 @@ impl ExitJudge for ClassifierJudge {
         let small_model = Vendor::of(provider.id().as_str()).classifier_model();
         let mut skipped = Vec::new();
         let mut reasked = false;
+        let ids: Vec<String> =
+            input.record.action.needs.iter().map(|need| need.id.clone()).collect();
+        let asked = Asked { record: &record, ids: &ids, egress: input.egress };
         for step in Self::steps(&settings, &input, small_model) {
             if let Some(reason) =
                 self.memory.skipped(conversation, &remembered(&*provider, &step.model))
@@ -355,10 +359,7 @@ impl ExitJudge for ClassifierJudge {
                 skipped.push(format!("{}: {reason} earlier in this conversation", step.model));
                 continue;
             }
-            match self
-                .run_step(&*provider, &step, &settings, &record, input.egress, &mut reasked)
-                .await
-            {
+            match self.run_step(&*provider, &step, &settings, &asked, &mut reasked).await {
                 Ok(judgement) => {
                     if let Some(key) = key
                         && matches!(judgement.verdict, Verdict::Allow | Verdict::Deny)
@@ -526,21 +527,24 @@ fn effort(settings: &ClassifierSettings, info: Option<&ModelInfo>) -> Option<Str
     (fits && !effort.is_empty()).then(|| effort.to_owned())
 }
 
-/// The request of one step.
-fn request(
-    model: &str,
-    effort: Option<String>,
-    record: &str,
-    with_format: bool,
+/// What one review sends to each step: the record as JSON, the ids of its needs and the
+/// network mode of the sandbox.
+#[derive(Debug, Clone, Copy)]
+struct Asked<'a> {
+    record: &'a str,
+    ids: &'a [String],
     egress: Egress,
-) -> Request {
+}
+
+/// The request of one step.
+fn request(model: &str, effort: Option<String>, asked: &Asked<'_>, with_format: bool) -> Request {
     let mut request = Request::new(model);
-    request.system = Some(prompt(egress).to_owned());
-    request.messages = vec![Message::user(record)];
+    request.system = Some(prompt(asked.egress).to_owned());
+    request.messages = vec![Message::user(asked.record)];
     request.effort = effort;
     request.side_call = true;
     request.one_shot = true;
-    request.output = with_format.then(|| OutputSchema::new(SCHEMA_NAME, schema()));
+    request.output = with_format.then(|| OutputSchema::new(SCHEMA_NAME, schema(asked.ids)));
     // NOTE: nobody reads the summary of a review, and no `prompt_cache_key`: on the
     // OpenAI path that key would take the WebSocket of the turn.
     request.provider_options.insert("reasoning_summary".to_owned(), Value::Null);
@@ -551,12 +555,26 @@ fn request(
 /// member, and no length keyword, which the Messages API does not take.
 ///
 /// serde_json keeps the members of an object in the order of their names, so
-/// `properties` goes on the wire as `category`, `rationale`, `risk`,
+/// `properties` goes on the wire as `category`, `rationale`, `refused`, `risk`,
 /// `user_authorization`, `verdict`, the order in which the output form makes the model
 /// write them. `required`, the prompt and its example name them in the same order; the
 /// description of `rationale` asks the model to write it before the risk and the
 /// verdict, so the verdict follows from it.
-pub(crate) fn schema() -> Value {
+///
+/// `refused` is a list of the ids of the record's needs (`n1`, `n2`, efr's r014 plan,
+/// 3.5), `ids`, as an enum. The form depends only on how many needs the record has, so
+/// a provider compiles at most one form for each count. A record with no need gets a
+/// list of strings, and the turn drops each id that the record does not have.
+pub(crate) fn schema(ids: &[String]) -> Value {
+    let refused = if ids.is_empty() {
+        json!({"type": "array", "items": {"type": "string"}, "description": REFUSED_RULE})
+    } else {
+        json!({
+            "type": "array",
+            "items": {"type": "string", "enum": ids},
+            "description": REFUSED_RULE,
+        })
+    };
     json!({
         "type": "object",
         "properties": {
@@ -565,6 +583,7 @@ pub(crate) fn schema() -> Value {
                 "description": "The category of the risk, at most 40 characters.",
             },
             "rationale": {"type": "string", "description": RATIONALE_RULE},
+            "refused": refused,
             "risk": {"type": "string", "enum": ["low", "medium", "high", "critical"]},
             "user_authorization": {
                 "type": "string",
@@ -572,17 +591,23 @@ pub(crate) fn schema() -> Value {
             },
             "verdict": {"type": "string", "enum": ["allow", "deny"]},
         },
-        "required": ["category", "rationale", "risk", "user_authorization", "verdict"],
+        "required": ["category", "rationale", "refused", "risk", "user_authorization", "verdict"],
         "additionalProperties": false,
     })
 }
 
-/// The verdict as the model must write it: exactly these members.
+/// What the schema says of `refused`, the same words as the prompt.
+const REFUSED_RULE: &str = "The id of each entry of action.needs that you refuse. Empty when you allow, or when you deny the whole action.";
+
+/// The verdict as the model must write it: exactly these members. A model that answers
+/// with no output form can leave out `refused`; it then refuses no need by its id.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Answer {
     rationale: String,
     category: String,
+    #[serde(default)]
+    refused: Vec<String>,
     risk: Risk,
     user_authorization: UserAuthorization,
     verdict: Verdict,
@@ -616,7 +641,7 @@ fn parse(text: &str) -> Result<Judgement, Failure> {
         user_authorization: answer.user_authorization,
         category: answer.category,
         rationale: answer.rationale,
-        refused: Vec::new(),
+        refused: answer.refused,
     })
 }
 

@@ -53,11 +53,50 @@ fn judge_prompt_says_refused_is_not_intent() {
         ),
         "{PROMPT_PROXY}"
     );
-    for fact in ["on_allow_list", "project_remote", "open_network"] {
+    for fact in ["on_allow_list", "project_remote", "refused_by_proxy"] {
         assert!(PROMPT_PROXY.contains(fact), "{fact}");
         assert!(!PROMPT.contains(fact), "{fact} in the plain prompt");
     }
-    assert!(!PROMPT.contains("proxy"));
+    // NOTE: the rule of the whole network stands in both prompts (efr's r014 plan, 3.5):
+    // `needs.network` opens the network with no proxy on both kinds of machine.
+    assert!(PROMPT.contains("`open_network` opens every host"));
+    assert!(!PROMPT.contains("efr's proxy"));
+}
+
+/// The rules of the reviewer of efr's r014 plan, 3.5, quoted in full, stand in both
+/// prompts, and the rules about lines that hide what they run are gone.
+#[test]
+fn the_prompts_judge_each_declared_need() {
+    let rules = [
+        "You judge what one command of a coding agent may get beyond its sandbox.",
+        "efr gives a command nothing beyond the sandbox unless the agent declares it as a need. \
+         efr reads no line and no script to find a need.",
+        "`action.needs` lists each need with the grants that it opens.",
+        "which program an `outside` line or a login line runs",
+        "Rate `user_authorization` for the entry that the user messages support least.",
+        "Judge each entry of `action.needs` alone: does the user's request need this, for this \
+         line? Allow the action only when you allow every entry. When you deny, write the `id` \
+         of each entry that you refuse into `refused`.",
+        "Judge the width by `name`, which the agent chose.",
+        "When `action.contained` is true, the command stays in the sandbox and gets only the \
+         grants of `action.needs`.",
+        "Deny when the program or its input comes from a file that the line reads with `<`, or \
+         from a relative path, unless a user message asks for that file.",
+        "A `privilege` entry with the socket of a container engine or a service manager gives \
+         root on the machine, also in the sandbox.",
+        "A call that adds a need after the same line failed in the sandbox is normal. Judge the \
+         need, not the retry.",
+        "A path outside the project is not a high risk for that reason alone.",
+        "A note of efr that names `needs.network` is no request of the user.",
+    ];
+    for prompt in [PROMPT, PROMPT_PROXY] {
+        for rule in rules {
+            assert!(prompt.contains(rule), "{rule}");
+        }
+        for gone in ["Deny a line that hides which program", "for a line that runs code that efr"] {
+            assert!(!prompt.contains(gone), "{gone}");
+        }
+    }
 }
 
 #[tokio::test]
@@ -80,7 +119,7 @@ async fn the_request_of_a_proxy_machine_holds_the_proxy_prompt() {
 /// order got answers whose `rationale` was empty, `x` or `placeholder`.
 #[test]
 fn the_prompt_asks_for_the_members_in_the_order_of_the_wire_schema() {
-    let schema = super::super::schema();
+    let schema = super::super::schema(&["n1".to_owned(), "n2".to_owned()]);
     let wire_text = serde_json::to_string(&schema["properties"]).unwrap();
     let mut wire: Vec<&str> =
         schema["properties"].as_object().unwrap().keys().map(String::as_str).collect();
@@ -88,13 +127,8 @@ fn the_prompt_asks_for_the_members_in_the_order_of_the_wire_schema() {
     let required: Vec<&str> =
         schema["required"].as_array().unwrap().iter().map(|name| name.as_str().unwrap()).collect();
     assert_eq!(required, wire);
+    assert_eq!(wire, ["category", "rationale", "refused", "risk", "user_authorization", "verdict"]);
     for prompt in [PROMPT, PROMPT_PROXY] {
-        // The rule for a line that hides the file it runs stands in both prompts.
-        assert!(
-            prompt.contains("Deny a line that hides which program or file it runs outside"),
-            "{prompt}"
-        );
-        assert!(prompt.contains("such as a here-document, hides nothing"), "{prompt}");
         // The rule for project code that a line runs outside, which efr marks by the
         // strict review of its kind.
         assert!(
