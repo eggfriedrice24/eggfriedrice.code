@@ -9,8 +9,8 @@ use efr_permissions::{
     Action, AllowRule, CallFacts, Effect, Engine, Policy, Requirements, Resource, Rule, TargetKind,
 };
 use efr_protocol::{
-    AlwaysSaved, ApprovalDecision, ApprovalRespond, CallId, Event, ExitKind, Grant, JudgeKind,
-    Launch, Needs, NotSavedReason, Origin, PauseReason, Verdict,
+    AlwaysSaved, ApprovalDecision, CallId, Event, ExitKind, Grant, JudgeKind, Launch, Needs,
+    NotSavedReason, Origin, PauseReason, Verdict,
 };
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
@@ -131,22 +131,6 @@ async fn question(h: &mut Harness) -> (CallId, Option<String>) {
     (call_id, exit.always)
 }
 
-/// Answers `call_id` with `decision` from `origin`.
-async fn answer_from(
-    h: &mut Harness,
-    call_id: CallId,
-    decision: ApprovalDecision,
-    origin: Origin,
-) -> Result<efr_protocol::ApprovalRespondResult, ConversationError> {
-    let params = ApprovalRespond {
-        command_id: h.command_id(),
-        conversation_id: h.conversation_id,
-        call_id,
-        decision,
-    };
-    h.handle.respond_approval(params, origin).await
-}
-
 #[tokio::test]
 async fn always_allow_beats_classifier() {
     let judge = FakeJudge::answering(vec![denies()]);
@@ -184,7 +168,7 @@ async fn always_offer_absent_without_writer() {
     assert_eq!(offered, None, "no writer, no offer");
 
     // An `a` to a question that offers no rule is refused, and the question stays open.
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::AllowAlways, Origin::Shell).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Shell).await;
     assert!(
         matches!(refused, Err(ConversationError::NoAlwaysOffer { call_id: id }) if id == call_id),
         "{refused:?}"
@@ -207,7 +191,7 @@ async fn always_answer_saves_the_offered_rule_and_runs_the_call() {
         AllowRule::Write { under: "~/notes".to_owned(), project: Some("~/project".to_owned()) };
     assert_eq!(offered, Some(rule.describe()));
 
-    answer_from(&mut h, call_id, ApprovalDecision::AllowAlways, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
     assert_eq!(writer.rules(), vec![rule.clone()]);
     assert_eq!(
@@ -235,7 +219,7 @@ async fn always_rule_not_saved_still_runs_the_call() {
     let (mut h, turn_id) = start(setup, vec![shell(&line)], vec![(line, declared)], "copy").await;
     let (call_id, offered) = question(&mut h).await;
     assert!(offered.is_some());
-    answer_from(&mut h, call_id, ApprovalDecision::AllowAlways, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
 
     assert_eq!(writer.rules().len(), 1);
@@ -253,7 +237,7 @@ async fn always_allow_only_from_own_terminal() {
     assert!(offered.is_some());
 
     // A phone may answer this question, but never with `a`: the question stays open.
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::AllowAlways, Origin::Phone).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Phone).await;
     assert!(
         matches!(
             refused,
@@ -267,7 +251,7 @@ async fn always_allow_only_from_own_terminal() {
     assert!(!h.kinds().await.contains(&"approval_resolved".to_owned()));
 
     // The user's own terminal gives it.
-    answer_from(&mut h, call_id, ApprovalDecision::AllowAlways, Origin::Cli).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Cli).await.unwrap();
     h.wait_end(turn_id).await;
     assert_eq!(writer.rules().len(), 1);
 }

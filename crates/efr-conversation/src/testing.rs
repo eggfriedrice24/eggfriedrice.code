@@ -8,6 +8,7 @@
 //! model that follows a script of calls ([`Script`]).
 
 mod always;
+mod log;
 mod review;
 
 use std::collections::HashMap;
@@ -19,13 +20,14 @@ use std::time::Duration;
 use async_trait::async_trait;
 use efr_permissions::{Engine, Locations, Requirements};
 use efr_protocol::{
-    ApprovalDecision, ApprovalRespond, CacheMode, CallId, ChangeKind, CommandId, Compaction,
-    ConversationId, EffectiveSettings, Event, EventEnvelope, FileChange, FileChanges, InputWait,
-    JobId, JobInfo, JobState, LateSteer, Launch, Mode, ModelInfo, ModelSource, Needs, NetworkMode,
-    Origin, OverriddenSettings, ProjectId, PromptSend, PromptSendResult, PromptWithdraw,
-    QuestionId, QuestionReply, QuestionRespond, QuestionRespondResult, ReportedFile, SandboxStatus,
-    SandboxSummary, SandboxSurfaceRespond, Seq, ShellContext, SurfaceChange, TurnId, TurnInterrupt,
-    TurnSettings, TurnSteer, TurnUndoInfo, TurnUndoResult, UndoRefused, WithdrawTarget,
+    ApprovalDecision, ApprovalRespond, ApprovalRespondResult, CacheMode, CallId, ChangeKind,
+    CommandId, Compaction, ConversationId, EffectiveSettings, Event, EventEnvelope, FileChange,
+    FileChanges, InputWait, JobId, JobInfo, JobState, LateSteer, Launch, Mode, ModelInfo,
+    ModelSource, Needs, NetworkMode, Origin, OverriddenSettings, ProjectId, PromptSend,
+    PromptSendResult, PromptWithdraw, QuestionId, QuestionReply, QuestionRespond,
+    QuestionRespondResult, ReportedFile, SandboxStatus, SandboxSummary, SandboxSurfaceRespond, Seq,
+    ShellContext, SurfaceChange, TurnId, TurnInterrupt, TurnSettings, TurnSteer, TurnUndoInfo,
+    TurnUndoResult, UndoRefused, WithdrawTarget,
 };
 use efr_provider::{
     ContentBlock, EditTool, Message, Provider, ProviderError, ProviderEvent, ProviderId,
@@ -43,6 +45,7 @@ use serde_json::{Map, Value, json};
 use tokio::sync::{Notify, broadcast, watch};
 
 pub(crate) use self::always::FakeAllowWriter;
+pub(crate) use self::log::LogText;
 pub(crate) use self::review::{
     DONE, FakeJudge, FakePresence, Script, allows, denies, judged, unanswered,
 };
@@ -1099,13 +1102,23 @@ impl Harness {
     }
 
     pub(crate) async fn answer(&mut self, call_id: CallId, decision: ApprovalDecision) -> Seq {
+        self.answer_from(call_id, decision, Origin::Shell).await.expect("answer accepted").seq
+    }
+
+    /// Answers `call_id` with `decision` from `origin`.
+    pub(crate) async fn answer_from(
+        &mut self,
+        call_id: CallId,
+        decision: ApprovalDecision,
+        origin: Origin,
+    ) -> Result<ApprovalRespondResult, ConversationError> {
         let params = ApprovalRespond {
             command_id: self.command_id(),
             conversation_id: self.conversation_id,
             call_id,
             decision,
         };
-        self.handle.respond_approval(params, Origin::Shell).await.expect("answer accepted").seq
+        self.handle.respond_approval(params, origin).await
     }
 
     /// Waits until a quarantine question is asked, and returns its id.
@@ -1154,6 +1167,18 @@ impl Harness {
     /// Answers the model's question `question_id` with `answer` from the shell.
     pub(crate) async fn reply(&mut self, question_id: QuestionId, answer: QuestionReply) -> Seq {
         self.reply_from(question_id, answer, Origin::Shell).await.expect("answer accepted").seq
+    }
+
+    /// Waits until the actor has started its idle period `count` times in all, so a move
+    /// of the clock after it ends the period.
+    pub(crate) async fn armed(&self, count: usize) {
+        let started = || {
+            let sleeps = self.clock.requested_sleeps();
+            sleeps.iter().filter(|sleep| **sleep == crate::actor::IDLE_TRIM).count()
+        };
+        while started() < count {
+            tokio::task::yield_now().await;
+        }
     }
 
     /// Every event in the log.
@@ -1237,6 +1262,16 @@ pub(crate) fn expect_request(request: Request) -> Record {
 /// its generator from the same seed.
 pub(crate) fn conversation_id() -> ConversationId {
     ConversationId::from_uuid(uuid_v7(&TestClock::new(), &TestRng::new(1)))
+}
+
+/// `event` as the log of the conversation [`conversation_id`] holds it at `seq`.
+pub(crate) fn envelope(seq: u64, event: Event) -> EventEnvelope {
+    EventEnvelope {
+        seq: Seq::new(seq),
+        conversation_id: Some(conversation_id()),
+        at: TestClock::new().now(),
+        event,
+    }
 }
 
 /// The tools of a request of the default config: `tools`, then `ask_user`.

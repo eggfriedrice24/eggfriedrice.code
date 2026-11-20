@@ -2,11 +2,10 @@ use std::collections::HashMap;
 
 use efr_protocol::{
     Attachment, CallId, Compaction, CompactionId, CompactionTrigger, ContextPartKind,
-    ConversationId, Event, EventEnvelope, JobInfo, JobState, SentForm, Seq, TurnId, Usage,
+    ConversationId, Event, JobInfo, JobState, SentForm, TurnId, Usage,
 };
 use efr_provider::{AttachmentPart, ContentBlock, InputKinds, Message, Role};
 use efr_stdx::id::uuid_v7;
-use efr_stdx::time::Clock as _;
 use efr_store::attachments::Summary;
 use efr_test_support::{TestClock, TestRng};
 use pretty_assertions::assert_eq;
@@ -17,7 +16,7 @@ use crate::attachments::TurnAttachments;
 use crate::compaction::{Placed, Window, request_tokens, summary_message, with_window};
 use crate::context::PRUNED_OUTPUT_STUB;
 use crate::notice::{NoticeBody, notice_text};
-use crate::testing::{Setup, request, result_message, tool_message};
+use crate::testing::{Setup, envelope, request, result_message, tool_message};
 
 /// An item of the largest as a test compares it: its kind, turn, tool and label.
 type Shown<'a> = (ContextPartKind, Option<u32>, Option<&'a str>, Option<&'a str>);
@@ -298,16 +297,6 @@ fn a_label_is_one_short_line() {
         Some("a.txt")
     );
     assert_eq!(call_label("settings", &json!({ "changes": [] })), None);
-}
-
-fn envelope(seq: u64, event: Event) -> EventEnvelope {
-    let conversation_id = ConversationId::from_uuid(uuid_v7(&TestClock::new(), &TestRng::new(1)));
-    EventEnvelope {
-        seq: Seq::new(seq),
-        conversation_id: Some(conversation_id),
-        at: TestClock::new().now(),
-        event,
-    }
 }
 
 fn completed(turn_id: TurnId, usage: Option<Usage>) -> Event {

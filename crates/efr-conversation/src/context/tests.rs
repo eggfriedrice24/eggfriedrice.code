@@ -1,10 +1,9 @@
 use efr_protocol::{
-    ContextUse, ConversationId, EffectiveSettings, ErrorBody, ErrorCode, Event, EventEnvelope,
-    Mode, OverriddenSettings, Seq, TurnId, Usage,
+    ContextUse, EffectiveSettings, ErrorBody, ErrorCode, Event, Mode, OverriddenSettings, TurnId,
+    Usage,
 };
 use efr_provider::{Message, Request};
 use efr_stdx::id::uuid_v7;
-use efr_stdx::time::Clock as _;
 use efr_test_support::{TestClock, TestRng};
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -13,6 +12,7 @@ use super::{
     CompactionConfig, ContextLimits, DEFAULT_CONTEXT_WINDOW, Full, HARD_CAP_PERCENT, Meter,
     context_base, context_full, estimate_tokens, json_len, kilo, message_tokens, request_tokens,
 };
+use crate::testing::envelope;
 
 /// The model of the turns of the tests.
 const MODEL: &str = "gpt-5.5";
@@ -87,16 +87,6 @@ fn the_meter_counts_from_the_last_call_and_adds_what_came_after() {
 
     meter.reset();
     assert_eq!(meter.estimate(&request), request_tokens(&request), "a compaction drops the base");
-}
-
-fn envelope(seq: u64, event: Event) -> EventEnvelope {
-    let conversation_id = ConversationId::from_uuid(uuid_v7(&TestClock::new(), &TestRng::new(1)));
-    EventEnvelope {
-        seq: Seq::new(seq),
-        conversation_id: Some(conversation_id),
-        at: TestClock::new().now(),
-        event,
-    }
 }
 
 #[test]

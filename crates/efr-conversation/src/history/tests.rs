@@ -22,6 +22,7 @@ use super::{
 };
 use crate::compaction::Placed;
 use crate::context::PRUNED_OUTPUT_STUB;
+use crate::testing::LogText;
 
 mod bodies;
 mod covered;
@@ -1256,29 +1257,6 @@ async fn a_saved_turn_that_cannot_be_read_back_is_rebuilt() {
     assert_eq!(history, vec![Message::user("first"), Message::assistant("One.")]);
 }
 
-/// What a test's log lines say, as plain text.
-#[derive(Debug, Clone, Default)]
-struct LogText(Arc<std::sync::Mutex<Vec<u8>>>);
-
-impl std::io::Write for LogText {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogText {
-    type Writer = LogText;
-
-    fn make_writer(&'a self) -> LogText {
-        self.clone()
-    }
-}
-
 #[tokio::test]
 async fn saved_messages_that_cannot_be_read_are_logged_without_their_text() {
     let secret = "ghp_the_token_that_a_tool_printed";
@@ -1311,7 +1289,7 @@ async fn saved_messages_that_cannot_be_read_are_logged_without_their_text() {
     let subscriber = tracing_subscriber::fmt().with_writer(log.clone()).with_ansi(false).finish();
     let decoded = tracing::subscriber::with_default(subscriber, || decode(saved));
     assert!(decoded.is_none());
-    let text = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
+    let text = log.text();
     assert!(text.contains("the saved messages of a turn could not be read"), "{text}");
     assert!(!text.contains(secret), "{text}");
 }

@@ -1,8 +1,6 @@
 //! How a turn ends: the marker after a turn that did not complete, so the next turn
 //! does not answer a cancelled prompt, and why the model stopped when it gave no answer.
 
-use std::sync::{Arc, Mutex};
-
 use efr_protocol::{Event, Origin, StopReason as WireStop, TurnId, TurnStop};
 use efr_provider::{Message, ProviderEvent, StopReason};
 use pretty_assertions::assert_eq;
@@ -10,8 +8,8 @@ use serde_json::json;
 
 use crate::history::INTERRUPTED_MARKER;
 use crate::testing::{
-    Harness, Setup, answer, done, expect_request, failure, request, result_message, text_answer,
-    tool_answer, tool_message,
+    Harness, LogText, Setup, answer, done, expect_request, failure, request, result_message,
+    text_answer, tool_answer, tool_message,
 };
 use crate::turn::STOPPED;
 
@@ -169,46 +167,10 @@ async fn an_end_turn_answer_with_text_records_no_stop() {
     assert_eq!(stop_of(&text_answer("Done.")).await, None);
 }
 
-/// The lines of the log of a test, as plain text.
-#[derive(Debug, Clone, Default)]
-struct LogText(Arc<Mutex<Vec<u8>>>);
-
-impl LogText {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-}
-
-impl std::io::Write for LogText {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogText {
-    type Writer = LogText;
-
-    fn make_writer(&'a self) -> LogText {
-        self.clone()
-    }
-}
-
 /// The live run: a turn failed, and the journal had no line for it.
 #[tokio::test]
 async fn a_failed_turn_logs_one_info_line_with_its_code() {
-    let log = LogText::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::INFO)
-        .finish();
-    // NOTE: the test's runtime has one thread, so the actor's task logs here too.
-    let _guard = tracing::subscriber::set_default(subscriber);
+    let (log, _guard) = LogText::at(tracing::Level::INFO);
     let setup = Setup::new();
     let state = setup.live_state(&setup.cwd, "hello");
     let records = vec![

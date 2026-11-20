@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use efr_permissions::{CallFacts, Requirements, TargetKind};
 use efr_protocol::{
-    ApprovalDecision, ApprovalRespond, CallId, ErrorCode, Event, ExitKind, FullModeStatus,
-    FullRefusal, JudgeKind, Launch, Mode, Origin, SandboxStatus, TurnId, TurnSettings, Verdict,
+    ApprovalDecision, CallId, ErrorCode, Event, ExitKind, FullModeStatus, FullRefusal, JudgeKind,
+    Launch, Mode, Origin, SandboxStatus, TurnId, TurnSettings, Verdict,
 };
 use efr_provider::ContentBlock;
 use pretty_assertions::assert_eq;
@@ -340,7 +340,7 @@ async fn a_phone_steer_into_a_running_full_turn_is_not_read() {
     assert_ne!(queued.turn_id, turn_id);
     assert_eq!(count(&h, "turn_steered").await, 0, "nothing goes into the full turn");
 
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
     h.wait_end(queued.turn_id).await;
     assert_eq!(started(&h, queued.turn_id).await.0, Mode::Auto, "never full from the phone");
@@ -497,22 +497,6 @@ async fn full_fourth_refusal_stops_turn_names_mode() {
     assert_eq!(script.requests().len(), 6);
 }
 
-/// Answers `call_id` with `decision` from `origin`.
-async fn answer_from(
-    h: &mut Harness,
-    call_id: CallId,
-    decision: ApprovalDecision,
-    origin: Origin,
-) -> Result<efr_protocol::ApprovalRespondResult, ConversationError> {
-    let params = ApprovalRespond {
-        command_id: h.command_id(),
-        conversation_id: h.conversation_id,
-        call_id,
-        decision,
-    };
-    h.handle.respond_approval(params, origin).await
-}
-
 #[tokio::test]
 async fn full_privilege_answer_from_phone_refused() {
     let (mut h, _, turn_id) =
@@ -527,7 +511,7 @@ async fn full_privilege_answer_from_phone_refused() {
         )
     );
 
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::Allow, Origin::Phone).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::Allow, Origin::Phone).await;
     assert!(
         matches!(
             refused,
@@ -535,7 +519,7 @@ async fn full_privilege_answer_from_phone_refused() {
         ),
         "{refused:?}"
     );
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
     assert!(h.toolbox.invoked().is_empty());
 }
@@ -546,7 +530,7 @@ async fn full_guard_answer_from_phone_refused() {
         start(full(None), vec![shell(DELETE_HOME)], Vec::new(), "clean up").await;
     let (call_id, _, _) = next_question(&mut h).await;
 
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::Allow, Origin::Phone).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::Allow, Origin::Phone).await;
     let Err(error) = refused else {
         panic!("a phone never answers a guarded delete: {refused:?}");
     };
@@ -559,7 +543,7 @@ async fn full_guard_answer_from_phone_refused() {
         "{error}"
     );
     assert_eq!(h.handle.state().await.unwrap().pending_approvals, vec![call_id], "still open");
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
     assert!(h.toolbox.invoked().is_empty());
 }
@@ -586,7 +570,7 @@ async fn full_floor_question_offers_no_always() {
         Some("full mode still asks for this: a process that outlives the turn")
     );
     // A phone may answer it: it needs no password and no own machine.
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Phone).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Phone).await.unwrap();
     h.wait_end(turn_id).await;
     assert_eq!(judge.calls(), 0);
     assert_eq!(judgements(&h).await, vec![(JudgeKind::User, Verdict::Deny)]);
@@ -609,7 +593,7 @@ async fn full_tree_read_with_a_secret_below_asks_and_names_it() {
         summary.lines().next(),
         Some("full mode still asks for this: a whole dir with a secret below it")
     );
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
     h.wait_end(turn_id).await;
     assert!(h.toolbox.invoked().is_empty());
 }

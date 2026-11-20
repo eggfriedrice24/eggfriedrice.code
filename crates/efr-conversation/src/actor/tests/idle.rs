@@ -66,15 +66,6 @@ impl Trims {
     }
 }
 
-/// Waits until the actor has started its idle period `count` times in all, so a move
-/// of the clock after it ends the period.
-async fn armed(h: &Harness, count: usize) {
-    let started = || h.clock.requested_sleeps().iter().filter(|sleep| **sleep == IDLE_TRIM).count();
-    while started() < count {
-        tokio::task::yield_now().await;
-    }
-}
-
 /// Sends `text` and waits for the end of its turn, which must complete.
 async fn turn(h: &mut Harness, text: &str) -> TurnId {
     let sent = h.prompt(text).await;
@@ -120,7 +111,7 @@ async fn the_request_after_an_idle_trim_has_the_bytes_of_the_request_before_it()
     turn(&mut h, "prompt 1").await;
     turn(&mut h, &format!("read {}", notes.display())).await;
     turn(&mut h, "prompt 3").await;
-    armed(&h, 3).await;
+    h.armed(3).await;
     // NOTE: a request that starts no work does not start the period again.
     h.clock.advance(IDLE_TRIM / 2);
     h.handle.state().await.expect("state");
@@ -150,7 +141,7 @@ async fn after_an_idle_trim_a_turn_without_saved_messages_is_rebuilt_as_after_a_
     let one = turn(&mut h, "prompt 1").await;
     turn(&mut h, "prompt 2").await;
     unsave(&h, one).await;
-    armed(&h, 2).await;
+    h.armed(2).await;
     h.clock.advance(IDLE_TRIM);
     trims.wait(1).await;
     turn(&mut h, "prompt 3").await;
@@ -179,14 +170,14 @@ async fn the_idle_period_starts_again_at_the_end_of_each_turn() {
 
     let one = turn(&mut h, "prompt 1").await;
     unsave(&h, one).await;
-    armed(&h, 1).await;
+    h.armed(1).await;
     h.clock.advance(most);
     turn(&mut h, "prompt 2").await;
-    armed(&h, 2).await;
+    h.armed(2).await;
     h.clock.advance(most);
     turn(&mut h, "prompt 3").await;
     assert_eq!(trims.count(), 0, "no period lasted IDLE_TRIM");
-    armed(&h, 3).await;
+    h.armed(3).await;
     h.clock.advance(IDLE_TRIM);
     trims.wait(1).await;
     turn(&mut h, "prompt 4").await;

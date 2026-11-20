@@ -1,6 +1,6 @@
 //! The log lines of one model call: how it ended (C2.8e) and its usage (DV12).
 
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 use async_trait::async_trait;
@@ -12,52 +12,11 @@ use efr_provider::{
 use serde_json::json;
 
 use super::USAGE_TARGET;
-use crate::testing::{Setup, answer, done, expect_request, failure, hold, request};
-
-/// The lines of the log of a test, as plain text.
-#[derive(Debug, Clone, Default)]
-struct LogText(Arc<Mutex<Vec<u8>>>);
-
-impl LogText {
-    fn text(&self) -> String {
-        String::from_utf8(self.0.lock().unwrap().clone()).unwrap()
-    }
-
-    /// The lines that contain `needle`.
-    fn lines(&self, needle: &str) -> Vec<String> {
-        self.text().lines().filter(|line| line.contains(needle)).map(str::to_owned).collect()
-    }
-}
-
-impl std::io::Write for LogText {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for LogText {
-    type Writer = LogText;
-
-    fn make_writer(&'a self) -> LogText {
-        self.clone()
-    }
-}
+use crate::testing::{LogText, Setup, answer, done, expect_request, failure, hold, request};
 
 /// A log at `debug` for the test's thread, and the guard that keeps it.
 fn debug_log() -> (LogText, tracing::subscriber::DefaultGuard) {
-    let log = LogText::default();
-    let subscriber = tracing_subscriber::fmt()
-        .with_writer(log.clone())
-        .with_ansi(false)
-        .with_max_level(tracing::Level::DEBUG)
-        .finish();
-    // NOTE: the test's runtime has one thread, so the actor's task logs here too.
-    (log, tracing::subscriber::set_default(subscriber))
+    LogText::at(tracing::Level::DEBUG)
 }
 
 /// A model that answers every request with one word and the same usage.

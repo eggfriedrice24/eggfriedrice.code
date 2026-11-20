@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use efr_protocol::{ApprovalDecision, ApprovalRespond, Event, JudgeKind, Mode, Origin, Verdict};
+use efr_protocol::{ApprovalDecision, Event, JudgeKind, Mode, Origin, Verdict};
 use pretty_assertions::assert_eq;
 
 use super::review::{judgements, push, reviewed, shell, sudo_update};
@@ -136,22 +136,6 @@ pub(super) async fn local_only(h: &Harness, call_id: efr_protocol::CallId) -> bo
     asked.expect("the log has the question")
 }
 
-/// Answers `call_id` with `decision` from `origin`.
-async fn answer_from(
-    h: &mut Harness,
-    call_id: efr_protocol::CallId,
-    decision: ApprovalDecision,
-    origin: Origin,
-) -> Result<efr_protocol::ApprovalRespondResult, ConversationError> {
-    let params = ApprovalRespond {
-        command_id: h.command_id(),
-        conversation_id: h.conversation_id,
-        call_id,
-        decision,
-    };
-    h.handle.respond_approval(params, origin).await
-}
-
 #[tokio::test]
 async fn phone_never_answers_privilege() {
     let setup = reviewed(None);
@@ -161,7 +145,7 @@ async fn phone_never_answers_privilege() {
     let call_id = h.wait_approval().await;
     assert!(local_only(&h, call_id).await, "the question says that a phone may not answer");
 
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::Allow, Origin::Phone).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::Allow, Origin::Phone).await;
     assert!(
         matches!(
             refused,
@@ -171,7 +155,7 @@ async fn phone_never_answers_privilege() {
         "{refused:?}"
     );
     assert_eq!(h.handle.state().await.unwrap().pending_approvals, vec![call_id], "still open");
-    answer_from(&mut h, call_id, ApprovalDecision::Allow, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Allow, Origin::Shell).await.unwrap();
     h.wait_end(sent.turn_id).await;
     assert_eq!(h.toolbox.invoked().len(), 1);
 }
@@ -186,7 +170,7 @@ async fn phone_never_answers_a_cautious_sudo_question() {
     let call_id = h.wait_approval().await;
     assert!(local_only(&h, call_id).await, "the question says that a phone may not answer");
 
-    let refused = answer_from(&mut h, call_id, ApprovalDecision::Allow, Origin::Phone).await;
+    let refused = h.answer_from(call_id, ApprovalDecision::Allow, Origin::Phone).await;
     assert!(
         matches!(
             refused,
@@ -196,7 +180,7 @@ async fn phone_never_answers_a_cautious_sudo_question() {
         "{refused:?}"
     );
     assert_eq!(h.handle.state().await.unwrap().pending_approvals, vec![call_id], "still open");
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Shell).await.unwrap();
     h.wait_end(sent.turn_id).await;
     assert!(h.toolbox.invoked().is_empty());
 }
@@ -205,7 +189,7 @@ async fn phone_never_answers_a_cautious_sudo_question() {
 async fn a_phone_may_answer_an_exit_that_needs_no_password() {
     let (mut h, _, turn_id, call_id) = asked(reviewed(None), false).await;
     assert!(!local_only(&h, call_id).await, "the question says that a phone may answer");
-    answer_from(&mut h, call_id, ApprovalDecision::Deny, Origin::Phone).await.unwrap();
+    h.answer_from(call_id, ApprovalDecision::Deny, Origin::Phone).await.unwrap();
     h.wait_end(turn_id).await;
     assert!(h.toolbox.invoked().is_empty());
 }

@@ -250,14 +250,6 @@ async fn turn_read(h: &mut Harness, reads: &Reads, text: &str) -> Read {
     *read
 }
 
-/// Waits until the actor has started its idle period `count` times in all.
-async fn armed(h: &Harness, count: usize) {
-    let started = || h.clock.requested_sleeps().iter().filter(|sleep| **sleep == IDLE_TRIM).count();
-    while started() < count {
-        tokio::task::yield_now().await;
-    }
-}
-
 /// The JSON of `request`'s messages before `count`, for a byte comparison.
 fn bytes(request: &Request, count: usize) -> String {
     serde_json::to_string(&request.messages[..count]).expect("json")
@@ -280,7 +272,7 @@ async fn a_turn_start_decodes_only_the_saved_turns_that_the_cache_lacks() {
     let one = turn_read(&mut h, &reads, &read).await;
     let two = turn_read(&mut h, &reads, "prompt 2").await;
     let three = turn_read(&mut h, &reads, &read).await;
-    armed(&h, 3).await;
+    h.armed(3).await;
     h.clock.advance(IDLE_TRIM);
     let four = turn_read(&mut h, &reads, &read).await;
     assert_eq!(reads.trims(), 1, "the trim goes before the prompt");
