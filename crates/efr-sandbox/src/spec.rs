@@ -619,12 +619,6 @@ impl RuntimePaths {
         self.user_runtime.join("efr-reach.sock")
     }
 
-    /// `$CALL/moved` ([`MOVED_FILE`]): efrd moved this call into a job. It lies in the
-    /// call dir, which the sandbox masks with the rest of efr's runtime root.
-    pub fn moved_file(&self) -> PathBuf {
-        self.call_dir.join(MOVED_FILE)
-    }
-
     /// The dir of the call's filtered bus sockets, `$CALL/bus/` (0700, made by efrd):
     /// the bus proxy's working dir and the only dir where it may make or remove a file.
     pub fn bus_filter_dir(&self) -> PathBuf {

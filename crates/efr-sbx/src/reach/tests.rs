@@ -9,7 +9,7 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use efr_sandbox::{FRAME_LEN, Frame, FrameKind, InnerReach, Listen};
+use efr_sandbox::{FRAME_LEN, Frame, FrameKind, Listen, ReachPlan};
 
 use super::{ClientReads, ReachArgs, argv, check_ports, refused, refused_port, route};
 use crate::helper::Step;
@@ -27,7 +27,7 @@ fn parse(args: &[&str]) -> Result<ReachArgs, clap::Error> {
 
 #[test]
 fn reach_arguments_carry_the_plan() {
-    let inner = InnerReach {
+    let inner = ReachPlan {
         socket: PathBuf::from("/run/user/1000/efr-reach.sock"),
         ports: vec![8765, 5173],
         proxy: true,
@@ -46,7 +46,7 @@ fn reach_arguments_carry_the_plan() {
     );
     assert!(!args.serve && !args.check);
     // A plan with no port yet: the ports come during the call.
-    let none = InnerReach { ports: Vec::new(), ..inner };
+    let none = ReachPlan { ports: Vec::new(), ..inner };
     assert_eq!(argv(&none).len(), 3);
     // The server and the check.
     let server =

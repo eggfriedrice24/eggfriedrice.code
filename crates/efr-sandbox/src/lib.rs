@@ -59,7 +59,7 @@ pub use forward::{
 };
 pub use fs_view::{FileKind, FsView, MAX_LINKS, Resolved, resolve};
 pub use git_config::{cargo_code_keys, code_keys, is_code_key, parse_config};
-pub use inner::{InnerForward, InnerPolicy, InnerReach, LayersSync, MAX_POLICY_BYTES, RECORDS_FD};
+pub use inner::{InnerPolicy, LayersSync, MAX_POLICY_BYTES, RECORDS_FD};
 pub use landlock::{
     BUS_PROXY_FILES, BUS_PROXY_READS, ERRATUM_DISCONNECTED_DIRS, FsAccess, LandlockPolicy,
     LandlockRule, LandlockScope, MIN_LANDLOCK_ABI,
@@ -68,7 +68,7 @@ pub use layers::{
     CacheDeletes, CacheLayer, CacheLayers, DeleteLimits, LayerEntry, LayerView, MAX_DELETE_ENTRIES,
     MAX_LAYERS_BYTES, STAGING_DIR,
 };
-pub use modules::{MAX_MODULE_DEPTH, module_git_dirs};
+pub use modules::MAX_MODULE_DEPTH;
 pub use mounts::{
     MAX_MOUNTS_BYTES, MAX_STATVFS_PATH_BYTES, MAX_STATVFS_PATHS, MOUNTS_FILE, MountEntry,
     MountSizes, MountSnapshot, SIZES_FILE, StatvfsLine, StatvfsValues, is_dummy, is_masked,
@@ -86,10 +86,10 @@ pub use plan::{
     SYSTEM_BUS_SOCKET, StartDir, UNROUTED_RESOLV_CONF,
 };
 pub use probe::{
-    BWRAP_REQUIRED_FLAGS, BwrapFacts, HOME_PROJECT_FIX, ProbeFailure, ProbeReport,
-    SELF_TEST_TCP_ADDR, bwrap_missing_flags, check_bwrap, check_landlock, parse_bwrap_version,
+    BWRAP_REQUIRED_FLAGS, BwrapFacts, ProbeFailure, ProbeReport, SELF_TEST_TCP_ADDR,
+    bwrap_missing_flags, check_bwrap, check_landlock, parse_bwrap_version,
 };
-pub use records::{RECORDS_HEADER, Records, encode_apply, encode_records, parse_records};
+pub use records::{RECORDS_HEADER, Records, encode_apply, parse_records};
 pub use result::{
     APPLY_FILE, ENV_FILE, GUARD_FILE, JobStop, LAUNCHER_LOG_FILE, LINE_FILE, LaunchTiming,
     MAX_ENV_BYTES, MAX_RESULT_BYTES, NONCE_FILE, RESULT_FILE, SETUP_FAILURE_STATUS, SNAPSHOT_FILE,

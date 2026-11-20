@@ -252,8 +252,7 @@ fn reach_problem(spec: &SandboxSpec) -> &'static str {
 #[test]
 fn moved_file_lies_in_the_call_dir_masked_for_the_sandbox() {
     let spec = spec();
-    let moved = spec.runtime.moved_file();
-    assert_eq!(moved, spec.runtime.call_dir.join(MOVED_FILE));
+    let moved = spec.runtime.call_dir.join(MOVED_FILE);
     assert_eq!(MOVED_FILE, "moved");
     let mut fs = crate::testing::world();
     fs.file(&moved.to_string_lossy(), "");

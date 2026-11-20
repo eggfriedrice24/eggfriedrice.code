@@ -55,7 +55,7 @@ use std::sync::atomic::AtomicUsize;
 use std::time::Duration;
 
 use efr_sandbox::{
-    Change, Debounce, FRAME_LEN, ForwardPlan, Frame, FrameKind, InnerForward, LandlockPolicy,
+    Change, Debounce, FRAME_LEN, ForwardPlan, Frame, FrameKind, LandlockPolicy,
     MAX_FORWARD_CONNECTIONS, MAX_JOB_FORWARDS, PortRefusal, SeccompProfile, TcpRow,
     loopback_listens, parse_tcp_table, refusal,
 };
@@ -152,7 +152,7 @@ impl ForwardArgs {
 
 /// The starter's arguments for the inner stage's `forward`: `efr-sbx forward --socket
 /// P` and the plan's timings and limit.
-pub(crate) fn argv(forward: &InnerForward) -> Vec<OsString> {
+pub(crate) fn argv(forward: &ForwardPlan) -> Vec<OsString> {
     let mut argv: Vec<OsString> = vec![
         "forward".into(),
         "--socket".into(),
@@ -194,8 +194,7 @@ pub(crate) fn main(args: &ForwardArgs) -> ExitCode {
 
 /// The starter: runs the server and waits for its ready byte.
 fn start(args: &ForwardArgs) -> Result<(), SbxError> {
-    let inner = InnerForward::new(&args.plan(), args.socket.clone());
-    let mut argv = argv(&inner);
+    let mut argv = argv(&args.plan());
     argv.extend(["--serve".into(), "--ready-fd".into(), "1".into()]);
     if let Some(step) = args.fail_setup {
         argv.extend(["--fail-setup".into(), step.word().into()]);

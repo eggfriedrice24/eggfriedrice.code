@@ -9,7 +9,6 @@ use efr_protocol::{BusKind, CacheMode, DesktopKind, Grant};
 use crate::SandboxError;
 use crate::desktop::{desktop_socket_path, is_desktop_socket};
 use crate::fs_view::{FileKind, FsView, Memo, Resolved, resolve};
-use crate::inner::{InnerForward, InnerReach};
 use crate::layers::{CacheLayer, CacheLayers, STAGING_DIR, moved_mounts};
 use crate::modules::{self, ConfigPath, config_paths, module_work_tree};
 use crate::mounts::{MOUNTS_FILE, SIZES_FILE};
@@ -19,7 +18,10 @@ use crate::plan::{
     PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET,
     UNROUTED_RESOLV_CONF,
 };
-use crate::spec::{DesktopSocket, FloorKind, MaskKind, NetworkPlan, SandboxSpec, WriteRootKind};
+use crate::spec::{
+    DesktopSocket, FloorKind, ForwardPlan, MaskKind, NetworkPlan, ReachPlan, SandboxSpec,
+    WriteRootKind,
+};
 use crate::surface::{ScanLimits, scan_git_dirs};
 
 /// The most bytes of a git config that the plan reads for its include paths.
@@ -52,8 +54,8 @@ struct Builder<'a> {
     devices: Vec<PathBuf>,
     env: Vec<(String, String)>,
     proxy_socket: Option<PathBuf>,
-    forward: Option<InnerForward>,
-    reach: Option<InnerReach>,
+    forward: Option<ForwardPlan>,
+    reach: Option<ReachPlan>,
 }
 
 impl MountPlan {
@@ -516,8 +518,7 @@ impl Builder<'_> {
         // NOTE: git names a module's git dir after its path (`modules/vendor/foo`) and
         // nests the modules of a module (`modules/a/modules/b`), so the pins follow
         // every depth. A tree deeper than the walk's limit keeps the pins of what the
-        // walk found: the guard then records `modules too deep`, and efrd's check of
-        // an outside git line says that it could not check the repository.
+        // walk found: the guard then records `modules too deep`.
         let walk = modules::walk(git_dir, self.fs);
         if let Some(path) = walk.links.into_iter().next() {
             return Err(SandboxError::SymlinkedPin { path });
@@ -781,7 +782,7 @@ impl Builder<'_> {
         let target = spec.runtime.inside_forward_socket();
         let op = MountOp::Bind { source: resolved.path, target: target.clone(), writable: false };
         self.push(op, OpKind::Floor, MountOrigin::Asset);
-        self.forward = Some(InnerForward::new(plan, target));
+        self.forward = Some(ForwardPlan { socket: target, ..plan.clone() });
         Ok(())
     }
 
@@ -804,7 +805,7 @@ impl Builder<'_> {
         let target = spec.runtime.inside_reach_socket();
         let op = MountOp::Bind { source: resolved.path, target: target.clone(), writable: false };
         self.push(op, OpKind::Floor, MountOrigin::Asset);
-        self.reach = Some(InnerReach::new(plan, target));
+        self.reach = Some(ReachPlan { socket: target, ..plan.clone() });
         Ok(())
     }
 

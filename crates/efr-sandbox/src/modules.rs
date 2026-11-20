@@ -3,8 +3,7 @@
 //! git keeps the git dir of the submodule `vendor/foo` at `.git/modules/vendor/foo`,
 //! and that of a submodule of a submodule at `.git/modules/a/modules/b`. The plan pins
 //! each one and the surface guard records each one, so the walk finds every one, not
-//! only the direct children of `modules/`. efrd's check of the git code that an
-//! outside git line runs uses the same walk.
+//! only the direct children of `modules/`.
 
 use std::ffi::OsString;
 use std::io;
@@ -16,7 +15,7 @@ use crate::git_config::parse_config;
 use crate::paths::{expand_home, normalize};
 
 /// The deepest dir below `modules/` that the walk lists: `modules/a/modules/b` has the
-/// depth 3. A deeper dir stops the walk with [`SandboxError::ModulesTooDeep`].
+/// depth 3. The walk records the first deeper dir in `too_deep` and goes on.
 pub const MAX_MODULE_DEPTH: usize = 8;
 
 /// The dirs of a git dir that the walk never enters: they hold git's objects, its refs
@@ -37,30 +36,10 @@ pub(crate) struct ModuleWalk {
     pub(crate) unreadable: Option<(PathBuf, io::Error)>,
 }
 
-/// Every module git dir below `git_dir/modules`, at any depth, sorted: each dir that
-/// holds `HEAD` or `config`. The walk does not enter the `objects`, `refs`, `logs` and
-/// `lfs` of a git dir. No `modules/` gives an empty list.
-///
-/// A symbolic link where the walk looks for dirs is [`SandboxError::SymlinkedPin`]: git
-/// would follow it to a git dir that efr cannot pin. A dir deeper than
-/// [`MAX_MODULE_DEPTH`] is [`SandboxError::ModulesTooDeep`], and a dir that cannot be
-/// listed is [`SandboxError::Io`]; then the caller knows that the list is not complete.
-pub fn module_git_dirs(git_dir: &Path, fs: &dyn FsView) -> Result<Vec<PathBuf>, SandboxError> {
-    let walk = walk(git_dir, fs);
-    if let Some(path) = walk.links.into_iter().next() {
-        return Err(SandboxError::SymlinkedPin { path });
-    }
-    if let Some((path, source)) = walk.unreadable {
-        return Err(SandboxError::Io { path, source });
-    }
-    if let Some(at) = walk.too_deep {
-        return Err(SandboxError::ModulesTooDeep { at });
-    }
-    Ok(walk.git_dirs)
-}
-
-/// The walk of [`module_git_dirs`], which goes on past a link, a dir that is too deep
-/// and a dir that it cannot list, and says what it found.
+/// The walk below `git_dir/modules`, at any depth: each module git dir, which holds
+/// `HEAD` or `config`. The walk does not enter the `objects`, `refs`, `logs` and `lfs`
+/// of a git dir. No `modules/` gives an empty walk. It goes on past a link, a dir that
+/// is too deep and a dir that it cannot list, and says what it found.
 pub(crate) fn walk(git_dir: &Path, fs: &dyn FsView) -> ModuleWalk {
     let mut found = ModuleWalk::default();
     let modules = git_dir.join("modules");

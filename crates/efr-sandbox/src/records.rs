@@ -169,53 +169,6 @@ fn cwd(bytes: &[u8]) -> Result<PathBuf, SandboxError> {
     Ok(PathBuf::from(path))
 }
 
-/// The records as their wire form, for tests and the fake bwrap of CI.
-pub fn encode_records(records: &Records) -> Vec<u8> {
-    let mut out = RECORDS_HEADER.to_vec();
-    let mut field = |bytes: &[u8]| {
-        out.extend_from_slice(bytes);
-        out.push(0);
-    };
-    if let Some(error) = &records.setup_error {
-        field(b"setup-error");
-        field(error.as_bytes());
-        return out;
-    }
-    if let Some(cwd) = &records.cwd {
-        field(b"cwd");
-        field(cwd.as_os_str().as_encoded_bytes());
-    }
-    let pairs = [
-        (b"export".as_slice(), records.exports.as_slice()),
-        (b"func".as_slice(), records.functions.as_slice()),
-        (b"alias".as_slice(), records.aliases.as_slice()),
-    ];
-    for (kind, list) in pairs {
-        for (name, value) in list {
-            field(kind);
-            field(name.as_bytes());
-            field(value.as_bytes());
-        }
-    }
-    let singles: [(&[u8], &[String]); 3] = [
-        (b"unset", &records.unsets),
-        (b"unfunc", &records.removed_functions),
-        (b"unalias", &records.removed_aliases),
-    ];
-    for (kind, list) in singles {
-        for name in list {
-            field(kind);
-            field(name.as_bytes());
-        }
-    }
-    if records.mounts_hidden {
-        field(b"mounts-hidden");
-    }
-    field(b"end");
-    field(records.status.unwrap_or(0).to_string().as_bytes());
-    out
-}
-
 /// The `$CALL/apply` file that the trusted shell's `_efr_hs_sbx_apply` reads:
 /// `cd\0<dir>\0`, then `export\0<name>\0<value>\0` and `unset\0<name>\0`. Only filtered
 /// values go in; the shell checks names and directories again.

@@ -59,9 +59,8 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
-use crate::inner::{InnerForward, InnerReach};
 use crate::layers::CacheLayers;
-use crate::spec::{FloorKind, MaskKind, WriteRootKind};
+use crate::spec::{FloorKind, ForwardPlan, MaskKind, ReachPlan, WriteRootKind};
 
 mod build;
 mod explain;
@@ -307,8 +306,8 @@ pub struct MountPlan {
     pub(crate) layers: Option<CacheLayers>,
     pub(crate) layer_sources: Vec<PathBuf>,
     pub(crate) proxy_socket: Option<PathBuf>,
-    pub(crate) forward: Option<InnerForward>,
-    pub(crate) reach: Option<InnerReach>,
+    pub(crate) forward: Option<ForwardPlan>,
+    pub(crate) reach: Option<ReachPlan>,
 }
 
 impl MountPlan {
@@ -399,7 +398,7 @@ impl MountPlan {
     }
 
     /// The forwarder's plan of a job with port forwards, with the socket inside.
-    pub fn forward(&self) -> Option<&InnerForward> {
+    pub fn forward(&self) -> Option<&ForwardPlan> {
         self.forward.as_ref()
     }
 
@@ -411,7 +410,7 @@ impl MountPlan {
     }
 
     /// The reach helper's plan of a call with a reach, with the socket inside.
-    pub fn reach(&self) -> Option<&InnerReach> {
+    pub fn reach(&self) -> Option<&ReachPlan> {
         self.reach.as_ref()
     }
 }

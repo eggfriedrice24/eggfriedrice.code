@@ -2,11 +2,20 @@ use std::path::PathBuf;
 
 use pretty_assertions::assert_eq;
 
-use crate::SandboxError;
-use crate::modules::{MAX_MODULE_DEPTH, module_git_dirs, walk};
+use crate::modules::{MAX_MODULE_DEPTH, walk};
 use crate::testing::FakeFs;
 
 const GIT: &str = "/p/app/.git";
+
+/// The module git dirs of a walk that found no link, no dir that is too deep and no
+/// dir that it could not list.
+fn module_git_dirs(fs: &FakeFs) -> Vec<PathBuf> {
+    let found = walk(GIT.as_ref(), fs);
+    assert_eq!(found.links, Vec::<PathBuf>::new());
+    assert_eq!(found.too_deep, None);
+    assert!(found.unreadable.is_none(), "{:?}", found.unreadable);
+    found.git_dirs
+}
 
 /// A module git dir as git makes it, at `GIT/modules/<name>`.
 fn module(fs: &mut FakeFs, name: &str) {
@@ -32,7 +41,7 @@ fn walk_finds_slash_named_and_nested_modules() {
     module(&mut fs, "a");
     module(&mut fs, "a/modules/b");
     module(&mut fs, "a/modules/b/modules/c/d");
-    let found = module_git_dirs(GIT.as_ref(), &fs).unwrap();
+    let found = module_git_dirs(&fs);
     assert_eq!(found, paths(&["a", "a/modules/b", "a/modules/b/modules/c/d", "lib", "vendor/foo"]));
 }
 
@@ -40,7 +49,7 @@ fn walk_finds_slash_named_and_nested_modules() {
 fn walk_without_modules_is_empty() {
     let mut fs = FakeFs::new();
     fs.file(&format!("{GIT}/config"), "");
-    assert_eq!(module_git_dirs(GIT.as_ref(), &fs).unwrap(), Vec::<PathBuf>::new());
+    assert_eq!(module_git_dirs(&fs), Vec::<PathBuf>::new());
 }
 
 #[test]
@@ -53,12 +62,12 @@ fn walk_skips_objects_refs_logs() {
         fs.file(&format!("{GIT}/modules/lib/{skipped}/HEAD"), "")
             .file(&format!("{GIT}/modules/lib/{skipped}/config"), "");
     }
-    assert_eq!(module_git_dirs(GIT.as_ref(), &fs).unwrap(), paths(&["lib"]));
+    assert_eq!(module_git_dirs(&fs), paths(&["lib"]));
 
     // The same names below a dir that is not a git dir are entered.
     let mut fs = FakeFs::new();
     module(&mut fs, "objects/x");
-    assert_eq!(module_git_dirs(GIT.as_ref(), &fs).unwrap(), paths(&["objects/x"]));
+    assert_eq!(module_git_dirs(&fs), paths(&["objects/x"]));
 }
 
 #[test]
@@ -68,20 +77,17 @@ fn walk_stops_at_depth_8_and_says_so() {
     let deepest = "1/2/3/4/5/6/7/8";
     fs.file(&format!("{GIT}/modules/{deepest}/HEAD"), "")
         .file(&format!("{GIT}/modules/{deepest}/config"), "");
-    assert_eq!(module_git_dirs(GIT.as_ref(), &fs).unwrap(), paths(&[deepest]));
+    assert_eq!(module_git_dirs(&fs), paths(&[deepest]));
 
     // One level more: the walk does not list it and says where it stopped.
     let mut fs = FakeFs::new();
     fs.file(&format!("{GIT}/modules/{deepest}/9/HEAD"), "");
     module(&mut fs, "lib");
-    let error = module_git_dirs(GIT.as_ref(), &fs).unwrap_err();
     let at = PathBuf::from(format!("{GIT}/modules/{deepest}/9"));
-    assert!(
-        matches!(&error, SandboxError::ModulesTooDeep { at: found } if *found == at),
-        "{error:?}"
-    );
     // The plan and the guard still get every module above the limit.
     let found = walk(GIT.as_ref(), &fs);
+    assert_eq!(found.links, Vec::<PathBuf>::new());
+    assert!(found.unreadable.is_none(), "{:?}", found.unreadable);
     assert_eq!(found.git_dirs, paths(&["lib"]));
     assert_eq!(found.too_deep, Some(at));
     assert_eq!(MAX_MODULE_DEPTH, 8);
@@ -93,16 +99,13 @@ fn walk_refuses_a_link_at_any_depth() {
         let mut fs = FakeFs::new();
         module(&mut fs, "a");
         fs.dir("/p/evil/hooks").link(&format!("{GIT}/{link}"), "/p/evil");
-        let error = module_git_dirs(GIT.as_ref(), &fs).unwrap_err();
+        let found = walk(GIT.as_ref(), &fs);
         let path = PathBuf::from(format!("{GIT}/{link}"));
-        assert!(
-            matches!(&error, SandboxError::SymlinkedPin { path: found } if *found == path),
-            "{link}: {error:?}"
-        );
+        assert_eq!(found.links.first(), Some(&path), "{link}");
     }
     // A link inside a module git dir that is not its `modules` is the plan's floor rule.
     let mut fs = FakeFs::new();
     module(&mut fs, "lib");
     fs.link(&format!("{GIT}/modules/lib/info"), "/p/evil");
-    assert_eq!(module_git_dirs(GIT.as_ref(), &fs).unwrap(), paths(&["lib"]));
+    assert_eq!(module_git_dirs(&fs), paths(&["lib"]));
 }

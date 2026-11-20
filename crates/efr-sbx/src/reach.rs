@@ -63,8 +63,8 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use efr_sandbox::{
-    BRIDGE_PORT, FRAME_LEN, Frame, FrameKind, InnerReach, LandlockPolicy, Listen,
-    MAX_DAEMON_FORWARDS, MAX_REACH_CONNECTIONS, MAX_REACH_PORTS, MIN_PORT, SeccompProfile,
+    BRIDGE_PORT, FRAME_LEN, Frame, FrameKind, LandlockPolicy, Listen, MAX_DAEMON_FORWARDS,
+    MAX_REACH_CONNECTIONS, MAX_REACH_PORTS, MIN_PORT, ReachPlan, SeccompProfile,
 };
 use rustix::io::Errno;
 
@@ -127,7 +127,7 @@ pub(crate) struct ReachArgs {
 
 /// The starter's arguments for the inner stage's `reach`: `efr-sbx reach --socket P`
 /// and one `--port N` for each port of the start.
-pub(crate) fn argv(reach: &InnerReach) -> Vec<OsString> {
+pub(crate) fn argv(reach: &ReachPlan) -> Vec<OsString> {
     let mut argv: Vec<OsString> =
         vec!["reach".into(), "--socket".into(), reach.socket.clone().into_os_string()];
     for port in &reach.ports {
@@ -159,7 +159,7 @@ pub(crate) fn main(args: &ReachArgs) -> ExitCode {
 /// The starter: checks the ports, runs the server and waits for its ready byte.
 fn start(args: &ReachArgs) -> Result<(), SbxError> {
     check_ports(&args.ports)?;
-    let reach = InnerReach { socket: args.socket.clone(), ports: args.ports.clone(), proxy: false };
+    let reach = ReachPlan { socket: args.socket.clone(), ports: args.ports.clone(), proxy: false };
     let mut argv = argv(&reach);
     argv.extend(["--serve".into(), "--ready-fd".into(), "1".into()]);
     if let Some(step) = args.fail_setup {

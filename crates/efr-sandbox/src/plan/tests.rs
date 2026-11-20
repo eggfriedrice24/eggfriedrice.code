@@ -1760,9 +1760,7 @@ fn forward_job_binds_its_socket_read_only() {
         assert_eq!(forward.proxy, proxy);
         assert_eq!(plan.proxy_socket().is_some(), proxy);
         assert_eq!((forward.poll_ms, forward.stable_ms, forward.max_ports), (500, 1000, 8));
-        let back = forward.plan();
-        assert_eq!(back.socket, inside);
-        assert_eq!(back.ephemeral_stable_ms, 10_000);
+        assert_eq!(forward.ephemeral_stable_ms, 10_000);
     }
 }
 

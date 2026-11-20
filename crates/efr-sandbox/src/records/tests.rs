@@ -3,8 +3,55 @@ use std::path::PathBuf;
 use pretty_assertions::assert_eq;
 
 use crate::SandboxError;
-use crate::records::{RECORDS_HEADER, Records, encode_apply, encode_records, parse_records};
+use crate::records::{RECORDS_HEADER, Records, encode_apply, parse_records};
 use crate::spec::RecordLimits;
+
+/// The records as their wire form.
+fn encode_records(records: &Records) -> Vec<u8> {
+    let mut out = RECORDS_HEADER.to_vec();
+    let mut field = |bytes: &[u8]| {
+        out.extend_from_slice(bytes);
+        out.push(0);
+    };
+    if let Some(error) = &records.setup_error {
+        field(b"setup-error");
+        field(error.as_bytes());
+        return out;
+    }
+    if let Some(cwd) = &records.cwd {
+        field(b"cwd");
+        field(cwd.as_os_str().as_encoded_bytes());
+    }
+    let pairs = [
+        (b"export".as_slice(), records.exports.as_slice()),
+        (b"func".as_slice(), records.functions.as_slice()),
+        (b"alias".as_slice(), records.aliases.as_slice()),
+    ];
+    for (kind, list) in pairs {
+        for (name, value) in list {
+            field(kind);
+            field(name.as_bytes());
+            field(value.as_bytes());
+        }
+    }
+    let singles: [(&[u8], &[String]); 3] = [
+        (b"unset", &records.unsets),
+        (b"unfunc", &records.removed_functions),
+        (b"unalias", &records.removed_aliases),
+    ];
+    for (kind, list) in singles {
+        for name in list {
+            field(kind);
+            field(name.as_bytes());
+        }
+    }
+    if records.mounts_hidden {
+        field(b"mounts-hidden");
+    }
+    field(b"end");
+    field(records.status.unwrap_or(0).to_string().as_bytes());
+    out
+}
 
 fn stream(fields: &[&str]) -> Vec<u8> {
     let mut out = RECORDS_HEADER.to_vec();

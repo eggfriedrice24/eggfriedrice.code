@@ -78,9 +78,9 @@ impl<'a> FdTable<'a> {
         self.fds.iter().map(|(fd, _)| fd.as_raw_fd()).collect()
     }
 
-    /// The descriptors with the path each one was opened on; dropping them closes them
-    /// in the launcher once bwrap has started.
-    pub fn into_fds(self) -> Vec<(OwnedFd, PathBuf)> {
+    /// The descriptors with the path each one was opened on.
+    #[cfg(test)]
+    pub(crate) fn into_fds(self) -> Vec<(OwnedFd, PathBuf)> {
         self.fds
     }
 }

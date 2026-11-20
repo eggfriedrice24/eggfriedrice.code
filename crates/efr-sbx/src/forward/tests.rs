@@ -8,7 +8,7 @@ use std::net::{Ipv4Addr, TcpListener};
 use std::path::{Path, PathBuf};
 
 use clap::Parser;
-use efr_sandbox::{ForwardPlan, InnerForward, LandlockPolicy};
+use efr_sandbox::{ForwardPlan, LandlockPolicy};
 
 use super::{
     DEFAULT_EPHEMERAL, ForwardArgs, STATUS_BUSY, STATUS_FAILED, STATUS_REFUSED, TCP, argv,
@@ -41,9 +41,8 @@ fn forward_arguments_carry_the_plan() {
         max_ports: 3,
         proxy: true,
     };
-    let inner = InnerForward::new(&plan, plan.socket.clone());
     let words: Vec<String> =
-        argv(&inner).iter().map(|word| word.to_string_lossy().into_owned()).collect();
+        argv(&plan).iter().map(|word| word.to_string_lossy().into_owned()).collect();
     assert_eq!(words.first().map(String::as_str), Some("forward"));
     let rest: Vec<&str> = words.iter().skip(1).map(String::as_str).collect();
     let args = parse(&rest).unwrap();
