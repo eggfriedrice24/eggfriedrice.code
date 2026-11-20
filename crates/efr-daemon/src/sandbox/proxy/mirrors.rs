@@ -8,7 +8,6 @@
 //! size), at most once a minute. Off Arch the files do not exist: the preset is empty,
 //! with no warning.
 
-use std::os::unix::fs::MetadataExt as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -16,15 +15,13 @@ use efr_permissions::network::parse_pacman;
 use efr_permissions::{MirrorHost, PacmanFile};
 use jiff::Timestamp;
 
+use crate::sandbox::fs::{FileStamp, file_stamp};
+
 /// How often a prepare may look at the files again.
 pub(crate) const RECHECK: Duration = Duration::from_secs(60);
 
 /// The most bytes of one pacman file that efrd reads.
 const MAX_BYTES: u64 = 256 * 1024;
-
-/// What tells that a file changed: its modification and change times, its inode and
-/// its size; `None` for a file that does not exist.
-type Stamp = Option<(i64, i64, i64, i64, u64, u64)>;
 
 /// The pacman files and what their last read found.
 #[derive(Debug)]
@@ -37,7 +34,7 @@ pub(crate) struct Mirrors {
 /// One read: the files with their stamps, and when the files were last looked at.
 #[derive(Debug, Clone)]
 struct Read {
-    files: Vec<(PathBuf, Stamp)>,
+    files: Vec<(PathBuf, FileStamp)>,
     checked: Timestamp,
 }
 
@@ -58,7 +55,7 @@ impl Mirrors {
                 return None;
             }
             read.checked = now;
-            if read.files.iter().all(|(path, stamp)| stamp_of(path) == *stamp) {
+            if read.files.iter().all(|(path, stamp)| file_stamp(path) == *stamp) {
                 return None;
             }
         }
@@ -70,9 +67,9 @@ impl Mirrors {
 
 /// The mirror hosts of `conf`, `list` and the files that their `Include =` lines name,
 /// with the stamp of each file read. It blocks.
-fn read_files(conf: PathBuf, list: PathBuf) -> (Vec<(PathBuf, Stamp)>, Vec<MirrorHost>) {
+fn read_files(conf: PathBuf, list: PathBuf) -> (Vec<(PathBuf, FileStamp)>, Vec<MirrorHost>) {
     let mut todo = vec![conf, list];
-    let mut files: Vec<(PathBuf, Stamp)> = Vec::new();
+    let mut files: Vec<(PathBuf, FileStamp)> = Vec::new();
     let mut hosts: Vec<MirrorHost> = Vec::new();
     let mut at = 0;
     while at < todo.len() && files.len() < PacmanFile::MAX_FILES {
@@ -81,7 +78,7 @@ fn read_files(conf: PathBuf, list: PathBuf) -> (Vec<(PathBuf, Stamp)>, Vec<Mirro
         if files.iter().any(|(known, _)| *known == path) {
             continue;
         }
-        let stamp = stamp_of(&path);
+        let stamp = file_stamp(&path);
         let text = read_text(&path);
         files.push((path, stamp));
         let Some(text) = text else { continue };
@@ -107,9 +104,4 @@ fn read_text(path: &std::path::Path) -> Option<String> {
     let mut bytes = Vec::new();
     file.take(MAX_BYTES).read_to_end(&mut bytes).ok()?;
     Some(String::from_utf8_lossy(&bytes).into_owned())
-}
-
-fn stamp_of(path: &std::path::Path) -> Stamp {
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec(), meta.ino(), meta.len()))
 }

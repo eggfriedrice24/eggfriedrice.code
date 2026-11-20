@@ -18,7 +18,6 @@
 //! it again.
 
 use std::collections::HashMap;
-use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -29,6 +28,7 @@ use efr_protocol::ConversationId;
 use efr_scope::{Git, Home};
 
 use super::HARDENED;
+use crate::sandbox::fs::{FileStamp, file_stamp};
 
 /// How long one git run for the remote facts may take.
 const GIT_TIMEOUT: Duration = Duration::from_millis(200);
@@ -46,10 +46,6 @@ const MAX_CONVERSATIONS: usize = 256;
 
 /// One git config entry: where git read it (`file:<path>`), its key and its value.
 pub(crate) type Entry = (String, String, String);
-
-/// What tells that a config file changed: its modification and change times, its
-/// inode and its size; `None` for a file that does not exist.
-type Stamp = Option<(i64, i64, i64, i64, u64, u64)>;
 
 /// A remote as the snapshot keeps it: its name and its fetch and push URLs.
 type Signature = (String, Vec<RemoteUrl>, Vec<RemoteUrl>);
@@ -303,11 +299,6 @@ fn config_files(git_dir: &Path, home: &Path) -> Vec<PathBuf> {
     vec![git_dir.join("config"), home.join(".gitconfig"), home.join(".config/git/config")]
 }
 
-fn stamp_of(path: &Path) -> Stamp {
-    let meta = std::fs::metadata(path).ok()?;
-    Some((meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec(), meta.ino(), meta.len()))
-}
-
 /// The per-conversation snapshots of the pinned project git dirs' remotes (DP22).
 #[derive(Debug, Default)]
 pub(crate) struct Snapshots {
@@ -320,7 +311,7 @@ pub(crate) struct Snapshots {
 struct Snapshot {
     /// When it was taken, in the order of the conversations.
     order: u64,
-    stamps: HashMap<PathBuf, Stamp>,
+    stamps: HashMap<PathBuf, FileStamp>,
     repos: HashMap<PathBuf, Vec<Signature>>,
 }
 
@@ -346,7 +337,7 @@ impl Snapshots {
         let mut stamps = HashMap::new();
         for (_, git_dir) in pinned {
             for file in config_files(git_dir, home) {
-                let stamp = stamp_of(&file);
+                let stamp = file_stamp(&file);
                 stamps.insert(file, stamp);
             }
         }
@@ -396,7 +387,7 @@ impl Snapshots {
         let Some(first) = snapshot.repos.get(root) else { return };
         let unchanged = config_files(git_dir, home)
             .iter()
-            .all(|file| snapshot.stamps.get(file).is_some_and(|stamp| *stamp == stamp_of(file)));
+            .all(|file| snapshot.stamps.get(file).is_some_and(|stamp| *stamp == file_stamp(file)));
         if !unchanged {
             return;
         }

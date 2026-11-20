@@ -17,6 +17,7 @@ use std::fs;
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt as _;
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Component, Path, PathBuf};
 
 use efr_sandbox::{FileKind, FsView};
@@ -418,6 +419,16 @@ impl FsView for DaemonFs {
     fn open_empty(&self) -> io::Result<OwnedFd> {
         DaemonFs::open(Path::new("/dev/null"), OFlags::RDONLY)
     }
+}
+
+/// What tells that a file changed: its modification and change times, its inode and
+/// its size; `None` for a file that does not exist.
+pub(crate) type FileStamp = Option<(i64, i64, i64, i64, u64, u64)>;
+
+/// The [`FileStamp`] of `path` now, through its links.
+pub(crate) fn file_stamp(path: &Path) -> FileStamp {
+    let meta = fs::metadata(path).ok()?;
+    Some((meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec(), meta.ino(), meta.len()))
 }
 
 /// A view in which the launcher's own files and dirs exist, for `sandbox.explain`:

@@ -1354,18 +1354,22 @@ pub(crate) fn openai_config(
         config = config.with_project(project).map_err(invalid)?;
     }
     if let Some(extra) = &settings.models {
-        let models = extra
-            .iter()
-            .map(|entry| {
-                let mut model = ModelInfo::new(entry.id());
-                model.context_window = entry.context_window();
-                model.max_output_tokens = entry.max_output_tokens();
-                model
-            })
-            .collect();
-        config = config.with_models(models);
+        config = config.with_models(model_infos(extra));
     }
     Ok(config)
+}
+
+/// The models of a `models` setting, each with the limits that its entry gives.
+fn model_infos(entries: &[efr_config::ModelEntry]) -> Vec<ModelInfo> {
+    entries
+        .iter()
+        .map(|entry| {
+            let mut model = ModelInfo::new(entry.id());
+            model.context_window = entry.context_window();
+            model.max_output_tokens = entry.max_output_tokens();
+            model
+        })
+        .collect()
 }
 
 /// The Anthropic config of `[anthropic]`: the base URL, the workspace, the time to
@@ -1386,16 +1390,7 @@ pub(crate) fn anthropic_config(
         config = config.with_workspace_id(workspace).map_err(invalid)?;
     }
     if let Some(extra) = &settings.models {
-        let models = extra
-            .iter()
-            .map(|entry| {
-                let mut model = ModelInfo::new(entry.id());
-                model.context_window = entry.context_window();
-                model.max_output_tokens = entry.max_output_tokens();
-                model
-            })
-            .collect();
-        config = config.with_models(models);
+        config = config.with_models(model_infos(extra));
     }
     Ok(config)
 }
