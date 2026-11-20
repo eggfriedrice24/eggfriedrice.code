@@ -338,8 +338,8 @@ struct BridgeNumbers {
     clone3: u32,
 }
 
-#[test]
-fn bridge_filter_runs_on_bpf_cases() {
+/// The numbers of the bridge's and the forwarder's cases on x86_64 and aarch64.
+fn helper_numbers() -> [BridgeNumbers; 2] {
     let x86_64 = BridgeNumbers {
         arch: SeccompArch::X86_64,
         target: TargetArch::x86_64,
@@ -362,12 +362,17 @@ fn bridge_filter_runs_on_bpf_cases() {
         clone: 220,
         clone3: 435,
     };
+    [x86_64, aarch64]
+}
+
+#[test]
+fn bridge_filter_runs_on_bpf_cases() {
     let high = 1_u64 << 32;
     let (stream, dgram) = (1, 2);
     // The flags of a thread that std starts: CLONE_VM, FS, FILES, SIGHAND, THREAD,
     // SYSVSEM, SETTLS, PARENT_SETTID and CHILD_CLEARTID.
     let thread_flags = 0x003d_0f00;
-    for numbers in [x86_64, aarch64] {
+    for numbers in helper_numbers() {
         let programs =
             compile_for(&SeccompProfile::bridge(), numbers.target, numbers.arch).unwrap();
         let call =
@@ -401,32 +406,10 @@ fn bridge_filter_runs_on_bpf_cases() {
 
 #[test]
 fn forward_filter_runs_on_bpf_cases() {
-    let x86_64 = BridgeNumbers {
-        arch: SeccompArch::X86_64,
-        target: TargetArch::x86_64,
-        audit: ARCH_X86_64,
-        socket: 41,
-        socketpair: 53,
-        denied: [49, 50, 59, 322, 101, 438],
-        allowed: [42, 288, 0, 1, 39],
-        clone: 56,
-        clone3: 435,
-    };
-    let aarch64 = BridgeNumbers {
-        arch: SeccompArch::Aarch64,
-        target: TargetArch::aarch64,
-        audit: ARCH_AARCH64,
-        socket: 198,
-        socketpair: 199,
-        denied: [200, 201, 221, 281, 117, 438],
-        allowed: [203, 242, 63, 64, 172],
-        clone: 220,
-        clone3: 435,
-    };
     let high = 1_u64 << 32;
     let (stream, dgram, raw) = (1, 2, 3);
     let thread_flags = 0x003d_0f00;
-    for numbers in [x86_64, aarch64] {
+    for numbers in helper_numbers() {
         let programs =
             compile_for(&SeccompProfile::forward(), numbers.target, numbers.arch).unwrap();
         let call =
