@@ -32,7 +32,7 @@ mod testing;
 
 pub use derive::{Basis, Derivation, derive};
 pub use error::ScopeError;
-pub use git::{DEFAULT_GIT_TIMEOUT, Discovery, Git, Repo};
+pub use git::{Discovery, Git, Repo};
 pub use home::Home;
 pub use icon::{IconProblem, check_icon};
 pub use registry::{Project, REGISTRY_FILE, Registry, RegistryEdit, RegistryProblem};

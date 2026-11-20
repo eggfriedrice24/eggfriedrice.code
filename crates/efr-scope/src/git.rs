@@ -38,7 +38,7 @@ use crate::home::normalize;
 use crate::{Home, ScopeError};
 
 /// How long one git command may take before discovery gives up.
-pub const DEFAULT_GIT_TIMEOUT: Duration = Duration::from_secs(5);
+pub(crate) const DEFAULT_GIT_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Variables that would make git look at another repository than the one around the
 /// working directory, or read configuration from the environment.
@@ -106,7 +106,7 @@ pub struct Git {
 
 impl Git {
     /// Runs `git` from `PATH`, with the user's git configuration and
-    /// [`DEFAULT_GIT_TIMEOUT`] measured on `clock`.
+    /// a timeout of 5 seconds measured on `clock`.
     pub fn new(clock: Arc<dyn Clock>) -> Self {
         Git { program: OsString::from("git"), clock, timeout: DEFAULT_GIT_TIMEOUT, isolated: false }
     }
