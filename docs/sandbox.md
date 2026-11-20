@@ -558,8 +558,6 @@ its route stricter. It never gives a grant. These reads stay:
   `npm`, `pnpm` or `yarn` `publish`, `cargo` `publish`, `yank` or `owner`,
   `twine upload` or `gem push`, it runs only by name (`publish`, `yank`, `owner`),
   because a version can never be published again.
-- The whole session bus by name, and the request rule for a host of `needs.hosts`
-  that no message names.
 
 A push or a publish needs a login, which is a strict grant. A `curl` POST to a host of
 the allow list needs no grant: it runs under the upload budget of the proxy
