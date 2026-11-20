@@ -87,10 +87,7 @@ pub(crate) async fn run(
     if args.json {
         // NOTE: the answer as it came, so a member that a newer efrd adds is kept.
         let answer: Value = call(&client, method).await?;
-        let mut text = serde_json::to_string_pretty(&answer)
-            .map_err(|error| CliError::Output { source: error.into() })?;
-        text.push('\n');
-        return out.out(&text);
+        return out.json(&answer);
     }
     let result: ConversationsSearchResult = call(&client, method).await?;
     let options = ctx.render_options(effective_width(ctx.screen.size()));

@@ -40,10 +40,7 @@ pub(crate) async fn run(
     if args.json {
         // NOTE: the answer as it came, so a member that a newer efrd adds is kept.
         let answer: Value = client.call(method).await?;
-        let mut text = serde_json::to_string_pretty(&answer)
-            .map_err(|error| CliError::Output { source: error.into() })?;
-        text.push('\n');
-        return out.out(&text);
+        return out.json(&answer);
     }
     let result: ConversationContextResult = client.call(method).await?;
     out.out(&context_report::lines(&result, ctx.clock.now(), &options))

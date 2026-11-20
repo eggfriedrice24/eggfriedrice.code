@@ -68,6 +68,14 @@ impl Output {
         written
     }
 
+    /// Writes `value` to stdout as pretty JSON and a newline, for `--json`.
+    pub(crate) fn json(&mut self, value: &impl serde::Serialize) -> Result<(), CliError> {
+        let mut text = serde_json::to_string_pretty(value)
+            .map_err(|error| CliError::Output { source: error.into() })?;
+        text.push('\n');
+        self.out(&text)
+    }
+
     /// Writes `bytes` to stdout in one call and flushes it: for an answer to the zsh
     /// plugin that can hold bytes of no text, such as the keys typed during a read.
     pub(crate) fn out_bytes(&mut self, bytes: &[u8]) -> Result<(), CliError> {

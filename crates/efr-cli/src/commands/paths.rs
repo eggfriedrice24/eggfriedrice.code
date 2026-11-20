@@ -64,10 +64,7 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &PathsArgs) -> Re
     let facts = gather(ctx).await;
     let warnings = differences(&facts);
     if args.json {
-        let mut text = serde_json::to_string_pretty(&json(&facts, &warnings))
-            .map_err(|error| CliError::Output { source: error.into() })?;
-        text.push('\n');
-        out.out(&text)?;
+        out.json(&json(&facts, &warnings))?;
     } else {
         out.out(&text(&facts))?;
     }

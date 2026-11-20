@@ -276,10 +276,7 @@ async fn list(ctx: &Context, out: &mut Output, args: &DeviceListArgs) -> Result<
     if args.json {
         // NOTE: the answer as it came, so a member that a newer efrd adds is kept.
         let answer: Value = client.call(method).await?;
-        let mut text = serde_json::to_string_pretty(&answer)
-            .map_err(|error| CliError::Output { source: error.into() })?;
-        text.push('\n');
-        return out.out(&text);
+        return out.json(&answer);
     }
     let listed: DeviceListResult = client.call(method).await?;
     let options = ctx.render_options(effective_width(ctx.screen.size()));
