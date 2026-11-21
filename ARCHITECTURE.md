@@ -392,7 +392,7 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `Connect` in `crates/efr-sandbox/src/forward.rs`; `ReachPlan`, `check_reach` and the
   socket's paths in `crates/efr-sandbox/src/spec.rs`, its read-only bind in
   `crates/efr-sandbox/src/plan/build.rs`, the helper's Landlock domain and seccomp
-  profile in `crates/efr-sandbox/src/landlock.rs` and `seccomp.rs`, and `InnerReach`
+  profile in `crates/efr-sandbox/src/landlock.rs` and `seccomp.rs`, and `InnerPolicy::reach`
   in `crates/efr-sandbox/src/inner.rs`. In the launcher: the helper in
   `crates/efr-sbx/src/reach.rs`, its start in `crates/efr-sbx/src/inner.rs`, and the
   test client `self-test --dial` in `crates/efr-sbx/src/self_test/dial.rs`. In efrd:
@@ -433,8 +433,8 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
 - Moving a call to the background (ADR 0018): Ctrl+B moves the agent's running
   `shell` call into a background job. The method `call.background` in
   `crates/efr-protocol/src/methods/call_background.rs`, and `JobInfo::moved_from`
-  (`MovedCall`) in `crates/efr-protocol/src/jobs.rs`; `MOVED_FILE` and
-  `RuntimePaths::moved_file` in `crates/efr-sandbox/src/spec.rs`, and the launcher's
+  (`MovedCall`) in `crates/efr-protocol/src/jobs.rs`; `MOVED_FILE` in
+  `crates/efr-sandbox/src/spec.rs`, and the launcher's
   end of a moved call (`call::moved`) in `crates/efr-sbx/src/call.rs` and
   `crates/efr-sbx/src/exit_child.rs`. In efr-shell: `request_move`, `request_left_move`
   (a command left running in the hidden shell, v0.0.5 OQS16) and the checks of

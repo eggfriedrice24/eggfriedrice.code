@@ -25,7 +25,9 @@ page by hand. Add a line to the changelog below for each change of the protocol.
   `.catch("unknown")`. `app/src/lib/protocol/frozen/v0.0.11/` holds the decoder of the
   0.0.11 app, and a test reads the fixtures that an old app can get with it.
 - The frozen fixtures in `crates/efr-protocol/fixtures/v1/` are compared byte for byte.
-  Changing one needs `just bless` and a line in the changelog below.
+  To change one, change its sample in `crates/efr-protocol/src/fixtures_check.rs`,
+  rewrite the files with the ignored test `fixtures_check::tests::bless_fixtures` (the
+  README of efr-protocol gives the command) and add a line to the changelog below.
 - `docs/protocol.schema.json` holds every type of the protocol in the form that a code
   generator reads (JSON Schema draft 2020-12, a root and `$defs`). The phone app makes
   its TypeScript types from it. `cargo xtask protocol-schema` writes it, and
