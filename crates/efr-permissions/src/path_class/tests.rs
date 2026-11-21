@@ -12,7 +12,12 @@ const HOME: &str = "/home/u";
 const SCRATCH: &str = "/home/u/.local/share/efr/scratch/2026-10-04-fix-dns-0a1b2c3d";
 
 fn locations() -> Locations {
-    Locations::new(HOME).unwrap().with_secret_root("/home/u/.local/share/efr/secrets").unwrap()
+    Locations::new(HOME)
+        .unwrap()
+        .with_secret_root("/home/u/.local/share/efr/secrets")
+        .unwrap()
+        .with_user_config_root("/srv/dotfiles")
+        .unwrap()
 }
 
 #[rstest]
@@ -28,6 +33,7 @@ fn locations() -> Locations {
 #[case::config_dir("/home/u/.config/nvim/init.lua", PathClass::UserConfig)]
 #[case::rc_file("/home/u/.zshrc", PathClass::UserConfig)]
 #[case::local_bin("/home/u/.local/bin/tool", PathClass::UserConfig)]
+#[case::dotfiles_root("/srv/dotfiles/zsh/.zshrc", PathClass::UserConfig)]
 #[case::documents("/home/u/Documents/plan.md", PathClass::UserData)]
 #[case::projects("/home/u/p/app/src/main.rs", PathClass::UserData)]
 #[case::home_itself("/home/u", PathClass::UserData)]
@@ -278,6 +284,7 @@ fn locations_need_an_absolute_home_that_is_not_root() {
 fn extra_locations_must_be_absolute() {
     let home = || Locations::new(HOME).unwrap();
     assert!(matches!(home().with_secret_root("x"), Err(PermissionsError::NotAbsolute { .. })));
+    assert!(matches!(home().with_user_config_root("x"), Err(PermissionsError::NotAbsolute { .. })));
     let id: ProjectId = "0192f0c1-7a00-7000-8000-000000000001".parse().unwrap();
     assert!(matches!(home().with_project(id, "p/app"), Err(PermissionsError::NotAbsolute { .. })));
 }
@@ -383,6 +390,8 @@ fn roots_in_either_form_match_paths_in_either_form_whatever_the_order() {
         .unwrap()
         .with_home_alias(CANONICAL_HOME)
         .unwrap()
+        .with_user_config_root("/var/home/u/dotfiles")
+        .unwrap()
         .with_project(above, "/var/home")
         .unwrap()
         .with_project(home, CANONICAL_HOME)
@@ -391,6 +400,11 @@ fn roots_in_either_form_match_paths_in_either_form_whatever_the_order() {
         assert_eq!(
             locations.classify(&Path::new(form).join("vault/key"), Path::new(SCRATCH)),
             Some(PathClass::Secrets),
+            "{form}"
+        );
+        assert_eq!(
+            locations.classify(&Path::new(form).join("dotfiles/zshrc"), Path::new(SCRATCH)),
+            Some(PathClass::UserConfig),
             "{form}"
         );
     }

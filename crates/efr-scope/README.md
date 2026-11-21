@@ -55,6 +55,10 @@ Modules:
   `Git::command` and `Git::run` are public, so the daemon runs its hardened
   `git status` of the `auto` sandbox (the counts of a destructive exit and the
   turn-end report) the same way.
+- `dotfiles`: `detect_dotfiles`, the layouts that make `$HOME` a work tree: a `~/.git`,
+  yadm (`$XDG_DATA_HOME/yadm/repo.git` and the two older places), and a bare
+  repository among the dot directories of `$HOME` whose `core.worktree` is `$HOME`.
+  Nothing calls it yet: it is kept for the memory milestone (0.1.0).
 - `derive`: `derive`, `Derivation`, `Basis`.
 - `home`: `Home`, the home directory in normal form and with links resolved. It is
   always a parameter; nothing in this crate reads the environment.

@@ -167,4 +167,14 @@ pub enum ScopeError {
         #[source]
         source: tokio::task::JoinError,
     },
+
+    /// A directory could not be listed.
+    #[error("could not list the directory {}", .path.display())]
+    ReadDir {
+        /// The directory.
+        path: PathBuf,
+        /// The error from the file system.
+        #[source]
+        source: io::Error,
+    },
 }
