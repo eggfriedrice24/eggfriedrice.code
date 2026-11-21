@@ -7,7 +7,8 @@
 //! [`ChildStatus`]) and releases the PTYs it holds, and waits until a child has been
 //! reaped. At milestone 1 the holder is
 //! `efr_pty::LocalPtyHolder` inside the daemon; at milestone 5 it is `efr-ptyd`, a
-//! separate service reached over the holder socket. `efr-shell` only ever sees
+//! separate service reached over the holder socket, whose messages are
+//! [`RequestFrame`] and [`ResponseFrame`]. `efr-shell` only ever sees
 //! `Arc<dyn PtyHolder>`, so that switch changes no caller.
 //!
 //! A [`SpawnSpec`] says what to run: an absolute program, its arguments, an absolute
@@ -27,6 +28,7 @@ mod holder;
 mod info;
 mod signal;
 mod spec;
+mod wire;
 
 // NOTE: the trait's method signatures name these two protocol types. Re-exporting them
 // lets a holder implementation such as efr-pty, whose allowlist in xtask/src/deps.rs
@@ -37,3 +39,7 @@ pub use holder::{PtyHandle, PtyHolder};
 pub use info::{ChildStatus, PtyInfo};
 pub use signal::{Signal, SignalTarget};
 pub use spec::SpawnSpec;
+pub use wire::{
+    HOLDER_PROTOCOL_VERSION, HolderErrorCode, HolderRequest, HolderResponse, RequestFrame,
+    ResponseFrame, WireError,
+};
