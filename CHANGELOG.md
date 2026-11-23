@@ -16,6 +16,9 @@ into the GitHub release notes, and it stops when the section is missing.
   shows it at once. Without PATH, it renames the project that you are in.
 - `efr project icon 🍳 [PATH]` gives a project an icon, which the prompt corner shows
   in place of its name; `--clear` takes it away.
+- efr knows OpenAI's GPT-6.2-Sol, GPT-6.2-Astra and GPT-6.1 Terra. With an OpenAI API
+  key you can now pick them, and GPT-6.2-Sol is the default when your config names no
+  model. With the ChatGPT plan, efr already read new models from the plan's own list.
 
 ### Changed
 
@@ -86,6 +89,11 @@ into the GitHub release notes, and it stops when the section is missing.
 - A change of `projects.toml` by hand now shows in the prompt corner when efrd
   reloads: soon after you save the file, or at once with `efr config reload`. Before,
   the corner showed it only after your next prompt or a restart of efrd.
+
+### Security
+
+- efr now uses url 2.5.9, which fixes RUSTSEC-2026-0592: a URL with many nested
+  `blob:` prefixes could overflow the stack.
 
 ## [0.0.14] - 2026-11-20
 
