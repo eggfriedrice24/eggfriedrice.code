@@ -191,7 +191,7 @@ async fn read_needs_no_approval_and_lists_settings_rules_and_models() {
         "{text}"
     );
     assert!(
-        text.contains("gpt-6.1-sol: efforts low, medium, high, xhigh, max, ultra, default effort low; window 272000 tokens, openai.models can raise it up to 872000"),
+        text.contains("gpt-6.1-sol: efforts low, medium, high, xhigh, max, ultra, default effort low; window 500000 tokens, openai.models can raise it up to 872000"),
         "{text}"
     );
     assert!(text.contains(",model"), "{text}");

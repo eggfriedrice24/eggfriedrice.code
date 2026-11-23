@@ -976,7 +976,7 @@ async fn the_provider_names_itself_and_its_models() {
     let setup = setup(&server, config, subscription_tokens());
     assert_eq!(setup.provider.id().as_str(), "openai-test");
     let models = setup.provider.models();
-    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.1-sol"));
+    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.2-sol"));
     assert_eq!(models.last(), Some(&ModelInfo::new("gpt-test")), "the config's model comes last");
     assert_eq!(setup.provider.config().originator(), "efr");
     let debug = format!("{:?}", setup.provider);

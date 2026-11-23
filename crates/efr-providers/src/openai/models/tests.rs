@@ -27,6 +27,9 @@ fn the_builtin_table_is_codexs_listed_catalog_in_priority_order() {
     assert_eq!(
         models,
         [
+            entry("gpt-6.2-sol", &ultra, "low", 872_000),
+            entry("gpt-6.2-astra", &ultra, "low", 872_000),
+            entry("gpt-6.1-terra", &ultra, "low", 872_000),
             entry("gpt-6.1-sol", &ultra, "low", 872_000),
             entry("gpt-6-astra", &ultra, "low", 872_000),
             entry("gpt-6-sol", &ultra, "medium", 872_000),
@@ -52,8 +55,22 @@ fn the_legacy_model_is_listed_for_the_api_only() {
 fn the_builtin_default_is_the_newest_workhorse_and_not_the_legacy_model() {
     assert_eq!(
         Catalog::builtin(Backend::Subscription).default_model().as_deref(),
-        Some("gpt-6.1-sol")
+        Some("gpt-6.2-sol")
     );
+}
+
+/// Codex gives three models a window of 500000 and the others 272000.
+#[rstest]
+#[case("gpt-6.2-sol", 500_000)]
+#[case("gpt-6.1-terra", 500_000)]
+#[case("gpt-6.1-sol", 500_000)]
+#[case("gpt-6.2-astra", 272_000)]
+#[case("gpt-6-astra", 272_000)]
+#[case("gpt-6-luna", 272_000)]
+fn each_builtin_model_has_the_window_of_codexs_catalog(#[case] id: &str, #[case] window: u64) {
+    let models = Catalog::builtin(Backend::Subscription).models();
+    let model = models.iter().find(|model| model.id == id).unwrap();
+    assert_eq!(model.context_window, Some(window));
 }
 
 #[test]
@@ -64,7 +81,7 @@ fn every_builtin_model_reasons_takes_freeform_tools_and_has_a_window() {
         assert!(is_reasoning_model(&model.id), "{}", model.id);
         assert!(model.freeform_tools, "{}", model.id);
         assert!(model.prefer_websockets, "{}", model.id);
-        assert_eq!(model.context_window, Some(272_000), "{}", model.id);
+        assert!(model.context_window.is_some(), "{}", model.id);
         let default = model.default_effort.as_deref().unwrap();
         assert!(model.efforts.iter().any(|effort| effort == default), "{}", model.id);
     }

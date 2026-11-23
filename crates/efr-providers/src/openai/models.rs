@@ -20,9 +20,12 @@ use crate::openai::config::Backend;
 /// the turn's model when it does not.
 pub const CLASSIFIER_MODEL: &str = "gpt-6-luna";
 
-/// The input budget Codex gives every listed model
+/// The input budget Codex gives most listed models
 /// (`codex-rs/models-manager/models.json`, `context_window`).
 const CONTEXT_WINDOW: u64 = 272_000;
+
+/// The larger input budget of gpt-6.2-sol, gpt-6.1-terra and gpt-6.1-sol.
+const LARGE_CONTEXT_WINDOW: u64 = 500_000;
 
 /// The largest window that a setting can raise the window of the newer models to
 /// (`max_context_window`).
@@ -50,6 +53,7 @@ struct Builtin {
     display_name: &'static str,
     description: &'static str,
     priority: i64,
+    context_window: u64,
     max_context_window: u64,
     efforts: &'static [&'static str],
     default_effort: &'static str,
@@ -61,17 +65,51 @@ struct Builtin {
 /// The models of Codex's bundled catalog with `visibility: "list"`, in the order of
 /// their `priority`.
 ///
-/// Read at c0c230e of openai/codex (2026-10-08), `codex-rs/models-manager/models.json`.
+/// Read at a1604a8c of openai/codex (2026-11-23), `codex-rs/models-manager/models.json`.
 /// Every listed entry has `apply_patch_tool_type: "freeform"`, `prefer_websockets:
-/// true`, `supported_in_api: true` and a `context_window` of 272000. The hidden
-/// entries (`gpt-daybreak-*`, `codex-auto-review`) are left out. The descriptions are
-/// the catalog's own; gpt-5.5 is the legacy model now.
+/// true` and `supported_in_api: true`. The hidden entries (`gpt-daybreak-*`,
+/// `codex-auto-review`) are left out. The descriptions are the catalog's own;
+/// gpt-5.5 is the legacy model.
 const TABLE: &[Builtin] = &[
+    Builtin {
+        slug: "gpt-6.2-sol",
+        display_name: "GPT-6.2-Sol",
+        description: "Fast, go-to model for coding and everyday work.",
+        priority: 1,
+        context_window: LARGE_CONTEXT_WINDOW,
+        max_context_window: MAX_CONTEXT_WINDOW,
+        efforts: UP_TO_ULTRA,
+        default_effort: "low",
+        subscription: true,
+    },
+    Builtin {
+        slug: "gpt-6.2-astra",
+        display_name: "GPT-6.2-Astra",
+        description: "Our most capable model for complex coding and professional work.",
+        priority: 2,
+        context_window: CONTEXT_WINDOW,
+        max_context_window: MAX_CONTEXT_WINDOW,
+        efforts: UP_TO_ULTRA,
+        default_effort: "low",
+        subscription: true,
+    },
+    Builtin {
+        slug: "gpt-6.1-terra",
+        display_name: "GPT-6.1 Terra",
+        description: "Efficient model that excels at visual understanding and computer use.",
+        priority: 3,
+        context_window: LARGE_CONTEXT_WINDOW,
+        max_context_window: MAX_CONTEXT_WINDOW,
+        efforts: UP_TO_ULTRA,
+        default_effort: "low",
+        subscription: true,
+    },
     Builtin {
         slug: "gpt-6.1-sol",
         display_name: "GPT-6.1-Sol",
-        description: "Latest workhorse model for coding and everyday work.",
-        priority: 1,
+        description: "Previous generation model for coding and everyday work.",
+        priority: 4,
+        context_window: LARGE_CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_ULTRA,
         default_effort: "low",
@@ -80,8 +118,9 @@ const TABLE: &[Builtin] = &[
     Builtin {
         slug: "gpt-6-astra",
         display_name: "GPT-6-Astra",
-        description: "Frontier intelligence for the most demanding work.",
-        priority: 2,
+        description: "Previous generation model for complex coding and professional work.",
+        priority: 5,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_ULTRA,
         default_effort: "low",
@@ -90,8 +129,9 @@ const TABLE: &[Builtin] = &[
     Builtin {
         slug: "gpt-6-sol",
         display_name: "GPT-6-Sol",
-        description: "Previous generation workhorse model.",
-        priority: 3,
+        description: "Legacy model for coding and everyday work.",
+        priority: 6,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_ULTRA,
         default_effort: "medium",
@@ -101,7 +141,8 @@ const TABLE: &[Builtin] = &[
         slug: "gpt-6-luna",
         display_name: "GPT-6-Luna",
         description: "Fast and affordable model for easier tasks.",
-        priority: 4,
+        priority: 7,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_MAX,
         default_effort: "medium",
@@ -110,8 +151,9 @@ const TABLE: &[Builtin] = &[
     Builtin {
         slug: "gpt-5.6-sol",
         display_name: "GPT-5.6-Sol",
-        description: "Older generation workhorse model.",
-        priority: 5,
+        description: "Legacy model for coding and everyday work.",
+        priority: 8,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_ULTRA,
         default_effort: "low",
@@ -120,8 +162,9 @@ const TABLE: &[Builtin] = &[
     Builtin {
         slug: "gpt-5.6-terra",
         display_name: "GPT-5.6-Terra",
-        description: "Older balanced model for straightforward work.",
-        priority: 8,
+        description: "Legacy balanced model for agentic coding.",
+        priority: 9,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_ULTRA,
         default_effort: "medium",
@@ -130,8 +173,9 @@ const TABLE: &[Builtin] = &[
     Builtin {
         slug: "gpt-5.6-luna",
         display_name: "GPT-5.6-Luna",
-        description: "Older fast and efficient model.",
-        priority: 9,
+        description: "Legacy fast model for simpler tasks.",
+        priority: 10,
+        context_window: CONTEXT_WINDOW,
         max_context_window: MAX_CONTEXT_WINDOW,
         efforts: UP_TO_MAX,
         default_effort: "medium",
@@ -142,6 +186,7 @@ const TABLE: &[Builtin] = &[
         display_name: "GPT-5.5",
         description: "Legacy coding model.",
         priority: 13,
+        context_window: CONTEXT_WINDOW,
         max_context_window: CONTEXT_WINDOW,
         efforts: UP_TO_XHIGH,
         default_effort: "medium",
@@ -168,7 +213,7 @@ pub(crate) fn builtin_entries(backend: Backend) -> Vec<CatalogEntry> {
             description: Some(builtin.description.to_owned()),
             priority: builtin.priority,
             visibility: Visibility::List,
-            context_window: Some(CONTEXT_WINDOW),
+            context_window: Some(builtin.context_window),
             max_context_window: Some(builtin.max_context_window),
             supported_reasoning_levels: builtin
                 .efforts

@@ -152,7 +152,7 @@ async fn a_prompt_never_waits_for_a_fetch_that_hangs() {
     .unwrap();
 
     assert_eq!(events.last().unwrap().event.kind(), "turn_completed", "{events:#?}");
-    assert_eq!(server.received()[0].body["model"], "gpt-6.1-sol", "the built-in default");
+    assert_eq!(server.received()[0].body["model"], "gpt-6.2-sol", "the built-in default");
     assert_eq!(origin(&daemon).await, Some(CatalogOrigin::Builtin));
     drop((follow, client));
     daemon.stop().await.unwrap();

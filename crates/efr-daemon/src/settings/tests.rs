@@ -137,7 +137,7 @@ fn the_conversations_read_the_latest_settings() {
     );
 
     let before = live.current();
-    assert_eq!(before.model, "gpt-6.1-sol");
+    assert_eq!(before.model, "gpt-6.2-sol");
     assert_eq!(before.system_prompt.as_deref(), Some(efr_config::DEFAULT_SYSTEM_PROMPT));
     let mut changed = Settings::default();
     changed.model.name = Some("gpt-6-sol".to_owned());
@@ -151,7 +151,7 @@ fn the_conversations_read_the_latest_settings() {
     assert_eq!(before.mode, Mode::Cautious);
     assert_eq!(after.mode, Mode::Manual);
     assert_eq!(after.scratch_root, PathBuf::from("/d/scratch"));
-    assert_eq!(before.model, "gpt-6.1-sol", "a value read stays");
+    assert_eq!(before.model, "gpt-6.2-sol", "a value read stays");
 }
 
 #[test]

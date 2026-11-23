@@ -86,8 +86,9 @@ Modules:
   workers. When to fetch is the daemon's choice.
 - `models`: the table built into efr, the last fallback of the catalog: the listed
   models of Codex's bundled catalog (`codex-rs/models-manager/models.json`, read at
-  c0c230e on 2026-10-08), in priority order, with gpt-6.1-sol first and gpt-5.5 as the
-  legacy model. `CLASSIFIER_MODEL` (`gpt-6-luna`) names the small model of the table
+  a1604a8c on 2026-11-23), in priority order, with gpt-6.2-sol first and gpt-5.5 as the
+  legacy model. Each model keeps the catalog's own window: 500000 for gpt-6.2-sol,
+  gpt-6.1-terra and gpt-6.1-sol, 272000 for the others. `CLASSIFIER_MODEL` (`gpt-6-luna`) names the small model of the table
   that efrd asks first when it reviews an action of the `auto` sandbox, on both
   backends; the catalog decides at run time whether the backend serves it. The table
   stands in when no fetch worked yet and no cache is on disk. The API

@@ -325,7 +325,7 @@ fn the_subscription_fetches_its_catalog_and_its_provider_reads_it() {
 
     assert!(providers.models().fetches());
     let models = providers.active().models();
-    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.1-sol"));
+    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.2-sol"));
     assert!(models.iter().all(|model| model.freeform_tools));
 }
 
@@ -343,7 +343,7 @@ fn a_daemon_with_its_own_provider_never_fetches_the_catalog() {
     .unwrap();
 
     assert!(!providers.models().fetches());
-    assert_eq!(providers.models().default_model(&config), "gpt-6.1-sol");
+    assert_eq!(providers.models().default_model(&config), "gpt-6.2-sol");
 }
 
 #[test]

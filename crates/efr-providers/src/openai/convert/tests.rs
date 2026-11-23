@@ -749,7 +749,7 @@ fn a_freeform_tool_falls_back_to_its_function_form() {
 
 #[rstest]
 #[case::catalog_model("gpt-5.5", "custom")]
-#[case::newest_catalog_model("gpt-6.1-sol", "custom")]
+#[case::newest_catalog_model("gpt-6.2-sol", "custom")]
 #[case::model_outside_the_catalog("gpt-4.1", "function")]
 #[case::unknown_model("some-model", "function")]
 fn the_model_decides_the_form_of_a_freeform_tool(#[case] model: &str, #[case] kind: &str) {

@@ -102,7 +102,7 @@ fn limits(id: &str, window: u64) -> efr_config::ModelEntry {
 #[test]
 fn the_default_is_the_configured_model_then_the_best_priority_then_the_first_configured() {
     let mut settings = Settings::default();
-    assert_eq!(default_model(&settings, &listed(&builtin())), "gpt-6.1-sol");
+    assert_eq!(default_model(&settings, &listed(&builtin())), "gpt-6.2-sol");
     assert_eq!(default_model(&settings, &listed(&cached_catalog())), "gpt-7-luna");
 
     settings.openai.models = Some(vec!["gpt-next".into()]);
@@ -502,8 +502,8 @@ async fn a_fetch_that_hangs_never_holds_up_a_reader() {
     let settings = Settings::default();
     let models = setup.models.effective(&settings);
 
-    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.1-sol"));
-    assert_eq!(setup.models.default_model(&settings), "gpt-6.1-sol");
+    assert_eq!(models.first().map(|model| model.id.as_str()), Some("gpt-6.2-sol"));
+    assert_eq!(setup.models.default_model(&settings), "gpt-6.2-sol");
     stop.cancel();
     task.await.unwrap();
 }
