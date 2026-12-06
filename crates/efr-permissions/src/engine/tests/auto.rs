@@ -659,6 +659,19 @@ fn exits_config_toml_is_config_deny(#[case] line: &str, #[case] written: &str) {
     assert_eq!(config.effect, Effect::Deny);
 }
 
+/// A line outside the sandbox whose `$SCRATCH` word leads to efr's config through a
+/// link or `..`: the shell tool declares the real path behind the word, and the floor
+/// denies it with no review (efr's r015 fix plan, B6).
+#[rstest]
+#[case::link("cp $SCRATCH/c.toml $SCRATCH/out/config.toml")]
+#[case::dots("cp $SCRATCH/c.toml $SCRATCH/../../../../../.config/efr/config.toml")]
+fn exits_scratch_word_to_efr_config_is_denied(#[case] line: &str) {
+    assert_eq!(unsandboxed_line_problem(line), None, "{line:?}");
+    let decision = decide(outside(line).with_write("/home/u/.config/efr/config.toml"));
+    assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
+    assert_eq!(decision.reasons()[0].cause, Cause::WriteSealed, "{line:?}");
+}
+
 const RUNTIME: &str = "/run/user/1000/efr";
 const DATA: &str = "/home/u/.local/share/efr";
 
@@ -1082,6 +1095,15 @@ fn auto_nested_shell_denied() {
 #[case::scratch_subscript("bash $SCRATCH[$(id)]/x.sh")]
 #[case::home("bash $HOME/x.sh")]
 #[case::scratch_then_two("bash $SCRATCH/x.sh; rm y")]
+// A zsh modifier, the PID before the name, or text before the word: no scratch path.
+#[case::scratch_modifier("cat $SCRATCH:h:h/secrets/x")]
+#[case::scratch_quoted_modifier("cp \"$SCRATCH:h/c.toml\" /etc/x")]
+#[case::scratch_after_pid("cat $$SCRATCH/x")]
+#[case::scratch_after_text("cat x$SCRATCH/y")]
+// The line names SCRATCH in another way too, so it may change the value.
+#[case::scratch_assigned("SCRATCH=/etc; cat $SCRATCH/shadow")]
+#[case::scratch_printed_into("print -v SCRATCH /etc; cat $SCRATCH/shadow")]
+#[case::scratch_in_single_quotes("cat '$SCRATCH'/x $SCRATCH/y")]
 fn exits_unsandboxed_line_must_be_one_command(#[case] line: &str) {
     let problem = unsandboxed_line_problem(line).unwrap();
     assert!(problem.starts_with(ONE_COMMAND), "{line:?}: {problem}");
@@ -1125,6 +1147,9 @@ fn project_code_in_an_exit_gets_the_strict_review(#[case] line: &str) {
 #[case::scratch("bash $SCRATCH/x.sh")]
 #[case::braced_scratch("sudo ${SCRATCH}/install.sh")]
 #[case::quoted_scratch("sudo cp \"$SCRATCH/app.conf\" /etc/app.conf")]
+#[case::scratch_redirect("sudo tee /etc/app.conf < $SCRATCH/app.conf")]
+#[case::scratch_dir_alone("ls -a $SCRATCH")]
+#[case::scratch_in_a_path("cat $SCRATCH/SCRATCH.md")]
 fn exits_read_only_helper_allowed_in_unsandboxed_line(#[case] line: &str) {
     assert_eq!(unsandboxed_line_problem(line), None, "{line:?}");
 }

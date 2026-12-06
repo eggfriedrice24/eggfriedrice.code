@@ -74,7 +74,7 @@ higher, file and socket rights) and seccomp (a list of system calls that fail).
 | Your terminal | the call keeps its terminal. It cannot type into your shell (`TIOCSTI` fails), and efr does not apply its terminal marks. efr never types an answer that may be a password into it (see "Input in the sandbox"). |
 | Background processes | `&`, `nohup` and `setsid` stop when the call ends. Start a server and its test in one command, or start the server as a background job (see "Background jobs"): efr forwards its port to your machine. |
 | `/tmp` | private to the conversation; you do not see it. Share files through `$SCRATCH`. |
-| `$SCRATCH` | set to the conversation's scratch dir in every call: contained, in the exit child and in a background job. A command that sets `SCRATCH` itself keeps its own value. In the sandbox, the value holds for that call only: the next contained call gets the scratch dir again. |
+| `$SCRATCH` | set to the conversation's scratch dir in every call: contained, in the exit child and in a background job. In the sandbox, a command that sets `SCRATCH` itself keeps its own value for that call only: the next contained call gets the scratch dir again. In the exit child the variable is read-only, so a line outside the sandbox cannot change it. |
 | `$SCRATCH/attachments` | the copies of the files that you attach to a prompt, as `<id>-<name>`, with the bytes of each file when you sent it. Every contained call can read the dir and cannot write it: efrd makes the dir before each call, and moves aside an entry of that name that it did not make. Undo and the snapshots leave the dir out. In a mode with no sandbox, a command can change a copy or add an entry. That does not change an image or a PDF that a model reads as content, because efrd sends its own copy from its data dir. For a text file or each other file, the model reads a file: your file for an `@path`, the copy for a paste or a file from the phone. So in a mode with no sandbox, such an attachment is only as safe as this dir. efrd never follows a link in the dir. |
 
 Some tools show the sandbox's view: `tty` prints `/dev/console`, and `$$` differs from
@@ -778,10 +778,15 @@ other command of the line must be a read-only helper that `cautious` allows, suc
 password, so `sudo -k; sudo true` is one command. The line holds no variable, no
 substitution, no `eval`, no group and no here-document. Two kinds of words are no
 variable here: the exit status (`$?`, `$status`, `$pipestatus[1]`), a number, and
-`$SCRATCH` or `${SCRATCH}`, which efr sets to the conversation's scratch dir in every
-call, in the sandbox and outside it. So `bash $SCRATCH/fix.sh` with `needs.outside`
-goes to the reviewer, and the record names the script's real path. `$SCRATCHX`,
-`${SCRATCH:-/}` and `$SCRATCH[1]` stay refused. `sudo -v && ./helper` gets no
+`$SCRATCH` or `${SCRATCH}` at the start of a word, which efr sets to the
+conversation's scratch dir in every call, in the sandbox and outside it. Outside the
+sandbox the variable is read-only. So `bash $SCRATCH/fix.sh` with `needs.outside` goes
+to the reviewer, and the record names the script's real path. efr checks the real path
+behind the word as it checks a path that is written out: a link in the scratch dir or
+`..` that leads to efr's own files is denied, and your path rules apply. `$SCRATCHX`,
+`${SCRATCH:-/}`, `$SCRATCH[1]`, `$SCRATCH:h`, `x$SCRATCH` and `$$SCRATCH` stay
+refused, and so does a line that names `SCRATCH` in another way too, such as
+`SCRATCH=/etc`. `sudo -v && ./helper` gets no
 review; the model reads "a command that must run outside the sandbox must run alone;
 run the other parts in a separate call, or name a narrower need, which lets the whole
 line run in the sandbox", and you see `refused: a command that must run outside the

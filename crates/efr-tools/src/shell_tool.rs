@@ -682,7 +682,15 @@ impl Tool for ShellTool {
         input: &Value,
     ) -> Result<ToolRequirements, ToolError> {
         let input: ShellInput = parse_input(Self::NAME, input)?;
-        let line = words::split(&input.command);
+        // NOTE: a line outside the sandbox reads `$SCRATCH` as the scratch dir, as the
+        // one-command rule does, so the engine judges the real paths behind it, links
+        // and `..` too (efr's r015 fix plan, B6).
+        let scratch = input
+            .needs
+            .as_ref()
+            .filter(|needs| needs.outside)
+            .map(|_| ctx.scratch.to_string_lossy());
+        let line = words::split_with_scratch(&input.command, scratch.as_deref());
         let commands = programs_of(&line);
         let interactive = interactive(&input, &line);
         let may_prompt = prompts::may_prompt(&line, &input.command);

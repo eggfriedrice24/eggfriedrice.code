@@ -1124,54 +1124,110 @@ const STATUS_NAMES: &[&str] = &["status", "pipestatus", "PIPESTATUS"];
 /// `${pipestatus[1]}` or `$pipestatus[2]`. Such a word is a number: it hides no program
 /// and no path, so the one-command rule reads it as a literal.
 ///
-/// The words of the scratch dir are `$SCRATCH` and `${SCRATCH}`, with no name character
-/// and no `[` after them ([`scratch_word_len`]). efr sets the variable to the
-/// conversation's scratch dir in every child, in the sandbox and outside it, so such a
-/// word is that path (efr's r015 fix plan, B6).
+/// The words of the scratch dir are `$SCRATCH` and `${SCRATCH}` at the start of a word,
+/// outside single quotes and with no backslash before them, when the word goes on with
+/// `/`, a quote, a blank, an operator or the end of the line ([`scratch_word_len`]).
+/// efr sets the variable to the conversation's scratch dir in every child, in the
+/// sandbox and outside it, and the child shell keeps it read-only, so such a word is
+/// that path (efr's r015 fix plan, B6). The split of the shell tool reads the same words
+/// as the same path, so the engine sees the real paths behind them. When the line names
+/// `SCRATCH` in another way too, such as `SCRATCH=/etc`, `print -v SCRATCH` or
+/// `$SCRATCH:h`, no word of it is replaced ([`scratch_names`]).
 ///
 /// Any other expansion stays, such as `${pipestatus[$(id)]}`, `$HOME`, `$SCRATCHX`,
-/// `${SCRATCH:-/}` or `${(e)x}`, in which zsh can run code or read a value that efr
-/// does not set.
+/// `${SCRATCH:-/}`, `$$SCRATCH`, `x$SCRATCH` or `${(e)x}`, in which zsh can run code or
+/// read a value that efr does not set.
 fn known_words_as_literals<'l>(line: &'l str, scratch: Option<&str>) -> std::borrow::Cow<'l, str> {
     if !line.contains('$') {
         return std::borrow::Cow::Borrowed(line);
     }
-    let bytes = line.as_bytes();
-    let mut out = String::with_capacity(line.len());
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'$' {
-            if let Some(len) = status_word_len(&line[at..]) {
-                out.push('0');
-                at += len;
-                continue;
-            }
-            if let Some(scratch) = scratch
-                && let Some(len) = scratch_word_len(&line[at..])
-            {
-                out.push_str(scratch);
-                at += len;
-                continue;
-            }
-        }
-        // NOTE: a `$` and every name byte are ASCII, so `at` moves by whole chars.
-        let ch = line[at..].chars().next().unwrap_or_default();
-        out.push(ch);
-        at += ch.len_utf8();
+    let (out, used) = literal_words(line, scratch);
+    if scratch.is_some() && used != scratch_names(line) {
+        return std::borrow::Cow::Owned(literal_words(line, None).0);
     }
     std::borrow::Cow::Owned(out)
 }
 
+/// `line` with the words of [`known_words_as_literals`] replaced, and how many words of
+/// the scratch dir it replaced.
+fn literal_words(line: &str, scratch: Option<&str>) -> (String, usize) {
+    let mut out = String::with_capacity(line.len());
+    let mut used = 0;
+    let (mut single, mut double, mut word_start) = (false, false, true);
+    let mut at = 0;
+    while at < line.len() {
+        let rest = &line[at..];
+        let ch = rest.chars().next().unwrap_or_default();
+        if !single && ch == '$' {
+            if let Some(len) = status_word_len(rest) {
+                out.push('0');
+                at += len;
+                word_start = false;
+                continue;
+            }
+            if word_start
+                && let Some(scratch) = scratch
+                && let Some(len) = scratch_word_len(rest)
+            {
+                out.push_str(scratch);
+                used += 1;
+                at += len;
+                word_start = false;
+                continue;
+            }
+        }
+        let mut len = ch.len_utf8();
+        if single {
+            single = ch != '\'';
+        } else if ch == '\\' {
+            // NOTE: the character after a backslash is text, whatever it is.
+            len += rest[1..].chars().next().map_or(0, char::len_utf8);
+            word_start = false;
+        } else if ch == '"' {
+            // NOTE: a word may start with the quote; it ends at the closing one.
+            word_start &= !double;
+            double = !double;
+        } else if ch == '\'' && !double {
+            single = true;
+            word_start = false;
+        } else {
+            word_start = !double
+                && matches!(ch, ' ' | '\t' | '\n' | ';' | '&' | '|' | '(' | ')' | '<' | '>');
+        }
+        out.push_str(&rest[..len]);
+        at += len;
+    }
+    (out, used)
+}
+
 /// The length of the word of efr's scratch dir at the start of `text`, which starts
-/// with `$`: `$SCRATCH` or `${SCRATCH}`, when no name character and no `[` follows,
-/// so that no longer name and no zsh subscript reads it. `None` for any other word
+/// with `$`: `$SCRATCH` or `${SCRATCH}`, when `/`, a quote, a blank, an operator or
+/// the end of the text follows, so that no longer name, no zsh subscript and no zsh
+/// modifier such as `:h` reads it. `None` for any other word
 /// ([`known_words_as_literals`]).
 fn scratch_word_len(text: &str) -> Option<usize> {
     let len =
         ["${SCRATCH}", "$SCRATCH"].into_iter().find(|word| text.starts_with(word)).map(str::len)?;
-    let next = text[len..].chars().next();
-    let joined = next.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '[');
-    (!joined).then_some(len)
+    let ends = matches!(
+        text[len..].chars().next(),
+        None | Some('/' | '"' | ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | ')')
+    );
+    ends.then_some(len)
+}
+
+/// How often `line` names `SCRATCH`: each `SCRATCH` with no name character after it
+/// and no `/` before it, so also in `SCRATCH=x`, `-vSCRATCH` or `'$SCRATCH'`. A name
+/// after `/` is part of a path and names no variable.
+// NOTE: `efr-tools/src/shell_tool/words.rs` has the same function for the split of the
+// shell tool, since that crate cannot name this one.
+fn scratch_names(line: &str) -> usize {
+    line.match_indices("SCRATCH")
+        .filter(|(at, name)| {
+            let after = line[at + name.len()..].chars().next();
+            !line[..*at].ends_with('/')
+                && !after.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+        .count()
 }
 
 /// The length of the exit status word at the start of `text`, which starts with `$`, or

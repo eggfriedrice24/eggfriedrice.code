@@ -99,6 +99,16 @@ enum Slot {
 /// Splits `line`. It never fails: what it cannot read, it reads as text and marks the
 /// line opaque.
 pub(super) fn split(line: &str) -> Line {
+    split_with_scratch(line, None)
+}
+
+/// Splits `line` as [`split`] does, and reads `$SCRATCH` or `${SCRATCH}` at the start of
+/// a word as `scratch`, the conversation's scratch dir, as the one-command rule of the
+/// permission engine reads it (`known_words_as_literals`), so that the paths behind
+/// them are declared. Only a line that runs outside the sandbox needs it: efr sets the
+/// variable in the exit child and keeps it read-only there. When the line names
+/// `SCRATCH` in another way too ([`scratch_names`]), it reads no word as `scratch`.
+pub(super) fn split_with_scratch(line: &str, scratch: Option<&str>) -> Line {
     let mut splitter = Splitter {
         chars: line.chars().collect(),
         at: 0,
@@ -108,9 +118,28 @@ pub(super) fn split(line: &str) -> Line {
         slot: Slot::Word,
         condition: false,
         joint: Joint::Start,
+        scratch,
+        scratch_words: 0,
     };
     splitter.run();
+    if scratch.is_some() && splitter.scratch_words != scratch_names(line) {
+        return split(line);
+    }
     splitter.line
+}
+
+/// How often `line` names `SCRATCH`: each `SCRATCH` with no name character after it
+/// and no `/` before it. A name after `/` is part of a path and names no variable.
+// NOTE: `efr-permissions/src/exits.rs` has the same function for the one-command rule,
+// since this crate cannot name that one.
+fn scratch_names(line: &str) -> usize {
+    line.match_indices("SCRATCH")
+        .filter(|(at, name)| {
+            let after = line[at + name.len()..].chars().next();
+            !line[..*at].ends_with('/')
+                && !after.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+        })
+        .count()
 }
 
 /// True when `text` is `NAME=value` or `NAME+=value`.
@@ -128,7 +157,7 @@ pub(super) fn is_assignment(text: &str) -> bool {
 /// of a condition, as in `if (( p > 90 ))`.
 const KEYWORDS: &[&str] = &["if", "elif", "while", "until", "then", "else", "do", "!"];
 
-struct Splitter {
+struct Splitter<'s> {
     chars: Vec<char>,
     at: usize,
     line: Line,
@@ -139,9 +168,13 @@ struct Splitter {
     condition: bool,
     /// How the command being read joins the one before it.
     joint: Joint,
+    /// The value of `$SCRATCH` at the start of a word ([`split_with_scratch`]).
+    scratch: Option<&'s str>,
+    /// How many words the split read as `scratch`.
+    scratch_words: usize,
 }
 
-impl Splitter {
+impl Splitter<'_> {
     fn peek(&self) -> Option<char> {
         self.chars.get(self.at).copied()
     }
@@ -379,7 +412,7 @@ impl Splitter {
     /// a substitution starts a command of its own, and any other expansion stays in the
     /// word as text.
     fn dollar(&mut self) {
-        if self.home_variable() {
+        if self.home_variable() || self.scratch_variable() {
             return;
         }
         match self.peek_at(1) {
@@ -457,6 +490,37 @@ impl Splitter {
         let word = self.current();
         word.text.push('~');
         word.tilde = ends;
+        true
+    }
+
+    /// Reads `$SCRATCH` or `${SCRATCH}` at the start of a word as the scratch dir, when
+    /// the split knows it and the word goes on with `/`, a quote, a blank, an operator
+    /// or the end of the line, so that no longer name, subscript or modifier such as
+    /// `:h` reads it; true when it did ([`split_with_scratch`]).
+    fn scratch_variable(&mut self) -> bool {
+        let Some(scratch) = self.scratch else { return false };
+        if self.word.as_ref().is_some_and(|word| !word.text.is_empty()) {
+            return false;
+        }
+        let rest: String = self.chars[self.at + 1..].iter().take(10).collect();
+        let length = if rest.starts_with("{SCRATCH}") {
+            10
+        } else if rest.starts_with("SCRATCH") {
+            8
+        } else {
+            return false;
+        };
+        let ends = matches!(
+            self.chars.get(self.at + length),
+            None | Some('/' | '"' | ' ' | '\t' | '\n' | ';' | '&' | '|' | '<' | '>' | ')')
+        );
+        if !ends {
+            return false;
+        }
+        self.at += length;
+        self.line.opaque = true;
+        self.scratch_words += 1;
+        self.current().text.push_str(scratch);
         true
     }
 

@@ -92,8 +92,9 @@ into the GitHub release notes, and it stops when the section is missing.
   place of an empty file, so the agent does not report the file as empty. A login file
   still reads as empty.
 - A command outside the sandbox, or one that gets a login, may now name `$SCRATCH`,
-  such as `bash $SCRATCH/fix.sh`. efr sets it to the conversation's scratch dir. Every
-  other variable is still refused in such a line.
+  such as `bash $SCRATCH/fix.sh`. efr sets it to the conversation's scratch dir, keeps
+  it read-only outside the sandbox, and checks the real path behind it as it checks a
+  path that is written out. Every other variable is still refused in such a line.
 - In `auto`, `needs.unmask` of a folder that holds hidden files but is not hidden
   itself, such as `~/.config/gh`, is an error that names the hidden files. Before, the
   grant opened nothing, and the agent said that gh was not logged in. The agent now

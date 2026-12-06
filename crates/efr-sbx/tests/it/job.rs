@@ -541,10 +541,13 @@ fn a_job_gets_the_conversations_scratch_contained_and_in_the_exit_child() {
     run.expect_status(0);
     assert_eq!(run.stdout, format!("{}\n/own\n", scratch.display()), "{run:#?}");
 
+    // NOTE: the exit child keeps the variable read-only, so the line cannot change it.
     fixture.spec.launch = SpecLaunch::Unsandboxed;
-    let run = fixture.run_job(line, plan());
-    run.expect_status(0);
-    assert_eq!(run.stdout, format!("{}\n/own\n", scratch.display()), "{run:#?}");
+    let run = fixture.run_job(crate::behaviour::EXIT_SCRATCH_LINE, plan());
+    run.expect_status(1);
+    assert!(run.stdout.starts_with(&format!("{}\n", scratch.display())), "{run:#?}");
+    assert!(run.stdout.contains("read-only variable: SCRATCH"), "{run:#?}");
+    assert!(!run.stdout.contains("changed"), "{run:#?}");
 }
 
 /// True while a process named `sleep` runs with `seconds` as its argument.

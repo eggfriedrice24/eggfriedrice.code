@@ -185,6 +185,14 @@ builtin zmodload zsh/parameter
 [[ -n $_efr_child_dir && -r $_efr_child_dir/state.zsh ]] &&
   builtin source -- $_efr_child_dir/state.zsh
 
+# The exit child keeps $SCRATCH read-only, with the value from efr-sbx. efr reads the
+# word $SCRATCH in a line that runs outside the sandbox as the conversation's scratch
+# dir, for the one-command rule and for the paths that it checks, so the line must not
+# change it. A contained call may set its own value: the sandbox holds its writes.
+if [[ ${EFR_SANDBOX-} != 1 && -n ${SCRATCH-} ]]; then
+  builtin typeset -gr SCRATCH
+fi
+
 # NOTE: again after the snapshot and the state, which can define TRAPINT or TRAPQUIT,
 # and before the start lists below, so the records do not report those as removed.
 _efr_child_note_signals

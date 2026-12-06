@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::tool;
 use crate::testing::{FakeRunner, Fixture};
-use crate::{NoOutput, Tool as _, ToolError};
+use crate::{AccessMode, NoOutput, Tool as _, ToolError};
 
 #[test]
 fn the_schema_carries_needs_with_the_limits_of_the_spec() {
@@ -135,6 +135,45 @@ fn needs_and_nested_shell_are_declared() {
     let nested = json!({ "command": "ls", "nested_shell": true });
     let requirements = tool().requirements(&fixture.context(), &nested).unwrap();
     assert!(requirements.nested && requirements.interactive && requirements.needs.is_none());
+}
+
+/// A line outside the sandbox reads `$SCRATCH` as the scratch dir, as the one-command
+/// rule does, so the engine judges the real paths behind it: a link in the scratch dir
+/// and `..` lead out of it (efr's r015 fix plan, B6).
+#[test]
+fn a_line_outside_declares_the_real_paths_behind_scratch() {
+    let fixture = Fixture::new();
+    let context = fixture.context();
+    let scratch = fixture.root().join("scratch");
+    let config = fixture.home().join(".config/efr");
+    std::fs::create_dir_all(&config).unwrap();
+    std::fs::create_dir_all(&scratch).unwrap();
+    std::os::unix::fs::symlink(&config, scratch.join("out")).unwrap();
+    let outside = |command: &str| -> Vec<PathBuf> {
+        let needs = json!({ "outside": true, "reason": "it says so" });
+        let input = json!({ "command": command, "needs": needs });
+        let requirements = tool().requirements(&context, &input).unwrap();
+        let requirements = requirements.with_real_paths(&context.home);
+        let writes = requirements.paths.iter().filter(|access| access.mode == AccessMode::Write);
+        writes.map(|access| access.path.clone()).collect()
+    };
+    let target = config.join("config.toml");
+    for line in [
+        "cp $SCRATCH/config.toml $SCRATCH/out/config.toml",
+        "cp \"$SCRATCH/c.toml\" ${SCRATCH}/../home/.config/efr/config.toml",
+    ] {
+        assert!(outside(line).contains(&target), "{line}: {:?}", outside(line));
+    }
+    // A zsh modifier, the PID before the name, or a line that names SCRATCH in another
+    // way: no word reads as the scratch dir (the one-command rule refuses the line).
+    for line in ["cp x $SCRATCH:h/y", "cp x $$SCRATCH/y", "SCRATCH=/etc; cp x $SCRATCH/y"] {
+        let writes = outside(line);
+        assert!(!writes.iter().any(|path| path.starts_with(&scratch)), "{line}: {writes:?}");
+    }
+    // In the sandbox the word stays an expansion, as before.
+    let input = json!({ "command": "cp x $SCRATCH/y" });
+    let contained = tool().requirements(&context, &input).unwrap();
+    assert!(!contained.paths.iter().any(|access| access.path.starts_with(&scratch)));
 }
 
 #[test]

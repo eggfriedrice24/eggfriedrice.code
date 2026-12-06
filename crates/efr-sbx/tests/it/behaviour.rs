@@ -589,6 +589,12 @@ fn scratch_names_the_conversations_scratch_in_a_contained_call() {
     assert_eq!(fs::read_to_string(scratch.join("made")).unwrap(), "made\n");
 }
 
+/// The line of the `$SCRATCH` tests of the exit child: the value, a write through it,
+/// and an `unset` of the names that match a pattern. The variable is read-only there,
+/// so the `unset` ends the line with status 1, and the last `print` never runs.
+pub(crate) const EXIT_SCRATCH_LINE: &str = "print -r -- \"$SCRATCH\"; print -r -- made > \
+                                            \"$SCRATCH/made\"; unset -m 'SCR*'; print changed";
+
 #[test]
 fn scratch_names_the_conversations_scratch_in_the_exit_child() {
     let ready = sandbox_or_skip!();
@@ -596,9 +602,10 @@ fn scratch_names_the_conversations_scratch_in_the_exit_child() {
     fixture.env.remove(std::ffi::OsStr::new("SCRATCH"));
     fixture.spec.launch = SpecLaunch::Unsandboxed;
     let scratch = fixture.spec.runtime.scratch.clone();
-    let run = fixture.run(SCRATCH_LINE);
-    run.expect_status(0);
-    assert_eq!(run.stdout, format!("{}\n/own\n", scratch.display()), "{run:#?}");
+    let run = fixture.run(EXIT_SCRATCH_LINE);
+    run.expect_status(1);
+    assert_eq!(run.stdout, format!("{}\n", scratch.display()), "{run:#?}");
+    assert!(run.stderr.contains("read-only variable: SCRATCH"), "{run:#?}");
     assert_eq!(fs::read_to_string(scratch.join("made")).unwrap(), "made\n");
 }
 
