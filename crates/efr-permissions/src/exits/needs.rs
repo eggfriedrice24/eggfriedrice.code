@@ -145,7 +145,8 @@ pub(super) fn exits(
                     out.errors.push(format!(
                         "needs.hosts {}: efr's proxy carries only HTTPS on port 443 and plain \
                          HTTP on port 80. Name the host with its ssh port, such as \
-                         github.com:22.",
+                         github.com:22, or needs.network when the server has no other ssh \
+                         port.",
                         shown(word)
                     ));
                     continue;

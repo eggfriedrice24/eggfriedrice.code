@@ -444,7 +444,7 @@ fn needs_check_tells_the_model_what_to_change() {
     assert!(Needs { outside: true, reason: reason(), ..Needs::default() }.check().is_ok());
     let view = "needs.view network sends nothing, so it cannot go with hosts, sockets, bus, \
                 device, env, keyring, desktop or a bus view. Use two calls, or name \
-                needs.network alone when the call must also send.";
+                needs.network in place of the view when the call must also send.";
     let network_view = || vec![NeedView::Network];
     for with in [
         Needs { hosts: hosts(), ..Needs::default() },

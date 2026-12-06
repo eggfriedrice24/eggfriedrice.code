@@ -400,12 +400,13 @@ pub(crate) const WEB_OFF_MANUAL: &str = "Web search is off in manual mode. The u
                                          on with \",mode cautious\" in this terminal.\n";
 
 /// The line of the web tool in a mode other than `full`, where a page fetch takes only
-/// a URL that a search found (`web::hosted_tools`): a URL of the user or of a file goes
-/// through `curl`, with its host named on the first call.
+/// a URL that a search found (`web::hosted_tools`): a URL of the user goes through
+/// `curl`, with its host named on the first call. A URL from a file is no request of the
+/// user, so the line does not send it to `curl`, which reaches a host of the allow list
+/// with no review.
 pub(crate) const WEB_URLS: &str = "The web tool opens only pages that its own search found. \
-                                   For a URL from the user or from a file, use curl in the \
-                                   shell; in auto, name its host in needs.hosts on the first \
-                                   call.\n";
+                                   For a URL that the user gives, use curl in the shell; in \
+                                   auto, name its host in needs.hosts on the first call.\n";
 
 /// The line of web search with `web.search = "off"`.
 pub(crate) const WEB_OFF_SETTING: &str =
@@ -463,8 +464,9 @@ const AUTO_RULE_HEAD: &str = "do what the user asks. The request is the permissi
                               tell the user that you lack permission before you try. Every \
                               shell command runs in a sandbox, and it gets more only through \
                               needs: efr does not read the command to find what it needs. \
-                              Shell commands read files as the user does, and secrets read as \
-                              empty. They write in the turn's project (when there is one), \
+                              Shell commands read files as the user does, secrets read as \
+                              empty, and a project's .env holds one comment line of efr. \
+                              They write in the turn's project (when there is one), \
                               $SCRATCH, /tmp and tool caches; /tmp and the caches are private \
                               to this conversation, so share files with the user through \
                               $SCRATCH. When you know what a command, a script or a job \

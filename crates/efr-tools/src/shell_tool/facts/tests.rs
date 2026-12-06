@@ -64,8 +64,8 @@ fn the_no_route_note_fits_the_network_mode() {
         "[efr: the command tried 3 times to reach the network outside efr's proxy, and the \
          sandbox refused it (ping, DNS, UDP, or a tool that does not use the proxy). What it \
          printed about the network can be wrong. If the task needs this, call shell again with \
-         needs.network. For ssh to one host, needs.hosts with the host and its ssh port is \
-         enough.]"
+         needs.network. A host need does not help a tool that uses neither the proxy nor the \
+         ssh config.]"
     );
     assert_eq!(
         no_route_note(1, false).unwrap(),
@@ -77,8 +77,8 @@ fn the_no_route_note_fits_the_network_mode() {
         job_no_route_note(2, true).unwrap(),
         "[efr: the job tried 2 times to reach the network outside efr's proxy, and the sandbox \
          refused it (ping, DNS, UDP, or a tool that does not use the proxy). Its output can be \
-         wrong. If the job needs this, start it again with needs.network. For ssh to one \
-         host, needs.hosts with the host and its ssh port is enough.]"
+         wrong. If the job needs this, start it again with needs.network. A host need does \
+         not help a tool that uses neither the proxy nor the ssh config.]"
     );
     assert_eq!(job_no_route_note(0, false), None);
 }

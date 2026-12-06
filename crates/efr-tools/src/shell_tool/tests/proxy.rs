@@ -32,8 +32,9 @@ fn blocked_note_one_sentence_per_reason() {
         lines,
         [
             "[efr: the network proxy refused a.test:443, b.test:443: not on the allow list. To \
-             reach a host, call shell again with needs.hosts; name the port when it is not \
-             443, such as github.com:22.]",
+             reach a host, call shell again with needs.hosts, with the port when it is not \
+             443. For ssh, name the host with its ssh port: github.com:22, or \
+             ssh://host:2222 for another port.]",
             "[efr: the network proxy refused lan.test:443: it resolves to a local or private \
              address. A host grant does not help. For a host of the LAN, use needs.network.]",
             "[efr: the network proxy cut up.test:443: the command sent more than 4194304 \
@@ -43,8 +44,9 @@ fn blocked_note_one_sentence_per_reason() {
             "[efr: the network proxy refused front.test:443: the TLS server name was not the \
              host of the connection. Do not try another way.]",
             "[efr: the network proxy refused chrome.test:443: the connection sent no TLS hello \
-             with a server name, or it asked for Encrypted Client Hello. Do not try another \
-             way.]",
+             with a server name, or it asked for Encrypted Client Hello. For ssh, name the \
+             host with its ssh port in needs.hosts, such as github.com:22. Else do not try \
+             another way.]",
             "[efr: the network proxy refused 192.0.2.1:443: the command named an IP address. \
              Do not try another way.]",
             "[efr: the network proxy refused <invalid>:443: the request was malformed.]",
@@ -91,8 +93,9 @@ fn blocked_note_denied() {
              hide; a note above says which). A host grant does not help. Do not try another \
              way.]",
             "[efr: the network proxy refused other.test:443: not on the allow list. To reach a \
-             host, call shell again with needs.hosts; name the port when it is not 443, such \
-             as github.com:22.]",
+             host, call shell again with needs.hosts, with the port when it is not 443. For \
+             ssh, name the host with its ssh port: github.com:22, or ssh://host:2222 for \
+             another port.]",
         ]
     );
 }
@@ -113,9 +116,10 @@ fn hosts_member_text_holds_in_both_modes() {
         "Hosts that the proxy does not list, such as gitlab.com. For ssh, name the host with \
          its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr opens \
          that one host and port through its proxy, when it is on. Any other port that is not \
-         443 or 80, an IP address or localhost opens the whole network. A server for the \
-         user's browser runs as a job; a contained call reaches its forwarded port on \
-         127.0.0.1 with no need."
+         443 or 80, an IP address or localhost opens the whole network. When the proxy is \
+         on, a host with a private address, such as one of the LAN or a tailnet, needs \
+         needs.network. A server for the user's browser runs as a job; a contained call \
+         reaches its forwarded port on 127.0.0.1 with no need."
     );
     for word in ["allow list", "efr's proxy", "phase"] {
         assert!(!text.contains(word), "{word:?} in {text}");

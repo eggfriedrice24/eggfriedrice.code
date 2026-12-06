@@ -583,10 +583,11 @@ request:
    "cached" in efr's config).`). A turn whose provider has no web tool gets no line, so
    its block keeps its bytes, and a turn with the live web gets no line of search. A
    turn with the web tool (live or stored) in a mode other than `full` gets one more
-   line, `The web tool opens only pages that its own search found. For a URL from the
-   user or from a file, use curl in the shell; in auto, name its host in needs.hosts
-   on the first call.` (`preamble::WEB_URLS`), so a URL that the user typed does not
-   end in a refused fetch first. efr itself prints nothing about web search in manual
+   line, `The web tool opens only pages that its own search found. For a URL that the
+   user gives, use curl in the shell; in auto, name its host in needs.hosts on the
+   first call.` (`preamble::WEB_URLS`), so a URL that the user typed does not end in a
+   refused fetch first. A URL from a file is no request of the user, so the line does
+   not send it to curl, which reaches a host of the allow list with no review. efr itself prints nothing about web search in manual
    mode: the model's own sentence names the reason and the command.
 
 It streams the provider and records coalesced `assistant_message_updated` events (at

@@ -95,8 +95,8 @@ fn tried(count: u32, proxied: bool) -> String {
 /// need adds a host to the proxy only, so it does not help ping, DNS or UDP.
 fn need_advice(proxied: bool) -> &'static str {
     if proxied {
-        "needs.network. For ssh to one host, needs.hosts with the host and its ssh port is \
-         enough"
+        "needs.network. A host need does not help a tool that uses neither the proxy nor \
+         the ssh config"
     } else {
         "needs.hosts for a host, or with needs.network for ping, DNS or UDP"
     }

@@ -46,7 +46,10 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     }
     assert!(text(&needs["properties"]["bus"]["description"]).contains("For a read, use view"));
     let write = text(&needs["properties"]["write"]["description"]);
-    assert!(write.contains("A file opens only that file"), "{write}");
+    // One file when one file is enough, as reviewer rule R2 says (r015 review, S6).
+    assert!(write.contains("Name one file when one file is enough"), "{write}");
+    assert!(write.contains("it opens only that file"), "{write}");
+    assert!(write.contains("Name a directory only when the request is about"), "{write}");
     assert!(write.contains("cannot remove or rename the directory itself"), "{write}");
     let view = text(&needs["properties"]["view"]["description"]);
     assert!(view.contains("beside needs.network it is not needed"), "{view}");
@@ -56,7 +59,10 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     assert!(view.contains("run that one ss with needs.outside"), "{view}");
     // An unmask opens exactly the hidden path that it names (efr's r015 fix plan, C1).
     let unmask = text(&needs["properties"]["unmask"]["description"]);
-    assert!(unmask.contains("a folder above it opens nothing"), "{unmask}");
+    assert!(unmask.contains("a folder above it is an error"), "{unmask}");
+    // The owners of other users' processes stay hidden with no sudo (r015 review, S4).
+    assert!(!view.contains("sudo"), "{view}");
+    assert!(view.contains("goes only with write, unmask and the mounts view"), "{view}");
     let keyring = text(&needs["properties"]["keyring"]["description"]);
     assert!(keyring.contains("as gh and git credential helpers do"), "{keyring}");
     let outside = text(&needs["properties"]["outside"]["description"]);
@@ -338,8 +344,9 @@ async fn kept_out_dropped_stopped_and_surviving_names_follow_the_output() {
              read the terminal, so the next call starts in a new hidden shell, in the user's \
              working directory, without the variables of this one.]",
             "[efr: the network proxy refused evil.example:443: not on the allow list. To \
-             reach a host, call shell again with needs.hosts; name the port when it is not \
-             443, such as github.com:22.]",
+             reach a host, call shell again with needs.hosts, with the port when it is not \
+             443. For ssh, name the host with its ssh port: github.com:22, or \
+             ssh://host:2222 for another port.]",
             "[efr: the command changed git settings that run code; efr moved them out of the \
              way, and the user decides whether to keep them: /home/u/p/app/.git/commondir.]",
         ]
@@ -374,7 +381,8 @@ fn shell_tool_auto_text_says_try_first() {
         "All else fails or shows the sandbox: ping, UDP and tools that ignore the proxy have no \
          network; logins (token files, ~/.ssh, agent sockets, token variables, the keyring) \
          read as empty, and a .env file of a project holds one comment line of efr in place of \
-         its content, so never report such a file as empty or without values; there is no \
+         its content, so never report such a file as empty or without values, and git sees a \
+         tracked one as changed, so never stage or commit it from the sandbox; there is no \
          socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
          df gives the right sizes with the sandbox's list of mounts.",
         "When a command, a script or a job needs more, name it in needs on the first call; do \
@@ -392,7 +400,7 @@ fn shell_tool_auto_text_says_try_first() {
          it in the foreground with timeout_seconds. The one login that a job can hold is the \
          unmask of the project's own .env, such as for a dev server.",
         "gh needs hosts api.github.com, unmask ~/.config/gh/hosts.yml and keyring: its \
-         accounts are in the file and its token is in the keyring.",
+         accounts are in the file and, on most desktops, its token is in the keyring.",
         "ssh, scp, rsync and git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and \
          hosts with the host and its ssh port, such as github.com:22; when the proxy is on, \
          efr sends ssh through it to that one host and port, so set no ProxyCommand of your \

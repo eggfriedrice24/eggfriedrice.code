@@ -164,7 +164,8 @@ fn needs_hosts_ssh_on_a_web_port_is_an_error(#[case] word: &str) {
         texts,
         [format!(
             "needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on \
-             port 80. Name the host with its ssh port, such as github.com:22."
+             port 80. Name the host with its ssh port, such as github.com:22, or \
+             needs.network when the server has no other ssh port."
         )]
     );
     assert!(decision.notes().is_empty(), "{:?}", decision.notes());

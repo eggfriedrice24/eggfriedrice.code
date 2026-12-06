@@ -273,7 +273,8 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     when it is on. All else fails or shows the sandbox: ping, UDP and tools that ignore the \
     proxy have no network; logins (token files, ~/.ssh, agent sockets, token variables, the \
     keyring) read as empty, and a .env file of a project holds one comment line of efr in \
-    place of its content, so never report such a file as empty or without values; there is \
+    place of its content, so never report such a file as empty or without values, and git \
+    sees a tracked one as changed, so never stage or commit it from the sandbox; there is \
     no socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
     df gives the right sizes with the sandbox's list of mounts. When a command, a script or \
     a job needs more, name it in needs on the first call; do not ask the user first. Name a \
@@ -290,7 +291,8 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     timeout_seconds. The one login that a job can hold is the unmask of the project's own \
     .env, such as for a dev server. A line outside the sandbox does not see exports or functions of \
     sandboxed commands. gh needs hosts api.github.com, unmask ~/.config/gh/hosts.yml and \
-    keyring: its accounts are in the file and its token is in the keyring. ssh, scp, rsync and \
+    keyring: its accounts are in the file and, on most desktops, its token is in the \
+    keyring. ssh, scp, rsync and \
     git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and its \
     ssh port, such as github.com:22; when the proxy is on, efr sends ssh through it to that \
     one host and port, so set no ProxyCommand of your own. Run git add and git commit before git push. \
@@ -333,9 +335,11 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
 const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "write",
-        "Paths to write outside the sandbox's write roots. A file opens only that file: efr \
-         makes a new file empty before the command runs, and the command writes it in place \
-         but cannot replace it with a rename (sed -i, mv); name the directory for that. End \
+        "Paths to write outside the sandbox's write roots. Name one file when one file is \
+         enough: it opens only that file, and efr makes a new file empty before the command \
+         runs. The command must write the file in place (>, >>, tee, cp), not replace it with \
+         a rename (sed -i, mv); for such a change, use the edit tool. Name a directory only \
+         when the request is about the directory. End \
          the word with / for a directory that does not exist yet; efr makes it first. A \
          directory opens all that is in it, but the command cannot remove or rename the \
          directory itself: run that one rmdir or mv with needs.outside. A path in another \
@@ -349,7 +353,9 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
          with its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr \
          opens that one host and port through its proxy, when it is on. Any other port that \
          is not 443 or \
-         80, an IP address or localhost opens the whole network. A server for the user's \
+         80, an IP address or localhost opens the whole network. When the proxy is on, a \
+         host with a private address, such as one of the LAN or a tailnet, needs \
+         needs.network. A server for the user's \
          browser runs as a job; a contained call reaches its forwarded port on 127.0.0.1 \
          with no need.",
     ),
@@ -363,10 +369,11 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "Read-only views of the machine, with no review. network: the machine's sockets, \
          links, routes and counters for ss, ip and /proc/net; the call sends nothing, and ss \
          -p names no process of the machine (for the owners, run that one ss with \
-         needs.outside; the owners of root's processes need sudo). mounts: df and findmnt on \
+         needs.outside; it shows the owners of the user's processes only, so say that the \
+         others stay hidden). mounts: df and findmnt on \
          the line itself. system_bus and session_bus: status and list queries, such as \
-         systemctl status. view network goes only with write and unmask; beside \
-         needs.network it is not needed.",
+         systemctl status. view network goes only with write, unmask and the mounts view; \
+         beside needs.network it is not needed.",
     ),
     (
         "sockets",
@@ -389,7 +396,7 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "unmask",
         "Masked paths to read: a project's .env, or a tool's login, such as its token file \
          or ~/.ssh. Name the hidden file or folder itself, such as ~/.config/gh/hosts.yml: a \
-         folder above it opens nothing.",
+         folder above it is an error.",
     ),
     (
         "env",
@@ -1103,7 +1110,8 @@ fn block_sentence(reason: BlockReason, hosts: &str, max_upload_bytes: u64) -> St
     match reason {
         BlockReason::NotAllowed => format!(
             "{refused} not on the allow list. To reach a host, call shell again with \
-             needs.hosts; name the port when it is not 443, such as github.com:22.]"
+             needs.hosts, with the port when it is not 443. For ssh, name the host with its \
+             ssh port: github.com:22, or ssh://host:2222 for another port.]"
         ),
         BlockReason::PrivateAddress => format!(
             "{refused} it resolves to a local or private address. A host grant does not \
@@ -1115,7 +1123,8 @@ fn block_sentence(reason: BlockReason, hosts: &str, max_upload_bytes: u64) -> St
         ),
         BlockReason::NotTls => format!(
             "{refused} the connection sent no TLS hello with a server name, or it asked for \
-             Encrypted Client Hello. Do not try another way.]"
+             Encrypted Client Hello. For ssh, name the host with its ssh port in needs.hosts, \
+             such as github.com:22. Else do not try another way.]"
         ),
         BlockReason::IpLiteral => {
             format!("{refused} the command named an IP address. Do not try another way.]")

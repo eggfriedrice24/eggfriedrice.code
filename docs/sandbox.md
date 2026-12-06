@@ -198,7 +198,7 @@ nothing before. A mask covers the real target of a link too.
 | shell histories | `~/.zsh_history`, `$HISTFILE`, `~/.bash_history` and others |
 | efr's own state | efr's data, state and runtime roots; only the conversation's `$SCRATCH` comes back |
 | your runtime directory | `$XDG_RUNTIME_DIR`: every socket and the session bus |
-| project `.env` files | `.env` and `.env.*` in each write root, to depth 3 (`sandbox.mask_globs`); not `.env.example`, `.env.sample` or `.env.template` |
+| project `.env` files | `.env` and `.env.*` in each write root, to depth 3 (`sandbox.mask_globs`); not `.env.example`, `.env.sample` or `.env.template`. Each file of `sandbox.mask_globs`, also a name that you add, reads as one comment line of efr, which says that the sandbox hides it |
 | your additions | `sandbox.mask` |
 
 A mask reads with no error, also in a script. To read one, the model names
@@ -539,9 +539,9 @@ not run, and the model reads what to change:
 |---|---|
 | a need with no `reason` | `needs.reason is missing. Say in one sentence why the command needs this.` |
 | `outside` with another member | `needs.outside runs the whole line outside the sandbox, so no other member goes with it. Name only outside and reason, or remove outside.` |
-| `view` `network` with `hosts`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus`, and with no `network` | `needs.view network sends nothing, so it cannot go with hosts, sockets, bus, device, env, keyring, desktop or a bus view. Use two calls, or name needs.network alone when the call must also send.` |
+| `view` `network` with `hosts`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus`, and with no `network` | `needs.view network sends nothing, so it cannot go with hosts, sockets, bus, device, env, keyring, desktop or a bus view. Use two calls, or name needs.network in place of the view when the call must also send.` |
 | a word of `hosts` that is no host | `needs.hosts "{word}" is no host. Name a host, or a host and a port, such as gitlab.com or github.com:22.` A word that is not ASCII gets one more sentence: `Write a host that is not ASCII in its xn-- form.` |
-| under the proxy, an `ssh://` word of `hosts` on port 443 or 80 | `needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on port 80. Name the host with its ssh port, such as github.com:22.` |
+| under the proxy, an `ssh://` word of `hosts` on port 443 or 80 | `needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on port 80. Name the host with its ssh port, such as github.com:22, or needs.network when the server has no other ssh port.` |
 | a `device` that is no device node of the machine | `needs.device "{word}" is no device node.` |
 | a word of `env` that is no variable name | `needs.env "{word}" is no variable name.` |
 | a word of `desktop` or `view` that is no known name | the input of the call is not valid, and the error names the known names |
@@ -917,7 +917,7 @@ so a directory that efr opened for a declared file shows as the directory:
 F3, with the proxy on:
 
 ```
-[efr: the command tried 3 times to reach the network outside efr's proxy, and the sandbox refused it (ping, DNS, UDP, or a tool that does not use the proxy). What it printed about the network can be wrong. If the task needs this, call shell again with needs.network. For ssh to one host, needs.hosts with the host and its ssh port is enough.]
+[efr: the command tried 3 times to reach the network outside efr's proxy, and the sandbox refused it (ping, DNS, UDP, or a tool that does not use the proxy). What it printed about the network can be wrong. If the task needs this, call shell again with needs.network. A host need does not help a tool that uses neither the proxy nor the ssh config.]
 ```
 
 F3, with `network.mode = "none"`:

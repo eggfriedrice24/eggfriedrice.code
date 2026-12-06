@@ -229,8 +229,8 @@ pub enum ProtocolError {
     /// member: it holds the view.
     #[error(
         "needs.view network sends nothing, so it cannot go with hosts, sockets, bus, device, \
-         env, keyring, desktop or a bus view. Use two calls, or name needs.network alone when \
-         the call must also send."
+         env, keyring, desktop or a bus view. Use two calls, or name needs.network in place \
+         of the view when the call must also send."
     )]
     NeedsNetViewWithSocket,
 
