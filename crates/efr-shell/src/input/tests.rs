@@ -152,6 +152,9 @@ fn a_row_that_asks_yes_or_no_or_ends_in_a_question_mark_or_a_colon_is_a_question
         ("name? ", 6),
         ("Enter a name: ", 14),
         ("[sudo] password for u: ", 23),
+        ("Password: ", 10),
+        ("Continue? ", 10),
+        ("Enter choice [1-3]: ", 20),
     ] {
         let asking = screen(&["earlier output", text], (1, col), false);
         assert!(question_prompt(&asking), "{text:?} with the cursor at {col}");
@@ -171,6 +174,11 @@ fn an_unfinished_line_or_text_after_the_cursor_is_no_question() {
         // The question mark is not at the cursor.
         ("Proceed? [Y/n] yes, going on", 15),
         ("Is it done? not yet", 12),
+        // A hop of tracepath waits for its answer with no letter before the mark
+        // (efr's r015 fix plan, C9).
+        (" 2:  ", 5),
+        (" 12?: ", 6),
+        ("10:42: ", 7),
     ] {
         let row = screen(&[text], (0, col), false);
         assert!(!question_prompt(&row), "{text:?} with the cursor at {col}");

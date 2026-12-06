@@ -304,9 +304,10 @@ const QUESTION_MARKS: &[&str] = &["[y/n]", "(y/n)", "[yes/no]", "(yes/no)"];
 
 /// True when the cursor's row of `snapshot` reads like a question that waits for its
 /// answer: nothing follows the cursor, and the text before it ends in a yes or no
-/// marker such as `[Y/n]` or `(yes/no)`, or in `?` or `:` followed by a space. A
-/// slow command's unfinished line seldom ends so, which is why such a row is trusted
-/// after a shorter quiet than any other prompt.
+/// marker such as `[Y/n]` or `(yes/no)`, or in `?` or `:` followed by a space after
+/// text that holds a letter. A slow command's unfinished line seldom ends so, which is
+/// why such a row is trusted after a shorter quiet than any other prompt. A row of
+/// numbers and marks, such as the hop ` 2:  ` of `tracepath`, asks nothing.
 pub(crate) fn question_prompt(snapshot: &ScreenSnapshot) -> bool {
     let cursor = usize::from(snapshot.cursor.col);
     let Some(row) = snapshot.rows.get(usize::from(snapshot.cursor.row)) else {
@@ -331,8 +332,10 @@ pub(crate) fn question_prompt(snapshot: &ScreenSnapshot) -> bool {
     let line = line.to_lowercase();
     let text = line.trim_end();
     let spaced = text.len() < line.len();
-    QUESTION_MARKS.iter().any(|mark| text.ends_with(mark))
-        || (spaced && (text.ends_with('?') || text.ends_with(':')))
+    let asks = |mark: char| {
+        text.strip_suffix(mark).is_some_and(|words| words.chars().any(char::is_alphabetic))
+    };
+    QUESTION_MARKS.iter().any(|mark| text.ends_with(mark)) || (spaced && (asks('?') || asks(':')))
 }
 
 /// How many characters of the cursor's row a wait keeps as its prompt.
