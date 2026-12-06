@@ -285,9 +285,11 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     from read-only helpers such as echo or tail, with no $VAR, no $(...) and no \
     here-document, and it cannot run as a job: run it in the foreground with \
     timeout_seconds. A line outside the sandbox does not see exports or functions of \
-    sandboxed commands. gh needs hosts api.github.com and its login. git over ssh needs \
-    sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and port 22; run git add \
-    and git commit before git push. In auto, nested_shell is refused.\n\
+    sandboxed commands. gh needs hosts api.github.com and its login. ssh, scp, rsync and \
+    git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and its \
+    ssh port, such as github.com:22; when the proxy is on, efr sends ssh through it to that \
+    one host and port, so set no ProxyCommand of your own. Run git add and git commit before git push. \
+    In auto, nested_shell is refused.\n\
     \n\
     background: true starts the line as a job. The answer comes after at most 2 seconds, \
     with a job id, an output file and what the sandbox refused the job in that time. The job \
@@ -332,7 +334,10 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "hosts",
-        "Hosts that the proxy does not list, such as gitlab.com. A port other than 443 or \
+        "Hosts that the proxy does not list, such as gitlab.com. For ssh, name the host \
+         with its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr \
+         opens that one host and port through its proxy, when it is on. Any other port that \
+         is not 443 or \
          80, an IP address or localhost opens the whole network. A server for the user's \
          browser runs as a job; a contained call reaches its forwarded port on 127.0.0.1 \
          with no need.",
@@ -1072,11 +1077,11 @@ fn block_sentence(reason: BlockReason, hosts: &str, max_upload_bytes: u64) -> St
     match reason {
         BlockReason::NotAllowed => format!(
             "{refused} not on the allow list. To reach a host, call shell again with \
-             needs.hosts.]"
+             needs.hosts; name the port when it is not 443, such as github.com:22.]"
         ),
         BlockReason::PrivateAddress => format!(
             "{refused} it resolves to a local or private address. A host grant does not \
-             help.]"
+             help. For a host of the LAN, use needs.network.]"
         ),
         BlockReason::SniMismatch => format!(
             "{refused} the TLS server name was not the host of the connection. Do not try \

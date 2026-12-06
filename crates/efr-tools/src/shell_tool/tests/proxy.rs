@@ -32,9 +32,10 @@ fn blocked_note_one_sentence_per_reason() {
         lines,
         [
             "[efr: the network proxy refused a.test:443, b.test:443: not on the allow list. To \
-             reach a host, call shell again with needs.hosts.]",
+             reach a host, call shell again with needs.hosts; name the port when it is not \
+             443, such as github.com:22.]",
             "[efr: the network proxy refused lan.test:443: it resolves to a local or private \
-             address. A host grant does not help.]",
+             address. A host grant does not help. For a host of the LAN, use needs.network.]",
             "[efr: the network proxy cut up.test:443: the command sent more than 4194304 \
              bytes, the upload limit of a call (network.max_upload_bytes).]",
             "[efr: the network proxy refused plain.test:80: plain http allows only GET and \
@@ -90,7 +91,8 @@ fn blocked_note_denied() {
              hide; a note above says which). A host grant does not help. Do not try another \
              way.]",
             "[efr: the network proxy refused other.test:443: not on the allow list. To reach a \
-             host, call shell again with needs.hosts.]",
+             host, call shell again with needs.hosts; name the port when it is not 443, such \
+             as github.com:22.]",
         ]
     );
 }
@@ -102,13 +104,18 @@ fn hosts_member_text_holds_in_both_modes() {
     // with the proxy and without it: it names no allow list and promises no proxy.
     // A dev server for the browser runs as a job, whose port efr forwards (DL16 of the
     // v0.0.4 live items plan). A contained call reaches the forwarded port of a job with
-    // no entry (DS45 of the v0.0.4 shell items plan). A port other than 443 or 80 opens
-    // the whole network in both modes (efr's r014 plan, 3.6).
+    // no entry (DS45 of the v0.0.4 shell items plan). An ssh port opens one host and
+    // port through the proxy, and the whole network with no proxy; every other port
+    // other than 443 or 80 opens the whole network in both modes (efr's r015 fix plan,
+    // step A).
     assert_eq!(
         *text,
-        "Hosts that the proxy does not list, such as gitlab.com. A port other than 443 or 80, \
-         an IP address or localhost opens the whole network. A server for the user's browser \
-         runs as a job; a contained call reaches its forwarded port on 127.0.0.1 with no need."
+        "Hosts that the proxy does not list, such as gitlab.com. For ssh, name the host with \
+         its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr opens \
+         that one host and port through its proxy, when it is on. Any other port that is not \
+         443 or 80, an IP address or localhost opens the whole network. A server for the \
+         user's browser runs as a job; a contained call reaches its forwarded port on \
+         127.0.0.1 with no need."
     );
     for word in ["allow list", "efr's proxy", "phase"] {
         assert!(!text.contains(word), "{word:?} in {text}");

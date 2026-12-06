@@ -281,7 +281,8 @@ async fn kept_out_dropped_stopped_and_surviving_names_follow_the_output() {
              read the terminal, so the next call starts in a new hidden shell, in the user's \
              working directory, without the variables of this one.]",
             "[efr: the network proxy refused evil.example:443: not on the allow list. To \
-             reach a host, call shell again with needs.hosts.]",
+             reach a host, call shell again with needs.hosts; name the port when it is not \
+             443, such as github.com:22.]",
             "[efr: the command changed git settings that run code; efr moved them out of the \
              way, and the user decides whether to keep them: /home/u/p/app/.git/commondir.]",
         ]
@@ -331,8 +332,11 @@ fn shell_tool_auto_text_says_try_first() {
          $VAR, no $(...) and no here-document, and it cannot run as a job: run it in the \
          foreground with timeout_seconds.",
         "gh needs hosts api.github.com and its login.",
-        "git over ssh needs sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and \
-         port 22; run git add and git commit before git push.",
+        "ssh, scp, rsync and git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and \
+         hosts with the host and its ssh port, such as github.com:22; when the proxy is on, \
+         efr sends ssh through it to that one host and port, so set no ProxyCommand of your \
+         own.",
+        "Run git add and git commit before git push.",
         "In auto, nested_shell is refused.",
         "background: true starts the line as a job. The answer comes after at most 2 seconds, \
          with a job id, an output file and what the sandbox refused the job in that time.",
