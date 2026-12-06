@@ -107,8 +107,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The reviewer now has an example of a deny, and its category says what is wrong. A
   line that did not run never shows "fits the request": when a rule of efr refuses the
   line, the category names that rule.
-- The agent and the reviewer keep the time limit of a job to the time that you name
-  plus at most 1 minute.
+- The agent keeps the time limit of a job to the time that you name plus at most 1
+  minute, and for a job with needs the reviewer checks it.
 - When nobody can type a sudo password, the agent runs the same read without sudo
   when one exists, such as `journalctl` as you, and says what it does not show.
 
@@ -136,7 +136,9 @@ into the GitHub release notes, and it stops when the section is missing.
   named the first program of the line, such as `timeout`, and said that you may need to
   type your password. The phone app shows the same words.
 - A command that prints a row with no words, such as the hop ` 2:  ` of a silent
-  `tracepath`, no longer shows as a command that waits for your input.
+  `tracepath`, no longer reads as a question after half a second. A row that stays
+  unfinished and quiet for 3 seconds can still show as a command that waits for your
+  input.
 - The reviewer now reads that a message such as "what is in my .env" names the
   project's `.env` file.
 
