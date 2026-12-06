@@ -698,6 +698,33 @@ fn plan_binds_the_copy_of_the_ssh_system_config_over_it() {
     assert!(has_mount(&plan, &bind));
 }
 
+/// The mask of a project's `.env` file reads as efr's note, so no listing shows an
+/// empty file; a tool's login file and a dir keep their empty mask (efr's r015 fix plan,
+/// B4).
+#[test]
+fn plan_masks_a_project_env_file_with_efrs_note() {
+    let mut spec = spec();
+    spec.masks.push(Mask { path: "/home/u/p/app/.env".into(), kind: MaskKind::ProjectEnv });
+    spec.masks.push(Mask { path: "/home/u/p/app/.env.d".into(), kind: MaskKind::ProjectEnv });
+    spec.masks
+        .push(Mask { path: "/home/u/.config/gh/hosts.yml".into(), kind: MaskKind::Credential });
+    let mut fs = world();
+    fs.file("/home/u/p/app/.env", "KEY=1")
+        .dir("/home/u/p/app/.env.d")
+        .file("/home/u/.config/gh/hosts.yml", "token: x");
+    let plan = plan(&spec, &fs);
+    let note = MountOp::Data { target: "/home/u/p/app/.env".into(), data: crate::ENV_MASK_NOTE };
+    assert!(has_mount(&plan, &note), "{:#?}", plan.mounts());
+    assert!(!has_mount(&plan, &MountOp::DevNull { target: "/home/u/p/app/.env".into() }));
+    let dir = MountOp::Tmpfs { target: "/home/u/p/app/.env.d".into(), perms: 0o500 };
+    assert!(has_mount(&plan, &dir));
+    let login = MountOp::DevNull { target: "/home/u/.config/gh/hosts.yml".into() };
+    assert!(has_mount(&plan, &login));
+    assert_eq!(plan.explain(Path::new("/home/u/p/app/.env")).role, SandboxPathRole::Masked);
+    let text = std::str::from_utf8(crate::ENV_MASK_NOTE).unwrap();
+    assert!(text.starts_with("# efr: ") && text.ends_with(".\n") && text.lines().count() == 1);
+}
+
 #[test]
 fn plan_unmasks_one_mask_but_never_an_engine_secret() {
     let mut spec = spec();

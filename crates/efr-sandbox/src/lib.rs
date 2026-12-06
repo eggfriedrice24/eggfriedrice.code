@@ -81,9 +81,9 @@ pub use names::{
 pub use no_route::{MAX_SNMP_BYTES, SNMP_FILE, SNMP6_FILE, no_route_count};
 pub use paths::{depth, expand_home, is_normal, is_within, normalize, too_wide};
 pub use plan::{
-    Explanation, Mount, MountOp, MountOrigin, MountPlan, NO_PROXY, NO_PROXY_VARIABLES, OpKind,
-    PROXY_PORT, PROXY_URL, PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS,
-    SYSTEM_BUS_SOCKET, StartDir, UNROUTED_RESOLV_CONF,
+    ENV_MASK_NOTE, Explanation, Mount, MountOp, MountOrigin, MountPlan, NO_PROXY,
+    NO_PROXY_VARIABLES, OpKind, PROXY_PORT, PROXY_URL, PROXY_VARIABLES, PlanNote, RESOLV_CONF,
+    SERVICE_SOCKETS, SYSTEM_BUS_SOCKET, StartDir, UNROUTED_RESOLV_CONF,
 };
 pub use probe::{
     BWRAP_REQUIRED_FLAGS, BwrapFacts, ProbeFailure, ProbeReport, SELF_TEST_TCP_ADDR,

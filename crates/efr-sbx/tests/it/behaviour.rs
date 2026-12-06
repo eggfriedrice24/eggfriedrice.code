@@ -876,6 +876,72 @@ fn sed_i_with_write_grant() {
     assert_eq!(fs::read_to_string(notes.join("todo.txt")).unwrap(), "beta\n");
 }
 
+/// A grant of one file, as `needs.write` of a file gives (efr's r015 fix plan, B2): the
+/// call writes the file in place, and makes no file beside it. A program that replaces
+/// the file with a rename fails. efrd makes a new file empty before such a call.
+#[test]
+fn file_write_grant_opens_only_that_file() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    let notes = fixture.home.join("notes");
+    let todo = notes.join("todo.txt");
+    write(&todo, "alpha\n");
+    let made = notes.join("new.txt");
+    write(&made, "");
+    fixture.grant(Grant::Write { path: todo.clone() });
+    fixture.grant(Grant::Write { path: made.clone() });
+    fixture.run(&format!("print beta >> {}", q(&todo))).expect_status(0);
+    fixture.run(&format!("print one > {}", q(&made))).expect_status(0);
+    assert_eq!(fs::read_to_string(&todo).unwrap(), "alpha\nbeta\n");
+    assert_eq!(fs::read_to_string(&made).unwrap(), "one\n");
+    let beside = notes.join("beside.txt");
+    assert_ne!(fixture.run(&format!("print x > {}", q(&beside))).status, 0);
+    assert!(!beside.exists());
+    if crate::support::have("sed") {
+        let line = format!("sed -i s/alpha/gamma/ {}", q(&todo));
+        assert_ne!(fixture.run(&line).status, 0, "a rename over the file fails");
+        assert_eq!(fs::read_to_string(&todo).unwrap(), "alpha\nbeta\n");
+    }
+}
+
+/// A grant of a directory opens all that is in it, but the call cannot remove or rename
+/// the directory itself, which is a mount point (efr's r015 fix plan, B5).
+#[test]
+fn dir_write_grant_cannot_remove_the_dir_itself() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    let notes = fixture.home.join("notes");
+    write(&notes.join("a.txt"), "a\n");
+    fixture.grant(Grant::Write { path: notes.clone() });
+    fixture.run(&format!("rm {}/a.txt", q(&notes))).expect_status(0);
+    assert_ne!(fixture.run(&format!("rmdir {}", q(&notes))).status, 0);
+    let moved = fixture.home.join("moved");
+    assert_ne!(fixture.run(&format!("mv {} {}", q(&notes), q(&moved))).status, 0);
+    assert!(notes.is_dir() && !moved.exists());
+}
+
+/// The mask of a project's `.env` file reads as efr's comment line, not as an empty
+/// file, and refuses writes; the unmask grant shows the real content (efr's r015 fix
+/// plan, B4).
+#[test]
+fn project_env_mask_reads_as_efrs_note() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    let env = fixture.project.join(".env");
+    write(&env, "KEY=1\n");
+    fixture.mask(&env, efr_sandbox::MaskKind::ProjectEnv);
+    let run = fixture.run("cat .env; print -r -- $(wc -c < .env)");
+    run.expect_status(0);
+    let note = std::str::from_utf8(efr_sandbox::ENV_MASK_NOTE).unwrap();
+    assert_eq!(run.stdout, format!("{note}{}\n", note.len()), "{run:#?}");
+    assert_ne!(fixture.run("print x >> .env").status, 0);
+    fixture.grant(Grant::Unmask { path: env.clone() });
+    let run = fixture.run("cat .env");
+    run.expect_status(0);
+    assert_eq!(run.stdout, "KEY=1\n");
+    assert_eq!(fs::read_to_string(&env).unwrap(), "KEY=1\n");
+}
+
 #[test]
 fn behaviour_desktop_grant_connects_hyprland_socket() {
     let ready = sandbox_or_skip!();

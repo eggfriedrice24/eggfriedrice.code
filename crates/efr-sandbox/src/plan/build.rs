@@ -14,8 +14,8 @@ use crate::modules::{self, ConfigPath, config_paths, module_work_tree};
 use crate::mounts::{MOUNTS_FILE, SIZES_FILE};
 use crate::paths::{depth, is_within, normalize, too_wide};
 use crate::plan::{
-    Mount, MountOp, MountOrigin, MountPlan, NO_PROXY, NO_PROXY_VARIABLES, OpKind, PROXY_URL,
-    PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET,
+    ENV_MASK_NOTE, Mount, MountOp, MountOrigin, MountPlan, NO_PROXY, NO_PROXY_VARIABLES, OpKind,
+    PROXY_URL, PROXY_VARIABLES, PlanNote, RESOLV_CONF, SERVICE_SOCKETS, SYSTEM_BUS_SOCKET,
     UNROUTED_RESOLV_CONF,
 };
 use crate::spec::{
@@ -214,6 +214,11 @@ impl Builder<'_> {
         }
         let op = match resolved.kind {
             Some(FileKind::Dir) => MountOp::Tmpfs { target: resolved.path.clone(), perms },
+            // NOTE: a project's `.env` file reads as efr's note, so a listing shows no
+            // empty file that the model then reports as empty (efr's r015 fix plan, B4).
+            _ if kind == MaskKind::ProjectEnv => {
+                MountOp::Data { target: resolved.path.clone(), data: ENV_MASK_NOTE }
+            }
             _ => MountOp::DevNull { target: resolved.path.clone() },
         };
         self.push(op, OpKind::Mask, origin);

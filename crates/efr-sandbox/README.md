@@ -57,8 +57,11 @@ paths, so this crate needs no `efr-permissions` edge.
 Nothing here decides alone what a sandboxed call may do with more rights than the spec
 gives. A mask always wins over a floor, a floor always wins over a widening, the home
 directory is never a write root, a link that a call could change never moves a floor or
-a pin, and the records that a call reports are untrusted data. A cache delete counts
-only when the lower entry exists, never at or below a pin, a mask or a moved mount.
+a pin, and the records that a call reports are untrusted data. A masked file reads as
+empty, except a project `.env` file (`MaskKind::ProjectEnv`), which reads as the
+constant `ENV_MASK_NOTE`: no byte of the real file ever reaches the call. A cache
+delete counts only when the lower entry exists, never at or below a pin, a mask or a
+moved mount.
 No IO except through `FsView` and `LayerView`, no unsafe code, no async.
 
 ## Tests

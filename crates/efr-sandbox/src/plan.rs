@@ -6,7 +6,8 @@
 //!   first, then a cache overlay, a write root, a widening and a floor last, so a floor
 //!   wins over a widening at the same depth.
 //! - A mask always wins over a floor: a floor at or below a mask is dropped, so a
-//!   secret that is also a tool config (`~/.npmrc`) stays empty.
+//!   secret that is also a tool config (`~/.npmrc`) stays empty. A masked file reads
+//!   as empty, except a project's `.env` file, which reads as [`ENV_MASK_NOTE`].
 //! - Masks and floors follow every link and apply to the real target; a floor that is
 //!   reached through a link inside a write root, which a call could change, refuses
 //!   the call, and so does a git dir to pin that is a link.
@@ -113,6 +114,13 @@ pub const RESOLV_CONF: &str = "/etc/resolv.conf";
 /// `192.0.2.53`, an address of the documentation range that no network routes.
 pub const UNROUTED_RESOLV_CONF: &[u8] =
     b"# efr: the sandbox has no name server.\nnameserver 192.0.2.53\n";
+
+/// What the mask of a project's `.env` file reads as: one comment line of efr, in place
+/// of an empty file. A listing then shows a size that is not 0, and a dotenv reader gets
+/// a comment and no variable. A tool's login file stays empty: a comment is not valid in
+/// each of their formats, and an empty token file is the state "not logged in".
+pub const ENV_MASK_NOTE: &[u8] = b"# efr: the sandbox hides the content of this file. To \
+                                   read it, call shell with needs.unmask and this path.\n";
 
 /// The order of mounts at one depth: a mask first, a floor last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
