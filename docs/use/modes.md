@@ -253,8 +253,11 @@ search runs inside the model call. So the mode decides whether the model gets it
   page. Outside `full`, a Claude model fetches only a page that a search found. It
   does not fetch an address that only your prompt, a command, a file or a note of efr
   named: efr puts the output of a job and other text into the messages of the user,
-  and an address there can carry data out. So for an address that you type, the model
-  searches first. In `full` it fetches any address of the conversation.
+  and an address there can carry data out. Outside `full`, efr tells the model of
+  either provider that its web tool opens only pages that its own search found, so for
+  an address that you type, the model uses `curl` in the shell, and in `auto` names
+  the host in `needs.hosts`. In `full` a Claude model fetches any address of the
+  conversation.
 - The live web is open to every address that the model writes. The sandbox of `auto`
   does not see this traffic, because the provider makes it. `[web] search = "cached"`
   keeps an OpenAI model on the stored copy.

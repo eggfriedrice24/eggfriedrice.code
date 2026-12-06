@@ -94,6 +94,21 @@ into the GitHub release notes, and it stops when the section is missing.
 - A command outside the sandbox, or one that gets a login, may now name `$SCRATCH`,
   such as `bash $SCRATCH/fix.sh`. efr sets it to the conversation's scratch dir. Every
   other variable is still refused in such a line.
+- In `auto`, `needs.unmask` of a folder that holds hidden files but is not hidden
+  itself, such as `~/.config/gh`, is an error that names the hidden files. Before, the
+  grant opened nothing, and the agent said that gh was not logged in. The agent now
+  reads that gh needs `hosts api.github.com`, `unmask ~/.config/gh/hosts.yml` and
+  `keyring`.
+- Outside `full`, the agent reads that its web tool opens only pages that its own
+  search found, so it uses `curl` for a URL that you type. Before, it tried the web tool
+  first, which refused the page.
+- The reviewer now has an example of a deny, and its category says what is wrong. A
+  line that did not run never shows "fits the request": when a rule of efr refuses the
+  line, the category names that rule.
+- The agent and the reviewer keep the time limit of a job to the time that you name
+  plus at most 1 minute.
+- When nobody can type a sudo password, the agent runs the same read without sudo
+  when one exists, such as `journalctl` as you, and says what it does not show.
 
 ### Removed
 
@@ -110,6 +125,18 @@ into the GitHub release notes, and it stops when the section is missing.
 - A change of `projects.toml` by hand now shows in the prompt corner when efrd
   reloads: soon after you save the file, or at once with `efr config reload`. Before,
   the corner showed it only after your next prompt or a restart of efrd.
+- A call whose needs break a rule now shows why it did not run, such as
+  `refused · needs.reason is missing`, in the live view and in `efr history`. Before, it
+  showed only `failed`. A need that efr cannot use shows its reason the same way.
+  `efr history --verbose` also names the needs of each shell call, such as
+  `needs: network, view network`.
+- A question or a review line about the docker socket names the socket. Before, it
+  named the first program of the line, such as `timeout`, and said that you may need to
+  type your password. The phone app shows the same words.
+- A command that prints a row with no words, such as the hop ` 2:  ` of a silent
+  `tracepath`, no longer shows as a command that waits for your input.
+- The reviewer now reads that a message such as "what is in my .env" names the
+  project's `.env` file.
 
 ### Security
 

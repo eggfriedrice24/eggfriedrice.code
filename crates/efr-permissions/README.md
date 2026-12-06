@@ -242,7 +242,9 @@ Modules:
   text, only as whole path components; word forms and the phrases of `NAME_PHRASES`
   match whole words, a stem of `GENERIC_STEMS` names nothing alone, and the bare stem
   of a program, a unit, a desktop entry or an agent config names nothing (only its
-  name with the suffix). A name of `needs.desktop` is a `desktop_ipc` exit with
+  name with the suffix). A form that starts with `.`, such as the bare name `.env`
+  that a `masked_read` of a project `.env` also has, matches as a path form, so "my
+  .env" names it and `.env.local` does not. A name of `needs.desktop` is a `desktop_ipc` exit with
   `Grant::Desktop` of that kind; efrd finds the socket. A desktop socket that the model
   names in `needs.sockets` gets the grant of its desktop, never its path. The reads of
   a line that stay can only refuse a call or make its route stricter: the user's rules
@@ -419,7 +421,10 @@ Modules:
   `Approver::User` too, and a socket in a credential dir also lifts its mask.
   `ExitNeed::carries_login` marks such an exit, and `exits::login_line_problem` is the
   one-command rule of a line that gets one. `needs.outside` is `Approver::User` with a
-  note, and it is the only exit that runs outside the sandbox.
+  note, and it is the only exit that runs outside the sandbox. An unmask opens exactly
+  the hidden path that it names: `needs.unmask` of a path that no mask hides, but with
+  secrets below it (`Locations::secrets_below`, such as `~/.config/gh` above
+  `hosts.yml`), is an error that names at most 4 of them.
 - `needs.write` (ADR 0029): a declared path is a bind in the sandbox or an error, never
   a run outside. It opens exactly the declared path, never the directory around it
   (`Envelope::declared_bind`, efr's r015 fix plan, B2): an existing directory below

@@ -1494,7 +1494,8 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
   reviewer refuses, an enum of the ids of the call, ADR 0029), `risk`,
   `user_authorization`, `verdict`. The form depends only on the count of the needs.
   The output form makes the model write the members in that order, so the prompt, its
-  example and the schema's `required` list name them in the same order, and the model
+  two examples (an allow and a deny, so a deny does not copy the category of an allow)
+  and the schema's `required` list name them in the same order, and the model
   writes its reason before its risk and its verdict. A prompt that asked for another
   order got rationales that were empty, `x` or `placeholder`
   (`the_prompt_asks_for_the_members_in_the_order_of_the_wire_schema`). A rationale that

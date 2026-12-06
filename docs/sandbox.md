@@ -207,6 +207,11 @@ your clear request, because the content then goes to the model provider. efr's o
 keys in `secrets/`), the system's secrets and the secret entries of `/proc` never
 open. Every other secret is the login of a tool; see "Logins".
 
+An unmask opens exactly the hidden path that it names. A folder above a hidden path,
+such as `~/.config/gh` above gh's `hosts.yml`, is not hidden itself, so its unmask would
+open nothing. efr refuses such a need with an error that names the hidden paths in the
+folder (at most 4), and the model names each one that the command needs.
+
 ## Logins
 
 The sandbox hides every login of a tool: its token file, `~/.ssh`, an agent's socket,
@@ -219,7 +224,7 @@ efr does not know which login a tool uses. The model names it in `needs`:
 
 | Member | What it opens for the call |
 |---|---|
-| `unmask` | a credential file or dir, such as a tool's token file or `~/.ssh` |
+| `unmask` | a credential file or dir, such as a tool's token file or `~/.ssh`; gh needs `~/.config/gh/hosts.yml`, with `keyring` for its token and `hosts api.github.com` |
 | `sockets` | an agent's socket, such as `$SSH_AUTH_SOCK`; the call keeps the variable that names it |
 | `env` | a variable that the sandbox removes as secret-like, such as a tool's token |
 | `keyring` | the Secret Service on the call's filtered session bus; the call can read every unlocked entry |

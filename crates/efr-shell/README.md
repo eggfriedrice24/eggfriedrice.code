@@ -117,8 +117,9 @@ and `D`, or the two sentinels):
   when the output has been quiet for `visible_input_quiet` (3 s) and the main screen
   has the cursor after some text; `None` otherwise. A row that reads like a question
   needs only `question_input_quiet` (0.5 s): a `[y/n]`, `(y/n)`, `[yes/no]` or
-  `(yes/no)` marker in any case, or text that ends in `? ` or `: ` with the cursor
-  after it and nothing behind it. Such a question is reported at the first look after
+  `(yes/no)` marker in any case, or text with a letter that ends in `? ` or `: ` with
+  the cursor after it and nothing behind it (a row of numbers and marks, such as the
+  hop ` 2:  ` of `tracepath`, asks nothing). Such a question is reported at the first look after
   it, about one second after it appears instead of three. The screen is read only
   when the output is that quiet. A full-screen program on the alternate screen is
   judged only at the timeout, as above. A run that ends, is left at its timeout or is

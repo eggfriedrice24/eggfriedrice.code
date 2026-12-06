@@ -212,8 +212,11 @@ turns.
   needs.network (...): ... It did not refuse: ... If a narrower need is enough for
   what the user asked, call again with it. ..."), or, with no refused id, "efr did not
   run this call. The auto reviewer refused it (...)"; a refusal of efr's rules gives it
-  the rule (`exit::Refusal`); `exit_judged` holds the verdict, the refused ids and the
-  reason that efr applied. A judge that gave no answer (every step of its chain
+  the rule (`exit::Refusal`); `exit_judged` holds the verdict, the refused ids, the
+  reason and the category that efr applied (`Refusal::category`, the one source for the
+  event and the model's text): a line that did not run never reads "fits the request",
+  and a refusal of efr's rules names the rule (`not sure`, `critical risk`, `no clear
+  request`, `refused in an allow`). A judge that gave no answer (every step of its chain
   failed) runs nothing, the model reads "The auto reviewer gave no answer, so this
   call did not run. ...", and `exit_judged` names the steps that failed; it is no
   denial, and the third such review in a row stops the turn (`exit::reviewer_down`).
@@ -259,6 +262,12 @@ turns.
   exit child, the check point applies the one-command rule
   (`efr_permissions::exits::unsandboxed_line_problem`): a line that carries more than
   one command gets that text as a tool error with no question, and it is no refusal.
+- A call whose `needs` break a rule of `Needs::check` fails in the toolbox before the
+  engine sees it. Its `tool_call_completed` holds the first sentence of the rule as
+  its `refusal` (`approvals::invalid_needs`), so the row reads `refused · needs.reason
+  is missing`; any other failure of the requirements, such as an input that does not
+  match the schema, is no refusal. A need that efr cannot use (`Cause::NeedError`)
+  gives the first sentence of its error as the refusal the same way.
 - Refusals and denials. A floor (`secret`, `config`) refuses the exit before any
   question and records `exit_judged` (judge `floor`, with the floor's text, such as `a
   secret (floor)`, as its rationale and as the call's refusal); three such refusals in
@@ -571,10 +580,14 @@ request:
    search reads a stored copy of the web, which can be some days old. The user gets the
    live web with ",mode auto".` (with `web.search = "cached"`, which no mode changes:
    `Web search reads a stored copy of the web, which can be some days old (web.search =
-   "cached" in efr's config).`). A turn whose provider has no web tool, and a turn with
-   the live web, get no line, so their block keeps its bytes. efr itself prints nothing
-   about web search in manual mode: the model's own sentence names the reason and the
-   command.
+   "cached" in efr's config).`). A turn whose provider has no web tool gets no line, so
+   its block keeps its bytes, and a turn with the live web gets no line of search. A
+   turn with the web tool (live or stored) in a mode other than `full` gets one more
+   line, `The web tool opens only pages that its own search found. For a URL from the
+   user or from a file, use curl in the shell; in auto, name its host in needs.hosts
+   on the first call.` (`preamble::WEB_URLS`), so a URL that the user typed does not
+   end in a refused fetch first. efr itself prints nothing about web search in manual
+   mode: the model's own sentence names the reason and the command.
 
 It streams the provider and records coalesced `assistant_message_updated` events (at
 most one per `update_interval` on the injected clock, the text held back sent when the

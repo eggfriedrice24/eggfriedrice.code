@@ -82,7 +82,7 @@ Two more facts:
 | `sockets` | one socket; a container or service socket is kind `privilege` | the reviewer; the strict route for a login or a container socket |
 | `bus` | the whole system or session bus | the reviewer; the session bus only by name |
 | `desktop` (new) | the control socket of each named desktop | the strict route |
-| `device`, `unmask`, `env`, `keyring` | as before (ADR 0024); a masked project `.env` reads as one comment line of efr in place of an empty file | as before; a job holds only the unmask of a project `.env` |
+| `device`, `unmask`, `env`, `keyring` | as before (ADR 0024); a masked project `.env` reads as one comment line of efr in place of an empty file; an unmask opens exactly the hidden path that it names, so an unmask of a folder above a hidden path, such as `~/.config/gh`, is an error that names the hidden paths | as before; a job holds only the unmask of a project `.env` |
 | `outside` | a run outside the sandbox, alone in the call | the strict route |
 
 The strict route is `Approver::User`: the reviewer's allow stands only when it also
