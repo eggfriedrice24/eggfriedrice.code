@@ -298,7 +298,11 @@ impl Turn {
             latency_ms: Some(outcome.latency_ms),
             risk: judgement.map(|judgement| judgement.risk),
             user_authorization: judgement.map(|judgement| judgement.user_authorization),
-            category: judgement.map(|judgement| judgement.category.clone()),
+            // NOTE: a line that did not run never reads "fits the request".
+            category: applied.map(|(judgement, result)| match result {
+                Ok(()) => judgement.category.clone(),
+                Err(refusal) => refusal.category(judgement),
+            }),
             rationale: Some(rationale),
             record_sha256: outcome.record_sha256.clone(),
             cached: outcome.cached,

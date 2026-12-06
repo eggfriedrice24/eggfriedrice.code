@@ -469,6 +469,16 @@ async fn the_reviewer_refuses_one_need_and_the_model_reads_which() {
         })
         .collect();
     assert_eq!(refused[0], &["n1".to_owned()], "an id that the record lacks is dropped");
+    // NOTE: the event holds the category of the verdict that efr applied, not the
+    // allow's own (efr's r015 fix plan, C6).
+    let categories: Vec<Option<&str>> = events
+        .iter()
+        .filter_map(|event| match event {
+            Event::ExitJudged { category, .. } => Some(category.as_deref()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(categories[0], Some("refused in an allow"));
     let results = script.results();
     assert!(results[0].1, "{results:?}");
     let text = &results[0].0;

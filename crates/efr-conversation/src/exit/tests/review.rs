@@ -729,6 +729,33 @@ fn deny_message_names_the_refused_needs() {
         Refusal::Reviewer.for_user(&allow, &needs),
         "needs.network (the reviewer allowed the call but refused these needs)"
     );
+    // A deny that copied the label of an allow does not read "fits the request".
+    let mut copied = verdict(Verdict::Deny, Risk::Medium, UserAuthorization::Low);
+    copied.category = " Fits the Request ".to_owned();
+    let text = reviewer_denied(&copied, &needs);
+    assert!(text.contains("needs.network (does not fit the request): "), "{text}");
+}
+
+/// The category of a line that did not run agrees with the verdict that efr applied
+/// (efr's r015 fix plan, C6): the reviewer's own for a deny, but never the label of an
+/// allow, and a fixed label for each of efr's rules.
+#[test]
+fn the_category_of_a_refusal_agrees_with_its_verdict() {
+    let mut deny = verdict(Verdict::Deny, Risk::Medium, UserAuthorization::Low);
+    deny.category = "wider than the request".to_owned();
+    assert_eq!(Refusal::Reviewer.category(&deny), "wider than the request");
+    deny.category = "FITS THE REQUEST".to_owned();
+    assert_eq!(Refusal::Reviewer.category(&deny), "does not fit the request");
+    let mut allow = allow(Risk::Low, UserAuthorization::High);
+    allow.category = "fits the request".to_owned();
+    for (refusal, category) in [
+        (Refusal::Reviewer, "refused in an allow"),
+        (Refusal::Unsure, "not sure"),
+        (Refusal::Critical, "critical risk"),
+        (Refusal::Unasked, "no clear request"),
+    ] {
+        assert_eq!(refusal.category(&allow), category, "{refusal:?}");
+    }
 }
 
 /// A record with the needs `names`, `n1` and on.

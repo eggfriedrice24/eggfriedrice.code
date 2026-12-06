@@ -135,12 +135,14 @@ const ALLOW_WITH_REFUSED: (&str, &str) =
 /// needs that the reviewer did not refuse, so the model can ask again for less: a need
 /// that is only too wide is no reason to stop. With none, the reviewer refused the
 /// whole call. An `allow` that names a refused need ([`effective`]) has the category
-/// and the rationale of an allow, so the text names a fixed reason in their place.
+/// and the rationale of an allow, so the text names a fixed reason in their place; the
+/// category is that of [`Refusal::category`].
 pub(crate) fn reviewer_denied(judgement: &Judgement, needs: &RefusedNeeds) -> String {
-    let (category, rationale) = if judgement.verdict == Verdict::Allow {
-        (ALLOW_WITH_REFUSED.0, ALLOW_WITH_REFUSED.1)
+    let category = Refusal::Reviewer.category(judgement);
+    let rationale = if judgement.verdict == Verdict::Allow {
+        ALLOW_WITH_REFUSED.1
     } else {
-        (judgement.category.trim(), judgement.rationale.trim().trim_end_matches('.'))
+        judgement.rationale.trim().trim_end_matches('.')
     };
     if needs.refused.is_empty() {
         return format!(
@@ -314,7 +316,36 @@ impl Refusal {
         };
         text.chars().take(RATIONALE_CHARS).collect()
     }
+
+    /// The category of a line that did not run, which agrees with the verdict that efr
+    /// applied (efr's r015 fix plan, C6): the one source for the event and for the text
+    /// of the model. For [`Refusal::Reviewer`] it is the reviewer's own category, but a
+    /// deny that copied the label of an allow ([`ALLOW_LABEL`]) reads
+    /// [`NO_FIT_LABEL`], and an `allow` that names refused needs has a fixed label. For
+    /// efr's rules it names the rule.
+    pub(crate) fn category(self, judgement: &Judgement) -> String {
+        let fixed = match self {
+            Refusal::Reviewer if judgement.verdict == Verdict::Allow => ALLOW_WITH_REFUSED.0,
+            Refusal::Reviewer => {
+                let own = judgement.category.trim();
+                if !own.eq_ignore_ascii_case(ALLOW_LABEL) {
+                    return own.to_owned();
+                }
+                NO_FIT_LABEL
+            }
+            Refusal::Unsure => "not sure",
+            Refusal::Critical => "critical risk",
+            Refusal::Unasked => "no clear request",
+        };
+        fixed.to_owned()
+    }
 }
+
+/// The category of an allow in the reviewer's prompt, which a deny must not carry.
+const ALLOW_LABEL: &str = "fits the request";
+
+/// The category of a deny whose reviewer copied [`ALLOW_LABEL`].
+const NO_FIT_LABEL: &str = "does not fit the request";
 
 /// The most characters of a rationale, as the reviewer's output form limits it. The
 /// daemon's judge holds the same limit for a model's answer (`MAX_RATIONALE_CHARS` in
