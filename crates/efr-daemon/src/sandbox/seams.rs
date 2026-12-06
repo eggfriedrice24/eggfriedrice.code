@@ -413,8 +413,8 @@ impl efr_proxy::Resolver for TableResolver {
     }
 }
 
-/// The loopback address of a test server on port 443 or 80 to the server's own port;
-/// every other address is refused, so no byte leaves the machine.
+/// The loopback address of a test server on port 443, 80 or 22 (ssh) to the server's
+/// own port; every other address is refused, so no byte leaves the machine.
 #[cfg(feature = "test-sandbox-fake")]
 struct TableConnector(Arc<BTreeMap<String, SocketAddr>>);
 
@@ -424,7 +424,7 @@ impl efr_proxy::Connector for TableConnector {
         let server = self
             .0
             .values()
-            .find(|server| server.ip() == addr.ip() && matches!(addr.port(), 443 | 80))
+            .find(|server| server.ip() == addr.ip() && matches!(addr.port(), 443 | 80 | 22))
             .copied()
             .filter(|server| server.ip().is_loopback());
         Box::pin(async move {

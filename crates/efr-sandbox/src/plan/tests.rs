@@ -675,6 +675,27 @@ fn plan_binds_the_copy_of_an_ssh_drop_in_file_over_it() {
     let mut outside = crate::testing::spec();
     outside.owned_copies = vec!["/etc/passwd".into()];
     assert!(matches!(MountPlan::build(&outside, &world()), Err(SandboxError::OwnedCopy)));
+    for other in ["/etc/ssh/ssh_config.d", "/etc/ssh/sshd_config", "/etc/ssh/ssh_config.d/x/y"] {
+        let mut outside = crate::testing::spec();
+        outside.owned_copies = vec![other.into()];
+        let built = MountPlan::build(&outside, &world());
+        assert!(matches!(built, Err(SandboxError::OwnedCopy)), "{other}");
+    }
+}
+
+/// In a proxy call efrd's copy of ssh's system config ends with a `ProxyCommand` of
+/// efr: the plan binds it over `/etc/ssh/ssh_config`, read-only, as a drop-in copy.
+#[test]
+fn plan_binds_the_copy_of_the_ssh_system_config_over_it() {
+    let mut spec = spec();
+    spec.owned_copies = vec![crate::SSH_CONFIG.into()];
+    let copy = spec.runtime.call_dir.join(crate::spec::owned_copy_file(0));
+    let mut fs = world();
+    fs.file(crate::SSH_CONFIG, "Include /etc/ssh/ssh_config.d/*.conf\n")
+        .file(&copy.to_string_lossy(), "Include /etc/ssh/ssh_config.d/*.conf\nHost *\n");
+    let plan = plan(&spec, &fs);
+    let bind = MountOp::Bind { source: copy, target: crate::SSH_CONFIG.into(), writable: false };
+    assert!(has_mount(&plan, &bind));
 }
 
 #[test]

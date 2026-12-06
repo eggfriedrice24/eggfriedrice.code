@@ -263,6 +263,36 @@ fn ssh_drop_ins(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
         .collect()
 }
 
+/// The bytes of efrd's copy of ssh's system config `config` for a call with a proxy
+/// plan: the bytes of the file, then a block that sends ssh to every host through
+/// `<launcher> connect %h %p`, the tunnel of efr's proxy (`SandboxSpec::owned_copies`).
+/// The block is last, and ssh takes the first value of an option, so a `ProxyCommand`
+/// or a `ProxyJump` of the user's config or of a drop-in file wins. `None` when
+/// `config` is no regular file after links, is over [`MAX_DROP_IN_BYTES`] or cannot be
+/// read, and when `launcher` holds a character that the block cannot carry as it is.
+/// It blocks.
+fn ssh_proxy_config(config: &Path, launcher: &Path) -> Option<Vec<u8>> {
+    let launcher = launcher.to_str().filter(|launcher| {
+        launcher.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte))
+    })?;
+    let meta = std::fs::metadata(config).ok()?;
+    if !meta.is_file() || meta.len() > MAX_DROP_IN_BYTES {
+        return None;
+    }
+    let mut bytes = std::fs::read(config).ok()?;
+    if !bytes.is_empty() && !bytes.ends_with(b"\n") {
+        bytes.push(b'\n');
+    }
+    bytes.extend_from_slice(
+        format!(
+            "\n# efr: in the sandbox, ssh reaches a host only through the proxy of efr.\n\
+             Host *\n    ProxyCommand {launcher} connect %h %p\n"
+        )
+        .as_bytes(),
+    );
+    Some(bytes)
+}
+
 /// The variables of `names` in the `env` file bytes `env` (NUL-separated `NAME=value`
 /// entries) whose value is an absolute path, of a name that does not look like a
 /// secret ([`SandboxService::shell_variables`]).
@@ -1137,8 +1167,21 @@ impl SandboxService {
         tracing::debug!(phase = "plan_build", elapsed_ms = %watch, "phase=plan_build elapsed_ms={}", watch);
         let mut spec = planned.spec;
         let drop_ins = if spec.launch == SpecLaunch::Contained {
-            tokio::task::spawn_blocking(|| {
-                ssh_drop_ins(Path::new(efr_sandbox::SSH_CONFIG_DROP_IN_DIR))
+            // NOTE: only a call with a proxy plan gets efr's ProxyCommand; a call with
+            // the whole network reaches each host itself.
+            let proxied = matches!(spec.network, NetworkPlan::Proxy { .. });
+            let launcher = spec.runtime.inside_launcher();
+            tokio::task::spawn_blocking(move || {
+                let config = Path::new(efr_sandbox::SSH_CONFIG);
+                let mut copies: Vec<(PathBuf, Vec<u8>)> = proxied
+                    .then(|| ssh_proxy_config(config, &launcher))
+                    .flatten()
+                    .map(|bytes| (config.to_path_buf(), bytes))
+                    .into_iter()
+                    .collect();
+                copies.extend(ssh_drop_ins(Path::new(efr_sandbox::SSH_CONFIG_DROP_IN_DIR)));
+                copies.truncate(efr_sandbox::MAX_OWNED_COPIES);
+                copies
             })
             .await
             .unwrap_or_default()

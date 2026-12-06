@@ -705,10 +705,11 @@ impl Builder<'_> {
         Ok(())
     }
 
-    /// efrd's copy of each root-owned file of ssh's drop-in dir, bound read-only over
-    /// the real file (`SandboxSpec::owned_copies`), so ssh in the sandbox reads a file
-    /// that the user owns. A copy that efrd did not write, or a target that is no file,
-    /// leaves the real file.
+    /// efrd's copy of ssh's system config and of each root-owned file of ssh's drop-in
+    /// dir, bound read-only over the real file (`SandboxSpec::owned_copies`), so ssh in
+    /// the sandbox reads a file that the user owns, and in a proxy call the
+    /// `ProxyCommand` of efr. A copy that efrd did not write, or a target that is no
+    /// file, leaves the real file.
     fn owned_copies(&mut self) -> Result<(), SandboxError> {
         let runtime = &self.spec.runtime;
         for (index, target) in self.spec.owned_copies.iter().enumerate() {

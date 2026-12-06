@@ -143,15 +143,22 @@ pub struct SandboxSpec {
     /// call with a network namespace of its own. `None` for every other call.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reach: Option<ReachPlan>,
-    /// The root-owned files of [`SSH_CONFIG_DROP_IN_DIR`] that the plan replaces with
-    /// a copy owned by the user: entry `i` is the target, and `owned-<i>` in the call
-    /// dir is efrd's copy ([`owned_copy_file`]). In the sandbox's user namespace a file
-    /// that root owns shows as owned by `nobody`, and ssh refuses an included config
-    /// file that neither root nor the user owns, so with the real files git over ssh,
-    /// `scp` and `rsync` fail before they connect. At most [`MAX_OWNED_COPIES`].
+    /// The root-owned files of ssh's system config that the plan replaces with a copy
+    /// owned by the user: [`SSH_CONFIG`] and the files of [`SSH_CONFIG_DROP_IN_DIR`].
+    /// Entry `i` is the target, and `owned-<i>` in the call dir is efrd's copy
+    /// ([`owned_copy_file`]). In the sandbox's user namespace a file that root owns
+    /// shows as owned by `nobody`, and ssh refuses an included config file that neither
+    /// root nor the user owns, so with the real files git over ssh, `scp` and `rsync`
+    /// fail before they connect. In a call with a proxy plan, efrd's copy of
+    /// [`SSH_CONFIG`] ends with a `ProxyCommand` that sends ssh through efr's proxy
+    /// (`efr-sbx connect`). At most [`MAX_OWNED_COPIES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owned_copies: Vec<PathBuf>,
 }
+
+/// ssh's system config, which a call with a proxy plan gets as efrd's copy
+/// ([`SandboxSpec::owned_copies`]).
+pub const SSH_CONFIG: &str = "/etc/ssh/ssh_config";
 
 /// The directory of ssh's system config drop-in files, which `/etc/ssh/ssh_config`
 /// includes ([`SandboxSpec::owned_copies`]).
@@ -785,11 +792,15 @@ impl SandboxSpec {
         {
             return Err(SandboxError::SpecJob);
         }
-        // NOTE: a copy replaces a file of ssh's drop-in dir and nothing else, so a spec
-        // can never put efrd's bytes over another file of the host.
+        // NOTE: a copy replaces ssh's system config or a file of its drop-in dir and
+        // nothing else, so a spec can never put efrd's bytes over another file of the
+        // host.
         let drop_ins = Path::new(SSH_CONFIG_DROP_IN_DIR);
         if self.owned_copies.len() > MAX_OWNED_COPIES
-            || self.owned_copies.iter().any(|target| target.parent() != Some(drop_ins))
+            || self
+                .owned_copies
+                .iter()
+                .any(|target| target.parent() != Some(drop_ins) && target != Path::new(SSH_CONFIG))
         {
             return Err(SandboxError::OwnedCopy);
         }

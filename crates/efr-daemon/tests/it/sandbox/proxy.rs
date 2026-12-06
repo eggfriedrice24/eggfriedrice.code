@@ -807,3 +807,118 @@ async fn shell_dev_server_job_is_reachable_on_host_loopback() {
     drop(client);
     daemon.stop().await.unwrap();
 }
+
+/// The test name of the ssh server and its loopback address.
+const SSH: (&str, &str) = ("ssh.test", "127.0.0.5");
+
+/// The banner of the test's ssh server.
+const SSH_BANNER: &str = "SSH-2.0-efrtest";
+
+/// A server that stands for an ssh server on port 22: it sends its banner, keeps the
+/// first line of each connection, and closes. Gives its address and the lines.
+fn ssh_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
+    let listener = TcpListener::bind((SSH.1, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+    let lines = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let log = Arc::clone(&lines);
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { return };
+            let _ = stream.write_all(format!("{SSH_BANNER}\r\n").as_bytes());
+            let mut line = Vec::new();
+            let mut byte = [0; 1];
+            while line.len() < 256 && !line.ends_with(b"\n") {
+                match stream.read(&mut byte) {
+                    Ok(1) => line.push(byte[0]),
+                    _ => break,
+                }
+            }
+            log.lock().unwrap().push(String::from_utf8_lossy(&line).trim().to_owned());
+        }
+    });
+    (address, lines)
+}
+
+/// ssh to a declared host on port 22 (efr's r015 fix plan, step A): the call gets a
+/// grant of that one host and port and no open network, efr's ProxyCommand in the
+/// call's ssh config sends the tunnel through the bridge and the real proxy, and the
+/// proxy refuses another host or port. The call ends when the server closes: the hang
+/// of `nc` cannot happen.
+#[tokio::test]
+async fn shell_ssh_reaches_the_declared_host_through_the_proxy() {
+    let test = "shell_ssh_reaches_the_declared_host_through_the_proxy";
+    if !can_run(test) {
+        return;
+    }
+    let dirs = target_dirs();
+    let (server, lines) = ssh_server();
+    let config = Path::new("/etc/ssh/ssh_config").is_file();
+    let ssh = on_plain_path("ssh") && config;
+    // NOTE: the launcher of the call is `$_efr_child_dir/efr-sbx`, the path that efrd
+    // writes into the ProxyCommand of the call's ssh config.
+    let mut line = format!(
+        "l=$_efr_child_dir/efr-sbx; \
+         print -r -- SSH-2.0-client | $l connect ssh.test 22; print -r -- \"ok=$?\"; \
+         $l connect other.test 22 </dev/null; print -r -- \"other=$?\"; \
+         $l connect ssh.test 2222 </dev/null; print -r -- \"port=$?\"; \
+         zmodload zsh/net/tcp; if ztcp {} {}; then print direct=0; else print direct=1; fi",
+        SSH.1,
+        server.port()
+    );
+    if config {
+        line.push_str(
+            "; [[ \"$(</etc/ssh/ssh_config)\" == *\"ProxyCommand $l connect %h %p\"* ]] \
+             && print config=ok",
+        );
+    }
+    if ssh {
+        line.push_str(
+            "; ssh -o BatchMode=yes -o UserKnownHostsFile=/dev/null ssh.test true; \
+             print -r -- \"ssh=$?\"",
+        );
+    }
+    let call = json!({
+        "command": line,
+        "needs": { "hosts": ["ssh.test:22"], "reason": "the user asked for ssh to ssh.test" },
+    });
+    let model = ScriptedModel::reviewed(vec![("shell", call)], REVIEWER_ALLOWS);
+    let provider = Arc::clone(&model) as Arc<dyn Provider>;
+    let mut options = Options::new(&[]);
+    options.hosts = vec![(SSH.0, server)];
+    let Some(daemon) = proxy_daemon(test, &dirs, provider, options).await else { return };
+    let (_, events) =
+        run_turn(&daemon, "connect to ssh.test over ssh", Mode::Auto, ApprovalDecision::Deny).await;
+    daemon.stop().await.unwrap();
+    let (output, summary, code) = one_call(&events);
+    let seen = lines.lock().unwrap().clone();
+    let report = format!("summary: {summary:#?}\nserver: {seen:?}\noutput:\n{output}");
+    assert_eq!(
+        launches(&events),
+        [Launch::Contained { grants: vec![Grant::Host { host: SSH.0.to_owned(), port: 22 }] }],
+        "one host and port, no open network: {report}"
+    );
+    assert!(summary.proxied, "{report}");
+    assert_eq!(code, Some(0), "{report}");
+    assert!(output.contains(SSH_BANNER), "the server's banner came back: {report}");
+    for marker in ["ok=0", "other=1", "port=1", "direct=1"] {
+        assert!(output.contains(marker), "{marker}: {report}");
+    }
+    assert!(output.contains("refused other.test:22 (not_allowed)"), "{report}");
+    let blocked = |host: &str, port| Blocked {
+        host: host.to_owned(),
+        port,
+        reason: BlockReason::NotAllowed,
+        count: 1,
+    };
+    assert_eq!(summary.blocked, [blocked("other.test", 22), blocked(SSH.0, 2222)], "{report}");
+    assert_eq!(seen.first().map(String::as_str), Some("SSH-2.0-client"), "{report}");
+    if config {
+        assert!(output.contains("config=ok"), "{report}");
+    }
+    if ssh {
+        // ssh ran efr's ProxyCommand and reached the server, which closed after the
+        // banners, so ssh ended with its own error status.
+        assert!(output.contains("ssh=255"), "{report}");
+        assert!(seen.iter().any(|line| line.starts_with("SSH-2.0-OpenSSH")), "{report}");
+    }
+}

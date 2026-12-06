@@ -37,6 +37,37 @@ fn ssh_drop_ins_copy_no_file_that_the_user_owns() {
     assert!(super::ssh_drop_ins(&dir.path().join("missing")).is_empty());
 }
 
+/// The copy of ssh's system config for a proxy call: the file's bytes, then the block
+/// with efr's `ProxyCommand`, last, so a value of the user's config wins.
+#[test]
+fn ssh_proxy_config_appends_the_proxy_command_last() {
+    let dir = tempfile::tempdir().unwrap();
+    let config = dir.path().join("ssh_config");
+    let launcher = Path::new("/run/user/1000/efr-sbx/efr-sbx");
+    std::fs::write(&config, "Include /etc/ssh/ssh_config.d/*.conf").unwrap();
+    let bytes = super::ssh_proxy_config(&config, launcher).unwrap();
+    assert_eq!(
+        String::from_utf8(bytes).unwrap(),
+        "Include /etc/ssh/ssh_config.d/*.conf\n\n\
+         # efr: in the sandbox, ssh reaches a host only through the proxy of efr.\n\
+         Host *\n    ProxyCommand /run/user/1000/efr-sbx/efr-sbx connect %h %p\n"
+    );
+    // A link counts by its target.
+    let link = dir.path().join("link");
+    std::os::unix::fs::symlink(&config, &link).unwrap();
+    assert!(super::ssh_proxy_config(&link, launcher).is_some());
+    // No copy: a launcher path that the line cannot carry, a missing file, a dir, and a
+    // file over the cap.
+    for odd in ["/run/user/a b/efr-sbx", "/run/user/%h/efr-sbx", "/run/user/\"/efr-sbx"] {
+        assert_eq!(super::ssh_proxy_config(&config, Path::new(odd)), None, "{odd}");
+    }
+    assert_eq!(super::ssh_proxy_config(&dir.path().join("missing"), launcher), None);
+    assert_eq!(super::ssh_proxy_config(dir.path(), launcher), None);
+    let big = dir.path().join("big");
+    std::fs::write(&big, vec![b'#'; 64 * 1024 + 1]).unwrap();
+    assert_eq!(super::ssh_proxy_config(&big, launcher), None);
+}
+
 /// A `$NAME` of a `needs` path expands only to a value that is an absolute path, of a
 /// name that does not look like a secret: a token never becomes a path.
 #[test]

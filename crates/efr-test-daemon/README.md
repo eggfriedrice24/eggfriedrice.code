@@ -43,8 +43,8 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   source `flag TestDaemon`, so a reload of `config.toml` (also the one of
   `admin.project_add`) keeps it. `proxy_hosts`
   maps test names (`registry.test`) to the servers behind them, each on a loopback
-  address of its own: the name resolves to that address, and port 443 or 80 of it
-  reaches the server. Without it the proxy refuses every name and every address, so a
+  address of its own: the name resolves to that address, and port 443, 80 or 22 (ssh)
+  of it reaches the server. Without it the proxy refuses every name and every address, so a
   test daemon never reaches the internet. For the model's question (v0.0.12),
   `TestDaemon::follow_answering` subscribes as a client that can answer it
   (`answers_questions`), as the terminal and the phone app do; it counts only while the

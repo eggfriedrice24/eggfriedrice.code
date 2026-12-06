@@ -973,7 +973,12 @@ spec; `docs/sandbox.md` for the user's view):
   target of an approved `MakeFile` or `MakeDir` grant through its parent's descriptor
   (`sandbox/fs.rs`, `openat2` with no link on the way), and writes the call dir
   `$XDG_RUNTIME_DIR/efr/sbx/<conversation>/<call>` (0700) with `spec.json` and `nonce`
-  (0600). The toolbox (`tools.rs`) hands the run to the shell tool and lets the lock go
+  (0600). For a contained call it also writes `owned-<n>`, its copies of ssh's
+  root-owned drop-in files (`ssh_drop_ins`), and under a proxy plan first the copy of
+  `/etc/ssh/ssh_config` with the block `Host *` and
+  `ProxyCommand <launcher inside> connect %h %p` at its end (`ssh_proxy_config`), so
+  ssh in the call reaches a host only through `efr-sbx connect` and the proxy
+  (`SandboxSpec::owned_copies`). The toolbox (`tools.rs`) hands the run to the shell tool and lets the lock go
   once the launcher wrote `started`, so a call that runs on past its timeout blocks
   no other plan and no `write_file`, `apply_patch` or `edit`, which take the same lock
   for their own writes.
