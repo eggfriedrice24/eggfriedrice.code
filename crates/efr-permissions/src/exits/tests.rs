@@ -136,7 +136,7 @@ fn hosts_are_normalized(#[case] word: &str, #[case] expected: Option<(&str, u16)
 
 #[test]
 fn the_program_facts_name_the_words_that_the_shell_runs_itself() {
-    let request = |line: &str| FactRequest::default().with_programs(line);
+    let request = |line: &str| FactRequest::default().with_programs(line, None);
     // `:` and the builtins of a list of commands.
     let line = "cd src; : > out; printf x && echo y";
     assert_eq!(request(line).builtins, ["cd", ":", "printf", "echo"]);

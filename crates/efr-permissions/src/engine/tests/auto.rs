@@ -1076,6 +1076,12 @@ fn auto_nested_shell_denied() {
 #[case::status_flag_runs_code("git push; echo \"${(e)status}\"")]
 #[case::status_prefix_of_a_name("git push; echo $statusx")]
 #[case::a_variable_beside_a_status("git push origin \"$BRANCH\"; echo $?")]
+// Only the exact words of the scratch dir read as its path.
+#[case::scratch_prefix_of_a_name("bash $SCRATCHX/x.sh")]
+#[case::scratch_default("bash ${SCRATCH:-/}x.sh")]
+#[case::scratch_subscript("bash $SCRATCH[$(id)]/x.sh")]
+#[case::home("bash $HOME/x.sh")]
+#[case::scratch_then_two("bash $SCRATCH/x.sh; rm y")]
 fn exits_unsandboxed_line_must_be_one_command(#[case] line: &str) {
     let problem = unsandboxed_line_problem(line).unwrap();
     assert!(problem.starts_with(ONE_COMMAND), "{line:?}: {problem}");
@@ -1115,6 +1121,10 @@ fn project_code_in_an_exit_gets_the_strict_review(#[case] line: &str) {
 #[case::status_after_curl(
     "curl -sS -X POST --data 1 http://127.0.0.1:48731/count; echo \" [exit $?]\""
 )]
+// `$SCRATCH` is efr's own value in every child (efr's r015 fix plan, B6).
+#[case::scratch("bash $SCRATCH/x.sh")]
+#[case::braced_scratch("sudo ${SCRATCH}/install.sh")]
+#[case::quoted_scratch("sudo cp \"$SCRATCH/app.conf\" /etc/app.conf")]
 fn exits_read_only_helper_allowed_in_unsandboxed_line(#[case] line: &str) {
     assert_eq!(unsandboxed_line_problem(line), None, "{line:?}");
 }

@@ -665,14 +665,30 @@ fn the_one_command_text_names_a_narrower_need() {
 #[case::behind_env("env GH_TOKEN=x ./tool", &["env", "./tool"], &[])]
 #[case::redirect("sudo tee /etc/hosts > /dev/null", &["sudo", "tee"], &[])]
 #[case::substitution("$(cat x) run", &[], &[])]
+#[case::status("git push; echo \"exit=$?\"", &["git", "echo"], &["echo"])]
+#[case::scratch("bash $SCRATCH/x.sh", &["bash"], &[])]
+#[case::scratch_program("$SCRATCH/run.sh --fast", &["/s/run.sh"], &[])]
+#[case::braced_scratch("${SCRATCH}/run.sh", &["/s/run.sh"], &[])]
+#[case::longer_name("$SCRATCHX/run.sh", &[], &[])]
+#[case::default_value("${SCRATCH:-/}run.sh", &[], &[])]
+#[case::subscript("$SCRATCH[1]/run.sh", &[], &[])]
+#[case::other_variable("$HOME/run.sh", &[], &[])]
 fn the_programs_of_a_one_command_line_come_from_the_strict_split(
     #[case] line: &str,
     #[case] programs: &[&str],
     #[case] builtins: &[&str],
 ) {
-    let request = crate::FactRequest::default().with_programs(line);
+    let scratch = std::path::Path::new("/s");
+    let request = crate::FactRequest::default().with_programs(line, Some(scratch));
     assert_eq!(request.programs, programs, "{line}");
     assert_eq!(request.builtins, builtins, "{line}");
+    // With no scratch dir, or one that is no plain word, `$SCRATCH` names nothing.
+    if line.contains("SCRATCH") {
+        for scratch in [None, Some(std::path::Path::new("/a b"))] {
+            let request = crate::FactRequest::default().with_programs(line, scratch);
+            assert!(request.programs.is_empty(), "{line}: {:?}", request.programs);
+        }
+    }
 }
 
 /// The paths of `needs.write` name the projects that efrd opens: resolved from the start

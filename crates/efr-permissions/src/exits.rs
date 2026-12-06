@@ -801,10 +801,19 @@ impl FactRequest {
     /// helpers, so the strict split gives them exactly, and efr reads no other line for
     /// them. A word that the shell runs itself in every place of the line is in
     /// [`builtins`](Self::builtins) too. A line that the strict split cannot read adds
-    /// nothing: the one-command rule refuses it.
+    /// nothing: the one-command rule refuses it. The words of an exit status read as a
+    /// number, and `$SCRATCH` as `scratch`, the conversation's scratch dir, which efr
+    /// sets in every child, so a program such as `$SCRATCH/run.sh` gets its facts; with
+    /// no such dir, or one whose path the line cannot hold as one plain word, a line
+    /// with `$SCRATCH` adds nothing.
     #[must_use]
-    pub fn with_programs(mut self, line: &str) -> Self {
-        let Ok(commands) = command::analyze_with_redirects(line) else { return self };
+    pub fn with_programs(mut self, line: &str, scratch: Option<&Path>) -> Self {
+        // NOTE: a path with a blank or a quote would split or end the word.
+        let scratch = scratch.and_then(Path::to_str).filter(|path| {
+            path.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/._-".contains(&byte))
+        });
+        let line = known_words_as_literals(line, scratch);
+        let Ok(commands) = command::analyze_with_redirects(&line) else { return self };
         let mut programs: HashSet<String> = self.programs.iter().cloned().collect();
         let mut builtins: HashSet<String> = self.builtins.iter().cloned().collect();
         // The program words in a place where only a file runs.
@@ -1058,9 +1067,10 @@ impl<'s> Naming<'s> {
 /// its simple commands may be other than a helper: a command that the `cautious`
 /// read-only table allows, such as `echo` in `echo x | sudo tee /etc/x`, or a `sudo`
 /// that only forgets the cached password, such as `sudo -k` in `sudo -k; sudo true`.
-/// The words of the exit status (`status_words_as_literals`), such as `$?` in
-/// `git push; echo "exit=$?"`, read as the number that they always are.
-/// The answer is the text for the model; the call gets no question.
+/// The words of the exit status, such as `$?` in `git push; echo "exit=$?"`, read as the
+/// number that they always are, and `$SCRATCH` as the path that it always is
+/// (`known_words_as_literals`). The answer is the text for the model; the call gets no
+/// question.
 pub fn unsandboxed_line_problem(line: &str) -> Option<String> {
     one_command_problem(line, ONE_COMMAND)
 }
@@ -1078,7 +1088,9 @@ pub const ONE_LOGIN: &str = "a command that gets a login must run alone; run the
                              parts in a separate call";
 
 fn one_command_problem(line: &str, rule: &str) -> Option<String> {
-    let commands = match command::analyze_with_redirects(&status_words_as_literals(line)) {
+    // NOTE: the rule counts commands, so any path word stands for `$SCRATCH` here.
+    let line = known_words_as_literals(line, Some("/scratch"));
+    let commands = match command::analyze_with_redirects(&line) {
         Ok(commands) => commands,
         Err(construct) => {
             return Some(format!(
@@ -1104,13 +1116,23 @@ fn one_command_problem(line: &str, rule: &str) -> Option<String> {
 /// the last pipeline: zsh's `status` and `pipestatus`, and bash's `PIPESTATUS`.
 const STATUS_NAMES: &[&str] = &["status", "pipestatus", "PIPESTATUS"];
 
-/// `line` with each exact word of an exit status replaced by `0`: `$?`, `$status`,
-/// `$pipestatus`, `$PIPESTATUS`, and each of these three names with a subscript of
-/// literal digits, braced or not, such as `${pipestatus[1]}` or `$pipestatus[2]`. Such a
-/// word is a number: it hides no program and no path, so the one-command rule reads it
-/// as a literal. Any other expansion stays, such as `${pipestatus[$(id)]}`, `$HOME` or
-/// `${(e)x}`, in which zsh can run code.
-fn status_words_as_literals(line: &str) -> std::borrow::Cow<'_, str> {
+/// `line` with each exact word of an exit status replaced by `0`, and each exact word
+/// of efr's scratch dir replaced by `scratch`, when it is known.
+///
+/// The words of an exit status are `$?`, `$status`, `$pipestatus`, `$PIPESTATUS`, and
+/// each of these three names with a subscript of literal digits, braced or not, such as
+/// `${pipestatus[1]}` or `$pipestatus[2]`. Such a word is a number: it hides no program
+/// and no path, so the one-command rule reads it as a literal.
+///
+/// The words of the scratch dir are `$SCRATCH` and `${SCRATCH}`, with no name character
+/// and no `[` after them ([`scratch_word_len`]). efr sets the variable to the
+/// conversation's scratch dir in every child, in the sandbox and outside it, so such a
+/// word is that path (efr's r015 fix plan, B6).
+///
+/// Any other expansion stays, such as `${pipestatus[$(id)]}`, `$HOME`, `$SCRATCHX`,
+/// `${SCRATCH:-/}` or `${(e)x}`, in which zsh can run code or read a value that efr
+/// does not set.
+fn known_words_as_literals<'l>(line: &'l str, scratch: Option<&str>) -> std::borrow::Cow<'l, str> {
     if !line.contains('$') {
         return std::borrow::Cow::Borrowed(line);
     }
@@ -1118,12 +1140,19 @@ fn status_words_as_literals(line: &str) -> std::borrow::Cow<'_, str> {
     let mut out = String::with_capacity(line.len());
     let mut at = 0;
     while at < bytes.len() {
-        if bytes[at] == b'$'
-            && let Some(len) = status_word_len(&line[at..])
-        {
-            out.push('0');
-            at += len;
-            continue;
+        if bytes[at] == b'$' {
+            if let Some(len) = status_word_len(&line[at..]) {
+                out.push('0');
+                at += len;
+                continue;
+            }
+            if let Some(scratch) = scratch
+                && let Some(len) = scratch_word_len(&line[at..])
+            {
+                out.push_str(scratch);
+                at += len;
+                continue;
+            }
         }
         // NOTE: a `$` and every name byte are ASCII, so `at` moves by whole chars.
         let ch = line[at..].chars().next().unwrap_or_default();
@@ -1133,8 +1162,20 @@ fn status_words_as_literals(line: &str) -> std::borrow::Cow<'_, str> {
     std::borrow::Cow::Owned(out)
 }
 
+/// The length of the word of efr's scratch dir at the start of `text`, which starts
+/// with `$`: `$SCRATCH` or `${SCRATCH}`, when no name character and no `[` follows,
+/// so that no longer name and no zsh subscript reads it. `None` for any other word
+/// ([`known_words_as_literals`]).
+fn scratch_word_len(text: &str) -> Option<usize> {
+    let len =
+        ["${SCRATCH}", "$SCRATCH"].into_iter().find(|word| text.starts_with(word)).map(str::len)?;
+    let next = text[len..].chars().next();
+    let joined = next.is_some_and(|ch| ch.is_ascii_alphanumeric() || ch == '_' || ch == '[');
+    (!joined).then_some(len)
+}
+
 /// The length of the exit status word at the start of `text`, which starts with `$`, or
-/// `None` when it is no such word ([`status_words_as_literals`]).
+/// `None` when it is no such word ([`known_words_as_literals`]).
 fn status_word_len(text: &str) -> Option<usize> {
     if text.starts_with("$?") {
         return Some(2);

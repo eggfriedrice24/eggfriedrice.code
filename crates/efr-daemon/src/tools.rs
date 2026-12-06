@@ -643,7 +643,7 @@ impl DaemonToolbox {
         // NOTE: the record names the programs of a line that runs outside the sandbox or
         // gets a login, which holds one command (3.5).
         if needs.is_some_and(names_programs) {
-            request = request.with_programs(command);
+            request = request.with_programs(command, Some(&call.context.scratch));
         }
         // NOTE: a host of a remote of the turn's project is a fact for the request rule
         // (DP22), read once for a call that names hosts.
