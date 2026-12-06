@@ -1448,6 +1448,24 @@ fn an_unmask_of_a_folder_above_a_hidden_path_is_an_error_that_names_it() {
     assert_eq!(error.matches(", ~/").count() + 1, 4, "{error}");
 }
 
+/// The unmask of a project's `.env` is named by its bare file name too, so the record
+/// says that "what is in my .env" names it (efr's r015 fix plan, C10).
+#[test]
+fn a_project_env_unmask_is_named_by_its_file_name() {
+    let needs = Needs { unmask: vec!["/home/u/p/app/web/.env".to_owned()], ..Needs::default() };
+    let decision = decide(shell("cat web/.env").with_needs(needs));
+    let need = decision.exits().find(|need| need.kind == ExitKind::MaskedRead).unwrap();
+    assert!(need.names.contains(&".env".to_owned()), "{:?}", need.names);
+    let said = |text: &str| names_match(&need.names, &[text.to_owned()]);
+    assert!(said("what is in my .env"));
+    assert!(!said("what is in .env.local"));
+    // A login file keeps its path forms only.
+    let needs = Needs { unmask: vec!["~/.config/gh/hosts.yml".to_owned()], ..Needs::default() };
+    let decision = decide(shell("gh auth status").with_needs(needs));
+    let need = decision.exits().next().unwrap();
+    assert!(!need.names.iter().any(|name| name.starts_with('.')), "{:?}", need.names);
+}
+
 /// The texts of the need errors of `decision`, in order.
 fn need_errors(decision: &Decision) -> Vec<String> {
     decision

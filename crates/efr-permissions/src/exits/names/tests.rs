@@ -46,6 +46,11 @@ fn named(names: &[&str], message: &str) -> bool {
 #[case::path_in_quotes("~/.zshrc", "edit `~/.zshrc` now", true)]
 #[case::path_below("~/.config/hypr", "edit ~/.config/hypr/hyprland.conf", true)]
 #[case::path_other_dir("u/.config", "see /home/uu/.config", false)]
+#[case::dot_name(".env", "what is in my .env", true)]
+#[case::dot_name_end_of_sentence(".env", "cat .env.", true)]
+#[case::dot_name_other_suffix(".env", "fill .env.local", false)]
+#[case::dot_name_after_a_name(".env", "see prod.env", false)]
+#[case::dot_name_longer_word(".env", "the .environment file", false)]
 fn names_match_whole_words(#[case] form: &str, #[case] message: &str, #[case] expected: bool) {
     assert_eq!(named(&[form], message), expected, "{form:?} in {message:?}");
 }

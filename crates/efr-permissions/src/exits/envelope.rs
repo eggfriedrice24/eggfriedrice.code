@@ -7,7 +7,7 @@ use efr_protocol::{ExitKind, ExitSource, Grant};
 
 use super::cover::set_copies;
 use super::devices::is_sandbox_device;
-use super::names::floor_names;
+use super::names::{floor_names, path_forms};
 use super::scan::OPAQUE;
 use super::{Approver, ExitNeed, Facts, WriteBind, existing_kind};
 use crate::path_class::normalize;
@@ -575,10 +575,19 @@ impl<'a> Envelope<'a> {
     }
 
     /// The `masked_read` exit of a read of `path`, when a mask hides it, marked
-    /// [`ExitNeed::project_env`] for the `.env` file of a project.
+    /// [`ExitNeed::project_env`] for the `.env` file of a project. A `.env` file that
+    /// the env rule masks is named also by its bare file name, such as "my .env" (efr's
+    /// r015 fix plan, C10): its stem `env` is too common a word to name it.
     pub(super) fn masked_read(&self, path: &Path, source: ExitSource) -> Option<ExitNeed> {
         let (mask, project_env) = self.mask(path)?;
         let mut need = ExitNeed::new(ExitKind::MaskedRead, path.display().to_string(), source);
+        if let Some(name) = path.file_name().and_then(|name| name.to_str())
+            && mask == path
+            && is_env_file(name)
+        {
+            need.names = path_forms(path, self.locations.home());
+            need.names.push(name.to_owned());
+        }
         need.grants = vec![Grant::Unmask { path: mask }];
         need.target = Some(path.to_path_buf());
         need.project_env = project_env;

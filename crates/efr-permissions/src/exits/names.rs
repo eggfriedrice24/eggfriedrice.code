@@ -51,12 +51,14 @@ pub const GENERIC_STEMS: &[&str] = &[
 /// word or a phrase (`zshrc`, `sway config`, `github.com`) and matches whole words in
 /// the same order, case-insensitive, with only white space between them; its first word
 /// may carry a possessive `'s` ("sway's config"). A word ends at a character that is
-/// not a letter, a digit or `_`, so `zshrc` does not name `zshrcx`.
+/// not a letter, a digit or `_`, so `zshrc` does not name `zshrcx`. A form that starts
+/// with `.`, such as the bare name `.env`, matches as a path form: `.env` names "my
+/// .env", and not `.env.local`, `prod.env` or `.environment`.
 pub fn names_match(names: &[String], messages: &[String]) -> bool {
     messages.iter().any(|message| {
         let lower = message.to_lowercase();
         names.iter().any(|form| {
-            if form.contains('/') {
+            if form.contains('/') || form.starts_with('.') {
                 path_in(form, message)
             } else {
                 phrase_in(&form.to_lowercase(), &lower)
