@@ -14,9 +14,9 @@ use pretty_assertions::assert_eq;
 use super::{
     AWAY_EXPIRED, Requested, TraceNetwork, background_stopped, blocked, blocked_joined,
     blocked_lines, bus_refused_lines, cache_freed, check, contained_trace, exit_card, exit_heading,
-    exit_judged, exit_lines, exit_record, exit_summary, explain, fallback_note, fallback_warning,
-    full_let_through, home_changed, judge_details, network_words, no_answer_row, paused,
-    presence_changed, reviewed, reviewer_row, reviewing, setup_failed, surface_answered,
+    exit_judged, exit_lines, exit_parts, exit_record, exit_summary, explain, fallback_note,
+    fallback_warning, full_let_through, home_changed, judge_details, network_words, no_answer_row,
+    paused, presence_changed, reviewed, reviewer_row, reviewing, setup_failed, surface_answered,
     surface_change, surface_report, surface_rows, survivors, tilde,
 };
 use crate::format::Tone;
@@ -800,6 +800,23 @@ fn reviewer_allowed_job_names_the_whole_job() {
         reviewed(Verdict::Allow, Some(Risk::Low), None, Some(&exit), home()).unwrap(),
         "reviewer allowed: write ~/backup for the whole job (low risk)"
     );
+}
+
+/// A socket that gives root is a privilege exit that asks no password: its part names
+/// the socket, not the first program of the line (efr's r015 fix plan, C8).
+#[test]
+fn a_privilege_exit_of_a_socket_names_the_socket() {
+    let docker = Grant::Socket { path: PathBuf::from("/var/run/docker.sock") };
+    let mut exit = requested("timeout 20 docker ps", &[ExitKind::Privilege], vec![docker], &[]);
+    exit.record.facts.programs =
+        vec![program("timeout", "/usr/bin/timeout"), program("docker", "/usr/bin/docker")];
+    assert_eq!(exit_parts(&exit, home()), ["the socket /var/run/docker.sock"]);
+    let allowed = reviewed(Verdict::Allow, Some(Risk::High), None, Some(&exit), home()).unwrap();
+    assert!(!allowed.contains("password") && !allowed.contains("timeout"), "{allowed}");
+    // sudo keeps its program and the password.
+    let mut sudo = requested("sudo pacman -Syu", &[ExitKind::Privilege], Vec::new(), &[]);
+    sudo.record.facts.programs = vec![program("sudo", "/usr/bin/sudo")];
+    assert_eq!(exit_parts(&sudo, home()), ["sudo (you may need to type your password)"]);
 }
 
 /// A question about a background job says that its grants stay open for the whole

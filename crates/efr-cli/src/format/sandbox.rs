@@ -624,6 +624,11 @@ fn kind_part(
             with_paths("the device", &paths(grants, record, home, device_path), "a device")
         }
         ExitKind::Outside => outside_program(record).unwrap_or_else(|| "the whole line".to_owned()),
+        // NOTE: a socket that gives root, such as docker's, is a privilege exit that
+        // asks no password; its first program can be a wrapper such as `timeout`.
+        ExitKind::Privilege if grants.iter().any(|grant| socket_path(grant).is_some()) => {
+            with_paths("the socket", &paths(grants, record, home, socket_path), "a socket")
+        }
         ExitKind::Privilege => format!(
             "{} (you may need to type your password)",
             first_program(record).unwrap_or_else(|| "more rights".to_owned())

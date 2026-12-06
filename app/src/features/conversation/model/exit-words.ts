@@ -131,6 +131,11 @@ function kindPart(kind: string, exit: ExitCallView): string {
     case "outside":
       return outsideProgram(exit) ?? "the whole line";
     case "privilege":
+      // A socket that gives root, such as docker's, asks no password, and its first
+      // program can be a wrapper such as `timeout`.
+      if (exit.grants.some((grant) => grant.kind === "socket")) {
+        return withPaths("the socket", pathsOf("socket"), "a socket");
+      }
       return `${exit.programs[0] ?? "more rights"} (you may need to type your password)`;
     case "upload":
       return exit.uploads.length === 0 ? "upload" : `upload (${exit.uploads.join(", ")})`;

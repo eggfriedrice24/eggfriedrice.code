@@ -6,7 +6,14 @@ import { describe, expect, it } from "vitest";
 import type { Event, EventOf, SubscribeItem } from "@/lib/protocol/wire";
 import type { ExitCallView, StreamState } from "@/lib/stream/reducer";
 import { eventItem, run, toolCallStarted, turnStarted } from "@/lib/stream/testing";
-import { exitNote, grantWords, pausedLine, reviewerRow, stoppedByPause } from "./exit-words";
+import {
+  exitNote,
+  exitWhat,
+  grantWords,
+  pausedLine,
+  reviewerRow,
+  stoppedByPause,
+} from "./exit-words";
 import { toolStatus } from "./tool-block";
 
 let seq = 0;
@@ -146,6 +153,20 @@ describe("the words of an exit", () => {
     expect(grantWords({ kind: "keyring" })).toBe("the keyring (every unlocked entry)");
     expect(grantWords({ kind: "open_network" })).toBe("host network");
     expect(grantWords({ kind: "desktop", desktop: "hyprland" })).toBe("the Hyprland socket");
+  });
+
+  it("names the socket of a privilege exit, which asks no password", () => {
+    const state = stateOf(
+      toolCallStarted("t1", "c1", "shell"),
+      requested("c1", "timeout 20 docker ps", {
+        kinds: ["privilege"],
+        grants: [{ kind: "socket", path: "/var/run/docker.sock" }],
+      }),
+      toolCallStarted("t1", "c2", "shell"),
+      requested("c2", "sudo pacman -Syu", { kinds: ["privilege"], grants: [] }),
+    );
+    expect(exitWhat(exitOf(state, "c1"))).toBe("the socket /var/run/docker.sock");
+    expect(exitWhat(exitOf(state, "c2"))).toBe("more rights (you may need to type your password)");
   });
 
   it("puts the grants on the line of the reviewer's allow, after a colon", () => {
