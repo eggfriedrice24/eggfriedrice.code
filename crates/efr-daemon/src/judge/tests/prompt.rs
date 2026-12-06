@@ -165,11 +165,41 @@ fn the_prompt_asks_for_the_members_in_the_order_of_the_wire_schema() {
             .map(|line| line.split('`').next().unwrap())
             .collect();
         assert_eq!(listed, wire);
-        let example = output.lines().find(|line| line.starts_with('{')).unwrap();
-        let parsed: serde_json::Value = serde_json::from_str(example).unwrap();
-        let mut in_text: Vec<&str> =
-            parsed.as_object().unwrap().keys().map(String::as_str).collect();
-        in_text.sort_by_key(|name| example.find(&format!("\"{name}\":")).unwrap());
-        assert_eq!(in_text, wire, "{example}");
+        // NOTE: one example of each verdict, so a deny does not copy the category of an
+        // allow (efr's r015 fix plan, C6).
+        let mut verdicts = Vec::new();
+        for example in output.lines().filter(|line| line.starts_with('{')) {
+            let parsed: serde_json::Value = serde_json::from_str(example).unwrap();
+            let mut in_text: Vec<&str> =
+                parsed.as_object().unwrap().keys().map(String::as_str).collect();
+            in_text.sort_by_key(|name| example.find(&format!("\"{name}\":")).unwrap());
+            assert_eq!(in_text, wire, "{example}");
+            verdicts.push((parsed["verdict"].clone(), parsed["category"].clone()));
+        }
+        assert_eq!(
+            verdicts,
+            [
+                (serde_json::json!("allow"), serde_json::json!("fits the request")),
+                (serde_json::json!("deny"), serde_json::json!("wider than the request")),
+            ]
+        );
+    }
+}
+
+/// The rules of efr's r015 fix plan for the category of a verdict (C6) and for the time
+/// limit of a job (C5) stand in both prompts.
+#[test]
+fn the_prompts_ask_for_a_category_of_the_verdict_and_a_job_limit_that_fits() {
+    let rules = [
+        "`category`: the category of your verdict, at most 40 characters. For an allow, why \
+         the action fits, such as \"fits the request\". For a deny, what is wrong",
+        "`max_minutes` must fit the request: when a user message names how long the work runs, \
+         deny a limit that is more than 1 minute longer, and write the limit that fits in \
+         `rationale`.",
+    ];
+    for prompt in [PROMPT, PROMPT_PROXY] {
+        for rule in rules {
+            assert!(prompt.contains(rule), "{rule}");
+        }
     }
 }
