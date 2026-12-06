@@ -1174,6 +1174,11 @@ To add a company registry or a `GOPROXY` host, add its host to `network.allow` (
 `[[network.hosts]]` for another port), and set the registry in the tool's own config
 as usual. The proxy variables of the call stay in front of it.
 
+An entry of the allow list carries only HTTPS, and plain HTTP with `http = true`. It
+never carries ssh: the proxy cuts a tunnel to a listed host on port 22 when the first
+bytes are not TLS. So do not list an ssh host. The agent names it in `needs.hosts`,
+such as `git.corp.example:22`, and the proxy then carries one ssh tunnel for that call.
+
 A change of `allow`, `deny` or `[[network.hosts]]` reaches every running call at once.
 A change of `mode` applies to the next call; a running background job keeps its
 proxy until it ends. `network.mode = "none"` and a running job: `efr jobs stop` ends
