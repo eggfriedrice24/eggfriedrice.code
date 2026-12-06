@@ -66,8 +66,9 @@ impl Call {
     /// The tunnel that the call may open to `host:port`, which
     /// [`verdict`](Self::verdict) allows, or `None` (DP6). The global list opens a TLS
     /// tunnel. A grant of the call opens a TLS tunnel on port 443, and a raw tunnel on a
-    /// port other than 443 and 80: efr gives such a grant only for ssh. Port 80 is never
-    /// a tunnel.
+    /// port other than 443 and 80: efr gives such a grant only for ssh, and only while
+    /// the list does not hold the host on that port, so an entry of the list, such as
+    /// one with `private = true`, never widens a raw tunnel. Port 80 is never a tunnel.
     pub(crate) fn tunnel(&self, host: &str, port: u16) -> Option<TunnelKind> {
         let list = Arc::clone(&self.hosts.borrow());
         let granted = self.grants.iter().any(|(granted, own)| granted == host && *own == port);
@@ -75,7 +76,9 @@ impl Call {
             80 => None,
             _ if list.tunnels(host, port) => Some(TunnelKind::Tls),
             443 if granted => Some(TunnelKind::Tls),
-            _ if granted => Some(TunnelKind::Raw),
+            _ if granted && list.decide(host, port) == HostVerdict::NotListed => {
+                Some(TunnelKind::Raw)
+            }
             _ => None,
         }
     }

@@ -3,6 +3,7 @@
 
 use std::time::Duration;
 
+use efr_permissions::HostTable;
 use efr_protocol::{BlockReason, Blocked};
 use efr_proxy::{Guard, Limits};
 use pretty_assertions::assert_eq;
@@ -129,5 +130,24 @@ async fn proxy_raw_tunnel_refuses_a_private_address() {
     let body = String::from_utf8(client.rest().await).unwrap();
     assert!(body.contains("private_address"), "{body}");
     assert_eq!(call.blocked().0, vec![blocked("lan.test", 22, BlockReason::PrivateAddress)]);
+    assert_eq!(world.connector.seen(), Vec::new(), "no connect");
+}
+
+/// An entry of the list for the host and port of a grant, such as a plain HTTP entry
+/// with `private = true`, gives no raw tunnel: the list decides that host and port, and
+/// it carries no raw bytes.
+#[tokio::test]
+async fn proxy_raw_tunnel_needs_a_host_that_the_list_does_not_hold() {
+    let hosts = [HostTable { host: "lan.test", port: Some(22), http: true, private: true }];
+    let world = World::build(
+        list(&[], &[], &hosts),
+        Guard::strict(),
+        vec![(ip(GLOBAL_V4_OWN), 32)],
+        Limits::default(),
+    );
+    world.table.add("lan.test", &["192.168.0.7"]);
+    let (_call, path) = world.call(&[("lan.test", 22)], BUDGET);
+    let mut client = Client::connect(&path).await;
+    assert_ne!(client.connect_to("lan.test:22").await, 200);
     assert_eq!(world.connector.seen(), Vec::new(), "no connect");
 }
