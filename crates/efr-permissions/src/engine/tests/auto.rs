@@ -1471,6 +1471,15 @@ fn an_unmask_of_a_folder_above_a_hidden_path_is_an_error_that_names_it() {
     // A folder with many hidden paths names at most four of them.
     let error = need_errors(&unmask("~/.config")).join("");
     assert_eq!(error.matches(", ~/").count() + 1, 4, "{error}");
+    // The error names no secret that no unmask opens, such as efr's own or the
+    // system's, but it stays an error (r015 review, safety nit 7).
+    for folder in ["/etc", "~/.local/share"] {
+        let decision = unmask(folder);
+        assert_eq!(decision.effect(), Effect::Deny, "{folder}");
+        let error = need_errors(&decision).join("");
+        assert!(error.contains("is not hidden"), "{folder}: {error}");
+        assert!(!error.contains("shadow") && !error.contains("efr"), "{folder}: {error}");
+    }
 }
 
 /// The unmask of a project's `.env` is named by its bare file name too, so the record

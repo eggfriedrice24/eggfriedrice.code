@@ -282,7 +282,9 @@ pub(super) fn exits(
 const UNMASK_ABOVE_SHOWN: usize = 4;
 
 /// The error for `needs.unmask` of `path`, which no mask hides, when hidden paths are
-/// below it, such as `~/.config/gh` above gh's `hosts.yml`; `None` when none is.
+/// below it, such as `~/.config/gh` above gh's `hosts.yml`; `None` when none is. It
+/// names only the logins of tools that an unmask can open, never efr's own secrets or
+/// those of the system, such as `/etc/shadow`.
 fn unmask_above_error(path: &Path, locations: &crate::Locations) -> Option<String> {
     let below = locations.secrets_below(path);
     if below.is_empty() {
@@ -290,9 +292,16 @@ fn unmask_above_error(path: &Path, locations: &crate::Locations) -> Option<Strin
     }
     let shown: Vec<String> = below
         .iter()
+        .filter(|hidden| locations.credential_root(hidden).as_deref() == Some(hidden.as_path()))
         .take(UNMASK_ABOVE_SHOWN)
         .map(|hidden| tilde(hidden, locations.home()))
         .collect();
+    if shown.is_empty() {
+        return Some(format!(
+            "needs.unmask {} is not hidden, and no unmask opens the hidden paths in it.",
+            tilde(path, locations.home())
+        ));
+    }
     Some(format!(
         "needs.unmask {} is not hidden, but these paths in it are: {}. Name each hidden path \
          that the command needs.",
