@@ -66,9 +66,9 @@ struct ShellInput {
     /// job starts. Not with timeout_seconds or nested_shell.
     #[serde(default)]
     background: bool,
-    /// The time limit of the job in minutes, from 1 to 1440; default 60. efr cuts a
-    /// longer limit to its own maximum (480 unless the user changed it). Only with
-    /// background.
+    /// The time limit of the job in minutes, from 1 to 1440; default 60. When the user
+    /// names a time, name that time plus at most 1 minute. efr cuts a longer limit to its
+    /// own maximum (480 unless the user changed it). Only with background.
     #[serde(default)]
     #[schemars(range(min = 1, max = 1440))]
     max_minutes: Option<u32>,
@@ -274,8 +274,10 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     proxy have no network; logins (token files, ~/.ssh, agent sockets, token variables, the \
     keyring) read as empty, and a .env file of a project holds one comment line of efr in \
     place of its content, so never report such a file as empty or without values; there is \
-    no socket, bus, device or desktop of the user; ss, ip and df show the sandbox. When a command, a script or a job needs more, name \
-    it in needs on the first call; do not ask the user first. The reviewer judges each need \
+    no socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
+    df gives the right sizes with the sandbox's list of mounts. When a command, a script or \
+    a job needs more, name it in needs on the first call; do not ask the user first. Name a \
+    need only on the call that uses it. The reviewer judges each need \
     against the user's messages, and the command runs in the sandbox with exactly these \
     grants. When a call fails for access, or a note of efr says that the sandbox refused \
     something, run the part that failed again with the narrowest need that fits. \
@@ -287,7 +289,8 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     here-document, and it cannot run as a job: run it in the foreground with \
     timeout_seconds. The one login that a job can hold is the unmask of the project's own \
     .env, such as for a dev server. A line outside the sandbox does not see exports or functions of \
-    sandboxed commands. gh needs hosts api.github.com and its login. ssh, scp, rsync and \
+    sandboxed commands. gh needs hosts api.github.com, unmask ~/.config/gh/hosts.yml and \
+    keyring: its accounts are in the file and its token is in the keyring. ssh, scp, rsync and \
     git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and its \
     ssh port, such as github.com:22; when the proxy is on, efr sends ssh through it to that \
     one host and port, so set no ProxyCommand of your own. Run git add and git commit before git push. \
@@ -302,7 +305,7 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     To monitor a log, a build, a test run or a deploy, start it as a job with watch and end \
     your turn. Make the command print one line for each event, give a pattern that matches \
     every end state, the failure and the success, and name a max_minutes as short as the \
-    wait needs. Lines that match within 1 second reach you as one notice of at most 20 \
+    wait needs: when the user names a time, that time plus at most 1 minute. Lines that match within 1 second reach you as one notice of at most 20 \
     lines, the first 10 and the last 10. A watch gives you 3 notices unless you name \
     max_wakes, and at most 10; a conversation gets at most 6 notices in one hour, unless the \
     user changed these limits. After the last notice the job runs on. The notice of the \
@@ -317,7 +320,9 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     git over ssh), efr shows the wait to the user, who can answer it while they follow the \
     turn; the command then keeps running past timeout_seconds, up to their interactive limit \
     (60 minutes unless they changed it). A command that waits for a password while nobody \
-    follows the turn is stopped at once. Never ask the user to type an answer at their own \
+    follows the turn is stopped at once. A password that nobody typed is no refusal: when \
+    the same read works without sudo, such as journalctl or systemctl status as the user, \
+    run that form and say what it does not show. Never ask the user to type an answer at their own \
     prompt. An answer to a question shows in the output and a password never does; behind a \
     program with a terminal of its own (sudo, ssh, docker exec), that program decides. Do \
     not start an ssh ControlMaster or use an ssh control socket (-S, -o ControlPath). Set \
@@ -355,10 +360,13 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "view",
-        "Read-only views of the machine, with no review: network (ss, ip, /proc/net; the \
-         call sends nothing), mounts (df and findmnt on the line itself), system_bus and \
-         session_bus (status and list queries, such as systemctl status). view network goes \
-         only with write and unmask; beside needs.network it is not needed.",
+        "Read-only views of the machine, with no review. network: the machine's sockets, \
+         links, routes and counters for ss, ip and /proc/net; the call sends nothing, and ss \
+         -p names no process of the machine (for the owners, run that one ss with \
+         needs.outside; the owners of root's processes need sudo). mounts: df and findmnt on \
+         the line itself. system_bus and session_bus: status and list queries, such as \
+         systemctl status. view network goes only with write and unmask; beside \
+         needs.network it is not needed.",
     ),
     (
         "sockets",
@@ -380,7 +388,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "unmask",
         "Masked paths to read: a project's .env, or a tool's login, such as its token file \
-         or ~/.ssh.",
+         or ~/.ssh. Name the hidden file or folder itself, such as ~/.config/gh/hosts.yml: a \
+         folder above it opens nothing.",
     ),
     (
         "env",
@@ -390,7 +399,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "keyring",
         "The keyring (the Secret Service). The call can read every unlocked entry, so name \
-         it only when the tool keeps its login there.",
+         it only when the tool keeps its login there, as gh and git credential helpers do \
+         on most desktops.",
     ),
     (
         "outside",
@@ -636,9 +646,10 @@ impl ShellTool {
             Completion::Unanswered => {
                 text.push_str(&format!(
                     "[stopped: the command asked for hidden input, such as a password, and no \
-                     user could answer it at a terminal, so efr interrupted it. Ask the user \
-                     to run the command in their own terminal, or to follow this turn in \
-                     their terminal while you try again. cwd {cwd}]"
+                     user could answer it at a terminal, so efr interrupted it. If the task \
+                     only reads, and the same command works without sudo, run that form. \
+                     Else ask the user to run the command in their own terminal, or to \
+                     follow this turn in their terminal while you try again. cwd {cwd}]"
                 ));
                 true
             }

@@ -347,6 +347,7 @@ async fn a_password_nobody_could_answer_is_an_error_that_says_what_to_do() {
         "hidden input, such as a password",
         "no user could answer it at a terminal",
         "efr interrupted it",
+        "If the task only reads, and the same command works without sudo, run that form.",
         "run the command in their own terminal",
         "follow this turn in their terminal while you try again",
     ] {
@@ -494,6 +495,35 @@ fn the_description_promises_no_screen_the_user_cannot_see() {
     assert!(description.contains("up to their interactive limit"), "{description}");
     assert!(description.contains("no full-screen program works in it"), "{description}");
     assert!(description.contains("(git commit without -m, crontab -e) fails at once"));
+    // A password that nobody typed is no refusal (efr's r015 fix plan, C4).
+    assert!(
+        description.contains(
+            "A password that nobody typed is no refusal: when the same read works without \
+             sudo, such as journalctl or systemctl status as the user, run that form"
+        ),
+        "{description}"
+    );
+}
+
+/// A job's limit fits the request (efr's r015 fix plan, C5), in the description and in
+/// the schema of `max_minutes`.
+#[test]
+fn the_texts_ask_for_a_job_limit_that_fits_the_request() {
+    let spec = tool().spec();
+    let rule = "when the user names a time, that time plus at most 1 minute";
+    assert!(spec.description.contains(rule), "{}", spec.description);
+    // NOTE: the schema keeps the line breaks of the doc comment.
+    let max_minutes = spec.input_schema["properties"]["max_minutes"]["description"]
+        .as_str()
+        .unwrap_or_default()
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ");
+    assert!(
+        max_minutes.contains("When the user names a time, name that time plus at most 1 minute"),
+        "{max_minutes}"
+    );
+    assert!(spec.description.contains("Name a need only on the call that uses it."));
 }
 
 #[tokio::test]

@@ -6,7 +6,7 @@ use efr_scope::Repo;
 use insta::assert_snapshot;
 use jiff::Timestamp;
 
-use super::{LAST_WAKE_RULE, LiveState, WEB_OFF_MANUAL, WEB_OFF_SETTING, WEB_STORED};
+use super::{LAST_WAKE_RULE, LiveState, WEB_OFF_MANUAL, WEB_OFF_SETTING, WEB_STORED, WEB_URLS};
 use crate::web::{WebPlan, WhyOff};
 
 fn minimal() -> LiveState {
@@ -586,18 +586,46 @@ fn the_web_line_says_why_search_is_off_or_that_it_reads_a_stored_copy() {
     }
 }
 
-/// A turn whose provider has no web tool, and a turn with the live web, keep the bytes of
-/// the block of before web search, so no prompt cache breaks.
+/// A turn whose provider has no web tool keeps the bytes of the block of before web
+/// search, so no prompt cache breaks. A turn with the live web gets no line of search,
+/// and only outside `full` the line of URLs.
 #[test]
 fn no_web_line_without_support_or_with_the_live_web() {
     let before = minimal().render();
-    let live = LiveState { web: WebPlan::Live, ..minimal() }.render();
-    assert_eq!(live, before);
+    let full = LiveState { mode: Mode::Full, ..minimal() };
+    let full_live = LiveState { web: WebPlan::Live, ..full.clone() }.render();
+    assert_eq!(full_live, full.render());
     assert!(!before.contains("Web search"), "{before}");
+    let live = LiveState { web: WebPlan::Live, ..minimal() }.render();
+    assert_eq!(live.replace(WEB_URLS, ""), before);
     let manual = LiveState { mode: Mode::Manual, ..minimal() };
     assert_eq!(
         manual.render(),
         LiveState { web: WebPlan::Off(WhyOff::NoSupport), ..manual.clone() }.render()
     );
     assert!(!manual.render().contains("Web search"));
+}
+
+/// Outside `full` the web tool opens only pages that its own search found, so the
+/// block sends a URL of the user to curl (efr's r015 fix plan, C3); the line stands
+/// once, after the line of search, whether the web is live or stored.
+#[test]
+fn the_web_line_of_urls_stands_where_the_web_tool_takes_only_found_pages() {
+    for mode in [Mode::Auto, Mode::Cautious] {
+        for web in [WebPlan::Live, WebPlan::Stored(StoredCopyReason::Mode)] {
+            let text = LiveState { mode, web, ..minimal() }.render();
+            assert_eq!(text.matches(WEB_URLS).count(), 1, "{mode} {web:?}: {text}");
+            assert!(text.contains(&format!("{WEB_URLS}Model: ")), "{text}");
+        }
+    }
+    assert!(WEB_URLS.contains("in auto, name its host in needs.hosts on the first call"));
+    for (mode, web) in [
+        (Mode::Full, WebPlan::Live),
+        (Mode::Auto, WebPlan::Off(WhyOff::NoSupport)),
+        (Mode::Auto, WebPlan::Off(WhyOff::Setting)),
+        (Mode::Manual, WebPlan::Off(WhyOff::Manual)),
+    ] {
+        let text = LiveState { mode, web, ..minimal() }.render();
+        assert!(!text.contains(WEB_URLS), "{mode} {web:?}: {text}");
+    }
 }

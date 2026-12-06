@@ -50,6 +50,15 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     assert!(write.contains("cannot remove or rename the directory itself"), "{write}");
     let view = text(&needs["properties"]["view"]["description"]);
     assert!(view.contains("beside needs.network it is not needed"), "{view}");
+    // The network view has no owners of the machine's processes (docs/sandbox.md, "The
+    // host's network view"), so the text sends the model to outside for them.
+    assert!(view.contains("ss -p names no process of the machine"), "{view}");
+    assert!(view.contains("run that one ss with needs.outside"), "{view}");
+    // An unmask opens exactly the hidden path that it names (efr's r015 fix plan, C1).
+    let unmask = text(&needs["properties"]["unmask"]["description"]);
+    assert!(unmask.contains("a folder above it opens nothing"), "{unmask}");
+    let keyring = text(&needs["properties"]["keyring"]["description"]);
+    assert!(keyring.contains("as gh and git credential helpers do"), "{keyring}");
     let outside = text(&needs["properties"]["outside"]["description"]);
     assert!(outside.contains("full rights") && outside.contains("No other member"), "{outside}");
     // The descriptions add to the protocol's schema; the limits stay its own.
@@ -58,6 +67,11 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     assert!(description.contains("efr reads no line to find a need"), "{description}");
     let tool_text = tool().spec().description;
     assert!(tool_text.contains("the narrowest need that fits"), "{tool_text}");
+    // gh keeps its accounts in a hidden file and its token in the keyring, and an unmask
+    // of its folder opens neither (efr's r015 fix plan, C1).
+    let gh = "gh needs hosts api.github.com, unmask ~/.config/gh/hosts.yml and keyring";
+    assert!(tool_text.contains(gh), "{tool_text}");
+    assert!(tool_text.contains("ss, ip and findmnt show the sandbox"), "{tool_text}");
 }
 
 /// The texts hold to the schema (efr's r014 plan, 3.6; Codex's prompt and parser
@@ -322,9 +336,10 @@ fn shell_tool_auto_text_says_try_first() {
          network; logins (token files, ~/.ssh, agent sockets, token variables, the keyring) \
          read as empty, and a .env file of a project holds one comment line of efr in place of \
          its content, so never report such a file as empty or without values; there is no \
-         socket, bus, device or desktop of the user; ss, ip and df show the sandbox.",
+         socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
+         df gives the right sizes with the sandbox's list of mounts.",
         "When a command, a script or a job needs more, name it in needs on the first call; do \
-         not ask the user first.",
+         not ask the user first. Name a need only on the call that uses it.",
         "The reviewer judges each need against the user's messages, and the command runs in the \
          sandbox with exactly these grants.",
         "When a call fails for access, or a note of efr says that the sandbox refused \
@@ -337,7 +352,8 @@ fn shell_tool_auto_text_says_try_first() {
          $VAR but $SCRATCH, no $(...) and no here-document, and it cannot run as a job: run \
          it in the foreground with timeout_seconds. The one login that a job can hold is the \
          unmask of the project's own .env, such as for a dev server.",
-        "gh needs hosts api.github.com and its login.",
+        "gh needs hosts api.github.com, unmask ~/.config/gh/hosts.yml and keyring: its \
+         accounts are in the file and its token is in the keyring.",
         "ssh, scp, rsync and git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and \
          hosts with the host and its ssh port, such as github.com:22; when the proxy is on, \
          efr sends ssh through it to that one host and port, so set no ProxyCommand of your \

@@ -30,8 +30,10 @@
 //! One line says what the turn does with the provider's web search when the model
 //! cannot read it from its tools: off in manual mode (and how the user turns it on), off
 //! by the setting, or only the stored copy of the web ([`web_line`]). A turn whose
-//! provider has no web tool, and a turn with the live web, get no line, so their block
-//! is byte for byte what it was before web search existed.
+//! provider has no web tool gets no line, so its block is byte for byte what it was
+//! before web search existed. A turn with the web tool in a mode other than `full` also
+//! gets [`WEB_URLS`]: there the tool opens only pages that its own search found
+//! (`web::hosted_tools`), so a URL of the user goes through `curl`.
 
 mod recent;
 pub(crate) mod secrets;
@@ -274,6 +276,12 @@ impl LiveState {
         if let Some(line) = web_line(self.web) {
             text.push_str(line);
         }
+        // NOTE: without this line the model sends a URL that the user typed to the web
+        // tool, which refuses it ("page not allowed"), and tries again (efr's r015 fix
+        // plan, C3).
+        if !matches!(self.web, WebPlan::Off(_)) && self.mode != Mode::Full {
+            text.push_str(WEB_URLS);
+        }
         let _ = writeln!(text, "Model: {}", self.model);
         match &self.effort {
             Some(effort) => {
@@ -390,6 +398,14 @@ pub(crate) const WEB_STORED_SETTING: &str = "Web search reads a stored copy of t
 /// The line of web search in manual mode, where a hosted search could not ask first.
 pub(crate) const WEB_OFF_MANUAL: &str = "Web search is off in manual mode. The user turns it \
                                          on with \",mode cautious\" in this terminal.\n";
+
+/// The line of the web tool in a mode other than `full`, where a page fetch takes only
+/// a URL that a search found (`web::hosted_tools`): a URL of the user or of a file goes
+/// through `curl`, with its host named on the first call.
+pub(crate) const WEB_URLS: &str = "The web tool opens only pages that its own search found. \
+                                   For a URL from the user or from a file, use curl in the \
+                                   shell; in auto, name its host in needs.hosts on the first \
+                                   call.\n";
 
 /// The line of web search with `web.search = "off"`.
 pub(crate) const WEB_OFF_SETTING: &str =

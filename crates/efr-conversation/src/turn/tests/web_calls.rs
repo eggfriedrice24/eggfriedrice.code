@@ -656,8 +656,11 @@ async fn a_failed_turn_ends_its_open_search_as_not_finished() {
 async fn an_interrupt_after_a_search_completes_only_the_open_message() {
     let mut setup = Setup::new();
     setup.config.mode = Mode::Auto;
-    let state =
-        LiveState { mode: Mode::Auto, ..setup.live_state(&setup.cwd, "what changed in rust 2026") };
+    let state = LiveState {
+        mode: Mode::Auto,
+        web: WebPlan::Live,
+        ..setup.live_state(&setup.cwd, "what changed in rust 2026")
+    };
     let first = setup.prompt(&state, "what changed in rust 2026");
     let records = vec![
         expect_request(Request { hosted: live_web(), ..request(vec![first]) }),
@@ -694,7 +697,11 @@ async fn an_interrupt_after_a_search_completes_only_the_open_message() {
 async fn a_paused_turn_goes_on_and_its_search_ends_in_the_next_answer() {
     let mut setup = Setup::new();
     setup.config.mode = Mode::Auto;
-    let state = LiveState { mode: Mode::Auto, ..setup.live_state(&setup.cwd, "check rust 2026") };
+    let state = LiveState {
+        mode: Mode::Auto,
+        web: WebPlan::Live,
+        ..setup.live_state(&setup.cwd, "check rust 2026")
+    };
     let first = setup.prompt(&state, "check rust 2026");
     let web = |messages| Request { hosted: live_web(), ..request(messages) };
     let paused_raw = json!([{ "type": "server_tool_use", "id": "srvtoolu_1", "name": "web_search", "input": { "query": "rust 2026" } }]);
@@ -813,7 +820,11 @@ async fn a_turn_that_pauses_again_and_again_stops_after_five_continuations() {
 async fn a_steer_waits_one_call_after_a_search_that_waits_for_a_tool_result() {
     let mut setup = Setup::new();
     setup.config.mode = Mode::Auto;
-    let state = LiveState { mode: Mode::Auto, ..setup.live_state(&setup.cwd, "check the notes") };
+    let state = LiveState {
+        mode: Mode::Auto,
+        web: WebPlan::Live,
+        ..setup.live_state(&setup.cwd, "check the notes")
+    };
     let first = setup.prompt(&state, "check the notes");
     let web = |messages| Request { hosted: live_web(), ..request(messages) };
     let notes = setup.home().join("notes.txt");
