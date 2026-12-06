@@ -34,14 +34,17 @@ fn full(judge: Option<Arc<FakeJudge>>) -> Setup {
     setup
 }
 
-/// A copy to the new file `~/notes/<name>` in the existing dir `~/notes`, with the facts
+/// A copy over the existing file `~/notes/<name>` in the dir `~/notes`, with the facts
 /// that efrd gives: a `write` exit outside the project.
 fn notes_copy(home: &Path, name: &str) -> (String, Requirements) {
     let notes = home.join("notes");
     let file = notes.join(name);
     let line = format!("cp a.txt {}", file.display());
     let facts = CallFacts {
-        targets: vec![(file.clone(), None), (notes.clone(), Some(TargetKind::Dir))],
+        targets: vec![
+            (file.clone(), Some(TargetKind::File)),
+            (notes.clone(), Some(TargetKind::Dir)),
+        ],
         real_paths: vec![(file.clone(), file.clone()), (notes.clone(), notes)],
         ..CallFacts::default()
     };

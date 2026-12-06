@@ -202,16 +202,13 @@ async fn approved_write_exit_binds_one_path() {
     h.answer(call_id, ApprovalDecision::Allow).await;
     h.wait_end(sent.turn_id).await;
 
-    // No fact says whether the file exists, so it counts as an existing file: its
-    // parent, not a shared directory, is bound, so an editor's rename works too.
+    // No fact says whether the file exists, so it counts as an existing file: the file
+    // alone is bound, never its directory.
     let ran = h.toolbox.ran();
-    assert_eq!(
-        ran[0].launch,
-        Launch::Contained { grants: vec![Grant::Write { path: notes.clone() }] }
-    );
+    assert_eq!(ran[0].launch, Launch::Contained { grants: vec![Grant::Write { path: target }] });
     assert_eq!(ran[0].exits.len(), 1);
     assert_eq!(ran[0].exits[0].kind, ExitKind::Write);
-    assert_eq!(ran[0].exits[0].bind, Some(WriteBind::Parent(notes)));
+    assert_eq!(ran[0].exits[0].bind, Some(WriteBind::TargetOnly));
     h.finish();
 }
 

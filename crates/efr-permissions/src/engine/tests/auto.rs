@@ -1442,7 +1442,7 @@ fn auto_needs_become_exits() {
     assert_eq!(
         found,
         [
-            (ExitKind::Write, vec![Grant::Write { path: "/home/u/Documents".into() }]),
+            (ExitKind::Write, vec![Grant::Write { path: "/home/u/Documents/report.pdf".into() }]),
             (ExitKind::Host, vec![Grant::OpenNetwork]),
             (ExitKind::Socket, vec![Grant::Socket { path: "/run/user/1000/app.sock".into() }]),
             (ExitKind::Privilege, vec![Grant::Socket { path: "/var/run/docker.sock".into() }]),

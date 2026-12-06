@@ -339,11 +339,11 @@ async fn shell_home_copy_before_write_grant() {
     let kinds = kinds(&events);
     let at = |kind: &str| kinds.iter().position(|known| *known == kind).unwrap();
     assert!(at("exit_judged") < at("tool_call_completed"), "{kinds:?}");
-    // NOTE: the grant of an existing file opens its directory (the bind `Parent`), so
-    // efrd copies what the directory holds before the call.
+    // NOTE: the grant of an existing file opens that file alone (the bind
+    // `TargetOnly`), so efrd copies the file before the call.
     let [spec] = launcher_specs(&fake).try_into().unwrap();
     assert_eq!(spec.launch, efr_sandbox::SpecLaunch::Contained);
-    assert_eq!(spec.grants, [Grant::Write { path: documents.clone() }]);
+    assert_eq!(spec.grants, [Grant::Write { path: notes.clone() }]);
     assert_eq!(read(&notes), "new notes\n");
     assert_eq!(home_copies(&dirs).await, [(notes.clone(), "old notes\n".to_owned())]);
     let changed: Vec<(PathBuf, bool)> = events

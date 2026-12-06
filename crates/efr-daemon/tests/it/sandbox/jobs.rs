@@ -379,7 +379,7 @@ async fn shell_job_grant_lasts_for_job() {
     assert_eq!(model.reviews(), 1, "the reviewer judged the write once");
     let [(info, _)] = one_job(&events);
     let Launch::Contained { grants } = &info.launch else { panic!("{:?}", info.launch) };
-    assert_eq!(grants, &[Grant::Write { path: out.clone() }]);
+    assert_eq!(grants, &[Grant::Write { path: out.join("log.txt") }]);
     assert!(
         events.iter().any(|envelope| matches!(envelope.event, Event::TurnCompleted { .. })),
         "the turn ended while the job waits"

@@ -345,10 +345,12 @@ pub enum WriteBind {
     /// The target, an existing directory, is bound.
     Target,
     /// The nearest existing parent of the target is bound, so a program may write a
-    /// temporary file there and rename it over the target.
+    /// temporary file there and rename it over the target. Only full mode gives it; a
+    /// path of `needs.write` opens only itself.
     Parent(PathBuf),
-    /// The target, an existing file in a shared directory such as `~` or `~/.config`,
-    /// is bound alone: writes in place work, a rename over it fails.
+    /// The target, an existing file, is bound alone: writes in place work, a rename
+    /// over it fails. A file of `needs.write` gets it in every directory; full mode
+    /// gets it in a shared directory such as `~` or `~/.config`.
     TargetOnly,
     /// efrd makes the target as an empty file first, then binds it: the line's program
     /// makes exactly that file.

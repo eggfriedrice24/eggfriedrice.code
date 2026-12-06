@@ -432,33 +432,28 @@ impl<'a> Envelope<'a> {
         if !path.starts_with(locations.home()) {
             return Err("it is outside the home directory");
         }
-        let bind = Some(self.declared_bind(path, facts, dir));
+        let bind = Some(Self::declared_bind(path, facts, dir));
         if locations.synced_roots().iter().any(|synced| path.starts_with(synced)) {
             return Ok(Some(WriteExit { kind: ExitKind::SyncedWrite, bind }));
         }
         Ok(WriteExit::write(bind))
     }
 
-    /// How a contained call writes `path`, a path of `needs.write` outside every root:
-    /// as [`Envelope::bind`], except that a new path in a shared directory is made by
-    /// efrd and bound. The model's word decides what efrd makes (`dir`), so efr guesses
+    /// How a contained call writes `path`, a path of `needs.write` outside every root
+    /// (efr's r015 fix plan, B2): exactly the path that the model named, never its
+    /// directory. An existing directory is bound, and so is an existing file, alone: the
+    /// command writes it in place, and a rename over it fails. A new path is made by
+    /// efrd and bound; the model's word decides what efrd makes (`dir`), so efr guesses
     /// nothing from the line. When a directory on the way is missing too, efrd makes the
-    /// first missing one and binds it ([`WriteBind::MakeFirstDir`]).
-    ///
-    /// A directory that holds two or more projects is never bound for a path below it,
-    /// as no declared path may be such a directory: an existing target is bound alone,
-    /// and a new one is made first, as in a shared directory.
-    fn declared_bind(&self, path: &Path, facts: Option<&Facts<'_>>, dir: bool) -> WriteBind {
-        let parent = nearest_existing_parent(path, facts);
-        if self.holds(&parent) == Some(CriticalWhy::HoldsProjects) {
-            match existing_kind(facts, path) {
-                Some(Some(TargetKind::Dir)) => return WriteBind::Target,
-                Some(Some(_)) | None => return WriteBind::TargetOnly,
-                Some(None) => {}
-            }
-        } else if let Some(bind) = self.bind(path, facts) {
-            return bind;
+    /// first missing one and binds it ([`WriteBind::MakeFirstDir`]). A missing fact
+    /// counts as an existing file. Full mode keeps [`Envelope::bind`].
+    fn declared_bind(path: &Path, facts: Option<&Facts<'_>>, dir: bool) -> WriteBind {
+        match existing_kind(facts, path) {
+            Some(Some(TargetKind::Dir)) => return WriteBind::Target,
+            Some(Some(_)) | None => return WriteBind::TargetOnly,
+            Some(None) => {}
         }
+        let parent = nearest_existing_parent(path, facts);
         let first = path
             .ancestors()
             .find(|ancestor| ancestor.parent() == Some(parent.as_path()))
@@ -470,10 +465,10 @@ impl<'a> Envelope<'a> {
         }
     }
 
-    /// How a contained call may write `path`, a user path outside every root (spec
-    /// 7.5), or `None` for a new path in a shared directory, which only a bind of a path
-    /// that efrd makes first serves ([`Envelope::declared_bind`]). A missing fact counts
-    /// as an existing target.
+    /// How a contained call of full mode may write `path`, a user path outside every
+    /// root (spec 7.5), or `None` for a new path in a shared directory. A missing fact
+    /// counts as an existing target. A path of `needs.write` in `auto` has a bind of its
+    /// own ([`Envelope::declared_bind`]).
     fn bind(&self, path: &Path, facts: Option<&Facts<'_>>) -> Option<WriteBind> {
         let parent = nearest_existing_parent(path, facts);
         let shared = self.is_shared(&parent);

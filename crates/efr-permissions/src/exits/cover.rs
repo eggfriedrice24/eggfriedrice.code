@@ -13,8 +13,11 @@ use crate::{AutoSupport, CoverAsk, TargetKind};
 
 /// The asks that the daemon answers for a write of `path` outside the snapshot roots:
 /// the file itself, the directory itself, and its parent directory, which a contained
-/// call may get whole ([`WriteBind::Parent`]). The parent is left out when it is the
-/// home directory, above it, or a dir that many programs share, which no bind opens.
+/// call of full mode may get whole ([`WriteBind::Parent`]), and which efrd makes first
+/// for a path of `needs.write` when it is missing ([`WriteBind::MakeFirstDir`]). The
+/// facts come before the bind is known, so the request holds all three. The parent is
+/// left out when it is the home directory, above it, or a dir that many programs share,
+/// which no bind opens.
 pub(super) fn write_asks(path: &Path, home: &Path) -> Vec<CoverAsk> {
     let mut asks = vec![CoverAsk::Home(path.to_path_buf()), CoverAsk::HomeDir(path.to_path_buf())];
     if let Some(parent) = path.parent()

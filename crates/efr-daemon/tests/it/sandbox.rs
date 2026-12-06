@@ -662,6 +662,43 @@ async fn shell_a_needs_write_of_a_missing_home_file_binds_the_file_that_efrd_mak
 }
 
 #[tokio::test]
+async fn shell_a_needs_write_of_a_new_file_in_a_dir_binds_that_file_alone() {
+    if !zsh_enabled("shell_a_needs_write_of_a_new_file_in_a_dir_binds_that_file_alone") {
+        return;
+    }
+    let dirs = Arc::new(TestDirs::new().unwrap());
+    let notes = dirs.create_dir("home/notes").unwrap();
+    std::fs::write(notes.join("old.txt"), "old\n").unwrap();
+    let (launcher, fake) = fake_launcher(&dirs);
+    let model = ScriptedModel::new(vec![json!({
+        "command": "echo new > ~/notes/new.txt",
+        "needs": { "write": ["~/notes/new.txt"], "reason": "the note goes there" },
+    })]);
+    let daemon = user_answers(with_zsh(TestDaemon::builder()))
+        .dirs(Arc::clone(&dirs))
+        .sandbox_launcher(&launcher)
+        .probe_override(ready())
+        .custom_provider(model)
+        .start()
+        .await
+        .unwrap();
+    let (_, events) = run_turn(&daemon, "write it", Mode::Auto, ApprovalDecision::Allow).await;
+    let exit = events.iter().find_map(|envelope| match &envelope.event {
+        Event::ApprovalRequested { exit, .. } => exit.clone(),
+        _ => None,
+    });
+    // efrd makes the new file and binds it alone, never the dir that holds other files
+    // (efr's r015 fix plan, B2).
+    let new = notes.join("new.txt");
+    let grants = vec![Grant::Write { path: new.clone() }];
+    assert_eq!(exit.unwrap().launch, Launch::Contained { grants: grants.clone() });
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
+    assert_eq!(spec.grants, grants);
+    assert_eq!(std::fs::read_to_string(&new).unwrap(), "new\n");
+    daemon.stop().await.unwrap();
+}
+
+#[tokio::test]
 async fn shell_an_exit_question_resolves_programs_with_the_hidden_shells_path() {
     if !zsh_enabled("shell_an_exit_question_resolves_programs_with_the_hidden_shells_path") {
         return;

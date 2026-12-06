@@ -145,11 +145,9 @@ fn a_write_exit_binds_one_path() {
     let decision = decide(&engine(), declared(line, write_need("/home/u/notes/today.txt")));
     assert_eq!(kinds(&decision), vec![ExitKind::Write]);
     // NOTE: no fact says whether the file exists, so it counts as an existing file, and
-    // its parent, not a shared directory, is bound.
-    assert_eq!(
-        grant(&decision),
-        Launch::Contained { grants: vec![Grant::Write { path: "/home/u/notes".into() }] }
-    );
+    // the file alone is bound.
+    let file = Grant::Write { path: "/home/u/notes/today.txt".into() };
+    assert_eq!(grant(&decision), Launch::Contained { grants: vec![file] });
 }
 
 #[test]
@@ -244,7 +242,7 @@ fn grant_keeps_net_view_with_write_grant() {
     assert_eq!(
         with_net_view(&decision),
         Launch::Contained {
-            grants: vec![Grant::Write { path: "/home/u/notes".into() }, Grant::NetView]
+            grants: vec![Grant::Write { path: "/home/u/notes/dev.txt".into() }, Grant::NetView]
         }
     );
 }
@@ -352,7 +350,7 @@ fn bus_view_fits_beside_write_and_host_but_not_beside_real_bus() {
     let line = "systemctl --failed > /home/u/notes/failed.txt";
     let decision = decide(&bus_proxy_engine(false), declared(line, needs));
     assert_eq!(kinds(&decision), [ExitKind::Write]);
-    let write = Grant::Write { path: "/home/u/notes".into() };
+    let write = Grant::Write { path: "/home/u/notes/failed.txt".into() };
     assert_eq!(grant(&decision), Launch::Contained { grants: vec![write, system.clone()] });
     // Beside a host grant of efr's proxy.
     let needs = Needs { hosts: vec!["example.org".to_owned()], ..view(&[NeedView::SystemBus]) };
@@ -475,10 +473,11 @@ fn the_question_says_what_efr_knows_and_what_the_model_says() {
     let info = question(&decision, &requirements, &launch);
 
     assert_eq!(info.kinds, vec![ExitKind::Write]);
-    let notes = Grant::Write { path: "/home/u/notes".into() };
+    let notes = Grant::Write { path: "/home/u/notes/today.txt".into() };
     assert_eq!(info.launch, Launch::Contained { grants: vec![notes] });
-    // A target that exists needs no fact: the question names it already.
-    assert!(info.facts.is_empty(), "{:?}", info.facts);
+    // A target that exists needs no fact of its own: the question names it already. The
+    // bind of the file alone has one.
+    assert_eq!(info.facts, ["in-place writes only; a rename over ~/notes/today.txt fails"]);
     assert_eq!(info.model_reason.as_deref(), Some("you asked me to add the note"));
     assert!(!info.user_only);
     assert_eq!(info.judged, None);

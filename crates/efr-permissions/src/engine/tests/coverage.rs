@@ -173,16 +173,13 @@ fn home_write_need_copies_before_write() {
     let need = exit_of(&engine, shell(docs, facts), ExitKind::Write);
     assert_eq!(need.copies, [CoverAsk::HomeDir(PathBuf::from(docs))]);
     assert_eq!(need.covered, Some(true));
-    // An existing file whose parent the call gets whole: the file and the parent.
+    // An existing file, which the call gets alone: the file, not its dir.
     let report = "/home/u/Documents/report.txt";
     let facts =
         home_facts(Some(&needs(report)), &[], &[(report, file), (docs, dir)], Coverage::OverLimit);
     let need = exit_of(&engine, shell(report, facts), ExitKind::Write);
-    assert_eq!(need.bind, Some(crate::WriteBind::Parent(PathBuf::from(docs))));
-    assert_eq!(
-        need.copies,
-        [CoverAsk::Home(PathBuf::from(report)), CoverAsk::HomeDir(PathBuf::from(docs))]
-    );
+    assert_eq!(need.bind, Some(crate::WriteBind::TargetOnly));
+    assert_eq!(need.copies, [CoverAsk::Home(PathBuf::from(report))]);
     // Over the limits of the home store: still a write for the classifier, not covered.
     assert_eq!(need.covered, Some(false));
     assert_eq!(need.approver, Approver::Classifier);

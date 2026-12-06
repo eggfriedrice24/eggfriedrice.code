@@ -100,7 +100,7 @@
       "judged": [["always", "allow"]],
       "asked": false,
       "exits": ["write"],
-      "launch": { "kind": "contained", "grants": [{ "kind": "write", "path": "~/notes" }] },
+      "launch": { "kind": "contained", "grants": [{ "kind": "write", "path": "~/notes/today.txt" }] },
       "max_minutes": null
     }
   }

@@ -258,8 +258,8 @@ fn covers(rule: &AllowRule, items: &[Item], project: Option<&Path>, locations: &
 /// The rule that an `a` answer would save for `items`: one host and port, one socket,
 /// or the real path of the one write bind that holds every other one, limited to the
 /// turn's project when it has one. `None` for a mix of kinds or of hosts and sockets,
-/// and for a file that the call makes: a later write of the file, which then exists,
-/// binds its dir unless the dir is shared, and a rule of the file never covers that.
+/// and for a file that the call makes: the offer waits until the file exists, when a
+/// later write binds the file alone and a rule of the file covers it.
 fn offer(items: &[Item], project: Option<&Path>, locations: &Locations) -> Option<AllowRule> {
     let home = locations.home();
     match items.first()? {

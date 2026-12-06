@@ -191,28 +191,32 @@ fn writing(line: &str, paths: &[&str]) -> Requirements {
     requirements.with_needs(Needs { write, ..Needs::default() })
 }
 
-/// A copy to a new file `~/notes/a.txt` in the existing dir `~/notes`: the "yes" binds
-/// the dir (`WriteBind::Parent`), because `cp` may make a temporary file there.
+/// An append to the existing file `~/notes/a.txt` in the dir `~/notes`: the "yes" binds
+/// the file alone (`WriteBind::TargetOnly`), never its dir.
 fn notes_write() -> Requirements {
     let file = "/home/u/notes/a.txt";
-    writing("cp a.txt ~/notes/a.txt", &[file])
-        .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &same(&[file, "/home/u/notes"])))
+    writing("echo x >> ~/notes/a.txt", &[file])
+        .with_facts(facts(&[(file, FILE), ("/home/u/notes", DIR)], &same(&[file, "/home/u/notes"])))
 }
 
 #[test]
-fn always_covers_a_write_under_its_dir_and_offers_the_bound_dir() {
+fn always_covers_a_write_under_its_dir_and_offers_the_bound_file() {
     let (decision, verdict) = judge(&engine(Vec::new()), notes_write());
     let need = decision.exits().next().unwrap();
-    assert_eq!(need.grants, [Grant::Write { path: "/home/u/notes".into() }]);
-    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
+    assert_eq!(need.bind, Some(WriteBind::TargetOnly));
+    assert_eq!(need.grants, [Grant::Write { path: "/home/u/notes/a.txt".into() }]);
+    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes/a.txt", "~/p/app")));
     let engine = engine(vec![host("example.org", 443), write("~/notes")]);
     assert_eq!(marks(&engine), [None, None]);
     assert_eq!(judge(&engine, notes_write()).1, AlwaysVerdict::Covered { index: 1 });
-    // A rule above the bound dir covers it too.
-    assert_eq!(
-        judge(&self::engine(vec![write("~/notes")]), notes_write()).1,
-        AlwaysVerdict::Covered { index: 0 }
-    );
+    // A rule of the file covers it, and so does a rule of a dir above it.
+    for rule in ["~/notes/a.txt", "~/notes"] {
+        assert_eq!(
+            judge(&self::engine(vec![write(rule)]), notes_write()).1,
+            AlwaysVerdict::Covered { index: 0 },
+            "{rule}"
+        );
+    }
 }
 
 #[rstest]
@@ -418,9 +422,16 @@ fn deny_rule_beats_always_allow() {
     assert_eq!(verdict, AlwaysVerdict::None);
     // A `deny` of a path that the line never names, below the bound dir `~/notes`.
     let engine = engine_with(vec![under("~/notes/private", Effect::Deny)], allow.clone());
-    let (decision, verdict) = judge(&engine, notes_write());
+    let dir = "/home/u/notes";
+    let dir_write =
+        writing("cp a.txt ~/notes", &[dir]).with_facts(facts(&[(dir, DIR)], &same(&[dir])));
+    let (decision, verdict) = judge(&engine, dir_write);
     assert_eq!(decision.effect(), Effect::Ask);
     assert_eq!(verdict, AlwaysVerdict::None);
+    // The bound file lies beside that path, not above it, so the rule covers it.
+    let (decision, verdict) = judge(&engine, notes_write());
+    assert_eq!(decision.effect(), Effect::Ask);
+    assert_eq!(verdict, AlwaysVerdict::Covered { index: 0 });
     // A `deny` elsewhere changes nothing.
     let engine = engine_with(vec![under("~/other", Effect::Deny)], allow);
     assert_eq!(judge(&engine, notes_write()).1, AlwaysVerdict::Covered { index: 0 });
@@ -485,24 +496,20 @@ fn always_host_rule_never_covers_open_network() {
 }
 
 #[test]
-fn always_write_rule_never_covers_parent_above_under() {
-    // The new dir `~/notes/sub` does not exist, so the "yes" binds `~/notes`, which lies
-    // above the rule's dir.
+fn always_write_rule_never_covers_a_dir_that_efrd_makes_on_the_way() {
+    // The new dir `~/notes/sub` does not exist, so efrd makes it and binds it; no rule
+    // covers a dir that efrd makes for the call.
     let file = "/home/u/notes/sub/a.txt";
     let requirements = writing("cp a.txt ~/notes/sub/a.txt", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/notes/sub", None), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes/sub", "/home/u/notes"]),
     ));
     let (decision, verdict) = judge(&engine(vec![write("~/notes/sub")]), requirements.clone());
-    assert_eq!(
-        decision.exits().next().unwrap().grants,
-        [Grant::Write { path: "/home/u/notes".into() }]
-    );
-    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
-    assert_eq!(
-        judge(&engine(vec![write("~/notes")]), requirements).1,
-        AlwaysVerdict::Covered { index: 0 }
-    );
+    let need = decision.exits().next().unwrap();
+    assert_eq!(need.bind, Some(WriteBind::MakeFirstDir("/home/u/notes/sub".into())));
+    assert_eq!(need.grants, [Grant::Write { path: "/home/u/notes/sub".into() }]);
+    assert_eq!(verdict, AlwaysVerdict::None);
+    assert_eq!(judge(&engine(vec![write("~/notes")]), requirements).1, AlwaysVerdict::None);
 }
 
 #[test]
@@ -516,13 +523,13 @@ fn always_write_rule_never_covers_through_a_link() {
     let (_, verdict) = judge(&engine(vec![write("~/n")]), requirements);
     assert_eq!(verdict, AlwaysVerdict::None);
     // `~/n` links to `~/docs`: a rule for `~/n` does not cover it, one for the real dir
-    // does, and the offer names the real dir.
+    // does, and the offer names the real file.
     let requirements = writing("cp a.txt ~/n/a.txt", &["/home/u/n/a.txt"]).with_facts(facts(
-        &[("/home/u/n/a.txt", None), ("/home/u/n", DIR)],
+        &[("/home/u/n/a.txt", FILE), ("/home/u/n", DIR)],
         &[("/home/u/n/a.txt", "/home/u/docs/a.txt"), ("/home/u/n", "/home/u/docs")],
     ));
     let (_, verdict) = judge(&engine(vec![write("~/n")]), requirements.clone());
-    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/docs", "~/p/app")));
+    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/docs/a.txt", "~/p/app")));
     assert_eq!(
         judge(&engine(vec![write("~/docs")]), requirements).1,
         AlwaysVerdict::Covered { index: 0 }
@@ -535,15 +542,19 @@ fn always_write_rule_never_covers_dir_above_missing_floor() {
     // `~/work` could make it, so no rule covers the dir bind.
     let engine = engine(vec![write("~/work")]);
     assert_eq!(marks(&engine), [None]);
-    let file = "/home/u/work/a.txt";
-    let dir_bind = writing("cp a.txt ~/work/a.txt", &[file])
-        .with_facts(facts(&[(file, None), ("/home/u/work", DIR)], &same(&[file, "/home/u/work"])));
+    let dir = "/home/u/work";
+    let dir_bind =
+        writing("cp a.txt ~/work", &[dir]).with_facts(facts(&[(dir, DIR)], &same(&[dir])));
     let (decision, verdict) = judge(&engine, dir_bind);
-    assert_eq!(
-        decision.exits().next().unwrap().bind,
-        Some(WriteBind::Parent("/home/u/work".into()))
-    );
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::Target));
     assert_eq!(verdict, AlwaysVerdict::None);
+    // A new file in the same dir binds only the file, which cannot make the floor.
+    let file = "/home/u/work/a.txt";
+    let file_bind = writing("cp a.txt ~/work/a.txt", &[file])
+        .with_facts(facts(&[(file, None), (dir, DIR)], &same(&[file, dir])));
+    let (decision, verdict) = judge(&engine, file_bind);
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
+    assert_eq!(verdict, AlwaysVerdict::Covered { index: 0 });
     // A dir that holds no floor is covered.
     let engine = self::engine(vec![write("~/notes")]);
     assert_eq!(judge(&engine, notes_write()).1, AlwaysVerdict::Covered { index: 0 });
@@ -559,11 +570,17 @@ fn always_allow_under_dir_keeps_floor_binds() {
     let locations = machine().with_project(id(3), "/home/u/code/site").unwrap();
     let engine = Engine::with_defaults(locations).with_allow(vec![write("~/code")]);
     assert_eq!(marks(&engine), [None]);
-    let dir = writing("cp a.txt ~/code/a.txt", &["/home/u/code/a.txt"]).with_facts(facts(
+    let dir = writing("cp a.txt ~/code", &["/home/u/code"])
+        .with_facts(facts(&[("/home/u/code", DIR)], &same(&["/home/u/code"])));
+    let (decision, verdict) = judge(&engine, dir);
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::Target));
+    assert_eq!(verdict, AlwaysVerdict::None);
+    // A new file beside the project binds only the file, so the rule covers it.
+    let file = writing("cp a.txt ~/code/a.txt", &["/home/u/code/a.txt"]).with_facts(facts(
         &[("/home/u/code/a.txt", None), ("/home/u/code", DIR)],
         &same(&["/home/u/code/a.txt", "/home/u/code"]),
     ));
-    assert_eq!(judge(&engine, dir).1, AlwaysVerdict::None);
+    assert_eq!(judge(&engine, file).1, AlwaysVerdict::Covered { index: 0 });
 }
 
 #[test]
@@ -573,10 +590,15 @@ fn always_needs_real_path_facts() {
     let no_fact = writing("cp a.txt ~/notes/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &[]));
     assert_eq!(judge(&engine, no_fact).1, AlwaysVerdict::None);
-    // A fact of the target but none of the bound dir is not enough either.
+    // A fact of the bound file alone is enough: the call opens no dir.
     let target_only = writing("cp a.txt ~/notes/a.txt", &[file])
         .with_facts(facts(&[(file, None), ("/home/u/notes", DIR)], &same(&[file])));
-    assert_eq!(judge(&engine, target_only).1, AlwaysVerdict::None);
+    assert_eq!(judge(&engine, target_only).1, AlwaysVerdict::Covered { index: 0 });
+    // A fact of the dir but none of the bound dir below it is not enough.
+    let sub = "/home/u/notes/sub";
+    let dir_only = writing("cp a.txt ~/notes/sub", &[sub])
+        .with_facts(facts(&[(sub, DIR)], &same(&["/home/u/notes"])));
+    assert_eq!(judge(&engine, dir_only).1, AlwaysVerdict::None);
     let path = "/run/user/1000/mpd/socket";
     let needs = Needs { sockets: vec![path.to_owned()], ..Needs::default() };
     assert_eq!(judge(&engine, shell("mpc").with_needs(needs)).1, AlwaysVerdict::None);
@@ -624,15 +646,21 @@ fn always_covers_only_when_every_exit_is_covered() {
     let (decision, verdict) = judge(&engine, both_needs);
     assert_eq!(decision.exits().count(), 2);
     assert_eq!(verdict, AlwaysVerdict::None);
-    // Two writes below one dir: one rule covers both.
+    // Two new files below one dir: one rule covers both, and no offer names one file
+    // that the call makes.
     let (a, b) = ("/home/u/notes/a.txt", "/home/u/notes/x/b.txt");
     let both = writing("cp a ~/notes/a.txt; cp b ~/notes/x/b.txt", &[a, b]).with_facts(facts(
         &[(a, None), ("/home/u/notes", DIR), (b, None), ("/home/u/notes/x", DIR)],
         &same(&[a, "/home/u/notes", b, "/home/u/notes/x"]),
     ));
     assert_eq!(judge(&engine, both.clone()).1, AlwaysVerdict::Covered { index: 0 });
+    assert_eq!(judge(&self::engine(Vec::new()), both).1, AlwaysVerdict::None);
+    // A dir and a file below it: the offer names the dir, which holds both.
+    let (dir, file) = ("/home/u/notes", "/home/u/notes/x/b.txt");
+    let below = writing("cp a ~/notes; echo b >> ~/notes/x/b.txt", &[dir, file])
+        .with_facts(facts(&[(dir, DIR), (file, FILE)], &same(&[dir, file])));
     assert_eq!(
-        judge(&self::engine(Vec::new()), both).1,
+        judge(&self::engine(Vec::new()), below).1,
         AlwaysVerdict::Offer(write_in("~/notes", "~/p/app"))
     );
 }
@@ -656,7 +684,7 @@ fn always_offer_names_the_grant_path() {
     assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes/x", "~/p/app")));
     // With no project, the offer has none.
     let decision = decide_as(&engine, notes_write(), Origin::Shell);
-    assert_eq!(engine.always(&decision, None), AlwaysVerdict::Offer(write("~/notes")));
+    assert_eq!(engine.always(&decision, None), AlwaysVerdict::Offer(write("~/notes/a.txt")));
     // A host.
     let needs = Needs { hosts: vec!["Mirror.Example.org".to_owned()], ..Needs::default() };
     assert_eq!(
@@ -672,9 +700,9 @@ fn always_write_rule_with_project_matches_only_that_project() {
     assert_eq!(engine.always(&decision, Some(Path::new(APP))), AlwaysVerdict::Covered { index: 0 });
     assert_eq!(
         engine.always(&decision, Some(Path::new(LIB))),
-        AlwaysVerdict::Offer(write_in("~/notes", "~/p/lib"))
+        AlwaysVerdict::Offer(write_in("~/notes/a.txt", "~/p/lib"))
     );
-    assert_eq!(engine.always(&decision, None), AlwaysVerdict::Offer(write("~/notes")));
+    assert_eq!(engine.always(&decision, None), AlwaysVerdict::Offer(write("~/notes/a.txt")));
     // A project that is not registered matches nothing.
     let engine = self::engine(vec![write_in("~/notes", "~/p/gone")]);
     assert_eq!(marks(&engine), [None]);
@@ -794,7 +822,7 @@ fn always_write_rule_never_covers_a_git_dir() {
         .with_facts(facts(&[(hook, None), (hooks, DIR)], &same(&[hook, hooks])));
     let (decision, verdict) = judge(&engine, copy.clone());
     let need = decision.exits().next().unwrap();
-    assert_eq!(need.bind, Some(WriteBind::Parent(hooks.into())));
+    assert_eq!(need.bind, Some(WriteBind::MakeFile));
     assert_eq!(need.approver, Approver::Classifier);
     assert_eq!(verdict, AlwaysVerdict::None);
     assert_eq!(judge(&self::engine(Vec::new()), copy).1, AlwaysVerdict::None);
@@ -827,40 +855,34 @@ fn always_write_rule_never_covers_a_floor_through_a_link() {
         &[(file, real), ("/home/u/work/h", "/home/u/work/hooks")],
     ));
     let (decision, verdict) = judge(&engine, requirements);
-    assert_eq!(
-        decision.exits().next().unwrap().bind,
-        Some(WriteBind::Parent("/home/u/work/h".into()))
-    );
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
     assert_eq!(verdict, AlwaysVerdict::None);
 }
 
 #[test]
-fn always_offers_the_dir_of_a_new_file() {
-    // A new file in a dir that holds other files binds the dir, so the offer names the
-    // dir, which serves the file also once it exists.
+fn always_offers_a_new_file_once_it_exists() {
+    // A new file binds only itself, which efrd makes: no offer yet.
     let file = "/home/u/notes/b.txt";
     let new = writing("touch ~/notes/b.txt", &[file]).with_facts(facts(
         &[(file, None), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes"]),
     ));
     let (decision, verdict) = judge(&engine(Vec::new()), new);
-    assert_eq!(
-        decision.exits().next().unwrap().bind,
-        Some(WriteBind::Parent("/home/u/notes".into()))
-    );
-    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::MakeFile));
+    assert_eq!(verdict, AlwaysVerdict::None);
+    // Once it exists, a later write binds the file alone, and a rule of the file
+    // covers it.
     let again = writing("touch ~/notes/b.txt", &[file]).with_facts(facts(
         &[(file, FILE), ("/home/u/notes", DIR)],
         &same(&[file, "/home/u/notes"]),
     ));
+    let (_, verdict) = judge(&engine(Vec::new()), again.clone());
+    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes/b.txt", "~/p/app")));
     let engine = engine(vec![write("~/notes/b.txt")]);
     assert_eq!(marks(&engine), [None]);
     let (decision, verdict) = judge(&engine, again);
-    assert_eq!(
-        decision.exits().next().unwrap().bind,
-        Some(WriteBind::Parent("/home/u/notes".into()))
-    );
-    assert_eq!(verdict, AlwaysVerdict::Offer(write_in("~/notes", "~/p/app")));
+    assert_eq!(decision.exits().next().unwrap().bind, Some(WriteBind::TargetOnly));
+    assert_eq!(verdict, AlwaysVerdict::Covered { index: 0 });
     // A rule of the dir still covers the new file.
     let new = writing("touch ~/notes/c.txt", &["/home/u/notes/c.txt"]).with_facts(facts(
         &[("/home/u/notes/c.txt", None), ("/home/u/notes", DIR)],

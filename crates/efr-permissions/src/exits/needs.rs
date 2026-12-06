@@ -51,9 +51,10 @@ pub(super) struct Outcome {
 /// outside the home directory), a word of `hosts` that is no host, a `device` that is
 /// no device node, and a view that is off on this machine.
 ///
-/// A path of `write` is a contained bind (see [`Envelope::declared_write`]): a new
-/// path in a shared directory such as `~` is made by efrd first, as a directory when
-/// the word ends with `/`. A synced folder keeps its kind and the user's route.
+/// A path of `write` is a contained bind of that path alone (see
+/// [`Envelope::declared_write`]): an existing file or directory is bound, and a new
+/// path is made by efrd first, as a directory when the word ends with `/`. A synced
+/// folder keeps its kind and the user's route.
 ///
 /// A host goes through [`host_and_port`]. With no proxy each host opens the whole
 /// network for the call. Under the proxy (DP21) a host that the list allows on its

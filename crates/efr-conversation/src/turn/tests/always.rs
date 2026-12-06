@@ -43,14 +43,17 @@ fn ruled(
     setup
 }
 
-/// A copy to the new file `~/notes/<name>` in the existing dir `~/notes`, with the facts
-/// that efrd gives: the kinds and the real paths. Its "yes" binds `~/notes`.
+/// A copy over the existing file `~/notes/<name>` in the dir `~/notes`, with the facts
+/// that efrd gives: the kinds and the real paths. Its "yes" binds the file alone.
 fn notes_copy(home: &Path, name: &str) -> (String, Requirements) {
     let notes = home.join("notes");
     let file = notes.join(name);
     let line = format!("cp a.txt {}", file.display());
     let facts = CallFacts {
-        targets: vec![(file.clone(), None), (notes.clone(), Some(TargetKind::Dir))],
+        targets: vec![
+            (file.clone(), Some(TargetKind::File)),
+            (notes.clone(), Some(TargetKind::Dir)),
+        ],
         real_paths: vec![(file.clone(), file.clone()), (notes.clone(), notes)],
         ..CallFacts::default()
     };
@@ -135,7 +138,7 @@ async fn question(h: &mut Harness) -> (CallId, Option<String>) {
 async fn always_allow_beats_classifier() {
     let judge = FakeJudge::answering(vec![denies()]);
     let setup = ruled(vec![write("~/notes")], Vec::new(), Some(Arc::clone(&judge)), None);
-    let notes = setup.home().join("notes");
+    let file = setup.home().join("notes/a.txt");
     let (line, declared) = notes_copy(setup.home(), "a.txt");
     let (mut h, turn_id) = start(setup, vec![shell(&line)], vec![(line, declared)], "copy").await;
     h.wait_end(turn_id).await;
@@ -153,7 +156,7 @@ async fn always_allow_beats_classifier() {
     // The covered call runs with the widening of a "yes", and nobody follows it.
     let ran = h.toolbox.ran();
     assert_eq!(ran.len(), 1);
-    assert_eq!(ran[0].launch, Launch::Contained { grants: vec![Grant::Write { path: notes }] });
+    assert_eq!(ran[0].launch, Launch::Contained { grants: vec![Grant::Write { path: file }] });
     assert!(!ran[0].may_wait, "a contained call never may wait");
     assert_eq!(ran[0].approved_by, Some(efr_protocol::ApprovedBy::YourRule));
     assert_eq!(ran[0].exits.len(), 1);
@@ -187,8 +190,10 @@ async fn always_answer_saves_the_offered_rule_and_runs_the_call() {
     let (line, declared) = notes_copy(setup.home(), "a.txt");
     let (mut h, turn_id) = start(setup, vec![shell(&line)], vec![(line, declared)], "copy").await;
     let (call_id, offered) = question(&mut h).await;
-    let rule =
-        AllowRule::Write { under: "~/notes".to_owned(), project: Some("~/project".to_owned()) };
+    let rule = AllowRule::Write {
+        under: "~/notes/a.txt".to_owned(),
+        project: Some("~/project".to_owned()),
+    };
     assert_eq!(offered, Some(rule.describe()));
 
     h.answer_from(call_id, ApprovalDecision::AllowAlways, Origin::Shell).await.unwrap();
@@ -261,10 +266,9 @@ async fn deny_rule_beats_always_allow() {
     let under = |dir: &str, effect: Effect| {
         Rule::new(Action::Write, Resource::Under(PathBuf::from(dir)), effect)
     };
-    // A user `deny` of a path below the bound dir that the line never names, and a user
-    // `ask` of the dir: each beats the rule, so the call goes to the classifier or the
-    // user, never to the rule.
-    for rule in [under("~/notes/private", Effect::Deny), under("~/notes", Effect::Ask)] {
+    // A user `deny` of the bound file, and a user `ask` of its dir: each beats the rule,
+    // so the call is refused or goes to the classifier or the user, never to the rule.
+    for rule in [under("~/notes/a.txt", Effect::Deny), under("~/notes", Effect::Ask)] {
         let judge = FakeJudge::answering(vec![allows()]);
         let setup = ruled(vec![write("~/notes")], vec![rule], Some(Arc::clone(&judge)), None);
         let (line, declared) = notes_copy(setup.home(), "a.txt");
@@ -398,10 +402,10 @@ async fn always_runs_while_away() {
 
 #[tokio::test]
 async fn always_allow_never_covers_a_dir_bind_above_a_floor() {
-    // `~/.zshrc` is a link into `~/dotfiles`. A rule under `~/dotfiles` may load, but a
-    // new file of `needs.write` there binds `~/dotfiles`, which holds the floor's real
-    // file: the engine never covers a dir bind that holds a floor (`efr-permissions`),
-    // so the user answers.
+    // `~/.zshrc` is a link into `~/dotfiles`. A rule under `~/dotfiles` may load, but
+    // `needs.write` of `~/dotfiles` binds the dir, which holds the floor's real file: the
+    // engine never covers a dir bind that holds a floor (`efr-permissions`), so the user
+    // answers.
     let mut setup = ruled(vec![write("~/dotfiles")], Vec::new(), None, None);
     let home = setup.home().to_path_buf();
     let dotfiles = home.join("dotfiles");
@@ -419,12 +423,12 @@ async fn always_allow_never_covers_a_dir_bind_above_a_floor() {
     let file = dotfiles.join("notes.txt");
     let line = format!("touch {}", file.display());
     let facts = CallFacts {
-        targets: vec![(file.clone(), None), (dotfiles.clone(), Some(TargetKind::Dir))],
-        real_paths: vec![(file.clone(), file.clone()), (dotfiles.clone(), dotfiles.clone())],
+        targets: vec![(dotfiles.clone(), Some(TargetKind::Dir))],
+        real_paths: vec![(dotfiles.clone(), dotfiles.clone())],
         ..CallFacts::default()
     };
     let needs = Needs {
-        write: vec![file.display().to_string()],
+        write: vec![dotfiles.display().to_string()],
         reason: Some("a note".to_owned()),
         ..Needs::default()
     };

@@ -55,22 +55,29 @@ fn write(paths: &[&str]) -> Needs {
 const DIR: Option<TargetKind> = Some(TargetKind::Dir);
 const FILE: Option<TargetKind> = Some(TargetKind::File);
 
-/// Each row of the bind table of `needs.write` (efr's r014 plan, 3.2): the bind and the
-/// grant, all in the sandbox.
+/// Each row of the bind table of `needs.write` (efr's r015 fix plan, B2): the bind and
+/// the grant, all in the sandbox. A path opens only itself, never its directory.
 #[rstest]
 #[case::existing_dir("~/Documents", &[("/home/u/Documents", DIR)], WriteBind::Target, "/home/u/Documents")]
 #[case::file_in_a_dir(
     "~/Documents/plan.md",
     &[("/home/u/Documents/plan.md", FILE), ("/home/u/Documents", DIR)],
-    WriteBind::Parent("/home/u/Documents".into()),
-    "/home/u/Documents"
+    WriteBind::TargetOnly,
+    "/home/u/Documents/plan.md"
 )]
+#[case::file_with_no_fact("~/Documents/plan.md", &[], WriteBind::TargetOnly, "/home/u/Documents/plan.md")]
 #[case::file_in_a_shared_dir("~/.tmux.conf", &[("/home/u/.tmux.conf", FILE)], WriteBind::TargetOnly, "/home/u/.tmux.conf")]
 #[case::new_file_in_a_dir(
     "~/Documents/new.md",
     &[("/home/u/Documents/new.md", None), ("/home/u/Documents", DIR)],
-    WriteBind::Parent("/home/u/Documents".into()),
-    "/home/u/Documents"
+    WriteBind::MakeFile,
+    "/home/u/Documents/new.md"
+)]
+#[case::new_dir_in_a_dir(
+    "~/Documents/new/",
+    &[("/home/u/Documents/new", None), ("/home/u/Documents", DIR)],
+    WriteBind::MakeDir,
+    "/home/u/Documents/new"
 )]
 #[case::new_file_in_home("~/notes.txt", &[("/home/u/notes.txt", None), ("/home/u", DIR)], WriteBind::MakeFile, "/home/u/notes.txt")]
 #[case::new_dir_in_home("~/newdir/", &[("/home/u/newdir", None), ("/home/u", DIR)], WriteBind::MakeDir, "/home/u/newdir")]
@@ -194,7 +201,7 @@ fn a_declared_write_of_a_synced_folder_is_bound_on_the_strict_route() {
     let need = only_exit(&decision);
     assert_eq!(need.kind, ExitKind::SyncedWrite);
     assert_eq!(need.approver, Approver::User);
-    assert_eq!(need.grants, [Grant::Write { path: "/home/u/Dropbox".into() }]);
+    assert_eq!(need.grants, [Grant::Write { path: "/home/u/Dropbox/a.txt".into() }]);
     assert!(!need.runs_unsandboxed());
 }
 
