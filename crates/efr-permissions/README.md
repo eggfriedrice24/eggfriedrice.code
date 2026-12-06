@@ -327,7 +327,9 @@ Modules:
   no review. A view that is off on the machine (`AutoSupport::netview`,
   `AutoSupport::bus_proxy`) is an error that names `needs.network` or `needs.bus`.
   `view` `network` with a member that needs a socket, or with a bus view, is an error
-  (`Needs::check`), so the launch never drops a declared view in silence.
+  (`Needs::check`), so the launch never drops a declared view in silence. Beside
+  `needs.network`, which holds it, the network view is no error: it gives no grant,
+  and `exits::notes` tells the model why.
   No line rule gives a view. The view is the call's namespace or bus, so a script of
   the call gets it too; seccomp, Landlock, the refusal of `listen` and the filter's
   rules carry the whole load.
@@ -341,7 +343,10 @@ Modules:
 - `jobs` (phase C): `job_refusal` names the exits that no background job may hold,
   whatever the user answers: `outside`, `privilege`, `masked_read`, `persistence`,
   `desktop_ipc`, the whole message bus, and the socket of a service manager or a
-  container engine (`SERVICE_SOCKETS`). The engine
+  container engine (`SERVICE_SOCKETS`). The one `masked_read` that a job may hold is
+  the unmask of a `.env` file in the turn's project or a registered project
+  (`ExitNeed::project_env`, set by `Envelope::masked_read`; the user's decision of
+  2026-11-20), on the strict route. The engine
   denies such a part of a job's line with `Cause::NotAsJob` (`JOB_REFUSAL`: run that
   part in the foreground, and the rest as a job). Outside `auto` no exit is found for
   a job, so `jobs::outliving_parts` refuses what stays from code that stays (efr's r014
@@ -416,14 +421,13 @@ Modules:
   one-command rule of a line that gets one. `needs.outside` is `Approver::User` with a
   note, and it is the only exit that runs outside the sandbox.
 - `needs.write` (ADR 0029): a declared path is a bind in the sandbox or an error, never
-  a run outside. An existing directory below home is bound (`Target`); an existing
-  file alone in a shared directory (`TargetOnly`), else its directory (`Parent`); a new
-  path whose parent is not shared, its nearest existing parent; a new path in a shared
-  directory is made by efrd first (`MakeDir` for a word that ends with `/`, else
+  a run outside. It opens exactly the declared path, never the directory around it
+  (`Envelope::declared_bind`, efr's r015 fix plan, B2): an existing directory below
+  home is bound (`Target`); an existing file alone, in any directory (`TargetOnly`); a
+  new path is made by efrd first (`MakeDir` for a word that ends with `/`, else
   `MakeFile`; the first missing directory when one on the way is missing,
-  `MakeFirstDir`) and bound. A directory that holds two or more projects is never
-  bound for a path below it: an existing file there is bound alone (`TargetOnly`),
-  and a new path is made first (r015 review, S7).
+  `MakeFirstDir`) and bound. With no fact, a path counts as an existing file. Only full
+  mode binds the parent of a file (`Parent`, `Envelope::bind`).
   A path in a synced folder gets the same binds, kind `synced_write`, `Approver::User`.
   A floor file, a mask, a path at or above a write root and a path outside home are
   errors with the reason (`it runs code later`, `the sandbox hides it`, `it is at or
@@ -435,8 +439,11 @@ Modules:
   one too, and never in a job (`efr-sandbox`).
 - `unsandboxed_line_problem` reads the exact exit status words (`$?`, `$status`,
   `$pipestatus`, `$PIPESTATUS`, and these names with a subscript of literal digits) as
-  the number that they are (`status_words_as_literals`); every other expansion stays
-  refused.
+  the number that they are, and `$SCRATCH` and `${SCRATCH}` with no name character or
+  `[` after them as a path (`known_words_as_literals`): efr sets `SCRATCH` in every
+  child. Every other expansion stays refused. `FactRequest::with_programs` takes the
+  conversation's scratch dir and fills it in, so a program such as `$SCRATCH/run.sh`
+  gets its facts.
 - `exits/control.rs` (v0.0.5, OQS17): an ssh control socket is a logged-in session,
   and it, not the host of the line, decides where a command runs. A `needs.sockets`
   socket that efrd says an ssh process listens on (`CallFacts::ssh_sockets`, from `FactRequest::sockets`), or that a

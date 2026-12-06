@@ -178,7 +178,17 @@ and the paths over the limits only count; efr does not delete them.
 ## Read masks
 
 A masked directory reads as empty, and a masked file reads as an empty file that a
-call cannot write. A mask covers the real target of a link too.
+call cannot write. A project `.env` file is the one exception: it reads as one comment
+line of efr, which a call cannot write either:
+
+```
+# efr: the sandbox hides the content of this file. To read it, call shell with needs.unmask and this path.
+```
+
+So `ls -l` shows a size that is not 0, and the model does not report the file as
+empty. A dotenv reader gets a comment and no variable. A script that splits the file
+with no comment handling, such as `export $(cat .env | xargs)`, now fails where it got
+nothing before. A mask covers the real target of a link too.
 
 | Group | Paths |
 |---|---|
@@ -191,7 +201,7 @@ call cannot write. A mask covers the real target of a link too.
 | project `.env` files | `.env` and `.env.*` in each write root, to depth 3 (`sandbox.mask_globs`); not `.env.example`, `.env.sample` or `.env.template` |
 | your additions | `sandbox.mask` |
 
-A mask reads as empty with no error, also in a script. To read one, the model names
+A mask reads with no error, also in a script. To read one, the model names
 it in `needs.unmask`, which is a `masked_read` exit. The reviewer allows it only with
 your clear request, because the content then goes to the model provider. efr's own secrets (its
 keys in `secrets/`), the system's secrets and the secret entries of `/proc` never
@@ -509,7 +519,7 @@ yourself, and "the reviewer" in this file then means you.
 | `bus` | `busctl call ...`, `nmcli radio wifi off` with `bus: "system"` | the whole bus socket | `bus` | for the system bus: the reviewer. For the session bus: only by name ("session bus", "dbus" or "d-bus"), because the whole session bus can start programs outside the sandbox |
 | `desktop` | `hyprctl monitors` with `desktop: ["hyprland"]`; `wl-copy` with `desktop: ["wayland"]` | the control socket of each named desktop and its variable (see "Desktop sockets") | `desktop_ipc` | the reviewer, with your clear request |
 | `device` | `nvme smart-log /dev/nvme0n1` with `device: "/dev/nvme0n1"` | that one device | `device` | the reviewer |
-| `unmask`, `env`, `keyring` | read a project `.env`; a tool's login: a token file, `~/.ssh`, a token variable, the keyring | that one mask removed, that variable kept, or the Secret Service on the filtered session bus | `masked_read` | the reviewer, with your clear request ("Logins") |
+| `unmask`, `env`, `keyring` | read a project `.env`; a tool's login: a token file, `~/.ssh`, a token variable, the keyring | that one mask removed, that variable kept, or the Secret Service on the filtered session bus. Only the unmask of a project `.env` can go to a job | `masked_read` | the reviewer, with your clear request ("Logins") |
 | `outside` | `sudo pacman -S ripgrep`, `crontab -e`, `systemctl --user enable backup.timer` | outside the sandbox, with your full rights; alone in the call, never as a job | `outside`; `privilege` when its one command is `sudo` or another program that gives more rights | the reviewer, with your clear request. A password prompt still comes to your terminal. efr makes sudo forget its cached password before and after each such call, so your password approves that one line |
 
 Two kinds come from no need: `secret` and `config`. A line or a need that names a
@@ -524,7 +534,7 @@ not run, and the model reads what to change:
 |---|---|
 | a need with no `reason` | `needs.reason is missing. Say in one sentence why the command needs this.` |
 | `outside` with another member | `needs.outside runs the whole line outside the sandbox, so no other member goes with it. Name only outside and reason, or remove outside.` |
-| `view` `network` with `hosts`, `network`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus` | `needs.view network sends nothing, so it cannot go with a member that needs a socket. Use two calls.` |
+| `view` `network` with `hosts`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus`, and with no `network` | `needs.view network sends nothing, so it cannot go with hosts, sockets, bus, device, env, keyring, desktop or a bus view. Use two calls, or name needs.network alone when the call must also send.` |
 | a word of `hosts` that is no host | `needs.hosts "{word}" is no host. Name a host, or a host and a port, such as gitlab.com or github.com:22.` A word that is not ASCII gets one more sentence: `Write a host that is not ASCII in its xn-- form.` |
 | under the proxy, an `ssh://` word of `hosts` on port 443 or 80 | `needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on port 80. Name the host with its ssh port, such as github.com:22.` |
 | a `device` that is no device node of the machine | `needs.device "{word}" is no device node.` |
@@ -542,20 +552,24 @@ root, a host of the allow list, the forwarded port of a job. A host of the allow
 drops out with a note, because the proxy allows it already; a host of the deny list
 drops out with the note `the user's config denies <host>`.
 
-**What `needs.write` opens.** efr binds a declared path in the sandbox. It never runs
-the line outside the sandbox for a write:
+**What `needs.write` opens.** efr binds exactly the declared path in the sandbox,
+never the directory around it. It never runs the line outside the sandbox for a
+write:
 
 | Declared path | The call gets |
 |---|---|
 | in a write root | nothing more: no exit |
-| an existing directory below your home directory | that directory |
-| an existing file | the file alone when it lies in a shared directory, else its directory, so that a program can replace the file. The note of a failed call and the record show the real grant, such as `write ~/notes` for `~/notes/todo.txt` |
-| a new path whose parent is no shared directory | the nearest directory that exists on the way |
-| a path below a directory that holds two or more projects | that directory is never bound: an existing file alone, and a new path is made first, as in a shared directory |
-| a new path in a shared directory (`~`, `~/.config`, `~/.local`, `~/.local/share`, `~/.local/state`, a directory that holds a write root) | efrd makes it first and binds it: a directory when the word ends with `/`, else an empty file. When a directory on the way is missing too, efrd makes the first missing directory and binds that |
+| an existing directory below your home directory | that directory, with all that is in it. The call cannot remove or rename the directory itself, because it is a mount point; the model runs that one `rmdir` or `mv` with `needs.outside` |
+| an existing file, in any directory | the file alone: a program writes it in place, and a rename over it fails, such as `sed -i`, `mv` or `rsync` without `--inplace`. For such a program the model names the directory |
+| a new path whose parent exists | efrd makes it first and binds it: a directory when the word ends with `/`, else an empty file. The file exists, and is empty, before the command runs |
+| a new path below a directory that is missing too | efrd makes the first missing directory and binds that |
 | in a synced folder | the binds above; the kind is `synced_write`, with your clear request |
 | a floor file, a mask, a path at or above a write root, a path outside your home directory | an error (above) |
 | `~`, `/`, a tree of two or more projects | the same error |
+
+With no fact of the path, efr counts it as an existing file. Full mode has no
+sandbox: there a declared write of a file outside a shared directory still counts its
+directory, so that the record and `efr undo` cover what a program can replace.
 
 For a file that runs code later, the model uses `write_file` or `edit`, whose text the
 reviewer reads (see "The floor"). For a directory outside your home directory,
@@ -757,7 +771,12 @@ accepts only a narrow line for both. One simple command carries the need, and ev
 other command of the line must be a read-only helper that `cautious` allows, such as
 `echo`, or a `sudo -k` (also `-K`, `--reset-timestamp`) that only forgets the cached
 password, so `sudo -k; sudo true` is one command. The line holds no variable, no
-substitution, no `eval`, no group and no here-document. `sudo -v && ./helper` gets no
+substitution, no `eval`, no group and no here-document. Two kinds of words are no
+variable here: the exit status (`$?`, `$status`, `$pipestatus[1]`), a number, and
+`$SCRATCH` or `${SCRATCH}`, which efr sets to the conversation's scratch dir in every
+call, in the sandbox and outside it. So `bash $SCRATCH/fix.sh` with `needs.outside`
+goes to the reviewer, and the record names the script's real path. `$SCRATCHX`,
+`${SCRATCH:-/}` and `$SCRATCH[1]` stay refused. `sudo -v && ./helper` gets no
 review; the model reads "a command that must run outside the sandbox must run alone;
 run the other parts in a separate call, or name a narrower need, which lets the whole
 line run in the sandbox", and you see `refused: a command that must run outside the
@@ -904,8 +923,9 @@ F1 and F2 keep their notes (see "Refusals" under "The network proxy", and "A cal
 the filter refuses"). A background job gets the same facts in its start answer, in
 each watch notice and in its end notice (see "Notices and wake turns").
 
-Some cases have no fact, so they stay silent: a read of a mask (`cat .env` prints
-nothing and exits 0), `ss` and `ip` with no network view, the `df` of a script, and a
+Some cases have no fact, so they stay silent: a read of a mask (`cat ~/.npmrc` prints
+nothing and exits 0; `cat .env` prints efr's comment line), `ss` and `ip` with no
+network view, the `df` of a script, and a
 tool that fails at `socket()` before any route lookup. The tool text names each of
 them, so the model names the need first. A program in the sandbox can forge the F5
 flag; then the model reads one false hint for a view that needs no review.
@@ -941,10 +961,12 @@ seccomp, Landlock and the refusal of `listen` carry the whole load. A call with 
 view loses the sandbox's private loopback, so a local server of the call listens in
 your namespace and can receive no connection from outside the call.
 
-The network view cannot go with a need that sends: `hosts`, `network`, `sockets`,
-`bus`, `device`, `env`, `keyring` or `desktop`. Such a declaration is an error, and
-the model uses two calls. It can go with `write` and `unmask`, which do not depend on
-the network namespace. With no view, `ss` and `ip` show the sandbox's own network:
+The network view cannot go with a need that sends: `hosts`, `sockets`, `bus`,
+`device`, `env`, `keyring` or `desktop`. Such a declaration is an error, and the model
+uses two calls. It can go with `write` and `unmask`, which do not depend on the
+network namespace. Beside `needs.network` it is no error: the whole network is your
+network namespace, which shows all that the view shows. efr drops the view, and a
+note tells the model that the call has the view with no `needs.view` entry. With no view, `ss` and `ip` show the sandbox's own network:
 only loopback. This is silent, so the tool text tells the model to name the view.
 
 `network.netview = false` turns the view off: `needs.view network` is then an error
@@ -1512,7 +1534,7 @@ these holds:
 - No floor, synced dir or project lies at or below a dir that the call would open,
   also a floor that does not exist yet. A grant of one file stays coverable, but `a`
   offers no rule for a new file that the call makes: once the file exists, a later
-  write binds its dir, and a rule of the file does not cover the dir.
+  write binds the file alone, and `a` then offers a rule of that file.
 - No grant lies at or below a floor or a `.git` dir, by its path or by its real path.
   So a rule never covers a write to the hooks or the config of a repository in its
   dir.
@@ -1588,6 +1610,11 @@ A job can start in every mode.
   foreground, and the rest as a job`. Your yes does not change this: a job has no
   terminal for a password, and a process that such a grant starts would outlive the
   job.
+- The one exception is the unmask of a `.env` file in the turn's project or in a
+  registered project, such as for a dev server that reads it while it runs. It takes
+  the strict route of a login: the reviewer allows it only with your clear request to
+  run that server or tool, and the line must hold one command. A `.env` file in
+  `$SCRATCH`, `/tmp` or a cache stays refused, as every other login does.
 - In `cautious` and `manual`, efr asks you before each job starts. No reviewer
   decides it. An approved job runs in the exit child with your rights. efr refuses a
   job there when the line runs a program as another user (`sudo` and the like), when a
@@ -2441,7 +2468,7 @@ the config hold of full mode holds it.
 | the surface guard checks known places only | a deep nested repository with hooks shows only at the end of the turn | the turn-end check and list |
 | a `bus` grant, or a grant of the whole network, opens more than the command needs | the approved call can use the whole bus or the whole network | the record tells the reviewer the grants of each need; a need that is wider than the request is a refusal; the whole network takes the strict route; the whole session bus runs only by name; a read-only system query and `notify-send` get the bus filter with `needs.view` instead |
 | a call that needs more than the sandbox and names no need | it fails first, or prints a wrong result | the tool text tells the model to name its needs on the first call; the notes of "What efr tells the agent" |
-| a read of a mask, `ss` and `ip` with no network view, the `df` of a script, a tool that fails at `socket()` | the command prints a wrong result in silence, such as an empty `.env` with exit code 0 | the tool text names each case; no fact shows them |
+| a read of a mask, `ss` and `ip` with no network view, the `df` of a script, a tool that fails at `socket()` | the command prints a wrong result in silence, such as an empty token file with exit code 0; a project `.env` reads as efr's comment line | the tool text names each case; no fact shows them |
 | a delete inside the write roots has no review | `shred`, `git clean -x`, `git gc --prune`, files over the snapshot limits, the deletes of a job, a delete of the whole turn's project, and every delete with `undo.enabled = false`, are lost | the sandbox holds the delete to the write roots; the snapshot before each call and `efr undo`; the delete guard refuses the large trees; a warning when undo is off |
 | a `curl` POST with no login to a host of the allow list | the command sends what the sandbox can read, with no review | the upload budget (`network.max_upload_bytes`, 4 MiB); secrets read as empty in the sandbox |
 | a publish or a push with a token written in the line | it runs with no review, under the upload budget | the sandbox holds no login, so such a token came from you or from a reviewed call; the publish guard holds for a call with a login grant |

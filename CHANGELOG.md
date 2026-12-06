@@ -35,8 +35,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - A need that efr cannot use, such as a word that is no host, is an error now. Before, efr
   dropped it and ran the command.
 - Your `ask` and `deny` rules also read the paths that the agent names in `needs.write`,
-  `needs.unmask` and `needs.sockets`, and the directory that efr opens for a named file.
-  Before, they read only the paths of the command line.
+  `needs.unmask` and `needs.sockets`. Before, they read only the paths of the command
+  line.
 - When the reviewer refuses a call, the agent reads which need it refused, and can ask
   again with a narrower need.
 - When a contained command tries to reach the network outside the proxy, efr tells the
@@ -78,6 +78,22 @@ into the GitHub release notes, and it stops when the section is missing.
   one tunnel to that host, and a `ProxyCommand` of efr in the call's ssh config sends ssh
   through it. Before, such a need opened the whole network, and the reviewer often
   refused it as too wide.
+- In `auto`, `needs.write` of a file opens only that file, in every directory. A new
+  file is made empty before the command runs. A program that replaces the file with a
+  rename, such as `sed -i`, needs the directory. Before, a named file outside a shared
+  directory opened the whole directory around it.
+- In `auto`, `needs.view network` beside `needs.network` is no error. The whole network
+  shows all that the view shows, so efr drops the view and tells the agent. Before, efr
+  refused the call.
+- A background job can now unmask the `.env` file of your project, such as for a dev
+  server. It needs your clear request to run that server or tool, and the line must
+  hold one command. Every other login still cannot run as a job.
+- A masked project `.env` file now reads as one comment line of efr in the sandbox, in
+  place of an empty file, so the agent does not report the file as empty. A login file
+  still reads as empty.
+- A command outside the sandbox, or one that gets a login, may now name `$SCRATCH`,
+  such as `bash $SCRATCH/fix.sh`. efr sets it to the conversation's scratch dir. Every
+  other variable is still refused in such a line.
 
 ### Removed
 

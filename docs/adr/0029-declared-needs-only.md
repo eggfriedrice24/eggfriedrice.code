@@ -44,7 +44,10 @@ Two more facts:
    tells the model what to change.
 3. The reviewer judges each need. The call runs only when all pass. It stays in the
    sandbox with exactly those grants. Only `needs.outside` leaves the sandbox: one
-   command, the strict route, never a job. (Amends 0023, decision 2.)
+   command, the strict route, never a job. (Amends 0023, decision 2.) A login never
+   goes to a job either, with one exception that the user chose on 2026-11-20: the
+   unmask of a `.env` file in the turn's project or a registered project, such as for
+   a dev server, on the strict route of a login and with one command in the line.
 4. The whole network (`open_network`) and a container or service socket take the
    strict route. Such a socket gives root also in the sandbox, so the reviewer judges
    it as it judges `outside`.
@@ -72,14 +75,14 @@ Two more facts:
 
 | Member | What it gives | Route |
 |---|---|---|
-| `write` | a bind of the path in the sandbox; a new path in a shared directory is made by efrd and bound | the reviewer; the strict route in a synced folder |
+| `write` | a bind of exactly the path in the sandbox: an existing file alone, an existing directory with all that is in it, a new path made by efrd and bound; never the directory around a file | the reviewer; the strict route in a synced folder |
 | `hosts` | one host and port through the proxy; a host name on port 22 or an `ssh://` word is one ssh tunnel to that host and port, which efr's `ProxyCommand` in the call's ssh config uses; another port other than 443 and 80, an IP address or `localhost` opens the whole network | the reviewer; the strict route for an ssh tunnel and for the whole network |
 | `network` (new) | the machine's network namespace, with no proxy (kind `host`, grant `open_network`) | the strict route |
-| `view` (new) | `network`, `mounts`, `system_bus`, `session_bus`: read-only views | no review |
+| `view` (new) | `network`, `mounts`, `system_bus`, `session_bus`: read-only views; the network view goes only with `write` and `unmask`, and beside `network`, which holds it, efr drops it with a note | no review |
 | `sockets` | one socket; a container or service socket is kind `privilege` | the reviewer; the strict route for a login or a container socket |
 | `bus` | the whole system or session bus | the reviewer; the session bus only by name |
 | `desktop` (new) | the control socket of each named desktop | the strict route |
-| `device`, `unmask`, `env`, `keyring` | as before (ADR 0024) | as before |
+| `device`, `unmask`, `env`, `keyring` | as before (ADR 0024); a masked project `.env` reads as one comment line of efr in place of an empty file | as before; a job holds only the unmask of a project `.env` |
 | `outside` | a run outside the sandbox, alone in the call | the strict route |
 
 The strict route is `Approver::User`: the reviewer's allow stands only when it also
@@ -98,9 +101,14 @@ standing answer for a directory outside home.
   the need. The research estimate is about 3 % of commands and 1 prompt in 8, and
   10.6 % of commands in system work. The release measures the real rate with a real
   model before the merge (step 9 of the plan).
-- Some cases stay silent, because no fact shows them: a read of a mask (`cat .env`
-  prints nothing and exits 0), `ss` and `ip` with no view, the `df` of a script, and a
-  tool that fails at `socket()` before any route lookup. The tool text names each.
+- Some cases stay silent, because no fact shows them: a read of a mask (`cat` of a
+  token file prints nothing and exits 0), `ss` and `ip` with no view, the `df` of a
+  script, and a tool that fails at `socket()` before any route lookup. The tool text
+  names each. A masked project `.env` is no longer silent: its mask holds one comment
+  line of efr, because a listing that showed an empty file led the model to a false
+  "the file is empty" (r015 step 9).
+- An outside or login line may name `$SCRATCH`, efr's own value in every call; every
+  other variable stays refused by the one-command rule.
 - A delete inside the write roots that undo cannot bring back has no review now:
   `shred`, `git clean -x`, `git gc --prune`, files over the snapshot limits, the
   deletes of a job, a delete of the whole turn's project, and every delete when

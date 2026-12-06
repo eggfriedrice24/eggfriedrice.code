@@ -573,10 +573,11 @@ Only `needs.outside` runs a line outside the sandbox. Such a line, and a line th
 gets a login, must be one command, plus read-only helpers from the table above, such
 as `echo` in `echo x | sudo tee /etc/x.conf`, and `sudo -k`, `sudo -K` or
 `sudo --reset-timestamp` alone, which only forget the cached password:
-`sudo -k; sudo true` asks once. The line holds no variable, no substitution and no
-here-document. `sudo -v && ./helper` gets an error with no question, which also says
-that a narrower need lets the whole line run in the sandbox. An `outside` line never
-runs as a job.
+`sudo -k; sudo true` asks once. The line holds no variable but `$SCRATCH`, which efr
+sets to the conversation's scratch dir, no substitution and no here-document.
+`sudo -v && ./helper` gets an error with no question, which also says that a narrower
+need lets the whole line run in the sandbox. An `outside` line never runs as a job,
+and a login line runs as a job only with the unmask of a project's `.env`.
 
 A turn from the phone in `auto` is contained as a turn of your shell. A phone prompt
 that names no mode runs as `cautious`.
