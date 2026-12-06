@@ -994,6 +994,14 @@ fn write_need(
             if exit.kind == ExitKind::Write {
                 need.approver = Approver::Classifier;
             }
+            // NOTE: the plan binds the real path behind a link, so the record and the
+            // question name it; a dotfile link is normal, so it is no refusal.
+            if matches!(exit.bind, Some(WriteBind::Target | WriteBind::TargetOnly))
+                && let Some(real) = cx.facts.and_then(|facts| facts.real_path(path))
+            {
+                let real = crate::path_class::tilde(real, envelope.locations().home());
+                need.notes.push(format!("a link to {real}: the call writes that path"));
+            }
             need.bind = exit.bind;
         }
         ExitKind::Write => need.approver = Approver::Classifier,

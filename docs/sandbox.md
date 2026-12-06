@@ -572,7 +572,10 @@ write:
 | a floor file, a mask, a path at or above a write root, a path outside your home directory | an error (above) |
 | `~`, `/`, a tree of two or more projects | the same error |
 
-With no fact of the path, efr counts it as an existing file. Full mode has no
+With no fact of the path, efr counts it as an existing file. When the declared file or
+directory is a symbolic link, efr binds the path behind the link, and the reviewer's
+record and your question name it in a note: `a link to ~/Documents/tax.txt: the call
+writes that path`. A link is no error, because a dotfile is often a link. Full mode has no
 sandbox: there a declared write of a file outside a shared directory still counts its
 directory, so that the record and `efr undo` cover what a program can replace.
 

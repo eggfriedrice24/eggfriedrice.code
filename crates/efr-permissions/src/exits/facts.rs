@@ -36,6 +36,17 @@ impl<'a> Facts<'a> {
         facts.variables.iter().find(|(known, _)| known == name).map(|(_, value)| value.as_path())
     }
 
+    /// The path behind `path` after every link, when a fact says that it is another
+    /// path ([`CallFacts::real_paths`]).
+    pub(crate) fn real_path(&self, path: &Path) -> Option<&'a Path> {
+        let facts: &'a CallFacts = self.facts;
+        facts
+            .real_paths
+            .iter()
+            .find(|(known, real)| known == path && real != path)
+            .map(|(_, real)| real.as_path())
+    }
+
     /// [`CallFacts::target`]: what `path` is, `Some(None)` when it does not exist, or
     /// `None` when no fact says.
     pub(crate) fn target(&self, path: &Path) -> Option<Option<TargetKind>> {

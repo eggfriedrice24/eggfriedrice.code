@@ -81,7 +81,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - In `auto`, `needs.write` of a file opens only that file, in every directory. A new
   file is made empty before the command runs. A program that replaces the file with a
   rename, such as `sed -i`, needs the directory. Before, a named file outside a shared
-  directory opened the whole directory around it.
+  directory opened the whole directory around it. When the named path is a link, the
+  review and the question name the path behind it.
 - In `auto`, `needs.view network` beside `needs.network` is no error. The whole network
   shows all that the view shows, so efr drops the view and tells the agent. Before, efr
   refused the call.

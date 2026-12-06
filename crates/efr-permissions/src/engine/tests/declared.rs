@@ -111,6 +111,24 @@ fn a_declared_write_is_a_contained_bind(
     assert!(!need.runs_unsandboxed(), "{word}");
 }
 
+/// A named file that is a link: the plan binds the file behind it, so the need names
+/// that file in a note for the record and the question. A link is no refusal, and a
+/// file that is no link gets no note.
+#[test]
+fn a_declared_write_of_a_link_names_the_file_behind_it() {
+    let mut facts = targets(&[("/home/u/notes/todo.txt", FILE), ("/home/u/notes", DIR)]);
+    let real = |to: &str| vec![(PathBuf::from("/home/u/notes/todo.txt"), PathBuf::from(to))];
+    facts.real_paths = real("/home/u/Documents/tax.txt");
+    let needs = write(&["~/notes/todo.txt"]);
+    let decision = decide(shell("./edit.sh").with_needs(needs.clone()).with_facts(facts.clone()));
+    let need = only_exit(&decision);
+    assert_eq!(need.bind, Some(WriteBind::TargetOnly));
+    assert_eq!(need.notes, ["a link to ~/Documents/tax.txt: the call writes that path"]);
+    facts.real_paths = real("/home/u/notes/todo.txt");
+    let decision = decide(shell("./edit.sh").with_needs(needs).with_facts(facts));
+    assert!(only_exit(&decision).notes.is_empty());
+}
+
 /// A `deny` or `ask` rule of the user sees each path of a declared need, also when no
 /// path of the line names it (efr's r014 plan, 2.3): the target, and the directory that
 /// a `Parent` bind opens. A built-in rule is no such rule.
