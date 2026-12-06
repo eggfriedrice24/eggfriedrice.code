@@ -39,7 +39,7 @@ use std::hash::Hash;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use efr_protocol::{BusKind, ExitKind, ExitSource, Grant, Needs};
+use efr_protocol::{BusKind, ExitKind, ExitSource, Grant, NeedView, Needs};
 
 pub(crate) use self::cover::set_copies;
 pub use self::critical::critical_deletes;
@@ -495,15 +495,25 @@ pub(crate) fn declared_writes(input: &ExitInput<'_>) -> Vec<ExitNeed> {
     named_targets(found, input.locations.home())
 }
 
-/// The notes for the model about the hosts of the call's `needs` that the sandbox
-/// reaches with no grant: a forwarded port of a job, and under efr's proxy a host that
-/// the allow list holds or the user's config denies (spec 7.3, DP21). A need that efr
+/// The notes for the model about the needs of the call that the sandbox serves with no
+/// grant: the hosts that it reaches with no grant, a forwarded port of a job, and under
+/// efr's proxy a host that the allow list holds or the user's config denies (spec 7.3,
+/// DP21); and the network view beside `needs.network`, which holds it. A need that efr
 /// cannot use is an error of [`exits`], not a note.
 pub fn notes(input: &ExitInput<'_>) -> Vec<String> {
+    let Some(asked) = input.needs else { return Vec::new() };
     let reach = input.facts.map_or(&[][..], |facts| &facts.reach_ports[..]);
     let cx = needs::NeedsContext { support: input.support, hosts: input.hosts, reach };
-    input.needs.map(|asked| needs::host_notes(asked, &cx)).unwrap_or_default()
+    let mut notes = needs::host_notes(asked, &cx);
+    if asked.network && asked.view.contains(&NeedView::Network) {
+        notes.push(NETWORK_HOLDS_VIEW_NOTE.to_owned());
+    }
+    notes
 }
+
+/// The note for the model when `needs` names the network view beside `needs.network`.
+const NETWORK_HOLDS_VIEW_NOTE: &str = "[efr: needs.network gives the machine's network, so the \
+                                       call has the network view with no needs.view entry.]";
 
 /// The paths of `needs.write` of a shell call that starts in `command_dir`, each once
 /// and resolved as [`exits`] resolves it, with the variable that a word starts with

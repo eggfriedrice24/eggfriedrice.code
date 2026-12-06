@@ -346,6 +346,45 @@ fn a_view_is_a_grant_with_no_exit_and_no_review() {
     }
 }
 
+/// `needs.network` gives the machine's namespace, which holds the network view: efr
+/// drops the view, gives the one exit of the network, and tells the model why.
+#[test]
+fn the_network_view_beside_the_whole_network_is_dropped_with_a_note() {
+    for netview in [true, false] {
+        let support = AutoSupport { netview, bus_proxy: true, ..AutoSupport::default() };
+        let needs = Needs {
+            network: true,
+            view: vec![NeedView::Network, NeedView::SystemBus],
+            reason: Some("the user asked for the open ports and a ping".to_owned()),
+            ..Needs::default()
+        };
+        assert!(needs.check().is_ok());
+        let decision = engine()
+            .with_support(support)
+            .decide(&in_auto(shell("ss -tlnp; ping -c1 1.1.1.1").with_needs(needs)));
+        assert!(errors(&decision).is_empty(), "{:?}", errors(&decision));
+        let need = only_exit(&decision);
+        assert_eq!((&*need.part, need.grants), ("needs.network", vec![Grant::OpenNetwork]));
+        assert_eq!(
+            decision.view_grants().cloned().collect::<Vec<_>>(),
+            [Grant::BusFilter { bus: BusKind::System }],
+            "netview {netview}"
+        );
+        assert_eq!(
+            decision.notes(),
+            ["[efr: needs.network gives the machine's network, so the call has the network \
+              view with no needs.view entry.]"]
+        );
+    }
+    // The view alone keeps its grant and has no note.
+    let alone = Needs { view: vec![NeedView::Network], ..Needs::default() };
+    let support = AutoSupport { netview: true, ..AutoSupport::default() };
+    let decision =
+        engine().with_support(support).decide(&in_auto(shell("ss -tln").with_needs(alone)));
+    assert_eq!(decision.view_grants().cloned().collect::<Vec<_>>(), [Grant::NetView]);
+    assert!(decision.notes().is_empty());
+}
+
 #[test]
 fn each_desktop_gets_its_own_grant_on_the_strict_route() {
     let needs =

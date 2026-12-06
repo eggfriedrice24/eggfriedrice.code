@@ -178,6 +178,11 @@ pub(super) fn exits(
         out.exits.push(need);
     }
     for view in needs.view.iter().take(Needs::MAX_VIEW) {
+        // NOTE: the whole network is the machine's namespace, which holds all that the
+        // view shows; [`super::notes`] tells the model.
+        if needs.network && *view == NeedView::Network {
+            continue;
+        }
         match view_grant(*view, support) {
             Ok(Some(grant)) if !out.views.contains(&grant) => out.views.push(grant),
             Ok(_) => {}

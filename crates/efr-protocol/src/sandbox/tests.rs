@@ -442,12 +442,12 @@ fn needs_check_tells_the_model_what_to_change() {
         assert_eq!(refused(needs), outside);
     }
     assert!(Needs { outside: true, reason: reason(), ..Needs::default() }.check().is_ok());
-    let view = "needs.view network sends nothing, so it cannot go with a member that needs a \
-                socket. Use two calls.";
+    let view = "needs.view network sends nothing, so it cannot go with hosts, sockets, bus, \
+                device, env, keyring, desktop or a bus view. Use two calls, or name \
+                needs.network alone when the call must also send.";
     let network_view = || vec![NeedView::Network];
     for with in [
         Needs { hosts: hosts(), ..Needs::default() },
-        Needs { network: true, ..Needs::default() },
         Needs { sockets: vec!["/run/a.sock".to_owned()], ..Needs::default() },
         Needs { bus: Some(BusKind::Session), ..Needs::default() },
         Needs { device: Some("/dev/sda".to_owned()), ..Needs::default() },
@@ -467,9 +467,18 @@ fn needs_check_tells_the_model_what_to_change() {
         let needs = Needs { view: buses, reason: reason(), ..Needs::default() };
         assert_eq!(refused(needs), view);
     }
+    // needs.network holds all that the view shows, so efr drops the view beside it,
+    // also beside another member that needs a socket or a bus view.
     for fine in [
         Needs { view: network_view(), write: vec!["~/x".to_owned()], ..Needs::default() },
         Needs { view: vec![NeedView::Mounts], hosts: hosts(), ..Needs::default() },
+        Needs { view: network_view(), network: true, ..Needs::default() },
+        Needs {
+            view: vec![NeedView::Network, NeedView::SystemBus],
+            network: true,
+            hosts: hosts(),
+            ..Needs::default()
+        },
     ] {
         assert!(Needs { reason: reason(), ..fine }.check().is_ok());
     }

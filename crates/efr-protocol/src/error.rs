@@ -225,10 +225,12 @@ pub enum ProtocolError {
     NeedsOutsideNotAlone,
 
     /// The model's `needs` names the network view with a member that needs a socket, or
-    /// with a bus view, which is the call's own bus socket.
+    /// with a bus view, which is the call's own bus socket. `needs.network` is no such
+    /// member: it holds the view.
     #[error(
-        "needs.view network sends nothing, so it cannot go with a member that needs a socket. \
-         Use two calls."
+        "needs.view network sends nothing, so it cannot go with hosts, sockets, bus, device, \
+         env, keyring, desktop or a bus view. Use two calls, or name needs.network alone when \
+         the call must also send."
     )]
     NeedsNetViewWithSocket,
 
