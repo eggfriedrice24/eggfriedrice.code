@@ -213,7 +213,7 @@ efr does not know which login a tool uses. The model names it in `needs`:
 | `sockets` | an agent's socket, such as `$SSH_AUTH_SOCK`; the call keeps the variable that names it |
 | `env` | a variable that the sandbox removes as secret-like, such as a tool's token |
 | `keyring` | the Secret Service on the call's filtered session bus; the call can read every unlocked entry |
-| `hosts` | the host of the upload, when the proxy does not list it; port 22 gives the host's network, because the proxy carries no ssh |
+| `hosts` | the host of the upload, when the proxy does not list it; for ssh, the host with its ssh port, such as `github.com:22`, which the proxy carries as one tunnel to that host and port |
 
 A path of `needs` may start with a variable, such as `$SSH_AUTH_SOCK` or
 `${XDG_RUNTIME_DIR}/app.sock`. The sandbox removes such variables, so the model cannot
@@ -238,10 +238,26 @@ root nor you own, so efrd copies each root-owned file of `/etc/ssh/ssh_config.d`
 the call's dir and binds the copy, with the same bytes, read-only over the real file.
 The copy goes with the call's dir when the call ends.
 
+Under the proxy, efrd also copies `/etc/ssh/ssh_config` and adds one block at its end:
+
+```
+# efr: in the sandbox, ssh reaches a host only through the proxy of efr.
+Host *
+    ProxyCommand <efr-sbx in the call> connect %h %p
+```
+
+So `ssh`, `scp`, `sftp`, `rsync` and git over ssh in the call reach their host through
+`efr-sbx connect`, the bridge and the proxy, which lets the tunnel through only to a
+host and port of a grant. ssh takes the first value of an option, so a `ProxyCommand`
+or a `ProxyJump` of your own config or of a drop-in file wins, and it fails in the
+sandbox. A client that does not read the ssh config, such as libssh2 in cargo,
+paramiko or a Go program, does not use the tunnel. A call with the whole network, and a
+machine with no `/etc/ssh/ssh_config`, get no block.
+
 A login opens more than the one action: every program of the call can use it, such as
-a git hook of the repository or the build of a publish, and for an ssh host the call
-has the host's network. That is narrower than before, when the whole line ran outside
-the sandbox with all your rights.
+a git hook of the repository or the build of a publish, and with an ssh host the call
+reaches that host on its port. That is narrower than before, when the whole line ran
+outside the sandbox with all your rights.
 
 ## The floor
 
@@ -486,7 +502,7 @@ yourself, and "the reviewer" in this file then means you.
 | Need | Example | The call gets | Kind | Who decides |
 |---|---|---|---|---|
 | `write` | `cp report.pdf ~/Documents/` with `write: ["~/Documents/report.pdf"]` | the path, bound writable in the sandbox (see "What `needs.write` opens") | `write`; `synced_write` in `~/Dropbox` and the others of `sandbox.synced_dirs` | the reviewer; with your clear request when no message names the target and it is no cache, build output or trash, and for a synced folder |
-| `hosts` | `curl -LO https://example.com/x.tar.gz` with `hosts: ["example.com"]`; `psql` with `hosts: ["localhost:5432"]` | with the proxy, that one host and port through the proxy. `localhost`, an IP address or a port other than 443 and 80 opens the whole network. With `network.mode = "none"`, every host opens the whole network | `host` | the reviewer; with your clear request for a host that no message names, except the registries of a request to build, install, update or fetch, and for each grant of the whole network |
+| `hosts` | `curl -LO https://example.com/x.tar.gz` with `hosts: ["example.com"]`; `psql` with `hosts: ["localhost:5432"]` | with the proxy, that one host and port through the proxy. A host name on port 22, such as `github.com:22`, or `ssh://host:port` is one ssh tunnel to that host and port. `localhost`, an IP address or another port other than 443 and 80 opens the whole network. With `network.mode = "none"`, every host opens the whole network | `host` | the reviewer; with your clear request for a host that no message names, except the registries of a request to build, install, update or fetch, for an ssh tunnel, and for each grant of the whole network |
 | `network` | `ping -c1 192.168.1.1`, `traceroute`, a Wi-Fi or DNS check | the machine's whole network, with no proxy and no upload limit | `host`, with the grant `open_network` | the reviewer, with your clear request |
 | `view` | `ss -tlnp` with `view: ["network"]`; `df -h` with `view: ["mounts"]`; `systemctl status nginx` with `view: ["system_bus"]` | a read-only view of your machine (see "The host's network view and mounts" and "The bus filter") | none: a view is no exit | nobody: no review |
 | `sockets` | a tool's own Unix socket; `$SSH_AUTH_SOCK`; `/run/docker.sock` | that one socket in the sandbox | `socket`; `privilege` for the socket of a container engine or a service manager | the reviewer. With your clear request for a login ("Logins"), an ssh control socket, and the socket of a container engine or a service manager: that socket gives root, also in the sandbox, so the reviewer judges it as `outside`. Refused inside efr's own secrets or dirs |
@@ -510,6 +526,7 @@ not run, and the model reads what to change:
 | `outside` with another member | `needs.outside runs the whole line outside the sandbox, so no other member goes with it. Name only outside and reason, or remove outside.` |
 | `view` `network` with `hosts`, `network`, `sockets`, `bus`, `device`, `env`, `keyring` or `desktop`, or with the view `system_bus` or `session_bus` | `needs.view network sends nothing, so it cannot go with a member that needs a socket. Use two calls.` |
 | a word of `hosts` that is no host | `needs.hosts "{word}" is no host. Name a host, or a host and a port, such as gitlab.com or github.com:22.` A word that is not ASCII gets one more sentence: `Write a host that is not ASCII in its xn-- form.` |
+| under the proxy, an `ssh://` word of `hosts` on port 443 or 80 | `needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on port 80. Name the host with its ssh port, such as github.com:22.` |
 | a `device` that is no device node of the machine | `needs.device "{word}" is no device node.` |
 | a word of `env` that is no variable name | `needs.env "{word}" is no variable name.` |
 | a word of `desktop` or `view` that is no known name | the input of the call is not valid, and the error names the known names |
@@ -868,7 +885,7 @@ so a directory that efr opened for a declared file shows as the directory:
 F3, with the proxy on:
 
 ```
-[efr: the command tried 3 times to reach the network outside efr's proxy, and the sandbox refused it (ping, DNS, UDP, or a tool that does not use the proxy). What it printed about the network can be wrong. If the task needs this, call shell again with needs.network. needs.hosts helps only for a host with a port that is not 443 or 80.]
+[efr: the command tried 3 times to reach the network outside efr's proxy, and the sandbox refused it (ping, DNS, UDP, or a tool that does not use the proxy). What it printed about the network can be wrong. If the task needs this, call shell again with needs.network. For ssh to one host, needs.hosts with the host and its ssh port is enough.]
 ```
 
 F3, with `network.mode = "none"`:
@@ -1069,7 +1086,9 @@ For each `CONNECT` request, in this order:
 8. After `200 Connection established`, the first bytes must be a TLS ClientHello
    (16 KiB, 10 seconds), and its server name must be the host. A hello with no server
    name, bytes that are not TLS, and a hello that asks for Encrypted Client Hello cut
-   the tunnel before any byte of the client leaves.
+   the tunnel before any byte of the client leaves. An ssh tunnel (a host grant of the
+   call on a port other than 443 and 80, such as `github.com:22`) has no such check:
+   its first bytes go through at once, because an ssh server can speak first.
 9. Then the proxy copies the bytes, under the upload budget.
 
 Plain `http://` works only for an http host: an entry with `http = true`, an
@@ -1130,7 +1149,8 @@ it.
 - A host that is not on the list gets 403 from the proxy, also a host of a URL that
   the line shows. efr does not read the line for hosts. The command's output then has
   a note, such as `[efr: the network proxy refused other.test:443: not on the allow
-  list. To reach a host, call shell again with needs.hosts.]`, and the model can ask
+  list. To reach a host, call shell again with needs.hosts; name the port when it is
+  not 443, such as github.com:22.]`, and the model can ask
   for the host with `needs.hosts`. That need is a `host` exit with a grant of that one
   host and port for that one call. The record of that next exit says that the proxy
   refused the host (`refused_by_proxy`). This is a fact, never your permission. A host
@@ -1141,15 +1161,22 @@ it.
   `nc` or `socat`, finds no route in the sandbox, and efr tells the model (F3, "What
   efr tells the agent"). It needs `needs.network`, which opens the whole network with
   no proxy, with your clear request. A `needs.hosts` entry of `localhost`, a private or
-  link-local address, or a port other than 443 and 80 opens the whole network too.
+  link-local address, or a port other than 443 and 80 that is no ssh port opens the
+  whole network too.
   This is the route for a service on your machine or your LAN, and for a client that
   does not read the proxy variables, such as `psql`, `redis-cli` or Java. Such a host
   never counts as on the allow list. A dev server that your browser must reach does
   not need this route: the model starts it as a background job, and efr forwards its
   port (see "Ports of a job").
-- `ssh`, `mosh`, `autossh` and git over ssh need port 22 of their host:
-  `needs.hosts` with `host:22` gives the call the host's network, because the proxy
-  carries no ssh, and the ssh login is a grant of its own ("Logins"). A run of `ssh`
+- `ssh`, `scp`, `sftp`, `rsync`, `autossh` and git over ssh need the ssh port of
+  their host: `needs.hosts` with `host:22`, or `ssh://host:2222` for another port,
+  gives the call one tunnel to that host and port through the proxy, on the strict
+  route. ssh reaches it through the `ProxyCommand` that efrd puts in the call's ssh
+  config ("Logins"). The proxy checks the address (a global address only) and the
+  upload budget, not the bytes of the tunnel. A host of your LAN or tailnet resolves
+  to a private address, which the proxy refuses, so it needs `needs.network`, as
+  `mosh` does for its UDP. `ssh://host:443` is an error, because the proxy carries
+  only TLS on port 443. The ssh login is a grant of its own ("Logins"). A run of `ssh`
   outside the sandbox needs `needs.outside`.
 - `git push` and a publish run in the sandbox with the grants of their hosts and their
   login. With a login grant, a publish runs only by name.
@@ -2439,7 +2466,7 @@ the config hold of full mode holds it.
 | a long job keeps the mount snapshot of its start | old sizes in a job's output | none |
 | a hung NFS or FUSE mount, an automount | `df` could hang or mount a share | the helper ends after one second, the mount shows `-` for a minute; no `statvfs` for `autofs` and the other dummy types |
 | an approved `needs.outside` line has your full rights | it can read secrets, use the network, or start a service through `systemd-run --user` that the call end cannot stop | one command per line; the strict route; never a job; the delete guard reads the line |
-| a login grant reaches every program of the call | a repository's hook or the build of a publish can use the login; the call of an ssh host has the host's network | the line must be one command; the reviewer allows a login only for an action that you asked for; the call stays in the sandbox, with no other secret and no write outside its roots |
+| a login grant reaches every program of the call | a repository's hook or the build of a publish can use the login; the call of an ssh host reaches that host and port through the proxy; the proxy checks the address and the upload budget of an ssh tunnel, not its bytes | the line must be one command; the reviewer allows a login only for an action that you asked for; the call stays in the sandbox, with no other secret and no write outside its roots |
 | the keyring grant opens the whole Secret Service | the call can read every unlocked entry, not only the tool's | the reviewer allows it only for an action that you asked for, and the question says what it opens |
 | a line that the model asks to run outside (`needs.outside`) runs the code that it starts, such as a repository's hooks, with your rights | code that a sandboxed command wrote can run outside | the strict review, and a note on the question |
 | gh's config dir comes from the hidden shell's environment, which it writes at a prompt | the first sandboxed command after you log in, before any hidden shell had a prompt, cannot reach the hosts of gh's credential helper, such as github.com | efrd takes the dir of the newest hidden shell, since they all run your startup files; with none it denies those hosts, and the note says why; the next command works |

@@ -415,7 +415,7 @@ Each declared need gives an exit of a kind. In the table, "only you" names the c
 | Need | Kind and class |
 |---|---|
 | `write` | `write`: a bind of the declared path in the sandbox; the reviewer, or only you when no message names the target and it is no cache, build output or trash. `synced_write` in a synced folder: only you. A floor file, a mask, a path at or above a write root or outside your home directory is an error, never an exit |
-| `hosts` | `host`: one host and port through the proxy; the reviewer, or only you for a host that no message names. A port other than 443 and 80, an IP address, `localhost`, and every host with `network.mode = "none"` open the whole network: only you. A host of the allow list, of the deny list, or the forwarded port of a job of the conversation makes no exit |
+| `hosts` | `host`: one host and port through the proxy; the reviewer, or only you for a host that no message names. A host name on port 22, or an `ssh://` word, is one ssh tunnel to that host and port through the proxy: only you. Another port other than 443 and 80, an IP address, `localhost`, and every host with `network.mode = "none"` open the whole network: only you. A host of the allow list, of the deny list, or the forwarded port of a job of the conversation makes no exit |
 | `network` | `host` with the grant `open_network`: the whole network, no proxy; only you |
 | `view` | no exit: `Subject::View`, no review ("Views", below) |
 | `sockets` | `socket`: the reviewer; only you for a login socket, an ssh control socket or a socket under a mask. The socket of a container engine or a service manager is `privilege`: only you, never a job |
@@ -484,10 +484,13 @@ a view is an exit, which the reviewer decides or which asks you. Other modes ign
 443. A host on the allow list for that port drops out with a note, because the proxy
 already allows it; a host on the deny list drops out with the note `the user's config
 denies <host>`; a name that is not ASCII drops out with the note "write the host in
-its ASCII (xn--) form". `localhost`, a loopback, private or link-local address, and a
-port other than 443 and 80 give the whole network for the call, as `needs.network`
-does, with the strict route. Every other host gives a grant of that one host and
-port.
+its ASCII (xn--) form". A host name on port 22, or an `ssh://` word on a port other
+than 443 and 80, gives a grant of that one host and port with the strict route: the
+proxy carries one ssh tunnel there, and the `ProxyCommand` that efrd puts in the call's
+ssh config sends ssh to it. An `ssh://` word on port 443 or 80 is an error.
+`localhost`, a loopback, private or link-local address, and another port other than
+443 and 80 give the whole network for the call, as `needs.network` does, with the
+strict route. Every other host gives a grant of that one host and port.
 
 **The reviewer.** In `auto`, the user's request is the permission. A reviewer model
 decides each exit alone, so efr asks you nothing about an exit. It reads your messages

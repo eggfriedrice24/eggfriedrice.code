@@ -73,7 +73,7 @@ Two more facts:
 | Member | What it gives | Route |
 |---|---|---|
 | `write` | a bind of the path in the sandbox; a new path in a shared directory is made by efrd and bound | the reviewer; the strict route in a synced folder |
-| `hosts` | one host and port through the proxy; a port other than 443 and 80, an IP address or `localhost` opens the whole network | the reviewer; the strict route for the whole network |
+| `hosts` | one host and port through the proxy; a host name on port 22 or an `ssh://` word is one ssh tunnel to that host and port, which efr's `ProxyCommand` in the call's ssh config uses; another port other than 443 and 80, an IP address or `localhost` opens the whole network | the reviewer; the strict route for an ssh tunnel and for the whole network |
 | `network` (new) | the machine's network namespace, with no proxy (kind `host`, grant `open_network`) | the strict route |
 | `view` (new) | `network`, `mounts`, `system_bus`, `session_bus`: read-only views | no review |
 | `sockets` | one socket; a container or service socket is kind `privilege` | the reviewer; the strict route for a login or a container socket |

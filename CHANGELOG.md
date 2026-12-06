@@ -73,6 +73,11 @@ into the GitHub release notes, and it stops when the section is missing.
   job there; you approve each such job.
 - `sed -i` and `dd of=` now count as writes of their files in every mode, so efr's
   config stays closed to them also in full mode.
+- In `auto` under the proxy, `ssh`, `scp`, `rsync` and git over ssh reach only the host
+  and port that the agent names, such as `needs.hosts github.com:22`. The proxy carries
+  one tunnel to that host, and a `ProxyCommand` of efr in the call's ssh config sends ssh
+  through it. Before, such a need opened the whole network, and the reviewer often
+  refused it as too wide.
 
 ### Removed
 
