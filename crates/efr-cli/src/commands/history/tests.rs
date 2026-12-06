@@ -2448,5 +2448,58 @@ fn the_question_of_the_model_shows_its_options_and_its_answer() {
     );
 }
 
+/// `--verbose` names the needs that each shell call declared under its row, also a
+/// view, which has no record; a call whose needs break a rule reads as refused with
+/// the rule (efr's r015 fix plan, C7).
+#[test]
+fn history_verbose_names_the_declared_needs_and_the_refusal_of_invalid_ones() {
+    let needs = json!({
+        "network": true,
+        "view": ["network"],
+        "hosts": ["github.com:22"],
+        "reason": "the user asked for the ports",
+    });
+    let events = vec![
+        Event::ToolCallStarted {
+            turn_id: turn(),
+            call_id: call(),
+            tool: "shell".to_owned(),
+            input: json!({ "command": "ss -tlnp", "needs": needs }),
+            manual_input: false,
+            launch: None,
+            freeform: false,
+        },
+        Event::ToolCallCompleted {
+            turn_id: turn(),
+            call_id: call(),
+            output: String::new(),
+            truncated: false,
+            is_error: true,
+            exit_code: None,
+            sandbox: None,
+            refusal: Some("needs.reason is missing".to_owned()),
+            changes: None,
+            diff: None,
+            left_running: false,
+            attachments: Vec::new(),
+        },
+    ];
+    let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
+    let page = ConversationHistoryResult { events, next_cursor: None };
+    let options = RenderOptions::new(100).with_terminal(false);
+    let plain = show(&page, &options);
+    assert!(plain.contains("$ ss -tlnp  refused \u{b7} needs.reason is missing\n"), "{plain}");
+    assert!(!plain.contains("needs: "), "only with --verbose: {plain}");
+    let verbose = transcript(conversation(), &page, &Shown { verbose: true, ..shown_in(&options) });
+    assert!(
+        verbose.contains(
+            "refused \u{b7} needs.reason is missing\n    needs: hosts github.com:22, network, \
+             view network\n"
+        ),
+        "{verbose}"
+    );
+    assert!(!verbose.contains("the user asked for the ports"), "no reason: {verbose}");
+}
+
 mod attach;
 mod web;

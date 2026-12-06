@@ -1583,6 +1583,32 @@ pub(crate) fn judge_details(
     (!parts.is_empty()).then(|| format!("  {}", parts.join("; ")))
 }
 
+/// What the model declared in the `needs` of a shell call's `input`, for `efr history
+/// --verbose`: each member with its words, such as `  needs: network, view network`,
+/// without the reason; `None` when the call names none. A view is no exit and has no
+/// record, so only this line shows it. Members come in the order of their names, and
+/// every word passes through [`one_line`].
+pub(crate) fn needs_line(input: &serde_json::Value) -> Option<String> {
+    use serde_json::Value;
+    let needs = input.get("needs")?.as_object()?;
+    let mut parts = Vec::new();
+    for (member, value) in needs.iter().filter(|(member, _)| *member != "reason") {
+        let member = one_line(member);
+        match value {
+            Value::Bool(true) => parts.push(member),
+            Value::String(word) => parts.push(format!("{member} {}", one_line(word))),
+            Value::Array(words) => parts.extend(
+                words
+                    .iter()
+                    .filter_map(Value::as_str)
+                    .map(|word| format!("{member} {}", one_line(word))),
+            ),
+            _ => {}
+        }
+    }
+    (!parts.is_empty()).then(|| format!("  needs: {}", parts.join(", ")))
+}
+
 /// One change of the quarantine question, such as `  .git/commondir (core.fsmonitor);
 /// moved to quarantine`.
 pub(crate) fn surface_change(change: &SurfaceChange, home: Option<&Path>) -> String {

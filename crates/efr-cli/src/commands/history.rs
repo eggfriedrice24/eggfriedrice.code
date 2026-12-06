@@ -20,7 +20,9 @@
 //! `--verbose` adds one muted line of tokens at the end of each turn that carries its
 //! usage, also an interrupted or failed one, such as `18.2k in, 1.1k out, cache 91%,
 //! wrote 1.2k (1h)` (`format::usage_line`), and says when the reviewer asked its model
-//! again because it wrote no real reason.
+//! again because it wrote no real reason. It also adds one muted line under each shell
+//! call that names `needs`: the members with their words, such as `needs: network, view
+//! network`, so a view, which has no record, shows too.
 //!
 //! Background jobs show as the view shows them: a job's start, its end, a line that
 //! matched its `watch` pattern, a notice that did not start a turn and a port that efr
@@ -499,6 +501,9 @@ struct Transcript<'a> {
     /// new notes.md +1`: the row of its call counts them, and with no diff in the
     /// transcript this line names them.
     patches: HashMap<CallId, String>,
+    /// The line of the needs that each shell call declared, for `--verbose`: it stands
+    /// under the call's row (`sandbox::needs_line`).
+    needs: HashMap<CallId, String>,
     /// The lines of the job that a call started, which stand under the call's row (the
     /// job's line and the exits that a move covered), and the job of a call that the
     /// user moved to one.
@@ -575,6 +580,7 @@ impl<'a> Transcript<'a> {
             lined: HashSet::new(),
             order: Vec::new(),
             patches: HashMap::new(),
+            needs: HashMap::new(),
             jobs: HashMap::new(),
             asked: HashMap::new(),
             questions: HashMap::new(),
@@ -828,6 +834,11 @@ impl<'a> Transcript<'a> {
                 if matches!(launch, Some(Launch::Contained { .. })) {
                     self.contained.insert(*call_id);
                 }
+                if self.verbose
+                    && let Some(line) = sandbox::needs_line(input)
+                {
+                    self.needs.insert(*call_id, line);
+                }
                 // NOTE: the row of a call says how it ended (TM-Commands frame 4), so it
                 // shows at the call's end, as the view writes it.
                 let text = format::call_text(tool, input).shortened(self.cwd.as_deref(), self.home);
@@ -966,6 +977,11 @@ impl<'a> Transcript<'a> {
                         line.push_str(" (sandbox)");
                     }
                     self.note(&line);
+                }
+                // NOTE: a view is no exit and has no record, so only this line shows
+                // what the model declared (efr's r015 fix plan, C7).
+                if let Some(line) = self.needs.remove(call_id) {
+                    self.dim_lines(&[line]);
                 }
                 for line in job.into_iter().flatten() {
                     self.note(&line);
