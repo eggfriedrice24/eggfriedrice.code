@@ -6,7 +6,10 @@
 //! - `privilege`: a job has no terminal for sudo's password, and with `NOPASSWD` its root
 //!   processes outlive `job_stop` and the time limit, because the launcher runs as the
 //!   user and cannot signal them.
-//! - `masked_read`: no request needs an unmasked secret for hours.
+//! - `masked_read`: no request needs an unmasked secret for hours. The one exception
+//!   is the `.env` file of a project ([`ExitNeed::project_env`]), which a dev server of
+//!   the project reads while it runs (the user's decision, efr's r015 fix plan, B3): it
+//!   keeps the strict route of every login.
 //! - `persistence`: a change of a file that runs code later needs the line at the end of
 //!   its turn, which a job that writes after the turn cannot give.
 //! - a `desktop_ipc` form that types or starts programs: no request needs a desktop that
@@ -44,11 +47,8 @@ pub use efr_protocol::SERVICE_SOCKETS;
 /// module's list.
 pub fn job_refusal(need: &ExitNeed) -> bool {
     let kind = match need.kind {
-        ExitKind::Privilege
-        | ExitKind::MaskedRead
-        | ExitKind::Persistence
-        | ExitKind::Bus
-        | ExitKind::Outside => true,
+        ExitKind::Privilege | ExitKind::Persistence | ExitKind::Bus | ExitKind::Outside => true,
+        ExitKind::MaskedRead => !need.project_env,
         // NOTE: the engine lets the classifier judge only the read and reload forms of
         // a desktop program; a form that types or starts programs, and a desktop socket
         // that the model names, are the user's.

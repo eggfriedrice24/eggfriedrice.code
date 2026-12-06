@@ -32,6 +32,9 @@ pub(crate) struct Envelope<'a> {
     snapshot_roots: Vec<PathBuf>,
     /// The turn's project and `$SCRATCH`, where a file tool writes with no exit.
     turn_roots: Vec<PathBuf>,
+    /// The turn's project, in the same form: the mask of a `.env` file there is the one
+    /// that a job may lift ([`ExitNeed::project_env`]).
+    project: Option<PathBuf>,
     /// The built-in floors and masks under the home directory.
     floors: Vec<PathBuf>,
     masks: Vec<PathBuf>,
@@ -110,6 +113,7 @@ impl<'a> Envelope<'a> {
             real_roots,
             snapshot_roots,
             turn_roots,
+            project: project_root.map(|root| locations.rehome(root).into_owned()),
             floors: persistence_floors(home),
             masks: sandbox_masks(home),
         }
@@ -344,15 +348,23 @@ impl<'a> Envelope<'a> {
     /// The mask that hides `path`: a built-in or added mask at or above it, or the
     /// path itself for a project `.env` file in a write root.
     fn mask_of(&self, path: &Path) -> Option<PathBuf> {
+        self.mask(path).map(|(mask, _)| mask)
+    }
+
+    /// The mask of [`Envelope::mask_of`], and true when it is the mask of a `.env` file
+    /// in the turn's project or a registered project, never in `$SCRATCH`, `/tmp` or a
+    /// cache (efr's r015 fix plan, B3).
+    fn mask(&self, path: &Path) -> Option<(PathBuf, bool)> {
         if let Some(mask) =
             self.masks.iter().chain(self.locations.mask_roots()).find(|mask| path.starts_with(mask))
         {
-            return Some(mask.clone());
+            return Some((mask.clone(), false));
         }
         let root = self.root_of(path)?;
         let depth = path.strip_prefix(root).ok()?.components().count();
         let name = path.file_name()?.to_str()?;
-        (depth <= 3 && is_env_file(name)).then(|| path.to_path_buf())
+        let project = self.project.as_deref() == Some(root) || self.locations.is_project_root(root);
+        (depth <= 3 && is_env_file(name)).then(|| (path.to_path_buf(), project))
     }
 
     /// True for a directory that many programs keep config in, or one at or above a
@@ -562,12 +574,14 @@ impl<'a> Envelope<'a> {
         if below { CoverAsk::Path(path) } else { CoverAsk::Home(path) }
     }
 
-    /// The `masked_read` exit of a read of `path`, when a mask hides it.
+    /// The `masked_read` exit of a read of `path`, when a mask hides it, marked
+    /// [`ExitNeed::project_env`] for the `.env` file of a project.
     pub(super) fn masked_read(&self, path: &Path, source: ExitSource) -> Option<ExitNeed> {
-        let mask = self.mask_of(path)?;
+        let (mask, project_env) = self.mask(path)?;
         let mut need = ExitNeed::new(ExitKind::MaskedRead, path.display().to_string(), source);
         need.grants = vec![Grant::Unmask { path: mask }];
         need.target = Some(path.to_path_buf());
+        need.project_env = project_env;
         Some(need)
     }
 

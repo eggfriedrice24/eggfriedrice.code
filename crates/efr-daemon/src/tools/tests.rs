@@ -1314,6 +1314,7 @@ pub(super) fn home_write(target: &Path) -> efr_permissions::ExitNeed {
         copies: vec![efr_permissions::CoverAsk::Home(target.to_path_buf())],
         covered: Some(true),
         notes: Vec::new(),
+        project_env: false,
     }
 }
 

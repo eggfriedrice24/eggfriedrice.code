@@ -196,6 +196,10 @@ pub struct ExitNeed {
     /// as what the whole session bus can do, or that a package publish can never be
     /// published again (v0.0.4, B4). Empty for most exits.
     pub notes: Vec<String>,
+    /// True for the `masked_read` of a `.env` file that the project rule masks, in the
+    /// turn's project or a registered project: the one login that a background job may
+    /// hold, on the strict route (efr's r015 fix plan, B3). False for every other exit.
+    pub project_env: bool,
 }
 
 impl ExitNeed {
@@ -217,6 +221,7 @@ impl ExitNeed {
             copies: Vec::new(),
             covered: None,
             notes: Vec::new(),
+            project_env: false,
         }
     }
 
@@ -274,6 +279,7 @@ impl fmt::Debug for ExitNeed {
             .field("copies", &self.copies)
             .field("covered", &self.covered)
             .field("notes", &self.notes)
+            .field("project_env", &self.project_env)
             .finish()
     }
 }

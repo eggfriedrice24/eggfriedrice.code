@@ -22,6 +22,16 @@ fn kinds_that_no_job_holds_are_refused(#[case] kind: ExitKind) {
     assert!(job_refusal(&need(kind, Vec::new())), "{kind}");
 }
 
+#[test]
+fn the_env_file_of_a_project_is_the_one_login_that_a_job_holds() {
+    let mut env = need(ExitKind::MaskedRead, vec![Grant::Unmask { path: "/p/app/.env".into() }]);
+    env.project_env = true;
+    assert!(!job_refusal(&env));
+    // The mark lifts only the kind's refusal: a bus grant stays refused.
+    env.grants.push(Grant::Bus { bus: BusKind::Session });
+    assert!(job_refusal(&env));
+}
+
 #[rstest]
 #[case::write(ExitKind::Write)]
 #[case::host(ExitKind::Host)]

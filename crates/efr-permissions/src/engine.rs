@@ -487,6 +487,11 @@ impl Engine {
                 reasons.extend(self.guarded_deletes(input, &mut found));
             }
             if job {
+                // NOTE: the one login that a job may hold, a project's `.env`, keeps the
+                // strict route of every login (efr's r015 fix plan, B3).
+                for need in found.iter_mut().filter(|need| need.project_env) {
+                    need.approver = need.approver.max(Approver::User);
+                }
                 reasons.extend(found.iter().filter(|need| job_refusal(need)).map(not_as_job));
             }
             reasons.extend(found.into_iter().map(exit_reason));

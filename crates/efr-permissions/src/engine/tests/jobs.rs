@@ -68,7 +68,9 @@ fn job_delete_in_the_write_roots_runs() {
 #[rstest]
 #[case::outside(Needs { outside: true, ..Needs::default() }, ExitKind::Outside)]
 #[case::docker_socket(Needs { sockets: vec!["/var/run/docker.sock".to_owned()], ..Needs::default() }, ExitKind::Privilege)]
-#[case::unmask(Needs { unmask: vec![".env".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::unmask(Needs { unmask: vec!["~/.config/gh/hosts.yml".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::ssh(Needs { unmask: vec!["~/.ssh".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
+#[case::history(Needs { unmask: vec!["~/.zsh_history".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
 #[case::env(Needs { env: vec!["GH_TOKEN".to_owned()], ..Needs::default() }, ExitKind::MaskedRead)]
 #[case::keyring(Needs { keyring: true, ..Needs::default() }, ExitKind::MaskedRead)]
 #[case::bus(Needs { bus: Some(BusKind::Session), ..Needs::default() }, ExitKind::Bus)]
@@ -77,6 +79,41 @@ fn what_no_job_may_hold_is_refused(#[case] needs: Needs, #[case] kind: ExitKind)
     let decision = decide(job("my-tool").with_needs(needs));
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(refused(&decision), [kind]);
+}
+
+/// The `.env` file of the turn's project, or of a registered project, is the one login
+/// that a job may hold (the user's decision, efr's r015 fix plan, B3): it asks on the
+/// strict route, and the one-command rule holds for its line. A `.env` file in
+/// `$SCRATCH` or `/tmp` stays refused.
+#[test]
+fn a_job_may_hold_the_env_file_of_a_project() {
+    let lib = auto_locations().with_project(super::id(2), "/home/u/p/lib").unwrap();
+    let registered = Engine::with_defaults(lib);
+    for (engine, word) in
+        [(engine(), ".env"), (engine(), "web/.env.local"), (registered, "~/p/lib/.env")]
+    {
+        let needs = Needs {
+            unmask: vec![word.to_owned()],
+            reason: Some("the dev server reads it".to_owned()),
+            ..Needs::default()
+        };
+        let decision =
+            decide_in(&engine, job("npm run dev").with_needs(needs), Mode::Auto, Origin::Shell);
+        assert_eq!(decision.effect(), Effect::Ask, "{word}");
+        assert!(refused(&decision).is_empty(), "{word}: {:?}", decision.reasons());
+        let exits: Vec<_> = decision.exits().collect();
+        let [need] = exits.as_slice() else { panic!("one exit: {exits:?}") };
+        assert_eq!(need.kind, ExitKind::MaskedRead, "{word}");
+        assert!(need.project_env, "{word}");
+        assert_eq!(need.approver, crate::Approver::User, "{word}");
+        assert!(need.carries_login(), "the one-command rule holds: {word}");
+    }
+    for word in [format!("{}/x/.env", super::SCRATCH), "/tmp/app/.env".to_owned()] {
+        let needs = Needs { unmask: vec![word.clone()], ..Needs::default() };
+        let decision = decide(job("my-tool").with_needs(needs));
+        assert_eq!(decision.effect(), Effect::Deny, "{word}");
+        assert_eq!(refused(&decision), [ExitKind::MaskedRead], "{word}");
+    }
 }
 
 #[test]
