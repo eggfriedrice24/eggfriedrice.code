@@ -63,14 +63,21 @@ impl Call {
         }
     }
 
-    /// True when the call may open a TLS tunnel to `host:port`, which
-    /// [`verdict`](Self::verdict) allows: the global list opens it for a tunnel, or a
-    /// grant names that port and it is not 80 (DP6).
-    pub(crate) fn may_tunnel(&self, host: &str, port: u16) -> bool {
+    /// The tunnel that the call may open to `host:port`, which
+    /// [`verdict`](Self::verdict) allows, or `None` (DP6). The global list opens a TLS
+    /// tunnel. A grant of the call opens a TLS tunnel on port 443, and a raw tunnel on a
+    /// port other than 443 and 80: efr gives such a grant only for ssh. Port 80 is never
+    /// a tunnel.
+    pub(crate) fn tunnel(&self, host: &str, port: u16) -> Option<TunnelKind> {
         let list = Arc::clone(&self.hosts.borrow());
-        port != 80
-            && (list.tunnels(host, port)
-                || self.grants.iter().any(|(granted, own)| granted == host && *own == port))
+        let granted = self.grants.iter().any(|(granted, own)| granted == host && *own == port);
+        match port {
+            80 => None,
+            _ if list.tunnels(host, port) => Some(TunnelKind::Tls),
+            443 if granted => Some(TunnelKind::Tls),
+            _ if granted => Some(TunnelKind::Raw),
+            _ => None,
+        }
     }
 
     /// True when the budget is spent: the next `CONNECT` or plain request gets 403.
@@ -142,6 +149,15 @@ impl Call {
             tunnels: self.tunnels.load(Ordering::Relaxed),
         }
     }
+}
+
+/// The kind of a tunnel that a call may open ([`Call::tunnel`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum TunnelKind {
+    /// The first client bytes must be a TLS ClientHello that names the host.
+    Tls,
+    /// The bytes go through with no check of their kind, for ssh on a port of a grant.
+    Raw,
 }
 
 /// What one call did through the proxy, when its listener closed.

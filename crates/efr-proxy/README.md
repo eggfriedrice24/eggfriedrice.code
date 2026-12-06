@@ -19,7 +19,10 @@ efrd starts it.
 - `Proxy::serve(listener, policy) -> CallProxy` serves one call's `UnixListener` on the
   current runtime. `CallPolicy` holds the call id, the call's `Grant::Host` entries
   (one host and one port each), the call's own deny set and its upload budget. The
-  policy is frozen; only the global list is live.
+  policy is frozen; only the global list is live. A grant on port 443 opens a TLS
+  tunnel, a grant on port 80 plain `GET` and `HEAD`, and a grant on another port a raw
+  tunnel with no ClientHello check. efr gives a grant on another port only for ssh,
+  such as `github.com:22`.
 - `CallProxy::blocked()` gives the refusals so far. `CallProxy::close(grace)` stops the
   accept, waits at most `grace` for the open connections, cuts the rest, logs one debug
   line `phase="proxy" call=<id> tunnels=N bytes_up=N bytes_down=N blocked=N` and gives
@@ -57,7 +60,10 @@ A `CONNECT host:port` (DP6):
    Encrypted Client Hello or encrypted SNI extension cut the tunnel with `not_tls`; a
    server name that differs from the host (without case and one trailing dot) cuts it
    with `sni_mismatch`. A tunnel to a listed IP address needs a hello with no server
-   name. No client byte leaves before this check.
+   name. No client byte leaves before this check. A raw tunnel (a grant of the call on
+   a port other than 443 and 80 that the global list does not open) has no such
+   check: it sends the client bytes that came with the head at once, because an ssh
+   server can speak first.
 9. The splice both ways. Each client byte after the `CONNECT` head, the hello too,
    takes its place in the call's budget first; the proxy forwards at most the rest of
    the budget, records `upload_limit` and cuts the tunnel.
@@ -138,8 +144,9 @@ clock). Third-party crates: `tokio`, `nix` (with its `net` feature, for
 
 The proxy decides on the allow and deny lists before any DNS lookup, connects only to
 an address that the guard checked, forwards no client byte of a tunnel before the
-ClientHello names the host of the `CONNECT`, and forwards no client byte over the
-call's upload budget.
+ClientHello names the host of the `CONNECT` (except in a raw tunnel of a call's grant,
+which names one host and one port), and forwards no client byte over the call's upload
+budget.
 
 ## Tests
 
