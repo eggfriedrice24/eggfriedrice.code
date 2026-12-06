@@ -49,7 +49,9 @@ pub(super) struct Outcome {
 /// starts with a variable that efr cannot fill in, a write that no contained bind
 /// serves (a file that runs code later, a mask, a path at or above a write root or
 /// outside the home directory), a word of `hosts` that is no host, a `device` that is
-/// no device node, and a view that is off on this machine.
+/// no device node, an `unmask` of a folder that no mask hides but that holds hidden
+/// paths (an unmask opens exactly the path that it names), and a view that is off on
+/// this machine.
 ///
 /// A path of `write` is a contained bind of that path alone (see
 /// [`Envelope::declared_write`]): an existing file or directory is bound, and a new
@@ -238,6 +240,12 @@ pub(super) fn exits(
         {
             need.part = part.into();
             need
+        } else if let Some(error) = unmask_above_error(&path, locations) {
+            // NOTE: an unmask opens exactly the hidden path that it names, so a folder
+            // above a hidden path would open nothing with no word to the model (efr's
+            // r015 fix plan, C1).
+            out.errors.push(error);
+            continue;
         } else {
             // NOTE: a path that no built-in mask hides may still be one of the user's
             // mask globs, which only the daemon knows, so it asks all the same.
@@ -268,6 +276,29 @@ pub(super) fn exits(
         out.exits.push(need);
     }
     out
+}
+
+/// The most hidden paths that the error of a folder unmask names.
+const UNMASK_ABOVE_SHOWN: usize = 4;
+
+/// The error for `needs.unmask` of `path`, which no mask hides, when hidden paths are
+/// below it, such as `~/.config/gh` above gh's `hosts.yml`; `None` when none is.
+fn unmask_above_error(path: &Path, locations: &crate::Locations) -> Option<String> {
+    let below = locations.secrets_below(path);
+    if below.is_empty() {
+        return None;
+    }
+    let shown: Vec<String> = below
+        .iter()
+        .take(UNMASK_ABOVE_SHOWN)
+        .map(|hidden| tilde(hidden, locations.home()))
+        .collect();
+    Some(format!(
+        "needs.unmask {} is not hidden, but these paths in it are: {}. Name each hidden path \
+         that the command needs.",
+        tilde(path, locations.home()),
+        shown.join(", ")
+    ))
 }
 
 /// The grant of `view` on a machine with `support`, `None` for the mount view, whose

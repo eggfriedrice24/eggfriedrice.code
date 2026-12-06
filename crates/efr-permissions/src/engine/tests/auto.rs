@@ -1418,6 +1418,36 @@ fn a_needs_path_with_a_variable_gets_its_value_from_the_hidden_shell() {
     );
 }
 
+/// An unmask opens exactly the hidden path that it names (efr's r015 fix plan, C1): a
+/// folder above a hidden path is an error that names the hidden paths, so the model
+/// does not read an open folder as "not logged in".
+#[test]
+fn an_unmask_of_a_folder_above_a_hidden_path_is_an_error_that_names_it() {
+    let unmask = |word: &str| {
+        let needs = Needs { unmask: vec![word.to_owned()], ..Needs::default() };
+        decide(shell("gh auth status").with_needs(needs))
+    };
+    let decision = unmask("~/.config/gh");
+    assert_eq!(decision.effect(), Effect::Deny);
+    assert!(kinds(&decision).is_empty(), "{:?}", kinds(&decision));
+    assert_eq!(
+        need_errors(&decision),
+        ["needs.unmask ~/.config/gh is not hidden, but these paths in it are: \
+          ~/.config/gh/hosts.yml. Name each hidden path that the command needs."]
+    );
+    // The hidden file itself is the credential need of today.
+    let decision = unmask("~/.config/gh/hosts.yml");
+    assert_eq!(kinds(&decision), [ExitKind::MaskedRead]);
+    assert!(need_errors(&decision).is_empty());
+    // A folder with no hidden path below it keeps its need, for the user's mask globs.
+    let decision = unmask("~/.config/nvim");
+    assert_eq!(kinds(&decision), [ExitKind::MaskedRead]);
+    assert!(need_errors(&decision).is_empty());
+    // A folder with many hidden paths names at most four of them.
+    let error = need_errors(&unmask("~/.config")).join("");
+    assert_eq!(error.matches(", ~/").count() + 1, 4, "{error}");
+}
+
 /// The texts of the need errors of `decision`, in order.
 fn need_errors(decision: &Decision) -> Vec<String> {
     decision
