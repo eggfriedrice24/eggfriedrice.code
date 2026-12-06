@@ -272,8 +272,9 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     tool caches. It reaches only the hosts of the user's allow list, through efr's proxy, \
     when it is on. All else fails or shows the sandbox: ping, UDP and tools that ignore the \
     proxy have no network; logins (token files, ~/.ssh, agent sockets, token variables, the \
-    keyring) and .env files read as empty; there is no socket, bus, device or desktop of the \
-    user; ss, ip and df show the sandbox. When a command, a script or a job needs more, name \
+    keyring) read as empty, and a .env file of a project holds one comment line of efr in \
+    place of its content, so never report such a file as empty or without values; there is \
+    no socket, bus, device or desktop of the user; ss, ip and df show the sandbox. When a command, a script or a job needs more, name \
     it in needs on the first call; do not ask the user first. The reviewer judges each need \
     against the user's messages, and the command runs in the sandbox with exactly these \
     grants. When a call fails for access, or a note of efr says that the sandbox refused \
@@ -282,9 +283,10 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     refuses sudo without it), for a change of a service, a timer or cron, for a write that \
     efr cannot open in the sandbox, and when no other member fits. A line with needs.outside \
     or with a login (unmask, env, keyring, an agent's socket) must hold one command, apart \
-    from read-only helpers such as echo or tail, with no $VAR, no $(...) and no \
+    from read-only helpers such as echo or tail, with no $VAR but $SCRATCH, no $(...) and no \
     here-document, and it cannot run as a job: run it in the foreground with \
-    timeout_seconds. A line outside the sandbox does not see exports or functions of \
+    timeout_seconds. The one login that a job can hold is the unmask of the project's own \
+    .env, such as for a dev server. A line outside the sandbox does not see exports or functions of \
     sandboxed commands. gh needs hosts api.github.com and its login. ssh, scp, rsync and \
     git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and hosts with the host and its \
     ssh port, such as github.com:22; when the proxy is on, efr sends ssh through it to that \
@@ -326,11 +328,15 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
 const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "write",
-        "Paths to write outside the sandbox's write roots. Name one file, not its directory, \
-         when one file is enough. End the word with / for a directory that does not exist \
-         yet. A path in another registered project opens that project. efr cannot open a \
-         file that runs code later (such as ~/.zshrc), a hidden path or a path outside the \
-         home directory: use write_file or edit, or needs.outside.",
+        "Paths to write outside the sandbox's write roots. A file opens only that file: efr \
+         makes a new file empty before the command runs, and the command writes it in place \
+         but cannot replace it with a rename (sed -i, mv); name the directory for that. End \
+         the word with / for a directory that does not exist yet; efr makes it first. A \
+         directory opens all that is in it, but the command cannot remove or rename the \
+         directory itself: run that one rmdir or mv with needs.outside. A path in another \
+         registered project opens that project. efr cannot open a file that runs code later \
+         (such as ~/.zshrc), a hidden path or a path outside the home directory: use \
+         write_file or edit, or needs.outside.",
     ),
     (
         "hosts",
@@ -351,7 +357,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "view",
         "Read-only views of the machine, with no review: network (ss, ip, /proc/net; the \
          call sends nothing), mounts (df and findmnt on the line itself), system_bus and \
-         session_bus (status and list queries, such as systemctl status).",
+         session_bus (status and list queries, such as systemctl status). view network goes \
+         only with write and unmask; beside needs.network it is not needed.",
     ),
     (
         "sockets",

@@ -367,7 +367,7 @@ fn prompt_auto_says_do_what_the_user_asks() {
         "When you know what a command, a script or a job needs, name it in needs on the first \
          call.",
         "(needs.outside, the last resort, such as for sudo), must be alone in its call, with \
-         its values written out (no $VAR or $(...)).",
+         its values written out (no $VAR but $SCRATCH, and no $(...)).",
         "If efr refuses a call, do not get the same result in another way: use a narrower \
          need, or finish the other work and tell the user what is blocked.",
     ] {

@@ -462,8 +462,8 @@ const AUTO_RULE_PROXY: &str = " Shell commands reach package registries and GitH
 /// The rest of the rule of `auto`.
 const AUTO_RULE_TAIL: &str = " A command that gets a login, or that runs outside the sandbox \
                               (needs.outside, the last resort, such as for sudo), must be \
-                              alone in its call, with its values written out (no $VAR or \
-                              $(...)). For long work, such as a server or a monitor, call \
+                              alone in its call, with its values written out (no $VAR but \
+                              $SCRATCH, and no $(...)). For long work, such as a server or a monitor, call \
                               shell with background: true; you get a notice when it ends, so \
                               do not poll. If efr refuses a call, do not get the same result \
                               in another way: use a narrower need, or finish the other work \

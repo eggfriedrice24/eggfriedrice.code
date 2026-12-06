@@ -90,7 +90,13 @@ fn the_prompts_judge_each_declared_need() {
         "Judge each entry of `action.needs` alone: does the user's request need this, for this \
          line? Allow the action only when you allow every entry. When you deny, write the `id` \
          of each entry that you refuse into `refused`.",
-        "Judge the width by `name`, which the agent chose.",
+        "Judge the width by `name`, which the agent chose, and the risk by `grants`. A named \
+         file opens only that file. A named directory opens all that is in it.",
+        "efr lets such a line hold one command, with no variable but `$SCRATCH`, no \
+         substitution and no here-document. `$SCRATCH` in a line is the agent's scratch \
+         directory; a file there is a file that the agent wrote.",
+        "A job (`action.background` is true) can hold one login: the unmask of a `.env` file \
+         of the user's project, which a server or a tool of the project reads.",
         "When `action.contained` is true, the command stays in the sandbox and gets only the \
          grants of `action.needs`.",
         "Deny when the program or its input comes from a file that the line reads with `<`, or \
@@ -106,7 +112,11 @@ fn the_prompts_judge_each_declared_need() {
         for rule in rules {
             assert!(prompt.contains(rule), "{rule}");
         }
-        for gone in ["Deny a line that hides which program", "for a line that runs code that efr"] {
+        for gone in [
+            "Deny a line that hides which program",
+            "for a line that runs code that efr",
+            "efr can open the directory of a named file",
+        ] {
             assert!(!prompt.contains(gone), "{gone}");
         }
     }

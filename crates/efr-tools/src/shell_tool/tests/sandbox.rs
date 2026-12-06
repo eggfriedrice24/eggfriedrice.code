@@ -45,7 +45,11 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
         );
     }
     assert!(text(&needs["properties"]["bus"]["description"]).contains("For a read, use view"));
-    assert!(text(&needs["properties"]["write"]["description"]).contains("one file"));
+    let write = text(&needs["properties"]["write"]["description"]);
+    assert!(write.contains("A file opens only that file"), "{write}");
+    assert!(write.contains("cannot remove or rename the directory itself"), "{write}");
+    let view = text(&needs["properties"]["view"]["description"]);
+    assert!(view.contains("beside needs.network it is not needed"), "{view}");
     let outside = text(&needs["properties"]["outside"]["description"]);
     assert!(outside.contains("full rights") && outside.contains("No other member"), "{outside}");
     // The descriptions add to the protocol's schema; the limits stay its own.
@@ -315,9 +319,10 @@ fn shell_tool_auto_text_says_try_first() {
          name it in needs. efr does not read the line, a script or the output to find what a \
          command needs.",
         "All else fails or shows the sandbox: ping, UDP and tools that ignore the proxy have no \
-         network; logins (token files, ~/.ssh, agent sockets, token variables, the keyring) and \
-         .env files read as empty; there is no socket, bus, device or desktop of the user; ss, \
-         ip and df show the sandbox.",
+         network; logins (token files, ~/.ssh, agent sockets, token variables, the keyring) \
+         read as empty, and a .env file of a project holds one comment line of efr in place of \
+         its content, so never report such a file as empty or without values; there is no \
+         socket, bus, device or desktop of the user; ss, ip and df show the sandbox.",
         "When a command, a script or a job needs more, name it in needs on the first call; do \
          not ask the user first.",
         "The reviewer judges each need against the user's messages, and the command runs in the \
@@ -329,8 +334,9 @@ fn shell_tool_auto_text_says_try_first() {
          efr cannot open in the sandbox, and when no other member fits.",
         "A line with needs.outside or with a login (unmask, env, keyring, an agent's socket) \
          must hold one command, apart from read-only helpers such as echo or tail, with no \
-         $VAR, no $(...) and no here-document, and it cannot run as a job: run it in the \
-         foreground with timeout_seconds.",
+         $VAR but $SCRATCH, no $(...) and no here-document, and it cannot run as a job: run \
+         it in the foreground with timeout_seconds. The one login that a job can hold is the \
+         unmask of the project's own .env, such as for a dev server.",
         "gh needs hosts api.github.com and its login.",
         "ssh, scp, rsync and git over ssh need sockets $SSH_AUTH_SOCK, unmask ~/.ssh and \
          hosts with the host and its ssh port, such as github.com:22; when the proxy is on, \
