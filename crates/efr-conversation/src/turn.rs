@@ -1668,7 +1668,10 @@ impl Turn {
     ) -> Result<(Authorization, Vec<efr_permissions::ExitNeed>), ConversationError> {
         let ruling = match judged {
             Judged::Refused(message) => {
-                return Ok((Authorization::Refused { message, refusal: None }, Vec::new()));
+                // NOTE: needs that break a rule read as refused, with the rule, so the
+                // row says more than that the call failed (efr's r015 fix plan, C7).
+                let refusal = approvals::invalid_needs(&message);
+                return Ok((Authorization::Refused { message, refusal }, Vec::new()));
             }
             Judged::Ruled(ruling) => ruling,
         };

@@ -289,6 +289,11 @@ fn refusal_part(reason: &Reason) -> String {
         };
         return if kind.is_floor() { format!("{what} (floor)") } else { what };
     }
+    // NOTE: the text names the member and what is wrong with it, so the user reads why
+    // the call did not run (efr's r015 fix plan, C7).
+    if let Cause::NeedError { text } = &reason.cause {
+        return brief(text);
+    }
     let what = match &reason.subject {
         Subject::Command { .. } => "the command".to_owned(),
         other => other.to_string(),
@@ -301,7 +306,6 @@ fn refusal_part(reason: &Reason) -> String {
         Cause::NestedShell => "auto runs no nested shell",
         Cause::RemoteSettings { .. } => "a remote turn cannot change settings",
         Cause::NotAsJob => "it cannot run as a job",
-        Cause::NeedError { .. } => "efr cannot use one of them",
         Cause::NeedsOutside { .. } => "it needs needs.outside",
         Cause::GuardedDelete => "only you give up this tree",
         _ => return what,
@@ -315,6 +319,18 @@ pub(crate) fn brief(message: &str) -> String {
     let end = [message.find("; "), message.find(". ")].into_iter().flatten().min();
     let first = end.map_or(message, |end| &message[..end]);
     first.trim_end_matches('.').to_owned()
+}
+
+/// What the shell tool's error for `needs` that break a rule of `Needs::check` starts
+/// with: the text of `efr_tools::ToolError::InvalidNeeds` with its source after it, as
+/// efrd gives it to the model (a test of efr-tools holds the text).
+const INVALID_NEEDS: &str = "the needs of the shell call are not valid: ";
+
+/// The reason that the user reads for a call whose requirements failed with `message`:
+/// the first sentence of the rule that its `needs` break, or `None` for any other
+/// failure, such as an input that does not match the schema, which is no refusal.
+pub(crate) fn invalid_needs(message: &str) -> Option<String> {
+    message.strip_prefix(INVALID_NEEDS).map(brief).filter(|reason| !reason.is_empty())
 }
 
 /// What the model reads when the engine refuses a call: every reason that refused it,

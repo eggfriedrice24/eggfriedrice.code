@@ -670,6 +670,41 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
         approvals::brief(efr_permissions::exits::ONE_COMMAND),
         "a command that must run outside the sandbox must run alone"
     );
+    // A need that efr cannot use reads as its own first sentence (efr's r015 fix plan,
+    // C7), not as a word that names no rule.
+    let needs = efr_protocol::Needs {
+        unmask: vec!["~/.config/gh".to_owned()],
+        reason: Some("gh reads its login".to_owned()),
+        ..efr_protocol::Needs::default()
+    };
+    let line = Requirements::none().with_command("gh auth status").with_needs(needs);
+    let decision = decide(line, Mode::Auto);
+    assert_eq!(decision.effect(), Effect::Deny);
+    assert_eq!(
+        approvals::refusal(&decision),
+        "needs.unmask ~/.config/gh is not hidden, but these paths in it are: \
+         ~/.config/gh/hosts.yml"
+    );
+}
+
+/// The requirements of a call whose `needs` break a rule refuse it with the rule's first
+/// sentence; any other failure of the requirements is no refusal (efr's r015 fix plan,
+/// C7).
+#[test]
+fn invalid_needs_read_as_a_refusal_with_the_rule() {
+    assert_eq!(
+        approvals::invalid_needs(
+            "the needs of the shell call are not valid: needs.reason is missing. Say in one \
+             sentence why the command needs this."
+        )
+        .as_deref(),
+        Some("needs.reason is missing")
+    );
+    assert_eq!(
+        approvals::invalid_needs("the input of the shell tool does not match its schema: x"),
+        None
+    );
+    assert_eq!(approvals::invalid_needs("the needs of the shell call are not valid: "), None);
 }
 
 #[tokio::test]
