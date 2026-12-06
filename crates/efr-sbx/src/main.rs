@@ -9,7 +9,8 @@
 //! runs `efr-sbx probe --json` to learn whether `auto` can run here. efrd starts a
 //! background job itself with `efr-sbx run --job`.
 //! The inner stage of a proxy call starts `bridge`, which copies the call's TCP to its
-//! proxy socket, and the inner stage of a job with port forwards starts `forward`, which
+//! proxy socket, and ssh in such a call runs `connect` as its `ProxyCommand`, a tunnel
+//! through the bridge. The inner stage of a job with port forwards starts `forward`, which
 //! reports the job's loopback listens to efrd and connects efrd's host connections to
 //! them. The inner stage of a call that reaches the forwarded ports of its
 //! conversation's jobs starts `reach`, which listens on those ports in the call and
@@ -25,6 +26,7 @@
 mod bridge;
 mod call;
 mod call_dir;
+mod connect;
 mod dbus_proxy;
 mod deletes;
 mod error;
@@ -110,6 +112,10 @@ pub(crate) enum Command {
     /// call's proxy socket.
     #[command(hide = true)]
     Bridge(bridge::BridgeArgs),
+    /// The `ProxyCommand` of ssh in a proxy call: a tunnel to `HOST PORT` through the
+    /// bridge and efrd's proxy, on stdin and stdout.
+    #[command(hide = true)]
+    Connect(connect::ConnectArgs),
     /// The forwarder of a job with port forwards: reports the job's loopback listens to
     /// the job's forward socket and connects efrd's host connections to them.
     #[command(hide = true)]

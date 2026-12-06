@@ -4,8 +4,8 @@ use std::process::ExitCode;
 
 use crate::Command;
 use crate::{
-    bridge, call, dbus_proxy, forward, guard_check, inner, layers, mounts, probe, reach, self_test,
-    statvfs,
+    bridge, call, connect, dbus_proxy, forward, guard_check, inner, layers, mounts, probe, reach,
+    self_test, statvfs,
 };
 
 /// Runs `command` and returns the process's exit status.
@@ -16,6 +16,7 @@ pub(crate) fn run(command: Command) -> ExitCode {
         Command::Inner { policy_fd } => inner::main(policy_fd),
         Command::Layers { pid, ping } => layers::main(pid, ping),
         Command::Bridge(args) => bridge::main(&args),
+        Command::Connect(args) => connect::main(&args),
         Command::Forward(args) => forward::main(&args),
         Command::Reach(args) => reach::main(&args),
         Command::DbusProxy(args) => dbus_proxy::main(&args),
