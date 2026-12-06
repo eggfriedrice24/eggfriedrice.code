@@ -154,8 +154,8 @@ pub enum HostVerdict {
 }
 
 /// `word` as a host and a port: in lower case, with no scheme, user info, path or
-/// trailing dot; the word's port, else 80 for `http://`, else 443. An IPv6 address in
-/// brackets gives its canonical form without the brackets.
+/// trailing dot; the word's port, else 80 for `http://`, 22 for `ssh://`, else 443. An
+/// IPv6 address in brackets gives its canonical form without the brackets.
 ///
 /// The zone of a link-local address stays, as in `[fe80::1%eth0]`.
 ///
@@ -183,6 +183,7 @@ pub fn host_and_port(word: &str) -> Option<(String, u16)> {
     let port = match port {
         Some(port) => port.parse::<u16>().ok().filter(|port| *port != 0)?,
         None if scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("http")) => 80,
+        None if scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("ssh")) => 22,
         None => 443,
     };
     if !host.is_ascii() {
@@ -203,6 +204,11 @@ pub fn host_and_port(word: &str) -> Option<(String, u16)> {
     let host = host.to_ascii_lowercase();
     let host = host.strip_suffix('.').unwrap_or(&host);
     is_name(host, true).then(|| (host.to_owned(), port))
+}
+
+/// True when `word` starts with the scheme `ssh://`, in any case.
+pub fn ssh_scheme(word: &str) -> bool {
+    word.trim().split_once("://").is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("ssh"))
 }
 
 /// True when getaddrinfo would read `host` as an address and not as a name: dotted or

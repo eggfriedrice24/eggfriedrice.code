@@ -6,7 +6,7 @@ use rstest::rstest;
 
 use super::{
     HostError, HostList, HostRule, HostTable, HostVerdict, MirrorHost, PacmanFile, Preset,
-    host_and_port, is_ip_literal, parse_pacman,
+    host_and_port, is_ip_literal, parse_pacman, ssh_scheme,
 };
 use crate::exits::{Ecosystem, REGISTRY_HOSTS};
 
@@ -319,6 +319,18 @@ fn host_and_port_http_gives_80() {
     assert_eq!(host_and_port("[fe80::0001%eth0]:22"), pair("fe80::1%eth0", 22), "a zone stays");
     assert_eq!(host_and_port("[fe80::1%eth 0]"), None);
     assert_eq!(host_and_port("[fe80::1%]"), None);
+}
+
+#[test]
+fn host_and_port_ssh_gives_22() {
+    let pair = |host: &str, port| Some((host.to_owned(), port));
+    assert_eq!(host_and_port("ssh://git@github.com/o/r.git"), pair("github.com", 22));
+    assert_eq!(host_and_port("SSH://Example.org"), pair("example.org", 22));
+    assert_eq!(host_and_port("ssh://example.org:2222/x"), pair("example.org", 2222));
+    assert!(ssh_scheme(" Ssh://example.org"));
+    assert!(!ssh_scheme("example.org:22"));
+    assert!(!ssh_scheme("https://example.org"));
+    assert!(!ssh_scheme("git+ssh://example.org"));
 }
 
 #[rstest]

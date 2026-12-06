@@ -391,7 +391,12 @@ Modules:
   drops out with a note, because the proxy serves it; a host that the list does not
   allow and does not deny is a `host` exit with `Grant::Host` of that one host and port
   (port 80, from `http://`, means plain `GET` and `HEAD`); a denied host drops out
-  with a note. `localhost`, an IP address and a port other than 443 and 80 give
+  with a note. A host name on port 22, or an `ssh://` word (`network::ssh_scheme`,
+  port 22 when it names none) on a port other than 443 and 80, is a `host` exit with
+  `Grant::Host` of that one host and port and `Approver::User` (`ProxyRoute::Tunnel`):
+  the proxy carries a raw tunnel there for ssh, and its part names the port
+  (`needs.hosts github.com:22`). An `ssh://` word on port 443 or 80 is an error.
+  `localhost`, an IP address and another port other than 443 and 80 give
   `Grant::OpenNetwork` (`ProxyRoute::Open`) with `Approver::User`, as `needs.network`
   does: the proxy cannot serve a dev server, a service on the host or the LAN, or a
   client that does not use `HTTPS_PROXY`. A word that is no host is an error. With

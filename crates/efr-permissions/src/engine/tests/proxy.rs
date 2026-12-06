@@ -99,8 +99,75 @@ fn needs_hosts_on_allow_list_dropped() {
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes[0].contains("crates.io:443 is on the allow list"), "{notes:?}");
     // On another port the list does not hold it.
-    let (exits, _) = needs_decision(&proxy_engine(), &["github.com:22"]);
+    let (exits, _) = needs_decision(&proxy_engine(), &["github.com:8443"]);
     assert_eq!(exits[0].grants, [Grant::OpenNetwork]);
+}
+
+/// A host name on its ssh port is a grant of that one host and port, on the strict
+/// route: the proxy carries a raw tunnel there, and checks no byte of it.
+#[rstest]
+#[case::port_22("github.com:22", "github.com", 22)]
+#[case::ssh_url_with_port("ssh://git@example.org:2222/x", "example.org", 2222)]
+#[case::ssh_url("ssh://example.org", "example.org", 22)]
+#[case::ssh_url_upper_case("SSH://Example.org/x", "example.org", 22)]
+fn needs_hosts_ssh_port_gives_one_tunnel(
+    #[case] word: &str,
+    #[case] name: &str,
+    #[case] port: u16,
+) {
+    let (exits, notes) = needs_decision(&proxy_engine(), &[word]);
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].grants, [host(name, port)], "{word}");
+    assert_eq!(exits[0].approver, Approver::User, "{word}");
+    assert_eq!(&*exits[0].part, format!("needs.hosts {name}:{port}"), "{word}");
+    assert_eq!(exits[0].hosts, [name]);
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+/// Another port, an IP address and `localhost` keep the whole network, as with no
+/// proxy every host does.
+#[rstest]
+#[case::other_port("example.org:2222")]
+#[case::address("10.0.0.5:22")]
+#[case::localhost("localhost:22")]
+#[case::ssh_url_address("ssh://10.0.0.5")]
+fn needs_hosts_other_ssh_forms_give_open_network(#[case] word: &str) {
+    let (exits, _) = needs_decision(&proxy_engine(), &[word]);
+    assert_eq!(exits[0].grants, [Grant::OpenNetwork], "{word}");
+    assert_eq!(exits[0].approver, Approver::User, "{word}");
+    let (exits, _) = needs_decision(&none_engine(), &[word]);
+    assert_eq!(exits[0].grants, [Grant::OpenNetwork], "{word}");
+}
+
+#[test]
+fn needs_hosts_ssh_with_no_proxy_opens_the_network() {
+    let (exits, _) = needs_decision(&none_engine(), &["github.com:22"]);
+    assert_eq!(exits[0].grants, [Grant::OpenNetwork]);
+    assert_eq!(&*exits[0].part, "needs.hosts github.com");
+}
+
+#[rstest]
+#[case::https_port("ssh://h.test:443")]
+#[case::http_port("ssh://h.test:80/x")]
+fn needs_hosts_ssh_on_a_web_port_is_an_error(#[case] word: &str) {
+    let decision = proxy_engine().decide(&in_auto(needs_hosts(&[word])));
+    assert_eq!(decision.effect(), Effect::Deny);
+    assert_eq!(kinds(&decision), []);
+    let texts: Vec<String> = decision
+        .deciding()
+        .filter_map(|reason| match &reason.cause {
+            Cause::NeedError { text } => Some(text.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        texts,
+        [format!(
+            "needs.hosts {word}: efr's proxy carries only HTTPS on port 443 and plain HTTP on \
+             port 80. Name the host with its ssh port, such as github.com:22."
+        )]
+    );
+    assert!(decision.notes().is_empty(), "{:?}", decision.notes());
 }
 
 #[test]

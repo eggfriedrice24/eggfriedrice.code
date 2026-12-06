@@ -169,11 +169,26 @@ fn a_listed_host_needs_no_exit() {
 #[test]
 fn allow_list_does_not_name_open_network_exit() {
     let engine = engine(Egress::Proxy);
-    let requirements = hosts("make", &["github.com:22"]);
+    let requirements = hosts("make", &["github.com:8443"]);
     let (decision, record) = record_on(&engine, &requirements, &["build it"]);
     assert_eq!(grant(&decision).grants(), [Grant::OpenNetwork]);
     let fact = host_fact(&record, "github.com");
     assert!(!fact.on_allow_list);
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
+}
+
+/// An ssh tunnel to a listed host is one host and port, but the list holds the host
+/// only on 443, so it does not name the host for the tunnel.
+#[test]
+fn allow_list_does_not_name_an_ssh_tunnel() {
+    let engine = engine(Egress::Proxy);
+    let requirements = hosts("make", &["github.com:22"]);
+    let (decision, record) = record_on(&engine, &requirements, &["build it"]);
+    assert_eq!(
+        grant(&decision).grants(),
+        [Grant::Host { host: "github.com".to_owned(), port: 22 }]
+    );
+    assert!(!host_fact(&record, "github.com").on_allow_list);
     assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 
