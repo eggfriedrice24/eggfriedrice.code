@@ -744,8 +744,10 @@ fn the_category_of_a_refusal_agrees_with_its_verdict() {
     let mut deny = verdict(Verdict::Deny, Risk::Medium, UserAuthorization::Low);
     deny.category = "wider than the request".to_owned();
     assert_eq!(Refusal::Reviewer.category(&deny), "wider than the request");
-    deny.category = "FITS THE REQUEST".to_owned();
-    assert_eq!(Refusal::Reviewer.category(&deny), "does not fit the request");
+    for copied in ["FITS THE REQUEST", "Fits the request.", " fits the request . "] {
+        deny.category = copied.to_owned();
+        assert_eq!(Refusal::Reviewer.category(&deny), "does not fit the request", "{copied:?}");
+    }
     let mut allow = allow(Risk::Low, UserAuthorization::High);
     allow.category = "fits the request".to_owned();
     for (refusal, category) in [

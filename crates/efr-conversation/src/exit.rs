@@ -328,7 +328,9 @@ impl Refusal {
             Refusal::Reviewer if judgement.verdict == Verdict::Allow => ALLOW_WITH_REFUSED.0,
             Refusal::Reviewer => {
                 let own = judgement.category.trim();
-                if !own.eq_ignore_ascii_case(ALLOW_LABEL) {
+                // NOTE: a copy with a period or blanks at the end is a copy too.
+                let label = own.trim_end_matches(|ch: char| ch == '.' || ch.is_whitespace());
+                if !label.eq_ignore_ascii_case(ALLOW_LABEL) {
                     return own.to_owned();
                 }
                 NO_FIT_LABEL
