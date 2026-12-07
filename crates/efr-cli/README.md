@@ -1657,7 +1657,17 @@ done row and the blank row after it, and the column of each row of work against
 `rex-100` and `rex-60`; those rows cell by cell against LN6-Rex and LN6-Depths in
 each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a window of
 140 columns a command row, an output line and a note of the reviewer cut at 99
-columns, whole through a pipe. The fold tests (`lanes/fold.rs`) compare the fold rows
+columns, whole through a pipe. They also compare every row of the whole frames
+`rex-*`, `imv-*` (its two turns, each played on its own), `long-*-note` (on a view with
+the input row, so its steer is the user's own) and `talk-*` at 60 and 100 columns,
+without the `sandbox:` row and the `sh` label, which the frames do not draw; the done
+row of the long turn says the time of its events, `4m 19s`. With `Glyphs::ASCII`, no
+row of efr in the rex turn or the long turn holds a byte past ASCII. The live tests
+(`lanes/live.rs`) play the live zone on a view with the input row against
+`thought-live`, `live-command`, `live-fold`, `live-edit`, `note-live-1` and
+`note-live-2`; the frames `live-command` and `live-fold` show the hint without `ctrl+b
+background`, which the rule of the hint puts first after 2 s, so the tests check the
+hint on its own. The fold tests (`lanes/fold.rs`) compare the fold rows
 with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
 `snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
 cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and

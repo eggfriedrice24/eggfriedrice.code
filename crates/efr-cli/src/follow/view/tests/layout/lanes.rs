@@ -1,11 +1,15 @@
 //! The layout of the Lanes build (T3 of r016) against its plain frames: the rex turn
 //! (`rex-100`, `rex-60`) and the second imv turn (`imv-100`, `imv-60`) of
 //! `efr_test_support::design::turns`, played every way at 60, 100 and 140 columns; the
-//! rows that step S7 owns, by text and cell by cell; and the cut of the rows of work at
-//! 99 columns in a window of 140.
+//! rows that step S7 owns, by text and cell by cell; the cut of the rows of work at 99
+//! columns in a window of 140; every row of the whole frames `rex-*`, `imv-*`,
+//! `long-*-note` and `talk-*` at 60 and 100 columns (S10); and the rows of efr with
+//! `Glyphs::ASCII`.
+
+use std::ops::Range;
 
 use efr_protocol::{Event, ExitFacts, ExitKind, Grant, Launch, Risk, Verdict};
-use efr_render::{ColourMode, RenderOptions, WidthMethod, display_width};
+use efr_render::{ColourMode, Glyphs, RenderOptions, WidthMethod, display_width};
 use efr_test_support::design::turns;
 use efr_test_support::design::{Depth, Frame, assert_rows, assert_text, soft_wrap};
 use serde_json::json;
@@ -203,16 +207,6 @@ fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
     }
 }
 
-/// `talk-100` and `talk-60` (T8): each text of the model before a call is one dim lane
-/// note row, cut at the lane, and it ends the run of folded calls; the answer starts
-/// with `●` at column 0. Every row under the prompt line, by text.
-#[test]
-fn the_talk_turn_is_its_frames() {
-    for cols in [100, 60] {
-        assert_whole(&format!("talk-{cols}"), turns::talk(), cols);
-    }
-}
-
 /// The mark of the rex answer in each depth, cell by cell: the accent in truecolor and in
 /// 16 colours, bold with no colour (LN6-Rex 4, LN6-Depths 1 and 2, at 60 columns).
 #[test]
@@ -243,24 +237,120 @@ fn a_held_text_waits_in_the_live_zone_with_the_mark() {
     assert_text(&frame, 1..7, &real);
 }
 
-/// Plays `script` at `cols` columns, with colour as the frames draw it, and checks every
-/// row under the prompt line against the plain frame `name`, by text. The frames start
-/// and end with a prompt line, which the shell draws. Two rows of efr that the Lanes
-/// build does not change are not in the frames, so they go: the `sandbox:` row, the
-/// trace of the `auto` sandbox at the end of the turn, with the blank row before it,
-/// and the row of the language over a fenced code block of the answer (`sh`).
-fn assert_whole(name: &str, script: Vec<(i64, Event)>, cols: u16) {
-    let frame = Frame::plain(name).unwrap();
-    let mut rows: Vec<String> = screen(script, design_options(Depth::TrueColor, cols), cols)
-        .iter()
-        .map(|row| bare(row))
-        .collect();
+/// Checks rows `range` of the plain frame `frame`, the rows of one turn under its
+/// prompt line, against `rows`, the rows of the screen, by text. Two rows of efr that
+/// the Lanes build does not change are not in the frames, so they go: the `sandbox:`
+/// row, the trace of the `auto` sandbox at the end of the turn, with the blank row
+/// before it, and the row of the language over a fenced code block of the answer (`sh`).
+fn assert_part(frame: &Frame, range: Range<usize>, mut rows: Vec<String>) {
     if let Some(at) = rows.iter().position(|row| row.trim_start().starts_with("sandbox: ")) {
-        rows.drain(at.saturating_sub(1)..=at);
+        // A screen that wraps the row goes on with it up to the next blank row.
+        let end = rows[at + 1..].iter().position(|row| row.trim().is_empty());
+        rows.drain(at.saturating_sub(1)..end.map_or(rows.len(), |end| at + 1 + end));
     }
     rows.retain(|row| row.trim_end() != "sh");
     let real: String = rows.iter().map(|row| format!("{row}\n")).collect();
-    assert_text(&frame, 1..frame.rows.len() - 1, &real);
+    assert_text(frame, range, &real);
+}
+
+/// The ranges of the rows of each turn of `frame`: the rows between two prompt lines. A
+/// prompt line starts at column 0 with `~`, and a long one goes on in the next rows up
+/// to the blank row under it.
+fn turns_of(frame: &Frame) -> Vec<Range<usize>> {
+    let texts: Vec<&str> = frame.rows.iter().map(|row| row.text.as_str()).collect();
+    let prompts: Vec<usize> = (0..texts.len()).filter(|at| texts[*at].starts_with('~')).collect();
+    prompts
+        .windows(2)
+        .map(|pair| {
+            let blank = (pair[0]..pair[1]).find(|at| texts[*at].is_empty()).unwrap_or(pair[0] + 1);
+            blank..pair[1]
+        })
+        .collect()
+}
+
+/// The rows of the screen, as text, at the end of `script` at `cols` columns, with
+/// colour as the frames draw it.
+fn shown(script: Vec<(i64, Event)>, cols: u16) -> Vec<String> {
+    let rows = screen(script, design_options(Depth::TrueColor, cols), cols);
+    rows.iter().map(|row| bare(row)).collect()
+}
+
+/// Every row of the turns of `rex-*`, `imv-*`, `long-*-note` and `talk-*` at 60 and
+/// 100 columns, by text, against the plain frames (S10 of r016; T8 for the notes and
+/// the mark of `talk-*`). `imv-*` holds two turns, each played on its own; a long
+/// prompt line of `long-60-note` goes on in a second row. The long turn plays on a view
+/// with the input row, because the user typed its steer there (`› use TurnState`).
+#[test]
+fn every_row_of_the_lanes_frames_is_the_design() {
+    for cols in [100, 60] {
+        let turns: [(String, Vec<Vec<String>>); 4] = [
+            (format!("rex-{cols}"), vec![shown(turns::rex(), cols)]),
+            (
+                format!("imv-{cols}"),
+                vec![shown(turns::imv_first(), cols), shown(turns::imv_follow_up(), cols)],
+            ),
+            (format!("long-{cols}-note"), vec![live::played_with_input(turns::long(), cols)]),
+            (format!("talk-{cols}"), vec![shown(turns::talk(), cols)]),
+        ];
+        for (name, played) in turns {
+            let mut frame = Frame::plain(&name).unwrap();
+            // NOTE: the events of the long turn run to 259 s (the call that moves to a
+            // job ends at 252.1 s, the push and the answer follow it), so its done row
+            // says `4m 19s`; the frames say `4m 12s`, which no clock of its rows gives.
+            let (board, played_for) = ("done  4m 12s", "done  4m 19s");
+            for row in &mut frame.rows {
+                row.text = row.text.replace(board, played_for);
+                for segment in &mut row.segments {
+                    segment.text = segment.text.replace(board, played_for);
+                }
+            }
+            let ranges = turns_of(&frame);
+            assert_eq!(ranges.len(), played.len(), "{name}: {ranges:?}");
+            for (range, rows) in ranges.into_iter().zip(played) {
+                assert_part(&frame, range, rows);
+            }
+        }
+    }
+}
+
+/// With `Glyphs::ASCII` no row that efr writes in the rex turn or the long turn holds a
+/// byte past ASCII, at 100 and 60 columns (S10 of r016). The text of the model, the
+/// lines of a diff and the output of a program are not efr's rows: a row that holds one
+/// of their lines, cut or whole, is left out.
+#[test]
+fn with_ascii_glyphs_every_row_of_efr_is_ascii() {
+    for script in [turns::rex(), turns::long()] {
+        let foreign = foreign_lines(&script);
+        for cols in [100, 60] {
+            let options = design_options(Depth::TrueColor, cols).with_glyphs(&Glyphs::ASCII);
+            let rows: Vec<String> =
+                screen(script.clone(), options, cols).iter().map(|row| bare(row)).collect();
+            assert!(rows.len() > 10, "{rows:#?}");
+            for row in &rows {
+                let text = row.trim();
+                let theirs = foreign.iter().any(|line| line.contains(text.trim_end_matches('.')));
+                assert!(row.is_ascii() || theirs, "{cols} columns: {row:?}");
+            }
+        }
+    }
+}
+
+/// The lines of `script` that are not efr's: the text of the model, the diffs of its
+/// edits and the output of its calls, each line without the spaces around it.
+fn foreign_lines(script: &[(i64, Event)]) -> Vec<String> {
+    let mut texts = Vec::new();
+    for (_, event) in script {
+        match event {
+            Event::AssistantMessageCompleted { text, .. } => texts.push(text.clone()),
+            Event::ToolCallOutputUpdated { tail, .. } => texts.push(tail.clone()),
+            Event::ToolCallCompleted { output, diff, .. } => {
+                texts.push(output.clone());
+                texts.extend(diff.clone());
+            }
+            _ => {}
+        }
+    }
+    texts.iter().flat_map(|text| text.lines()).map(|line| line.trim().to_owned()).collect()
 }
 
 /// The lane notes of `talk-*` are dim italic and the mark of the answer is the accent,

@@ -120,6 +120,18 @@ impl Live {
     }
 }
 
+/// The rows of the screen, as text, at the end of `script` played at `cols` columns on
+/// a view with the input row, so a steer of the script is the user's own: each row
+/// above the cursor, where the shell writes its prompt line.
+pub(super) fn played_with_input(script: Vec<(i64, Event)>, cols: u16) -> Vec<String> {
+    let mut live = Live::new(cols);
+    live.script(script, i64::MAX);
+    let mut rows = live.screen.lines();
+    let (cursor, _) = live.screen.cursor();
+    rows.resize(rows.len().max(cursor), String::new());
+    rows
+}
+
 /// `row` with no spaces at its end and each frame of the spinner as `•`.
 fn plain(row: &str) -> String {
     let spinner = |c: char| ('\u{2800}'..='\u{28ff}').contains(&c);
