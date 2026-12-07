@@ -193,7 +193,7 @@ The tools:
   too. The soft flag refuses no job. It declares the directory the line starts in (the hidden
   shell's, or the user's for a new shell), so a rule may allow a command in one
   project only. It also declares the paths the line names, so the path
-  rules judge what a freely allowed read-only command reads: `shell_tool/words.rs`
+  rules judge what a freely allowed read-only command reads: `efr_stdx::shell_words`
   splits the line (quotes read as zsh reads them, the commands inside `$(...)` and
   groups included) and never fails, `shell_tool/reads.rs` says which words of each
   program are paths (every operand and every path-like option value, also the value
@@ -217,7 +217,7 @@ The tools:
   `$HOME` at the start of a word read as `~`, and `rev:path` also naming `path`), follows
   `cd` within the line (after `cd DIR &&` with one absolute or home `DIR`, the commands
   up to the first operator other than `&&` and `|` run in `DIR` alone, as the `Joint`
-  of each command of `words.rs` tells; past 1024
+  of each command of the split tells; past 1024
   directories that the rest of the line may run in, a
   relative path counts as anywhere below `/`, as after `cd -`), counts a path at or below what an earlier `cp`, `ln` or `mv`
   of the line wrote as anywhere below `/` too (it may be a link by then), turns a glob into everything below its fixed directory and an
@@ -630,7 +630,8 @@ Tier 2. The only edge inside the tier is `efr-tools -> efr-shell`.
 
 `efr-shell` (the `CommandRunner` trait and its request and result types),
 `efr-scope` (`Home`, the home directory in both forms), `efr-protocol` (ids, `Scope`,
-`Origin`) and `efr-stdx` (`Clock`, atomic writes). `xtask/src/deps.rs` holds the
+`Origin`) and `efr-stdx` (`Clock`, atomic writes, `shell_words`, the split of a
+command line and its facts). `xtask/src/deps.rs` holds the
 allowlist and forbids `efr-tools -> efr-permissions`, directly or through any chain.
 
 Third-party crates: `schemars`, `serde` and `serde_json` (inputs and schemas), `tokio`
@@ -663,8 +664,12 @@ cargo nextest run -p efr-tools
 The file tools run against temporary directories (a home and a working directory,
 with symbolic links made where a test needs one). The tests of `apply_patch` and
 `edit` run on the real engine; the shell tool runs against a fake
-`CommandRunner` that scripts results and progress, and tables cover the split, the
-paths each program reads and the declared paths with `cd` and globs. No test starts a
+`CommandRunner` that scripts results and progress, and tables cover the paths each
+program reads and the declared paths with `cd` and globs. The tables of the split are
+in `efr-stdx`. For one commit, `src/shell_tool/words.rs` keeps the split as it was
+before it moved there, and `src/shell_tool/words/tests.rs` checks that the move
+changed no `Line`: for each string literal in the sources of this crate and of
+`shell_words`, and for random lines. No test starts a
 shell, uses the network or touches the user's home. The real forms of the declared
 paths have property tests (`src/paths/tests.rs`): on a temporary tree with links to
 dirs and files, relative, dangling and looping links, a link to `..` and a dir that
@@ -718,3 +723,8 @@ ladder.
 - `bench_perf_patch_apply` (`tests/it/perf.rs`): `patch::apply` on a 5 MB file of 50k
   lines with 1, 10 and 100 hunks, whose context matches exactly, with trailing spaces
   and with ASCII quotes for typographic ones.
+- `bench_perf_line_facts` (`tests/it/perf.rs`): `efr_stdx::shell_words::facts` on
+  command lines of 1, 10 and 100 KB: a chain of commands with quotes and
+  redirections, one long word, substitutions nested in quotes and a here-document,
+  with the count of the commands. Budget: the slope over the bytes of each kind stays
+  below 1.3.

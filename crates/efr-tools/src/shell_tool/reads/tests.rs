@@ -1,8 +1,8 @@
+use efr_stdx::shell_words::split;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::{Depth, Reads, reads};
-use crate::shell_tool::words::split;
 
 /// The reads of the first simple command of `line`, as `path:depth` texts and the
 /// working directory's depth.

@@ -10,8 +10,9 @@
 //!
 //! Pure: the words of the line, no IO.
 
-use super::words::{Line, Word, is_assignment};
-use super::{GIT_VALUE_OPTIONS, INTERACTIVE, WRAPPERS, git_subcommand, programs};
+use efr_stdx::shell_words::{GIT_VALUE_OPTIONS, Line, Word, is_assignment};
+
+use super::{INTERACTIVE, WRAPPERS, git_subcommand, programs};
 
 /// Programs that ask for a password or a host key whenever they run.
 const PROMPTING: &[&str] = &["scp", "sftp", "sshfs", "ssh-copy-id", "mosh", "autossh", "ssh-add"];

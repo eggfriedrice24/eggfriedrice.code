@@ -1,3 +1,7 @@
+//! The split of a command line as it was before it moved to
+//! `efr_stdx::shell_words`, kept for one commit as the reference of the test that the
+//! move changed no `Line` (`words/tests.rs`). Only the tests build it.
+//!
 //! A command line split into simple commands and words, as far as its text shows, for
 //! finding the paths a command names.
 //!

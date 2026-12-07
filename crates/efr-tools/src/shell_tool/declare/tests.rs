@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use efr_stdx::shell_words::split;
 use efr_test_support::bench::Report;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::{Declared, MAX_BASES, declared};
-use crate::shell_tool::words::split;
 
 const HOME: &str = "/home/u";
 const CWD: &str = "/home/u/p/app";

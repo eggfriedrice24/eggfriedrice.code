@@ -12,8 +12,9 @@
 //! operand, and when the text cannot show which operand `cp` or `ln` writes, every
 //! operand is a write.
 
+use efr_stdx::shell_words::Word;
+
 use super::reads::{Depth, Named, Reads, from_word, generic, named_value, option_value};
-use super::words::Word;
 
 /// The writer programs, by how their operands divide into writes and reads.
 const ALL_WRITTEN: &[&str] = &["rm", "rmdir", "mkdir", "touch", "mv", "chmod", "truncate", "tee"];

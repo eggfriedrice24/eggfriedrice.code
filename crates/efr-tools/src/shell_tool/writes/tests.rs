@@ -1,8 +1,8 @@
+use efr_stdx::shell_words::split;
 use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use crate::shell_tool::reads::{Depth, Named, Reads, reads};
-use crate::shell_tool::words::split;
 
 /// The reads and the writes of the first simple command of `line`.
 fn of(line: &str) -> (Vec<String>, Vec<String>) {

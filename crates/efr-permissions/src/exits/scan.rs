@@ -596,7 +596,7 @@ const MAX_ARITHMETIC: usize = 256;
 /// closes the outer. `None` when the text is a nested subshell, such as
 /// `((cd x) && ls)`, when it holds a quote, a backslash or a substitution, and past
 /// [`MAX_ARITHMETIC`] characters; the split then reads the text as commands as before.
-// NOTE: `efr-tools/src/shell_tool/words.rs` has the same function for the paths that
+// NOTE: `efr-stdx/src/shell_words.rs` has the same function for the paths that
 // the shell tool declares, since that crate cannot name this one.
 fn arithmetic_end(chars: &[char], open: usize) -> Option<usize> {
     if chars.get(open + 1) != Some(&'(') {

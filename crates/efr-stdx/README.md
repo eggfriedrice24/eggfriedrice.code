@@ -64,6 +64,24 @@ Modules, in the order of the milestone 1 file map:
   in memory (`enable`, `drain`) or in a file that `efrd` and `efr` share
   (`enable_file`, `EFR_MARK`). No mark stands on a hot path (`feed`, `vt_write`, the
   PTY reader).
+- `shell_words`: a zsh command line, read from its text only. It runs no shell and
+  never fails. `split(line)` gives each simple command with its words, assignments
+  first, the files of its redirections and how it joins the command before it
+  (`Joint`); the commands inside substitutions, groups and the body of a
+  here-document count too. The shell tool of `efr-tools` declares each path that the
+  split finds as a requirement of the call, so a change of the split can change a
+  permission decision. `split_with_scratch` reads `$SCRATCH` at the start of a word as
+  the scratch dir of the conversation. `facts(line)` is a second pass that changes no
+  split: the number of top-level pipelines, their programs with a count (`which`,
+  `systemctl` 2, `rg` 3), the line count of the here-documents, the byte offsets
+  after each top-level `;`, `&&`, `||` and newline, and the last command with its
+  stderr (`Terminal`, `Hidden` or `Elsewhere`) and the pipelines before it in its
+  `&&` or `||` list (`Probe`, `Cd` or `Other`). `is_probe(stage)` is true for a
+  command that only answers with its exit code: `rg`, `grep`, `which`, `type`,
+  `test`, `[`, `[[`, `diff`, `cmp`, `pgrep`, `pidof`, `command -v`, `git grep`,
+  `git diff --quiet` and `systemctl is-*`. The view of a call names a long command by
+  its programs, and the quiet rule of a probe reads the last command.
+  `GIT_VALUE_OPTIONS` lists the options of git itself that take a value.
 
 The error type of every module is `StdxError`.
 
@@ -149,3 +167,8 @@ cargo test -p efr-stdx --doc
 ```
 
 The tests use no network, no real-time sleeps and no Zig.
+
+The tests of `shell_words` are tables of lines with their split and their facts, and
+property tests: any text splits, and any bytes give facts without a panic. The bench
+of `facts` is in `efr-tools` (`bench_perf_line_facts`), because this crate cannot use
+the bench helpers of `efr-test-support`.

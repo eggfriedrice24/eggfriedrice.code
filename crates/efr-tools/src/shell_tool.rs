@@ -5,6 +5,9 @@ mod declare;
 mod facts;
 mod prompts;
 mod reads;
+// NOTE: the split as it was before it moved to `efr_stdx::shell_words`, for the test
+// that the move changed no `Line`. The next commit removes it.
+#[cfg(test)]
 mod words;
 mod writes;
 
@@ -27,6 +30,7 @@ use efr_shell::{
     CommandResult, CommandRunner, Completion, OutputUpdate, RunMode, RunProgress, RunRequest,
     ShellError,
 };
+use efr_stdx::shell_words::{self, GIT_VALUE_OPTIONS};
 use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Deserialize;
 use serde_json::Value;
@@ -128,7 +132,7 @@ impl JobRequest {
 /// not fit together, is the error that the model reads.
 pub fn job_request(input: &Value) -> Result<Option<JobRequest>, ToolError> {
     let input: ShellInput = parse_input(ShellTool::NAME, input)?;
-    let line = words::split(&input.command);
+    let line = shell_words::split(&input.command);
     check_job(&input, interactive(&input, &line))?;
     Ok(input
         .background
@@ -242,7 +246,7 @@ fn check_job(input: &ShellInput, interactive: bool) -> Result<(), ToolError> {
 /// True when the line of `input` (split as `line`) may wait for input at the terminal:
 /// a nested shell, or a program such as `sudo`, `ssh` or an editor. A line that the
 /// split cannot read whole is also scanned without its quotes.
-fn interactive(input: &ShellInput, line: &words::Line) -> bool {
+fn interactive(input: &ShellInput, line: &shell_words::Line) -> bool {
     let commands = programs_of(line);
     let mut interactive = input.nested_shell
         || commands.iter().any(|(program, _)| INTERACTIVE.contains(&program.as_str()));
@@ -718,7 +722,7 @@ impl Tool for ShellTool {
             .as_ref()
             .filter(|needs| needs.outside)
             .map(|_| ctx.scratch.to_string_lossy());
-        let line = words::split_with_scratch(&input.command, scratch.as_deref());
+        let line = shell_words::split_with_scratch(&input.command, scratch.as_deref());
         let commands = programs_of(&line);
         let interactive = interactive(&input, &line);
         let may_prompt = prompts::may_prompt(&line, &input.command);
@@ -782,7 +786,7 @@ impl Tool for ShellTool {
         let mode = mode(&input);
         // NOTE: the hard or the soft flag: the hidden shell keeps a password wait of a
         // command left running only for a flagged line that a person approved (DS52).
-        let line = words::split(&input.command);
+        let line = shell_words::split(&input.command);
         let flagged = interactive(&input, &line) || prompts::may_prompt(&line, &input.command);
         let request = RunRequest::new(input.command, ctx.cwd.clone())
             .with_timeout(timeout)
@@ -1217,7 +1221,7 @@ const WRAPPERS: &[&str] =
 /// The program of each simple command of the split `line` with its arguments, past
 /// leading assignments and wrappers such as `sudo` or `env` (which count themselves),
 /// as base names. `command -v` and `command -V` only look a program up.
-fn programs_of(line: &words::Line) -> Vec<(String, Vec<String>)> {
+fn programs_of(line: &shell_words::Line) -> Vec<(String, Vec<String>)> {
     let mut programs = Vec::new();
     for command in &line.commands {
         let mut rest = command.program_and_args();
@@ -1231,9 +1235,9 @@ fn programs_of(line: &words::Line) -> Vec<(String, Vec<String>)> {
             if !wraps {
                 break;
             }
-            let next = rest[1..]
-                .iter()
-                .position(|word| !word.text.starts_with('-') && !words::is_assignment(&word.text));
+            let next = rest[1..].iter().position(|word| {
+                !word.text.starts_with('-') && !shell_words::is_assignment(&word.text)
+            });
             rest = match next {
                 Some(at) => &rest[1 + at..],
                 None => &[],
@@ -1289,7 +1293,7 @@ fn programs(line: &str) -> Vec<&str> {
     for segment in segments(line) {
         for word in segment.split_whitespace() {
             let word = word.trim_matches(['"', '\'', '$', '{', '}']);
-            if word.is_empty() || words::is_assignment(word) || word.starts_with('-') {
+            if word.is_empty() || shell_words::is_assignment(word) || word.starts_with('-') {
                 continue;
             }
             let program = word.rsplit('/').next().unwrap_or(word);
@@ -1307,19 +1311,6 @@ fn programs(line: &str) -> Vec<&str> {
 fn segments(line: &str) -> impl Iterator<Item = &str> {
     line.split([';', '|', '&', '\n', '(', ')', '`'])
 }
-
-/// The options of git itself that take the next word as their value.
-const GIT_VALUE_OPTIONS: &[&str] = &[
-    "-C",
-    "-c",
-    "--git-dir",
-    "--work-tree",
-    "--namespace",
-    "--config-env",
-    "--attr-source",
-    "--shallow-file",
-    "--exec-path",
-];
 
 /// The subcommand of the first `git` of `segment`, past the options of git itself, with
 /// the words after it.

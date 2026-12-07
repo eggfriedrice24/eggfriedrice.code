@@ -2,16 +2,16 @@
 //! `is_remote`.
 
 use efr_shell::CommandResult;
+use efr_stdx::shell_words;
 use rstest::rstest;
 use serde_json::{Value, json};
 
-use super::super::words;
 use super::{is_remote, may_prompt};
 use crate::testing::{FakeRunner, Fixture};
 use crate::{ShellTool, Tool as _, ToolRequirements, job_request};
 
 fn flagged(line: &str) -> bool {
-    may_prompt(&words::split(line), line)
+    may_prompt(&shell_words::split(line), line)
 }
 
 fn requirements(input: Value) -> ToolRequirements {
@@ -95,7 +95,7 @@ fn other_lines_get_no_soft_flag(#[case] line: &str) {
 #[test]
 fn an_opaque_line_is_flagged_by_the_program_name() {
     let line = "x=$(date); rsync \"$x\" \"${DEST}\"";
-    assert!(words::split(line).opaque);
+    assert!(shell_words::split(line).opaque);
     assert!(flagged(line));
     assert!(!flagged("x=$(date); cp \"$x\" \"${DEST}\""));
 }

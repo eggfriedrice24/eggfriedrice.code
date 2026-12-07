@@ -23,8 +23,9 @@ use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
+use efr_stdx::shell_words::{Joint, Line, Word};
+
 use super::reads::{self, Depth, Named};
-use super::words::{Joint, Line, Word};
 use crate::paths::normalize;
 
 /// The most directories that the rest of a line may run in. Past it, a relative path

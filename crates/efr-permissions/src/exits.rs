@@ -1226,7 +1226,7 @@ fn scratch_word_len(text: &str) -> Option<usize> {
 /// How often `line` names `SCRATCH`: each `SCRATCH` with no name character after it
 /// and no `/` before it, so also in `SCRATCH=x`, `-vSCRATCH` or `'$SCRATCH'`. A name
 /// after `/` is part of a path and names no variable.
-// NOTE: `efr-tools/src/shell_tool/words.rs` has the same function for the split of the
+// NOTE: `efr-stdx/src/shell_words.rs` has the same function for the split of the
 // shell tool, since that crate cannot name this one.
 fn scratch_names(line: &str) -> usize {
     line.match_indices("SCRATCH")

@@ -14,7 +14,8 @@
 //! The writer programs (`rm`, `mkdir`, `cp`, `mv` and more, see [`writes`](super::writes))
 //! write their operands instead, and so do `git rm`, `git mv` and `git worktree add`.
 
-use super::words::{Word, is_assignment};
+use efr_stdx::shell_words::{Word, is_assignment};
+
 use super::writes;
 
 /// How much of a path a command reads, the lesser first.

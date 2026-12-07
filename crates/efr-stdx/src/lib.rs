@@ -8,7 +8,9 @@
 //!
 //! Allowed dependencies: no workspace crate, ever, because every crate depends on this
 //! one. What does not belong here: anything that knows about the protocol, the
-//! database, screens, shells or providers.
+//! database, screens, shell sessions or providers. `shell_words` reads the text of a
+//! command line only: it runs no shell, and both the shell tool and the view of a call
+//! need it.
 //!
 //! The modules are public because their paths are the replacements that `clippy.toml`
 //! names, such as `efr_stdx::process::command` and `efr_stdx::env::var`.
@@ -27,6 +29,7 @@ pub mod panic;
 pub mod paths;
 pub mod process;
 pub mod rng;
+pub mod shell_words;
 pub mod text;
 pub mod thread;
 pub mod time;
