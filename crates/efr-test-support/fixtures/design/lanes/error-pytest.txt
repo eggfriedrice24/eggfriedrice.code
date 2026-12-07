@@ -1,0 +1,3 @@
+  ✗ $ pytest -q tests/api  exit 1 · 6.2s
+    FAILED tests/api/test_auth.py::test_refresh_expired - AssertionError: 401 != 200
+    1 failed, 37 passed in 6.08s

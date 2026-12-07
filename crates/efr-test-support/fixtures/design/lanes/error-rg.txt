@@ -1,0 +1,5 @@
+  ✗ rg  exit 2 · 0.0s
+      $ rg -n 'Exec=(imv' ~/.local/share/applications
+    regex parse error:
+        Exec=(imv
+    error: unclosed group

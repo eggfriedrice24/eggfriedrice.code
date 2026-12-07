@@ -1,0 +1,7 @@
+⋮
+› use TurnState, not a new enum
+​
+  ✓ read crates/efr-daemon/src/state.rs
+  ⠹ edit crates/efr-daemon/src/turn.rs
+​
+›   enter steer · tab queue · esc interrupt · ctrl+o all

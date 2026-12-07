@@ -1,0 +1,8 @@
+  ⠹ find where rex gets started  3s   ctx 38%
+      $ which rex; systemctl --user list-unit-files | rg -i
+        rex; systemctl list-unit-files | rg -i rex; rg -il
+        rex ~/.config/systemd ~/.config/autostart
+        ~/.config/hypr ~/.config/sway ~/.config/niri …
+    ~/.cargo/bin/rex
+​
+›   enter steer · tab queue · esc interrupt · ctrl+o all

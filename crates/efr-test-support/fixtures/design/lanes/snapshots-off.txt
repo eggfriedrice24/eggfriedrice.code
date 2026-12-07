@@ -1,0 +1,7 @@
+~/p/app fix/steer-race ❯ , rex isnt running on statup                                    app · auto
+​
+  ✗ find where rex gets started  exit 2
+      $ which rex; systemctl --user list-unit-files | rg -i rex; systemctl…  (4 commands)
+  ✓ read the status and the log of rex
+      $ systemctl --user status rex.socket rex.service --no-pager; systemctl --user…  (3 commands)
+  ! enable rex and check that it runs  refused · session bus

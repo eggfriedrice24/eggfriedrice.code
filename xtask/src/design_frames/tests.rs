@@ -1,7 +1,8 @@
 use serde_json::json;
 
 use super::{
-    Depth, correct, depth_of, escape_dashes, mock_names, move_detail_last, sign_at_column_two,
+    Depth, LANES_KEPT, correct, correct_lanes, depth_of, dropped, escape_dashes, mock_names,
+    move_detail_last, sign_at_column_two,
 };
 
 #[test]
@@ -105,4 +106,82 @@ fn a_dash_of_the_board_is_kept_as_a_json_escape() {
     assert_eq!(escaped, r#"{"t":"> \u2014 notes"}"#);
     let back: serde_json::Value = serde_json::from_str(&escaped).unwrap();
     assert_eq!(back["t"], "> \u{2014} notes");
+}
+
+/// Rows as a Lanes board writes them: each one the indent, then the text.
+fn indented_rows(rows: &[(&str, &str)]) -> Vec<serde_json::Value> {
+    rows.iter().map(|(indent, text)| json!({"segs": [{"t": indent}, {"t": text}]})).collect()
+}
+
+/// The text of each row of `rows`.
+fn joined(rows: &[serde_json::Value]) -> Vec<String> {
+    rows.iter()
+        .map(|row| {
+            row["segs"].as_array().unwrap().iter().map(|seg| seg["t"].as_str().unwrap()).collect()
+        })
+        .collect()
+}
+
+#[test]
+fn a_lanes_board_keeps_the_newest_round_and_no_light_frame() {
+    assert!(!dropped("LN6-Rex", 2) && dropped("LN6-Rex", 1));
+    assert!(dropped("LN6-Depths", 3) && dropped("LN6-Depths", 6));
+    assert!(dropped("LN5-Fail", 13) && !dropped("LN5-Fail", 14));
+    assert!(dropped("LN5-Rex", 2) && dropped("LN5-Full", 3));
+    assert!(LANES_KEPT.iter().all(|(board, _)| board.starts_with("LN")));
+    assert_eq!(depth_of("LN6-Fail", 2, Some("NO_COLOR \u{b7} 100")), (Depth::NoColor, Some(1)));
+    assert_eq!(depth_of("LN6-Fail", 3, Some("ASCII, 16 colours")), (Depth::Ansi16, None));
+}
+
+#[test]
+fn a_wrapped_first_command_goes_on_at_column_eight() {
+    let mut rows = indented_rows(&[
+        ("      ", "$ cargo clippy -p efr-daemon --all-targets -- -D"),
+        ("      ", "warnings"),
+        ("    ", "+         if a &&"),
+        ("      ", "b() {"),
+    ]);
+    correct_lanes("LN6-Full", 3, &mut rows).unwrap();
+    assert_eq!(
+        joined(&rows),
+        [
+            "      $ cargo clippy -p efr-daemon --all-targets -- -D",
+            "        warnings",
+            "    +         if a &&",
+            "      b() {"
+        ],
+        "only the row after a command row moves; the rest of a diff row stays"
+    );
+    let mut none = indented_rows(&[("      ", "$ ls")]);
+    assert!(correct_lanes("LN6-Full", 3, &mut none).is_err(), "a board that changed shows");
+}
+
+#[test]
+fn the_long_turn_starts_with_four_checks_and_the_rg_error_shows_its_programs() {
+    let mut rows = vec![json!({"segs": [
+        {"t": "  "}, {"t": "\u{2713}"}, {"t": " "}, {"t": "3 checks  "}, {"t": "read x"},
+        {"t": " (+1)"}
+    ]})];
+    correct_lanes("LN5-Long", 2, &mut rows).unwrap();
+    assert_eq!(joined(&rows), ["  \u{2713} 4 checks  read x (+2)"]);
+    let command = "rg -n 'Exec=(imv' ~/.local/share/applications";
+    let mut error = indented_rows(&[
+        ("  ", &format!("\u{2717} $ {command}  exit 2 \u{b7} 0.0s")),
+        ("    ", "regex parse error:"),
+    ]);
+    correct_lanes("LN6-Fail", 9, &mut error).unwrap();
+    assert_eq!(
+        joined(&error),
+        [
+            "  \u{2717} rg  exit 2 \u{b7} 0.0s".to_owned(),
+            format!("      $ {command}"),
+            "    regex parse error:".to_owned()
+        ]
+    );
+    let mut live =
+        indented_rows(&[("  ", "find where rex gets started"), ("", "  0.4s   ctx 38%")]);
+    correct_lanes("LN6-Rules", 3, &mut live).unwrap();
+    assert_eq!(joined(&live)[1], "  3s   ctx 38%");
+    let mut moved = indented_rows(&[("  ", "  1.2s   ctx 38%")]);
+    assert!(correct_lanes("LN6-Rules", 3, &mut moved).is_err(), "a board that changed shows");
 }

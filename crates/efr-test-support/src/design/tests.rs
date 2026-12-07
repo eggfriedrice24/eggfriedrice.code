@@ -1,8 +1,8 @@
 use pretty_assertions::assert_eq;
 
 use super::{
-    DESIGN_ROLES, Depth, Frame, Ink, Look, assert_rows, cells, check_rows, check_rows_where,
-    expect, rgb,
+    DESIGN_ROLES, Depth, ELIDED, Frame, Ink, LANES, LANES_FRAMES, LANES_TALK, Look, assert_rows,
+    assert_text, cells, check_rows, check_rows_where, check_text, expect, rgb,
 };
 
 const YELLOW: Ink = Ink::Rgb(0xff, 0xc9, 0x40);
@@ -220,5 +220,162 @@ fn a_tinted_row_is_the_row_and_a_part_can_be_text_only() {
     let other = row.replace("x = 1", "y = 1");
     assert!(
         check_rows_where(&frame, .., &other, Depth::TrueColor, |_, column| column >= 4).is_err()
+    );
+}
+
+// --- the Lanes build (r016) ------------------------------------------------------
+
+/// The text of each row of `frame`, without the spaces at its end.
+fn trimmed(frame: &Frame) -> Vec<String> {
+    frame.texts().iter().map(|row| row.trim_end().to_owned()).collect()
+}
+
+#[test]
+fn every_plain_frame_of_the_lanes_build_loads_and_has_a_file() {
+    let mut files: Vec<String> = std::fs::read_dir(LANES)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    files.sort();
+    let mut named: Vec<String> =
+        LANES_FRAMES.iter().map(|frame| format!("{}.txt", frame.name)).collect();
+    named.sort();
+    assert_eq!(files, named, "each file is in LANES_FRAMES, and each frame has a file");
+    for known in LANES_FRAMES {
+        let frame = Frame::plain(known.name).unwrap();
+        assert!(frame.plain && !frame.rows.is_empty(), "{}", known.name);
+        assert_eq!((frame.cols, frame.caption.as_deref()), (known.cols, Some(known.name)));
+        for row in &frame.rows {
+            assert!(row.text.chars().count() <= usize::from(known.cols), "{}", known.name);
+            assert!(row.segments.iter().all(|segment| segment.look == Look::default()));
+            assert!(!row.text.contains('\u{200b}'), "{}: {:?}", known.name, row.text);
+        }
+    }
+    assert!(Frame::plain("nothing-100").is_err());
+}
+
+/// Each plain frame holds the text of the board frames that draw it: the first as a
+/// whole, each other one as a run of rows between its rows of `⋮`.
+#[test]
+fn a_plain_frame_holds_the_text_of_its_board_frames() {
+    for known in LANES_FRAMES {
+        let plain = trimmed(&Frame::plain(known.name).unwrap());
+        for (at, (board, number)) in known.boards.iter().enumerate() {
+            let frame = Frame::load(board, *number).unwrap();
+            assert_eq!(frame.cols, known.cols, "{} and {board} {number}", known.name);
+            let mut rows = trimmed(&frame);
+            if at == 0 {
+                assert_eq!(rows, plain, "{} is {board} {number}", known.name);
+                continue;
+            }
+            while rows.first().is_some_and(|row| row == ELIDED) {
+                rows.remove(0);
+            }
+            while rows.last().is_some_and(|row| row == ELIDED) {
+                rows.pop();
+            }
+            assert!(
+                plain.windows(rows.len()).any(|run| run == rows.as_slice()),
+                "{board} {number} draws rows of {}",
+                known.name
+            );
+        }
+    }
+}
+
+#[test]
+fn the_lanes_boards_have_the_corrections_of_the_plan() {
+    let texts = |board: &str, number: u32| trimmed(&Frame::load(board, number).unwrap());
+    // F1: a wrapped first command of the full form goes on at column 8.
+    let last = texts("LN6-Full", 2);
+    assert!(last.contains(&"        crates/efr-daemon/src".to_owned()), "{last:?}");
+    assert!(texts("LN6-Full", 3).contains(&"        warnings".to_owned()));
+    assert!(texts("LN6-Rules", 2).contains(&"        --no-pager;".to_owned()));
+    // F2: the first run of the long turn has 4 calls.
+    assert_eq!(
+        texts("LN5-Long", 2)[2],
+        "  \u{2713} 4 checks  read crates/efr-daemon/src/turn.rs \u{b7} find where a steer meets the end (+2)"
+    );
+    assert_eq!(
+        texts("LN5-Long", 4)[3],
+        "  \u{2713} 4 checks  read crates/efr-daemon/src/turn.rs (+3)"
+    );
+    // F4: the first note at 60 keeps each word that fits in 59 columns.
+    let note = &texts("LN6-Talk", 2)[2];
+    assert_eq!(note.chars().count(), 59, "{note}");
+    // F5: the programs and the command row of a real error with no purpose.
+    assert_eq!(
+        texts("LN6-Fail", 9)[..2],
+        [
+            "  \u{2717} rg  exit 2 \u{b7} 0.0s",
+            "      $ rg -n 'Exec=(imv' ~/.local/share/applications"
+        ]
+    );
+    // F6: the running row shows whole seconds from 1 s.
+    assert!(texts("LN6-Rules", 3)[0].ends_with("started  3s   ctx 38%"));
+    // The rounds that lost and the light frames are not there.
+    for (board, number) in [("LN6-Rex", 1), ("LN5-Fail", 13), ("LN6-Depths", 3), ("LN6-Full", 1)] {
+        assert!(Frame::load(board, number).is_err(), "{board} {number}");
+    }
+    assert!(Frame::load("LN5-Rex", 2).is_err());
+    // The depths of the quiet rule.
+    let no_color = Frame::load("LN6-Fail", 2).unwrap();
+    assert_eq!((no_color.depth, no_color.variant_of), (Depth::NoColor, Some(1)));
+    assert_eq!(Frame::load("LN6-Fail", 3).unwrap().depth, Depth::Ansi16);
+    assert_eq!(Frame::load("LN6-Depths", 2).unwrap().depth, Depth::NoColor);
+}
+
+#[test]
+fn the_talk_variant_of_the_long_turn_is_a_lane_note() {
+    assert_eq!(LANES_TALK, "note");
+    let note = Frame::talk("long-100").unwrap();
+    assert_eq!(note.caption.as_deref(), Some("long-100-note"));
+    let answer = Frame::plain("long-100-answer").unwrap();
+    // The answer and the blank rows around it become one row of the lane.
+    assert_eq!(answer.rows.len() - note.rows.len(), 3);
+    let at = note.row("The steer goes into").unwrap();
+    assert!(note.rows[at].text.starts_with("  The steer"), "{}", note.rows[at].text);
+    assert!(note.rows[at + 1].text.starts_with("  \u{2713} edit"));
+    let answer_60 = Frame::plain("long-60-answer").unwrap();
+    assert_eq!(answer_60.rows.len() - Frame::talk("long-60").unwrap().rows.len(), 4);
+    assert_eq!(
+        Frame::plain("last-100-answer").unwrap().rows.len(),
+        Frame::talk("last-100").unwrap().rows.len() + 1
+    );
+}
+
+#[test]
+fn a_row_is_found_by_the_start_of_its_text() {
+    let rex = Frame::plain("rex-100").unwrap();
+    assert_eq!(rex.row("\u{2713} 2 checks").unwrap(), 2);
+    assert_eq!(rex.row("! enable rex").unwrap(), 3);
+    let missing = rex.row("\u{2717} nothing").unwrap_err().to_string();
+    assert!(missing.contains("rex-100"), "{missing}");
+    let board = Frame::load("LN6-Rex", 2).unwrap();
+    assert_eq!(board.row("\u{2713} done").unwrap(), rex.row("\u{2713} done").unwrap());
+}
+
+#[test]
+fn the_text_check_compares_text_only_and_wraps_at_the_width_of_the_frame() {
+    let frame = Frame::plain("fold-purpose-ascii-60").unwrap();
+    let row = "  + 2 checks  find where rex gets started (exit 2) (+1)";
+    // Any look passes.
+    assert_text(&frame, .., &format!("\x1b[2m{row}\x1b[0m\n"));
+    check_text(&frame, .., &format!("{row}\n")).unwrap();
+    // A plain frame in the check of colours compares its text alone too.
+    check_rows(&frame, .., &format!("\x1b[1;31m{row}\x1b[0m\n"), Depth::NoColor).unwrap();
+    let other = check_text(&frame, .., "  + 2 checks  find where rex gets started (exit 1) (+1)\n")
+        .unwrap_err();
+    assert!(other.contains("fold-purpose-ascii-60") && other.contains("column 48"), "{other}");
+    // A row wider than the frame goes on in the next row, as on a terminal.
+    let wide = format!("{row}{}\n", " x".repeat(5));
+    assert!(check_text(&frame, .., &wide).unwrap_err().contains("1 rows expected"));
+    // A row range of a turn.
+    let rex = Frame::plain("rex-60").unwrap();
+    let fold = rex.row("\u{2713} 2 checks").unwrap();
+    assert_text(
+        &rex,
+        fold..fold + 2,
+        "  \u{2713} 2 checks  find where rex gets started (exit 2) (+1)\n  ! enable rex and check that it runs  refused \u{b7} session bus\n",
     );
 }

@@ -1,0 +1,10 @@
+⋮
+› use TurnState, not a new enum
+​
+  ✓ read crates/efr-daemon/src/state.rs
+  ✓ edit crates/efr-daemon/src/turn.rs  +2 -3
+​
+ ?  A steer that comes after the last call: start a new turn with it, or drop it with a notice?
+    1 start a new turn  the steer is never lost
+    2 drop it with a notice  as today, but you see that it came
+    t type an answer   esc skip

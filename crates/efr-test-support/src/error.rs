@@ -267,6 +267,22 @@ pub enum TestSupportError {
         source: serde_json::Error,
     },
 
+    /// No plain frame of the Lanes build has that name ([`crate::design::LANES_FRAMES`]).
+    #[error("the design has no Lanes frame named {name}")]
+    NoLanesFrame {
+        /// The name, such as `rex-100`.
+        name: String,
+    },
+
+    /// No row of a frame starts with the text that a test looked for.
+    #[error("no row of the frame {frame} starts with {start:?}")]
+    NoDesignRow {
+        /// The frame: its board and number, or its name.
+        frame: String,
+        /// The start of the row.
+        start: String,
+    },
+
     /// A fixture was looked up from a source file that is not inside a crate on disk.
     #[error("could not find the crate that holds {}", .source_file.display())]
     NoCrateForSource {

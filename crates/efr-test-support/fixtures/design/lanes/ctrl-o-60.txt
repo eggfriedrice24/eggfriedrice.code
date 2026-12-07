@@ -1,0 +1,17 @@
+⋮
+    test result: FAILED. 11 passed; 1 fa… finished in 0.84s
+  ✓ edit crates/efr-daemon/src/turn.rs  +1 -1
+  ✓ 2 checks  $ cargo test -p efr-daemon steer (+1)  46s
+  ctrl+o · the 2 checks in full
+  ✓ run the steer tests  38s
+      $ cargo test -p efr-daemon steer
+    test result: ok. 12 passed; 0 failed
+  ✓ lint the daemon  7.8s
+      $ cargo clippy -p efr-daemon --all-targets -- -D
+        warnings
+        Finished `dev` profile [unoptimized + debuginfo]
+        target(s) in 7.71s
+​
+  ⠼ thinking   2s   ctx 41%
+​
+›   enter steer · tab queue · esc interrupt · ctrl+o all

@@ -66,6 +66,10 @@ enum Command {
         /// The design folder, with frames/ and boards/tokens.json.
         #[arg(long)]
         from: Option<PathBuf>,
+        /// The tokens of the design system, when the design folder has none, such as
+        /// research/r016-lanes (research/terminal-design/boards/tokens.json by default).
+        #[arg(long)]
+        tokens: Option<PathBuf>,
     },
     /// Compare the sizes of the release binaries with xtask/size-budget.json.
     BenchSize {
@@ -106,7 +110,7 @@ fn run(command: Command) -> anyhow::Result<bool> {
         Command::ProtocolDocs => Ok(protocol_docs::run()),
         Command::ProtocolSchema { check } => protocol_schema::run(&root, check),
         Command::ConfigDocs { check } => config_docs::run(&root, check),
-        Command::DesignFrames { from } => design_frames::run(&root, from),
+        Command::DesignFrames { from, tokens } => design_frames::run(&root, from, tokens),
         Command::BenchSize { dir } => bench::size(&root, dir),
         Command::BenchCompare { old, new } => bench::compare(&old, &new),
     }

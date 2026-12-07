@@ -1,0 +1,1 @@
+  ✓ 2 checks  which, systemctl ×2, rg ×3 (exit 2) · systemctl ×2, journalctl, tail

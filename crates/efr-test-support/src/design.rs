@@ -33,6 +33,17 @@
 //!
 //! This crate does not depend on `efr-render`: a colour here is an [`Ink`], and the
 //! roles are [`DESIGN_ROLES`], names and hex.
+//!
+//! The Lanes build (r016) adds two kinds of fixture. The Lanes boards of rounds 5 and 6
+//! are fixtures like the TM boards (`LN5-<board>.jsonl`, `LN6-<board>.jsonl`, with the
+//! corrections of the build plan), for a check of colours. Each frame that the build
+//! names (`rex-100`, `long-60-note`, ...) is also a plain text file,
+//! `fixtures/design/lanes/<name>.txt`, with no look: [`Frame::plain`] reads it,
+//! [`assert_text`] compares the text of a row range with real output, and
+//! [`Frame::row`] finds a row by the start of its text. [`LANES_FRAMES`] names each
+//! plain frame with its width and the board frames that draw the same rows, and a test
+//! of this crate holds the two kinds equal. [`LANES_TALK`] names the variant of the
+//! frames of the long turn and of `,last` that the build uses.
 
 use std::fmt;
 use std::ops::RangeBounds;
@@ -45,6 +56,99 @@ use crate::TestSupportError;
 
 /// The fixtures of the design, in this crate.
 const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/design");
+
+/// The plain frames of the Lanes build, in this crate.
+const LANES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/design/lanes");
+
+/// The prefixes of the boards in the fixtures: the terminal design, and the Lanes boards
+/// of rounds 5 and 6.
+const BOARD_PREFIXES: [&str; 3] = ["TM-", "LN5-", "LN6-"];
+
+/// The variant of the frames of the long turn and of `,last` that the build uses:
+/// `note` (the text "The steer goes into pending ..." before the first edit is a lane
+/// note, the rule of the spec and the user's answer) or `answer` (the board as it is
+/// drawn). A test loads `long-100-{LANES_TALK}` through [`Frame::talk`].
+pub const LANES_TALK: &str = "note";
+
+/// A plain frame of the Lanes build.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LanesFrame {
+    /// The name, which is also the name of its file in `fixtures/design/lanes/`.
+    pub name: &'static str,
+    /// The width of its terminal, in columns.
+    pub cols: u16,
+    /// The frames of the Lanes boards that draw its rows, as board and number. The
+    /// first draws all of them; each other one, such as a frame of a depth, draws a
+    /// run of them between rows of `⋮`.
+    pub boards: &'static [(&'static str, u32)],
+}
+
+/// Every plain frame of the Lanes build. A frame with no board is one that the build
+/// plan wrote again (the `-note` variants, and the frames of rounds 3 and 4 with the
+/// later rules) or that no colour board draws.
+pub const LANES_FRAMES: &[LanesFrame] = &[
+    lanes("rex-100", 100, &[("LN6-Rex", 2)]),
+    lanes("rex-60", 60, &[("LN6-Rex", 4), ("LN6-Depths", 1), ("LN6-Depths", 2)]),
+    lanes("imv-100", 100, &[("LN5-Imv", 2)]),
+    lanes("imv-60", 60, &[("LN5-Imv", 4)]),
+    lanes("long-100-note", 100, &[]),
+    lanes("long-60-note", 60, &[]),
+    lanes("long-100-answer", 100, &[("LN5-Long", 2)]),
+    lanes("long-60-answer", 60, &[("LN5-Long", 4), ("LN5-Depths", 1), ("LN5-Depths", 2)]),
+    lanes("talk-100", 100, &[("LN6-Talk", 1)]),
+    lanes("talk-60", 60, &[("LN6-Talk", 2)]),
+    lanes("fold-purpose-100", 100, &[("LN6-Fail", 1), ("LN6-Fail", 2)]),
+    lanes("fold-purpose-ascii-100", 100, &[("LN6-Fail", 3)]),
+    lanes("fold-purpose-ascii-60", 60, &[("LN6-Fail", 4)]),
+    lanes("fold-programs-100", 100, &[("LN6-Fail", 5), ("LN6-Fail", 6)]),
+    lanes("fold-programs-ascii-100", 100, &[("LN6-Fail", 7)]),
+    lanes("fold-programs-ascii-60", 60, &[("LN6-Fail", 8)]),
+    lanes("fold-cmd-probe", 100, &[("LN5-Fail", 11)]),
+    lanes("error-rg", 100, &[("LN6-Fail", 9)]),
+    lanes("error-pytest", 100, &[("LN6-Fail", 10), ("LN5-Fail", 14)]),
+    lanes("probe-alone", 100, &[("LN6-Fail", 11)]),
+    lanes("probe-alone-cmd", 100, &[("LN5-Fail", 12)]),
+    lanes("v-rex-100", 100, &[("LN6-Rules", 1)]),
+    lanes("v-rex-60", 60, &[("LN6-Rules", 2)]),
+    lanes("live-command", 60, &[("LN6-Rules", 3)]),
+    lanes("last-100-note", 100, &[]),
+    lanes("last-60-note", 60, &[]),
+    lanes("last-100-answer", 100, &[("LN6-Full", 5)]),
+    lanes("last-60-answer", 60, &[("LN6-Full", 2), ("LN6-Depths", 4), ("LN6-Depths", 5)]),
+    lanes("ctrl-o-100", 100, &[("LN6-Full", 6)]),
+    lanes("ctrl-o-60", 60, &[("LN6-Full", 3)]),
+    lanes("ctrl-o-one-100", 100, &[("LN6-Full", 7)]),
+    lanes("ctrl-o-one-60", 60, &[("LN6-Full", 4)]),
+    lanes("snapshots-off", 100, &[]),
+    lanes("write-fact", 100, &[]),
+    lanes("delete-fact", 100, &[]),
+    lanes("short-fact", 100, &[]),
+    lanes("purpose-cut", 100, &[]),
+    lanes("purpose-stripped", 100, &[]),
+    lanes("diff-60", 60, &[]),
+    lanes("thought-live", 100, &[]),
+    lanes("note-live-1", 100, &[]),
+    lanes("note-live-2", 100, &[]),
+    lanes("live-fold", 100, &[]),
+    lanes("live-edit", 100, &[]),
+    lanes("live-question", 100, &[]),
+];
+
+/// A row of [`LANES_FRAMES`].
+const fn lanes(
+    name: &'static str,
+    cols: u16,
+    boards: &'static [(&'static str, u32)],
+) -> LanesFrame {
+    LanesFrame { name, cols, boards }
+}
+
+/// What a plain frame holds in a row that is empty: a zero-width space, so the row
+/// shows in the file.
+const EMPTY_ROW: &str = "\u{200b}";
+
+/// The row of a board that stands for rows that the frame does not draw.
+pub const ELIDED: &str = "\u{22ee}";
 
 /// The theme of the design system (eggfriedrice), as its generator writes it: the theme
 /// file `efr/eggfriedrice.toml`, which names the code themes
@@ -217,22 +321,89 @@ pub struct Frame {
     pub foreground: Ink,
     /// The rows of the frame, from the top.
     pub rows: Vec<Row>,
+    /// The frame holds text only, with no look: a plain frame of the Lanes build
+    /// ([`Frame::plain`]). A check compares its text alone.
+    pub plain: bool,
 }
 
 impl Frame {
-    /// Frame `number` of `board` (`TM-Calls`, or `Calls`) from the fixtures of this
-    /// crate.
+    /// Frame `number` of `board` (`TM-Calls`, or `Calls`; a Lanes board by its whole
+    /// name, such as `LN6-Rex`) from the fixtures of this crate.
     pub fn load(board: &str, number: u32) -> Result<Frame, TestSupportError> {
-        let board = if board.starts_with("TM-") { board.to_owned() } else { format!("TM-{board}") };
+        let board = if BOARD_PREFIXES.iter().any(|prefix| board.starts_with(prefix)) {
+            board.to_owned()
+        } else {
+            format!("TM-{board}")
+        };
         board_frames(&board)?
             .into_iter()
             .find(|frame| frame.number == number)
             .ok_or(TestSupportError::NoDesignFrame { board, frame: number })
     }
 
+    /// The plain frame `name` of the Lanes build ([`LANES_FRAMES`]): its rows with no
+    /// look, its board `lanes`, its number 0 and its name as its caption. A row of the
+    /// file that holds only a zero-width space, or nothing, is an empty row.
+    pub fn plain(name: &str) -> Result<Frame, TestSupportError> {
+        let known = LANES_FRAMES
+            .iter()
+            .find(|frame| frame.name == name)
+            .ok_or_else(|| TestSupportError::NoLanesFrame { name: name.to_owned() })?;
+        let path = PathBuf::from(LANES).join(format!("{name}.txt"));
+        let text = std::fs::read_to_string(&path)
+            .map_err(|source| TestSupportError::ReadDesign { path, source })?;
+        let rows = text
+            .lines()
+            .map(|line| {
+                let text = if line == EMPTY_ROW { "" } else { line };
+                let segments = if text.is_empty() {
+                    Vec::new()
+                } else {
+                    vec![Segment { text: text.to_owned(), look: Look::default() }]
+                };
+                Row { text: text.to_owned(), segments, fill: None, live: false }
+            })
+            .collect();
+        Ok(Frame {
+            board: "lanes".to_owned(),
+            number: 0,
+            caption: Some(name.to_owned()),
+            cols: known.cols,
+            depth: Depth::TrueColor,
+            variant_of: None,
+            foreground: Ink::Default,
+            rows,
+            plain: true,
+        })
+    }
+
+    /// The plain frame `{base}-{LANES_TALK}`, such as `long-100-note` for `long-100`:
+    /// the variant of the long turn and of `,last` that the build uses.
+    pub fn talk(base: &str) -> Result<Frame, TestSupportError> {
+        Frame::plain(&format!("{base}-{LANES_TALK}"))
+    }
+
     /// The text of each row.
     pub fn texts(&self) -> Vec<&str> {
         self.rows.iter().map(|row| row.text.as_str()).collect()
+    }
+
+    /// The index of the first row whose text, without the spaces it starts with,
+    /// starts with `start`, so a test names a row by what it says, such as `"✓ 2
+    /// checks"` for the fold row.
+    pub fn row(&self, start: &str) -> Result<usize, TestSupportError> {
+        self.rows.iter().position(|row| row.text.trim_start().starts_with(start)).ok_or_else(|| {
+            TestSupportError::NoDesignRow { frame: self.name(), start: start.to_owned() }
+        })
+    }
+
+    /// The name of the frame in a message: its board and number, or the name of a
+    /// plain frame.
+    fn name(&self) -> String {
+        match (&self.caption, self.plain) {
+            (Some(name), true) => name.clone(),
+            _ => format!("{} frame {}", self.board, self.number),
+        }
     }
 
     /// The cells of a row, one for each character, in the order of the row.
@@ -659,7 +830,42 @@ pub fn check_rows_where(
     depth: Depth,
     text_only: impl Fn(usize, usize) -> bool,
 ) -> Result<(), String> {
+    if frame.plain {
+        return check_text(frame, range, real);
+    }
     let expected = expect(frame, depth).map_err(|error| error.to_string())?;
+    let name = format!("{} in {depth:?}", expected.name());
+    compare(&expected, range, real, &name, Some(depth), text_only)
+}
+
+/// Checks the text of rows `range` of `frame` against `real`, the output of efr, row by
+/// row and cell by cell, with no look: `real` as a terminal of the frame's width shows
+/// it ([`soft_wrap`] and [`cells`]), a cell past the end of a row a blank. For a plain
+/// frame of the Lanes build, or for the text of any frame. Gives the first row that
+/// differs, with both sides.
+pub fn check_text(frame: &Frame, range: impl RangeBounds<usize>, real: &str) -> Result<(), String> {
+    let wrapped = soft_wrap(real, frame.cols);
+    compare(frame, range, &wrapped, &frame.name(), None, |_, _| true)
+}
+
+/// [`check_text`], as an assertion: a test fails with the first row that differs.
+#[expect(clippy::panic, reason = "an assertion of a test fails by a panic")]
+pub fn assert_text(frame: &Frame, range: impl RangeBounds<usize>, real: &str) {
+    if let Err(problem) = check_text(frame, range, real) {
+        panic!("the output differs from the design: {problem}");
+    }
+}
+
+/// The row compare of [`check_rows_where`] and [`check_text`]: rows `range` of
+/// `expected` against `real`. With no `depth` only the text counts.
+fn compare(
+    expected: &Frame,
+    range: impl RangeBounds<usize>,
+    real: &str,
+    name: &str,
+    depth: Option<Depth>,
+    text_only: impl Fn(usize, usize) -> bool,
+) -> Result<(), String> {
     let rows: Vec<&Row> = expected
         .rows
         .iter()
@@ -668,7 +874,6 @@ pub fn check_rows_where(
         .map(|(_, row)| row)
         .collect();
     let actual = cells(real);
-    let name = format!("{} frame {} in {depth:?}", expected.board, expected.number);
     if rows.len() != actual.len() {
         return Err(format!(
             "{name}: {} rows expected, {} rows written\nexpected:\n{}\nwritten:\n{}",
@@ -680,7 +885,11 @@ pub fn check_rows_where(
     }
     let same = |a: Ink, b: Ink| {
         let plain = |ink: Ink| {
-            if depth == Depth::TrueColor && ink == expected.foreground { Ink::Default } else { ink }
+            if depth == Some(Depth::TrueColor) && ink == expected.foreground {
+                Ink::Default
+            } else {
+                ink
+            }
         };
         plain(a) == plain(b)
     };
@@ -689,7 +898,8 @@ pub fn check_rows_where(
         let blank = Cell { text: ' ', look: Look::default() };
         let width = want.len().max(real.cells.len());
         let fill = |ink: Option<Ink>| ink.unwrap_or_default();
-        let mut problem = (!same(fill(row.fill), fill(real.fill)))
+        let looks = depth.is_some();
+        let mut problem = (looks && !same(fill(row.fill), fill(real.fill)))
             .then(|| format!("the fill is {}, the frame has {}", fill(real.fill), fill(row.fill)));
         for column in 0..width {
             if problem.is_some() {
@@ -699,7 +909,7 @@ pub fn check_rows_where(
             let r = on_fill(real.cells.get(column).copied().unwrap_or(blank), real.fill);
             let space = (w.text == ' ' && r.text == ' ') || text_only(index, column);
             let matches = w.text == r.text
-                && same(w.look.bg, r.look.bg)
+                && (!looks || same(w.look.bg, r.look.bg))
                 && (space
                     || same(w.look.fg, r.look.fg)
                         && Look { fg: Ink::Default, bg: Ink::Default, ..w.look }
@@ -844,6 +1054,7 @@ impl WrittenFrame {
             variant_of: self.variant_of,
             foreground: rgb(&self.fg).map(|(r, g, b)| Ink::Rgb(r, g, b))?,
             rows,
+            plain: false,
         })
     }
 }

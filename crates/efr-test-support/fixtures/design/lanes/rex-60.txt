@@ -1,0 +1,27 @@
+~/p/app fix/steer-race ❯ , rex isnt running on statup
+​
+  ✓ 2 checks  find where rex gets started (exit 2) (+1)
+  ! enable rex and check that it runs  refused · session bus
+​
+● rex is installed and its units are fine, but nothing start
+s them at login:
+​
+- rex.service and rex.socket are disabled for your user (the
+ preset says enabled, so the package never enabled them)
+- no autostart names rex: nothing in ~/.config/hypr, ~/.conf
+ig/autostart or ~/.zprofile
+- today it ran from 09:12, started by hand, until you logged
+ out at 18:40
+​
+I could not enable it myself: that goes through the session
+bus, and no message of yours asked for that. Type these two:
+​
+systemctl --user enable --now rex.socket
+systemctl --user status rex.socket --no-pager
+​
+The socket starts rex on the first connection. Or say "enabl
+e it on the session bus", and I run both and read the log.
+​
+  ✓ done  41s · ctx 9%
+​
+~/p/app fix/steer-race ❯                         app · auto

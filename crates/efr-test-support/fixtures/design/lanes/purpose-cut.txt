@@ -1,0 +1,1 @@
+  ✓ 2 checks  find out how rex is started, which… (exit 2) · read the status and the log of rex

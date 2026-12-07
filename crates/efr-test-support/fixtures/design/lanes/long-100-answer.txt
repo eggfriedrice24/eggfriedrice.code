@@ -1,0 +1,50 @@
+~/p/app fix/steer-race ❯ , a steer sometimes lands after the turn ended. find the race   app · auto
+​
+  ✓ 4 checks  read crates/efr-daemon/src/turn.rs · find where a steer meets the end (+2)
+​
+● The steer goes into pending while finish() already runs, so nothing drains it. I drain the channel
+ before the end check, and add a test that steers during the last call.
+​
+  ✓ edit crates/efr-daemon/src/turn.rs  +4 -1
+    @@ 88 impl Turn
+          pub fn finish(&mut self) -> usize {
+    -         self.state = State::Done;
+    +         while let Ok(msg) = self.rx.try_recv() {
+    +             self.pending.push(msg);
+    +         }
+    +         self.state = State::Done;
+  ✗ $ cargo test -p efr-daemon steer  exit 101 · 41s
+    thread 'turn::tests::steer_during_last_call' panicked at crates/efr-daemon/s…rn/tests.rs:212:9:
+    assertion `left == right` failed: the steer was lost
+    test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered… finished in 0.84s
+  ✓ edit crates/efr-daemon/src/turn.rs  +1 -1
+  ✓ 2 checks  $ cargo test -p efr-daemon steer · lint the daemon  46s
+​
+› use TurnState, not a new enum
+​
+  ✓ read crates/efr-daemon/src/state.rs
+  ✓ edit crates/efr-daemon/src/turn.rs  +2 -3
+​
+? A steer that comes after the last call: start a new turn with it, or drop it with a notice?
+› start a new turn
+​
+  ✓ edit crates/efr-daemon/src/turn.rs  +6
+  ✓ 2 checks  $ cargo test -p efr-daemon · lint the daemon  59s
+  → $ cargo test --workspace  moved to job j4 after 42s
+    job j4 · $SCRATCH/jobs/j4.out
+​
+? allow network (github.com) for git push
+› allow
+​
+  ✓ $ git push -u origin fix/steer-race  3.1s
+​
+● Pushed. A steer that lands during the last call now starts the next turn instead of getting lost:
+​
+- finish() drains the channel before it ends the turn
+- TurnState::Done replaces the extra enum, as you asked
+- steer_during_last_call covers it; the workspace tests run on as job j4
+​
+  1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
+  ✓ done  4m 12s · ctx 46%
+​
+~/p/app fix/steer-race ❯                                                                 app · auto

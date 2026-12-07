@@ -27,6 +27,16 @@
 //!
 //! A row keeps the line breaks of the board, so a test gives mock Markdown with a line
 //! break at the end of each prose row.
+//!
+//! The Lanes boards of rounds 5 and 6 (`LN5-<board>` and `LN6-<board>`, from
+//! `--from research/r016-lanes`, whose export maps the palette of those boards to the
+//! tokens) go through the same steps. A Lanes board draws the rounds that lost next to
+//! the one that won, so only the frames of [`LANES_KEPT`] stay, and the light frames
+//! go. The corrections of the Lanes build plan (r016, section 0.3) are made here: a
+//! wrapped first command of the full form goes on at column 8 (F1), the first run of
+//! the long turn has 4 calls (F2), a lane note at 60 columns keeps every word that fits
+//! (F4), a real error with no purpose and a long command shows its programs and its
+//! command row (F5), and a running row shows its time from 1 s in whole seconds (F6).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -83,8 +93,34 @@ impl Depth {
     }
 }
 
+/// The prefixes of the boards that become fixtures: the terminal design, and the Lanes
+/// boards of rounds 5 and 6.
+const BOARDS: &[&str] = &["TM-", "LN5-", "LN6-"];
+
+/// The frames of each Lanes board that stay: the newest round of each subject, with no
+/// light frame. A board that is not named here loses every frame: `LN5-Full`,
+/// `LN5-Rex`, `LN5-Rules` and `LN5-Talk` are drawn again in round 6.
+pub(crate) const LANES_KEPT: &[(&str, &[u64])] = &[
+    // The questions of the long turn and a fold with no purpose, in 16 colours and
+    // without colour.
+    ("LN5-Depths", &[1, 2, 7, 8]),
+    // Frame 13, `rg` with exit 2 and a hidden stderr as a real error, lost in round 6.
+    ("LN5-Fail", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]),
+    ("LN5-Imv", &[2, 4]),
+    ("LN5-Long", &[2, 4]),
+    ("LN6-Depths", &[1, 2, 4, 5]),
+    ("LN6-Fail", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+    ("LN6-Full", &[2, 3, 4, 5, 6, 7]),
+    ("LN6-Rex", &[2, 4]),
+    ("LN6-Rules", &[1, 2, 3]),
+    ("LN6-Talk", &[1, 2]),
+];
+
 /// The frames that the fixture leaves out (spec 2.3), by board and number.
 fn dropped(board: &str, frame: u64) -> bool {
+    if board.starts_with("LN") {
+        return !LANES_KEPT.iter().any(|(kept, frames)| *kept == board && frames.contains(&frame));
+    }
     match board {
         // Today's look.
         "TM-BeforeAfter" => matches!(frame, 1 | 2),
@@ -119,6 +155,10 @@ pub(crate) fn depth_of(board: &str, frame: u64, caption: Option<&str>) -> (Depth
         ("TM-Questions", 26) => (Depth::NoColor, Some(22)),
         ("TM-Markdown", 2) => (Depth::NoColor, Some(1)),
         ("TM-Web", 11) => (Depth::NoColor, Some(10)),
+        // The fold rows of the quiet rule without colour (Lanes, rounds 5 and 6).
+        ("LN5-Fail" | "LN6-Fail", 2) => (Depth::NoColor, Some(1)),
+        ("LN5-Fail", 7) => (Depth::NoColor, Some(6)),
+        ("LN6-Fail", 6) => (Depth::NoColor, Some(5)),
         _ => {
             let caption = caption.unwrap_or_default();
             if caption.contains("16 colours") {
@@ -132,9 +172,19 @@ pub(crate) fn depth_of(board: &str, frame: u64, caption: Option<&str>) -> (Depth
     }
 }
 
-pub(crate) fn run(root: &Path, from: Option<PathBuf>) -> anyhow::Result<bool> {
+pub(crate) fn run(
+    root: &Path,
+    from: Option<PathBuf>,
+    tokens: Option<PathBuf>,
+) -> anyhow::Result<bool> {
     let from = from.unwrap_or_else(|| root.join(DEFAULT_FROM));
-    let tokens = read_tokens(&from.join("boards/tokens.json"))?;
+    // NOTE: a folder of boards with no tokens of its own, such as the Lanes boards,
+    // takes the tokens of the design folder.
+    let tokens = tokens.unwrap_or_else(|| {
+        let own = from.join("boards/tokens.json");
+        if own.exists() { own } else { root.join(DEFAULT_FROM).join("boards/tokens.json") }
+    });
+    let tokens = read_tokens(&tokens)?;
     let frames_dir = from.join("frames");
     let mut boards: Vec<PathBuf> = std::fs::read_dir(&frames_dir)
         .with_context(|| format!("reading {}", frames_dir.display()))?
@@ -144,7 +194,7 @@ pub(crate) fn run(root: &Path, from: Option<PathBuf>) -> anyhow::Result<bool> {
                 && path
                     .file_name()
                     .and_then(|name| name.to_str())
-                    .is_some_and(|name| name.starts_with("TM-"))
+                    .is_some_and(|name| BOARDS.iter().any(|prefix| name.starts_with(prefix)))
         })
         .collect();
     boards.sort();
@@ -222,6 +272,9 @@ fn read_tokens(path: &Path) -> anyhow::Result<BTreeMap<String, String>> {
 /// The corrections of spec 2.3, on the frame as the board exports it.
 pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Result<()> {
     let rows = json["rows"].as_array_mut().context("a frame has no rows")?;
+    if board.starts_with("LN") {
+        correct_lanes(board, frame, rows)?;
+    }
     match (board, frame) {
         // No live row for the reasoning (DECISIONS.md: the boards lose).
         ("TM-Live", 3) => {
@@ -297,6 +350,91 @@ pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Resul
         }
     }
     Ok(())
+}
+
+/// The corrections of the Lanes build plan (r016, section 0.3) on a Lanes frame.
+pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> anyhow::Result<()> {
+    match (board, frame) {
+        // F1: a wrapped first command of the full form goes on under the text after
+        // `$ `, at column 8 (`,last` and Ctrl+O at 60, in each depth, and `-v` of rex
+        // at 60).
+        ("LN6-Full", 2 | 3) | ("LN6-Depths", 4 | 5) | ("LN6-Rules", 2) => {
+            let mut moved = 0;
+            for at in 1..rows.len() {
+                let after_command = text_of(&rows[at - 1]).starts_with("      $ ");
+                let text = text_of(&rows[at]);
+                let continued = text.starts_with("      ") && !text.starts_with("       ");
+                if after_command && continued {
+                    if let Some(first) = segs_mut(&mut rows[at]).next() {
+                        first["t"] = json!("        ");
+                    }
+                    moved += 1;
+                }
+            }
+            if moved == 0 {
+                bail!("{board} {frame}: no wrapped command to move to column 8");
+            }
+        }
+        // F2: the first run of the long turn has 4 calls.
+        ("LN5-Long", 2) => {
+            replace_text(rows, "3 checks  ", "4 checks  ")?;
+            replace_text(rows, " (+1)", " (+2)")?;
+        }
+        ("LN5-Long", 4) => {
+            replace_text(rows, "3 checks  ", "4 checks  ")?;
+            replace_text(rows, " (+2)", " (+3)")?;
+        }
+        // F4: the first lane note at 60 keeps every word that fits in 59 columns.
+        ("LN6-Talk", 2) => replace_text(
+            rows,
+            "I start with where rex could be started from: the\u{2026}",
+            "I start with where rex could be started from: the units,\u{2026}",
+        )?,
+        // F5: a real error with no purpose and a command over 40 columns shows its
+        // programs in the text role, and its command row under it.
+        ("LN6-Fail", 9) => {
+            let command = "rg -n 'Exec=(imv' ~/.local/share/applications";
+            if text_of(&rows[0]) != format!("  \u{2717} $ {command}  exit 2 \u{b7} 0.0s") {
+                bail!("{board} {frame}: the row of the error changed");
+            }
+            rows[0] = json!({"segs": [
+                {"t": "  "},
+                {"t": "\u{2717}", "fg": "red", "bold": true},
+                {"t": " "},
+                {"t": "rg  "},
+                {"t": "exit 2", "fg": "red"},
+                {"t": " \u{b7} 0.0s", "fg": "comment"}
+            ], "fill": null, "live": false, "dim": false});
+            let row = json!({"segs": [
+                {"t": "      "},
+                {"t": format!("$ {command}"), "fg": "comment"}
+            ], "fill": null, "live": false, "dim": false});
+            rows.insert(1, row);
+        }
+        // F6: a running row shows its time from 1 s, in whole seconds.
+        ("LN6-Rules", 3) => replace_text(rows, "  0.4s   ctx 38%", "  3s   ctx 38%")?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// The text of a row of a frame: its segments joined.
+fn text_of(row: &Json) -> String {
+    row["segs"].as_array().into_iter().flatten().filter_map(|seg| seg["t"].as_str()).collect()
+}
+
+/// Puts `to` in place of the first segment whose text is `from`; an error when no
+/// segment is, so a board that changed shows.
+fn replace_text(rows: &mut [Json], from: &str, to: &str) -> anyhow::Result<()> {
+    for row in rows.iter_mut() {
+        for seg in segs_mut(row) {
+            if seg["t"] == from {
+                seg["t"] = json!(to);
+                return Ok(());
+            }
+        }
+    }
+    bail!("no segment {from:?} to correct")
 }
 
 /// `text` with mock data in place of what names a real person or machine: the user of

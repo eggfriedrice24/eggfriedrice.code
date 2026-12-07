@@ -1,0 +1,18 @@
+  ▸ Checking how rex gets started  thought 3s
+  ✗ find where rex gets started  exit 2 · 0.8s
+      $ which rex;
+        systemctl --user list-unit-files | rg -i rex;
+        systemctl list-unit-files | rg -i rex;
+        rg -il rex ~/.config/systemd ~/.config/autostart
+        ~/.config/hypr ~/.config/sway ~/.config/niri
+        ~/.xinitrc ~/.zprofile 2>/dev/null
+    ~/.cargo/bin/rex
+    rex.service                                disabled
+    enabled
+    rex.socket                                 disabled
+    enabled
+  ✓ read the status and the log of rex  0.2s
+      $ systemctl --user status rex.socket rex.service
+        --no-pager;
+        systemctl --user cat rex.service rex.socket
+        --no-pager;

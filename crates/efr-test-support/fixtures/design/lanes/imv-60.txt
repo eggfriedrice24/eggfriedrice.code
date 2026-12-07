@@ -1,0 +1,50 @@
+~/p/dots main ❯ , is imv in my installer?       dots · auto
+​
+  ✓ 3 checks  look for imv in the installer (exit 1) (+2)
+​
+● No, imv is not in your installer. It installs swayimg and
+makes it the viewer for images:
+​
+- packages/desktop.txt line 14: swayimg
+- config/mimeapps.list: png and jpeg open with swayimg.deskt
+op
+- install.sh installs each list with paru -S --needed and na
+mes no viewer itself
+​
+Should I add imv and make it the default for images?
+​
+  ✓ done  12s · ctx 5%
+​
+~/p/dots main ❯ , yes, add it and make it the default. keep
+swayimg installed
+​
+  ✓ edit packages/desktop.txt  +1
+    @@ 14 desktop
+      swayimg
+    + imv
+  ✓ edit config/mimeapps.list  +4 -2
+    @@ 9 [Default Applications]
+    - image/png=swayimg.desktop
+    - image/jpeg=swayimg.desktop
+    + image/png=imv.desktop
+    + image/jpeg=imv.desktop
+    + image/webp=imv.desktop
+    + image/gif=imv.desktop
+  ✓ allowed · write ~/…/applications/imv.desktop · reviewer
+  ✓ write the imv desktop file  new imv.desktop +6
+      $ mkdir -p ~/.local/share/applications…  (3 commands)
+  ✓ $ xdg-mime query default image/png
+​
+● Done. imv is in the installer and opens your images; swayi
+mg stays installed.
+​
+- packages/desktop.txt installs imv after swayimg
+- config/mimeapps.list opens png, jpeg, webp and gif with im
+v.desktop
+- on this machine, ~/.local/share/applications/imv.desktop r
+uns imv-dir %F, so imv opens the whole folder
+​
+  3 files changed  +11 -2 · efr undo reverts them
+  ✓ done  19s · ctx 7%
+​
+~/p/dots main ❯                                 dots · auto

@@ -1,0 +1,1 @@
+  + 2 checks  find where rex gets started (exit 2) // read the status and the log of rex

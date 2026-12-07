@@ -56,6 +56,17 @@ directories, a store and provider traffic from one place and never from the mach
   the canvas changed some of them since, so an export adds only the new frames to them.
   `TM-Narrow` (0.0.14) keeps only its frames "after": a finished row does not depend
   on the width of the window.
+  The Lanes build (r016) adds two kinds. `LN5-<board>.jsonl` and `LN6-<board>.jsonl`
+  are frames of the Lanes boards (`--from research/r016-lanes`) with the corrections
+  F1 to F9 of its plan, in truecolor, 16 colours and `NO_COLOR`; the light frames and
+  the rounds that lost are not there. `fixtures/design/lanes/<name>.txt` are plain
+  frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
+  boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
+  `LANES_FRAMES` names the board frames that draw it, which a test keeps equal.
+  `LANES_TALK` names the variant of the long turn (`note`), and `Frame::talk(base)`
+  reads it. `frame.row(start)` finds a row by the start of its text, so a test names
+  "the fold row" and not a number. `assert_text(frame, range, real)` compares the
+  text of a row range only; `assert_rows` does the same for a plain frame.
   `Frame::load(board,
   number)` reads a frame;
   `cells(ansi)` reads real output as a terminal shows it (SGR, `ESC [ K` and its fill,

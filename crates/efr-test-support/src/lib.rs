@@ -7,7 +7,8 @@
 //!   memory of a process.
 //! - [`design`](mod@design): the frames of the terminal design as fixtures, a parser of
 //!   real ANSI output into cells, and [`design::assert_rows`], which compares the two
-//!   cell by cell in each depth of colour.
+//!   cell by cell in each depth of colour; the plain frames of the Lanes build, and
+//!   [`design::assert_text`], which compares their text.
 //! - [`TestClock`]: an `efr_stdx` clock that moves only when a test moves it.
 //! - [`TestRng`]: a seeded `efr_stdx` generator whose sequence never changes.
 //! - [`TestDirs`]: the four efr roots and a home directory in a throwaway tree.

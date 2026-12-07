@@ -1,0 +1,1 @@
+  ✗ $ rg -n "refresh_expired" tests/api  exit 1

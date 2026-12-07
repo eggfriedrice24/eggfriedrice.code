@@ -1,0 +1,2 @@
+  ✓ tidy the build  deleted 14 files
+      $ find tests/fixtures/old -maxdepth 1 -name "*.json" -mtime +7 -print -exec rm -f {} +
