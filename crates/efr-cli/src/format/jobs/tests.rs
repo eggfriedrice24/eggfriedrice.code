@@ -81,18 +81,25 @@ fn a_start_names_the_job_its_file_and_its_time_limit() {
     );
 }
 
-/// TM-Calls frame 15, row 1: the row of a moved call's job, at 2 columns under the
-/// call's row, all `muted`. The view puts the row there; this checks its text and role.
+/// The row of a moved call's job, at column 4 under the call's row, all `muted`: LN5-Long
+/// 2 row 33 in truecolor, LN5-Depths 1 and 2 row 14 in 16 colours and `NO_COLOR` (in
+/// place of TM-Calls 15 row 1). The view puts the row there; this checks its text and
+/// role.
 #[test]
 fn the_row_of_a_moved_job_is_the_design() {
-    let frame = Frame::load("TM-Calls", 15).unwrap();
     let mut job = moved(42, Vec::new());
     job.id = JobId::nth(4);
     job.output = std::path::PathBuf::from("/home/u/.local/share/efr/scratch/jobs/j4.out");
-    for depth in Depth::ALL {
+    let boards = [
+        (("LN5-Long", 2), 33, Depth::TrueColor),
+        (("LN5-Depths", 1), 14, Depth::Ansi16),
+        (("LN5-Depths", 2), 14, Depth::NoColor),
+    ];
+    for ((board, number), at, depth) in boards {
+        let frame = Frame::load(board, number).unwrap();
         let options = design_options(depth, frame.cols);
-        let row = format!("  {}\n", paint(&started(&job, options.glyphs()), Tone::Dim, &options));
-        assert_rows(&frame, 1..=1, &row, depth);
+        let row = format!("    {}\n", paint(&started(&job, options.glyphs()), Tone::Dim, &options));
+        assert_rows(&frame, at..=at, &row, depth);
     }
 }
 
@@ -557,10 +564,11 @@ fn moved(after_secs: u64, exits: Vec<efr_protocol::ExitInfo>) -> efr_protocol::J
 
 #[test]
 fn a_moved_job_starts_with_who_moved_it_and_when() {
-    // NOTE: the call's row says that the user moved it, and after how long.
+    // NOTE: the call's row says that the user moved it, and after how long; the row of
+    // the job names its output file only (LN5-Long 2, the spec row "efr rows").
     assert_eq!(
         started(&moved(42, Vec::new()), &Glyphs::UNICODE),
-        "job j3 \u{b7} output $SCRATCH/jobs/j3.out \u{b7} ends in 60 min"
+        "job j3 \u{b7} $SCRATCH/jobs/j3.out"
     );
     assert_eq!(moved_exits(&moved(42, Vec::new()), None), Vec::<String>::new());
     assert_eq!(moved_exits(&job(3, "npm run dev"), None), Vec::<String>::new());

@@ -108,14 +108,17 @@ pub(crate) fn command(command: &str, columns: usize) -> String {
 
 /// The row of a job's start under its call (TM-Calls frame 15): `job j3 started ·
 /// output $SCRATCH/jobs/j3.out · ends in 180 min`. For a job that the user moved from a
-/// running call (Ctrl+B) the call's row says that it moved, so the row is `job j4 ·
-/// output $SCRATCH/jobs/j4.out · ends in 60 min`.
+/// running call (Ctrl+B) the call's row says that it moved and after how long, so the
+/// row names the job and its output only: `job j4 · $SCRATCH/jobs/j4.out` (LN5-Long 2,
+/// the spec row "efr rows").
 pub(crate) fn started(job: &JobInfo, glyphs: &Glyphs) -> String {
     let dot = format!(" {} ", glyphs.separator);
     let output = output_name(&job.output);
+    if job.moved_from.is_some() {
+        return format!("job {}{dot}{output}", job.id);
+    }
     let ends = short_minutes(seconds_between(job.started_at, job.ends_by));
-    let what = if job.moved_from.is_some() { "" } else { " started" };
-    format!("job {}{what}{dot}output {output}{dot}ends in {ends}", job.id)
+    format!("job {} started{dot}output {output}{dot}ends in {ends}", job.id)
 }
 
 /// A time limit as the start row of a job says it: `60 min`, `180 min`, or `45s` under

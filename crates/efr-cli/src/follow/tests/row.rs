@@ -1783,7 +1783,7 @@ async fn ctrl_b_moves_a_contained_call_at_once_whatever_the_row_holds() {
     .await;
     result.unwrap();
     // The line of the job, under the call's result; the screen is 80 columns wide.
-    let line = "job j1 \u{b7} output $SCRATCH/jobs/j1.out \u{b7} ends in";
+    let line = "job j1 \u{b7} $SCRATCH/jobs/j1.out";
     assert!(out.contains(line), "{}", readable(&out));
     assert!(!out.contains("this command to the background"), "no question: {}", readable(&out));
     // NOTE: the outcome line of the turn has its own mark.

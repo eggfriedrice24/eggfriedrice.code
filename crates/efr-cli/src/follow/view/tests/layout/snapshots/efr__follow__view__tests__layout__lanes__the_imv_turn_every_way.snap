@@ -17,6 +17,7 @@ expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::imv_follow_
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m allowed \e[2m· write /…/applications/imv.desktop · reviewer\e[0m
   \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
@@ -48,6 +49,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
+  ✓ allowed \e[2m· write /…/applications/imv.desktop · reviewer\e[0m
   ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
@@ -79,6 +81,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m allowed \e[2m· write /home/u/.local/share/applications/imv.desktop · reviewer\e[0m
   \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
@@ -110,6 +113,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
+  ✓ allowed \e[2m· write /home/u/.local/share/applications/imv.desktop · reviewer\e[0m
   ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
@@ -141,6 +145,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m allowed \e[2m· write /home/u/.local/share/applications/imv.desktop · reviewer\e[0m
   \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
@@ -172,6 +177,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
+  ✓ allowed \e[2m· write /home/u/.local/share/applications/imv.desktop · reviewer\e[0m
   ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
@@ -209,6 +215,7 @@ stderr:
   + image/jpeg=imv.desktop
   + image/webp=imv.desktop
   + image/gif=imv.desktop
+✓ allowed · write /home/u/.local/share/applications/imv.desktop · reviewer
 ✓ write the imv desktop file  new imv.desktop +6
     $ mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\nName=imv\nExec=imv-dir %F\nType=Application\n' > ~/.local/share/applications/imv.desktop && update-desktop-database ~/.local/share/applications  (3 commands)
 ✓ $ xdg-mime query default image/png

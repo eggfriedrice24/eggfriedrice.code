@@ -702,7 +702,6 @@ pub(crate) fn cut_words(text: &str, room: usize, more: &str, method: WidthMethod
 /// `keep_end` columns, such as `panicked at crates/efr-daemon/s…rn/tests.rs:212:9:`;
 /// whole when it fits. A space at the end of the start goes, so no space stands before
 /// `more`. With no room for `keep_end`, the cut of [`cut`].
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) fn cut_middle(
     text: &str,
     room: usize,
@@ -731,6 +730,34 @@ pub(crate) fn cut_middle(
     let head = start(text, first, method);
     let head = head.strip_suffix(' ').unwrap_or(&head);
     format!("{head}{more}{}", all.get(from..).unwrap_or_default().concat())
+}
+
+/// `text` with its first path of 3 parts or more cut in its middle at a `/` to fit
+/// `room` columns: the first part of the path, `more` in place of the directories after
+/// it, and as many of its last parts as fit, such as `write ~/…/applications/imv.desktop`
+/// for `write ~/.local/share/applications/imv.desktop`. Whole when it fits; the cut of
+/// [`cut`] when no such path fits.
+pub(crate) fn cut_path_middle(text: &str, room: usize, more: &str, method: WidthMethod) -> String {
+    if fits(text, room, method) {
+        return text.to_owned();
+    }
+    let mut at = 0;
+    for word in text.split(' ') {
+        let parts: Vec<&str> = word.split('/').collect();
+        if parts.len() >= 3 {
+            let (before, after) = (&text[..at], &text[at + word.len()..]);
+            for kept in (1..parts.len() - 1).rev() {
+                let last = parts[parts.len() - kept..].join("/");
+                let shown = format!("{before}{}/{more}/{last}{after}", parts[0]);
+                if fits(&shown, room, method) {
+                    return shown;
+                }
+            }
+            break;
+        }
+        at += word.len() + 1;
+    }
+    cut(text, room, more, method)
 }
 
 /// The rows of a greedy word wrap of `text`, at most `limit` of them.

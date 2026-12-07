@@ -28,6 +28,10 @@ into the GitHub release notes, and it stops when the section is missing.
   in a turn shows its lines.
 - `render.diff_lines` and `render.diff_lines_long` have no effect: a diff shows 4
   changed lines when that saves 2 rows or more, else all lines.
+- The last lines of an error are dim, and a long line keeps its end. A refusal is the
+  row of its call, such as `refused · network`. An allow of the reviewer is one row,
+  `✓ allowed · write ~/.zshrc · reviewer`. `efr history -v` shows the reason. A call
+  that you moved to a job names the output file of the job.
 
 ## [0.0.15] - 2026-12-07
 

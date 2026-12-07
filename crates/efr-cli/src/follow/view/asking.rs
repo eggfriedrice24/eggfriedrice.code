@@ -352,19 +352,20 @@ impl TurnView {
         Step { settled, ..self.answer_line(About::Approval(call_id), good, &line, size) }
     }
 
-    /// The reviewer judged the exit of call `call_id`. An allow is one muted line with
-    /// what the call got, and a refusal one `!` row (TM-Calls 22 to 26), which the call's
-    /// rows follow at once, as they follow an answer; an unsure verdict shows on the card
-    /// of the question that comes next. A verdict without a risk is one that no reviewer
-    /// model gave: every step of the chain failed, which the row or the card says with
-    /// the steps in `skipped`.
+    /// The reviewer judged the exit of call `call_id`. An allow is one row, `✓ allowed ·
+    /// <what> · reviewer` (the spec row "efr rows"), which the call's rows follow at once,
+    /// as they follow an answer. A refusal of a running call is the row of the call,
+    /// `! <label>  refused · <what>` ([`refused_call`](Self::refused_call)); one of no
+    /// running call is one `!` row. An unsure verdict shows on the card of the question
+    /// that comes next. A verdict without a risk is one that no reviewer model gave:
+    /// every step of the chain failed, which the row or the card says with the steps in
+    /// `skipped`. `refused` names the needs that the reviewer refused.
     pub(super) fn judged(
         &mut self,
         call_id: CallId,
         verdict: Verdict,
         risk: Option<Risk>,
-        rationale: Option<&str>,
-        skipped: &[String],
+        (rationale, skipped, refused): (Option<&str>, &[String], &[String]),
         size: Size,
     ) -> Step {
         let ours = self.call.as_ref().is_some_and(|call| call.call_id == call_id);
@@ -377,9 +378,13 @@ impl TurnView {
             rationale,
             skipped,
         };
-        let glyphs = self.options.glyphs();
+        let home = self.home.as_deref();
+        if let Some(words) = sandbox::refusal_words(&judged, refused, exit, home).filter(|_| ours) {
+            return self.refused_call(call_id, words);
+        }
+        let options = self.options_of(Block::Settled, size);
         let names_line = sandbox::refusal_names_line(&judged, exit);
-        let Some(line) = sandbox::judged_row(&judged, exit, self.home.as_deref(), glyphs) else {
+        let Some(line) = sandbox::judged_row(&judged, exit, home, &options) else {
             let row = if risk.is_none() {
                 sandbox::no_answer_row(skipped)
             } else {
@@ -416,8 +421,22 @@ impl TurnView {
         self.verdict_pieces(ours.then_some(call_id), &line, size)
     }
 
-    /// efr's own floor refused the exit of call `call_id` before any review or question
-    /// (TM-Calls 25, errata 9): one `!` row that leads with `efr:`.
+    /// The reviewer or efr's floor refused the exit of running call `call_id`, which
+    /// never runs: its row says so when it ends, `! <label>  refused · <words>` (the spec
+    /// row "efr rows"), one row with no reason; the reason shows only in `-v`.
+    fn refused_call(&mut self, call_id: CallId, words: String) -> Step {
+        if let Some(call) = self.call.as_mut() {
+            call.awaiting = false;
+        }
+        self.refused.insert(call_id);
+        self.kept.refusals.insert(call_id, words);
+        self.state(State::Model);
+        Step::default()
+    }
+
+    /// efr's own floor refused the exit of call `call_id` before any review or question:
+    /// the row of a running call says so ([`refused_call`](Self::refused_call)); for no
+    /// running call, one `!` row that leads with `efr:` (TM-Calls 25, errata 9).
     pub(super) fn floor_refused(
         &mut self,
         call_id: CallId,
@@ -434,9 +453,13 @@ impl TurnView {
             skipped: &[],
         };
         let exit = self.exits.get(&call_id);
-        let glyphs = self.options.glyphs();
+        let home = self.home.as_deref();
+        if let Some(words) = sandbox::refusal_words(&judged, &[], exit, home).filter(|_| ours) {
+            return self.refused_call(call_id, words);
+        }
+        let options = self.options_of(Block::Settled, size);
         let names_line = sandbox::refusal_names_line(&judged, exit);
-        let Some(row) = sandbox::judged_row(&judged, exit, self.home.as_deref(), glyphs) else {
+        let Some(row) = sandbox::judged_row(&judged, exit, home, &options) else {
             return Step::default();
         };
         if let Some(call) = self.call.as_mut().filter(|_| ours) {

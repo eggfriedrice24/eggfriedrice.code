@@ -25,8 +25,10 @@
 use std::path::PathBuf;
 
 use efr_protocol::{
-    CallId, CallProof, ChangeKind, ContextUse, EffectiveSettings, Event, FileChange, FileChanges,
-    Grant, Launch, Mode, OverriddenSettings, RootFiles, Scope, TurnId, TurnUndoInfo, Usage,
+    ActionFacts, CallId, CallProof, ChainStep, ChangeKind, ContextUse, EffectiveSettings, Event,
+    ExitFacts, ExitKind, ExitRecord, ExitSource, FileChange, FileChanges, Grant, JobId, JobInfo,
+    JobState, JudgeKind, Launch, Mode, MovedCall, OverriddenSettings, Risk, RootFiles, Scope,
+    TurnId, TurnUndoInfo, Usage, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -178,6 +180,11 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
         (2_000, started(2, "edit", edit_input("config/mimeapps.list"), false)),
         (2_010, edited(2, mimeapps.clone(), MIMEAPPS_DIFF)),
         (3_000, started(3, "shell", write, true)),
+        (
+            3_010,
+            exit_requested(3, IMV_WRITE, ExitKind::Write, Grant::Write { path: imv_desktop() }),
+        ),
+        (3_200, allowed(3)),
         (3_300, changed(3, home.clone())),
         (4_000, started(4, "shell", query, true)),
         (4_100, completed(4, 0, false)),
@@ -242,6 +249,9 @@ pub const LONG_LINT: &str = "cargo clippy -p efr-daemon --all-targets -- -D warn
 /// The purpose of [`LONG_LINT`].
 pub const LONG_LINT_PURPOSE: &str = "lint the daemon";
 
+/// The tests of the workspace, which the user moves to job j4 with Ctrl+B after 42 s.
+pub const LONG_WORKSPACE: &str = "cargo test --workspace";
+
 /// The text of the model before the first edit of the long turn: a lane note (D2).
 pub const LONG_NOTE: &str = "The steer goes into `pending` while `finish()` already runs, so nothing drains it. I drain the channel before the turn ends.";
 
@@ -257,8 +267,9 @@ pub const LONG_ANSWER: &str = "Pushed. A steer that lands during the last call n
 ";
 
 /// The long turn (`long-100-*`, `long-60-*`), in the project `~/p/app`: the calls that
-/// its fold rows draw, with the calls and the steer that break its runs. The question,
-/// the job and the push of the frames are not in the script yet.
+/// its fold rows draw, with the calls and the steer that break its runs, and the call
+/// that the user moves to job j4. The questions and the push of the frames are not in
+/// the script yet.
 pub fn long() -> Vec<(i64, Event)> {
     let read = |path: &str| json!({ "path": format!("{HOME}/p/app/{path}") });
     let shell = |command: &str| json!({ "command": command });
@@ -312,9 +323,116 @@ pub fn long() -> Vec<(i64, Event)> {
         (203_000, completed(14, 0, false)),
         (203_100, started(15, "shell", lint, true)),
         (210_000, completed(15, 0, false)),
-        (251_000, answer(1, LONG_ANSWER)),
-        (252_000, turn_completed(92_000, Some(all), None)),
+        (210_100, started(16, "shell", shell(LONG_WORKSPACE), true)),
+        (252_100, moved(16, 4, LONG_WORKSPACE, 42)),
+        (252_100, ended(16, End::default())),
+        (256_000, answer(1, LONG_ANSWER)),
+        (257_000, turn_completed(92_000, Some(all), None)),
     ]
+}
+
+/// The file that the shell call of the second imv turn writes outside the sandbox.
+pub fn imv_desktop() -> PathBuf {
+    PathBuf::from(format!("{HOME}/.local/share/applications/imv.desktop"))
+}
+
+/// The exit of call `n`, which runs `line`: one of `kind` that opens `grant`.
+fn exit_requested(n: u8, line: &str, kind: ExitKind, grant: Grant) -> Event {
+    let record = ExitRecord {
+        version: ExitRecord::VERSION,
+        user_messages: vec![
+            "yes, add it and make it the default. keep swayimg installed".to_owned(),
+        ],
+        action: ActionFacts {
+            tool: "shell".to_owned(),
+            line: line.to_owned(),
+            cwd: PathBuf::from(format!("{HOME}/p/dots")),
+            scope: Scope::Machine,
+            exits: Vec::new(),
+            grants: Vec::new(),
+            source: ExitSource::Predicted,
+            edit: None,
+            background: false,
+            max_minutes: None,
+            watch: false,
+            wake_turn: false,
+            needs: Vec::new(),
+            contained: true,
+        },
+        facts: ExitFacts::default(),
+    };
+    Event::ExitRequested {
+        turn_id: turn(),
+        call_id: call(n),
+        kinds: vec![kind],
+        grants: vec![grant],
+        source: ExitSource::Predicted,
+        record: Box::new(record),
+    }
+}
+
+/// The reviewer allows the exit of call `n`, with a low risk and its reason.
+fn allowed(n: u8) -> Event {
+    Event::ExitJudged {
+        turn_id: turn(),
+        call_id: call(n),
+        judge: JudgeKind::Classifier,
+        verdict: Verdict::Allow,
+        model: Some("gpt-6-luna".to_owned()),
+        latency_ms: Some(900),
+        risk: Some(Risk::Low),
+        user_authorization: None,
+        category: None,
+        rationale: Some("you asked to make imv the default viewer".to_owned()),
+        record_sha256: None,
+        cached: false,
+        chain_step: Some(ChainStep::ClassifierModel),
+        skipped: Vec::new(),
+        reasked: false,
+        refused: Vec::new(),
+    }
+}
+
+/// The start of job `job` that the user moved call `n` into with Ctrl+B after
+/// `after_secs`: its output is in `$SCRATCH/jobs`.
+fn moved(n: u8, job: u32, command: &str, after_secs: u64) -> Event {
+    let id = JobId::nth(job);
+    let at: jiff::Timestamp = parse("2026-11-20T10:00:00Z");
+    let job = JobInfo {
+        output: PathBuf::from(format!("{HOME}/.local/share/efr/scratch/jobs/{id}.out")),
+        id,
+        conversation_id: parse("019a9b1c-3d00-7a10-8b20-0000000000c1"),
+        turn_id: turn(),
+        call_id: call(n),
+        command: command.to_owned(),
+        launch: Launch::contained(),
+        state: JobState::Running,
+        started_at: at,
+        ends_by: at + jiff::SignedDuration::from_mins(60),
+        ended_at: None,
+        exit_code: None,
+        stopped_by: None,
+        output_bytes: 0,
+        watch: None,
+        wakes: 0,
+        forwards: Vec::new(),
+        moved_from: Some(MovedCall {
+            call_id: call(n),
+            turn_id: turn(),
+            after_secs,
+            exits: Vec::new(),
+            launcher: false,
+        }),
+        waits_input: false,
+        cgroup: None,
+    };
+    Event::JobStarted {
+        turn_id: turn(),
+        call_id: call(n),
+        job,
+        launcher_pid: 4242,
+        launcher_start: 99,
+    }
 }
 
 /// The output of the test of the steer when it fails: its last 3 lines.

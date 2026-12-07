@@ -49,8 +49,8 @@ use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
     ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, ExitKind, FileChanges,
-    Launch, Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason, SwitchedModel, TurnId,
-    TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
+    JudgeKind, Launch, Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason,
+    SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
 use efr_render::{Glyphs, RenderOptions, render, render_trace};
 use efr_transport::client::Client;
@@ -500,6 +500,9 @@ struct Transcript<'a> {
     /// The calls whose `!` row of the reviewer or of the floor named their line: they
     /// get no row of their own, as in the view (TM-Calls 24, 25, 26).
     lined: HashSet<CallId>,
+    /// The calls that the reviewer or efr's floor refused, with the words after
+    /// `refused · ` on their row, as in the view.
+    refusals: HashMap<CallId, String>,
     /// The calls of `calls` in the order that they started.
     order: Vec<CallId>,
     /// The files of a patch of several files with their counts, such as `src/a.rs +1 -1,
@@ -590,6 +593,7 @@ impl<'a> Transcript<'a> {
             calls: HashMap::new(),
             denied: HashSet::new(),
             lined: HashSet::new(),
+            refusals: HashMap::new(),
             order: Vec::new(),
             patches: HashMap::new(),
             needs: HashMap::new(),
@@ -979,11 +983,13 @@ impl<'a> Transcript<'a> {
                     call.changed(changes.as_ref());
                     // NOTE: the row of the view (TM-Commands frame 4), with no diff and no
                     // tail: `--verbose` adds the tails.
+                    let words = self.refusals.remove(call_id);
+                    let refusal = words.as_ref().or(refusal.as_ref());
                     let outcome = if self.denied.contains(call_id) && refusal.is_none() {
                         Outcome::Denied
                     } else {
                         Outcome::of_end(
-                            refusal.as_deref(),
+                            refusal.map(String::as_str),
                             setup,
                             *exit_code,
                             moved.as_ref(),
@@ -1131,6 +1137,7 @@ impl<'a> Transcript<'a> {
                 cached,
                 skipped,
                 reasked,
+                refused,
                 ..
             } => {
                 // NOTE: the allow or the refusal of the reviewer, of an always rule (with
@@ -1145,13 +1152,31 @@ impl<'a> Transcript<'a> {
                     skipped,
                 };
                 let exit = self.exits.get(call_id);
-                let glyphs = self.options.glyphs();
-                let names_line = sandbox::refusal_names_line(&judged, exit);
-                if let Some(row) = sandbox::judged_row(&judged, exit, self.home, glyphs) {
+                // NOTE: the row of a call that the reviewer or the floor refused says so
+                // itself (the spec row "efr rows"); the reason shows only in `--verbose`.
+                let words = sandbox::refusal_words(&judged, refused, exit, self.home)
+                    .filter(|_| self.calls.contains_key(call_id));
+                let allowed =
+                    *judge == JudgeKind::Classifier && *verdict == efr_protocol::Verdict::Allow;
+                let reason =
+                    sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
+                        .filter(|_| self.verbose && allowed);
+                // NOTE: `--verbose` keeps the `!` row of the refusal with its reason.
+                let row = words.is_none() || self.verbose;
+                let names_line = words.is_none() && sandbox::refusal_names_line(&judged, exit);
+                if let Some(words) = words {
+                    self.refusals.insert(*call_id, words);
+                }
+                if let Some(row) =
+                    sandbox::judged_row(&judged, exit, self.home, &self.inner).filter(|_| row)
+                {
                     self.pieces(&row);
                     if names_line {
                         self.lined.insert(*call_id);
                     }
+                }
+                if let Some(reason) = reason {
+                    self.dim_lines(&[reason]);
                 }
                 if self.verbose {
                     self.note(&sandbox::exit_judged(*judge, *verdict, category.as_deref()));

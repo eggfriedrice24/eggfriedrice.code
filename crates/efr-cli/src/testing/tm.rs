@@ -7,6 +7,9 @@
 //! - the done row shows no tokens (`efr history --verbose` does);
 //! - the changes row names the base names of the files;
 //! - the row of a file tool shows its path muted, as its word is;
+//! - the lines under a real error are muted, as its time is (LN6-Fail 9 and 10);
+//! - a call moved to a job says `moved to job j4` in the text role, and the row of its
+//!   job names its output only: `job j4 · $SCRATCH/jobs/j4.out` (LN5-Long 2);
 //! - one blank row stands under the prompt line and one after the done row.
 //!
 //! The undo line of a TM board (`changed 4 files ... · efr undo reverts this turn`)
@@ -18,7 +21,7 @@
 //! that it stands for. Any other row compares as the board draws it.
 
 use efr_render::Glyphs;
-use efr_test_support::design::{Depth, Frame, Look, Row, Segment, expect};
+use efr_test_support::design::{Depth, Frame, Ink, Look, Row, Segment, expect};
 
 use super::bare;
 
@@ -55,10 +58,15 @@ pub(crate) fn lanes(
     let mut at = 0;
     // The rows of reads that a fold row of the board stands for, still to leave out.
     let mut reads = 0;
+    // True while the written rows are the lines under a real error. NOTE: a check that
+    // starts at a plain line of output starts under the error that a board cut off
+    // (TM-Legend 9, TM-Sequence 8).
+    let mut tail = drawn.first().is_some_and(|first| plain_output(first));
     for (number, row) in written.into_iter().enumerate() {
         // NOTE: the label of a long command stands for the row of the board that draws
         // the whole command: the tests of naming own it.
         if row == super::NAMED {
+            tail = drawn.get(at).is_some_and(|next| error_row(&next.text));
             at += 1;
             continue;
         }
@@ -90,7 +98,14 @@ pub(crate) fn lanes(
         if undo_line(&next.text) {
             continue;
         }
-        rows.push(lanes_row(next, text));
+        // NOTE: the lines under a real error are muted (LN6-Fail 9 and 10); the board
+        // may draw them under the row of another frame, so the written rows tell.
+        tail = (tail && under_error(text)) || error_row(text);
+        if tail && under_error(text) {
+            rows.push(lanes_row(&muted(next, muted_look(depth)), text));
+        } else {
+            rows.push(lanes_row(next, text));
+        }
         kept.push_str(row);
         numbers.push(number);
     }
@@ -125,6 +140,92 @@ fn read_row(text: &str) -> bool {
     text.split_whitespace().nth(1) == Some("read")
 }
 
+/// True for the written row of a real error, `  ✗ $ make  exit 2 · 1.5s`, whose lines
+/// follow it.
+fn error_row(text: &str) -> bool {
+    let text = text.trim_start();
+    let failed = text.starts_with(Glyphs::UNICODE.failed) || text.starts_with(Glyphs::ASCII.failed);
+    failed && (text.contains("  exit ") || text.contains("  failed"))
+}
+
+/// True for a written line of output under the row of a call: 4 columns in, in the
+/// lane, and no command row.
+fn under_error(text: &str) -> bool {
+    text.starts_with("    ") && !text.trim_start().starts_with("$ ")
+}
+
+/// True for a row of a TM board that is a line of output in the text role: 4 columns
+/// in, on no tint, all of it in the look of the text.
+fn plain_output(row: &Row) -> bool {
+    row.text.starts_with("    ")
+        && row.fill.is_none()
+        && row
+            .segments
+            .iter()
+            .all(|segment| segment.text.trim().is_empty() || segment.look == Look::default())
+}
+
+/// The look of the muted role in `depth`, as the boards draw it.
+fn muted_look(depth: Depth) -> Look {
+    match depth {
+        Depth::TrueColor => Look { fg: Ink::Rgb(0x86, 0x95, 0xb7), ..Look::default() },
+        _ => Look { dim: true, ..Look::default() },
+    }
+}
+
+/// `row` with the segments in the look of the text in `look`, as a muted row.
+fn muted(row: &Row, look: Look) -> Row {
+    let mut row = row.clone();
+    for segment in &mut row.segments {
+        if segment.look == Look::default() && !segment.text.trim().is_empty() {
+            segment.look = look;
+        }
+    }
+    row
+}
+
+/// `row` of a call that the user moved to a job, `→ $ cargo test  moved to job j4 after
+/// 42s`, with `  moved to job j4` in the text role (LN5-Long 2); `None` for another
+/// row.
+fn moved(row: &Row) -> Option<Row> {
+    let at = row.segments.iter().position(|segment| segment.text.contains("  moved to job "))?;
+    let segment = &row.segments[at];
+    let start = segment.text.find("  moved to job ")?;
+    let words_end =
+        segment.text[start + 2..].find(" after ").map_or(segment.text.len(), |end| start + 2 + end);
+    let (before, rest) = segment.text.split_at(start);
+    let (words, after) = rest.split_at(words_end - start);
+    let mut row = row.clone();
+    let look = segment.look;
+    row.segments.splice(
+        at..=at,
+        [
+            Segment { text: before.to_owned(), look },
+            Segment { text: words.to_owned(), look: Look::default() },
+            Segment { text: after.to_owned(), look },
+        ],
+    );
+    Some(joined(row))
+}
+
+/// The row of a job that the user moved, `job j4 · output $SCRATCH/jobs/j4.out · ends in
+/// 60 min`, as `job j4 · $SCRATCH/jobs/j4.out`; `None` for another row.
+fn moved_job(row: &Row) -> Option<Row> {
+    let text = row.text.trim_start();
+    if !text.starts_with("job ") || text.contains(" started ") {
+        return None;
+    }
+    let ends = format!(" {} ends in ", Glyphs::UNICODE.separator);
+    let mut row = row.clone();
+    for segment in &mut row.segments {
+        segment.text = segment.text.replacen(" output ", " ", 1);
+        if let Some(at) = segment.text.find(&ends) {
+            segment.text.truncate(at);
+        }
+    }
+    Some(joined(row))
+}
+
 /// True for the undo line of a TM board, which the changes row replaces.
 fn undo_line(text: &str) -> bool {
     let text = text.trim_start();
@@ -136,8 +237,10 @@ fn undo_line(text: &str) -> bool {
 /// first of the forms that Lanes can give it; the row as drawn, or in the lane when
 /// `text` stands there, when none is.
 fn lanes_row(row: &Row, text: &str) -> Row {
-    // NOTE: a muted path keeps the text of the row, so each form takes it.
+    // NOTE: a muted path, the words of a move and the row of a moved job are the only
+    // form of their rows, so each form takes them.
     let row = &muted_path(row);
+    let row = &moved(row).or_else(|| moved_job(row)).unwrap_or_else(|| row.clone());
     let forms = [row.clone(), untimed(row), untokened(row), base_named(row, text)];
     let in_lane: Vec<Row> = forms.iter().map(laned).collect();
     // NOTE: a row of work cut at the room of the lane: the board's row, in the lane,

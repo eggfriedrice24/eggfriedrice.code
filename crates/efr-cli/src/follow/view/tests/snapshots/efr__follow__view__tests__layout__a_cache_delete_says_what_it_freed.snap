@@ -6,7 +6,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"go clean -
 [end]
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mgo clean -cache\e[0m
-  \e[2mreviewer allowed: delete 2 paths in …\e[0m
+  \e[32m✓\e[0m allowed \e[2m· delete 2 path… · reviewer\e[0m
   \e[2mfreed 1.2 GB in ~/.cache/go-build (2 paths)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
@@ -15,7 +15,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"go clean -
 [end]
 
   ✓ \e[2m$\e[0m \e[2mgo clean -cache\e[0m
-  \e[2mreviewer allowed: delete 2 paths in …\e[0m
+  ✓ allowed \e[2m· delete 2 path… · reviewer\e[0m
   \e[2mfreed 1.2 GB in ~/.cache/go-build (2 paths)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
@@ -24,7 +24,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"go clean -
 [end]
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mgo clean -cache\e[0m
-  \e[2mreviewer allowed: delete 2 paths in ~/.cache/go-build for this call (low ris…\e[0m
+  \e[32m✓\e[0m allowed \e[2m· delete 2 paths in ~/.cache/go-build · reviewer\e[0m
   \e[2mfreed 1.2 GB in ~/.cache/go-build (2 paths)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
@@ -33,7 +33,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"go clean -
 [end]
 
   ✓ \e[2m$\e[0m \e[2mgo clean -cache\e[0m
-  \e[2mreviewer allowed: delete 2 paths in ~/.cache/go-build for this call (low ris…\e[0m
+  ✓ allowed \e[2m· delete 2 paths in ~/.cache/go-build · reviewer\e[0m
   \e[2mfreed 1.2 GB in ~/.cache/go-build (2 paths)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
@@ -43,5 +43,5 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"go clean -
 stdout:
 stderr:
 ✓ $ go clean -cache
-reviewer allowed: delete 2 paths in ~/.cache/go-build for this call (low risk; you asked to free disk space)
+✓ allowed · delete 2 paths in ~/.cache/go-build · reviewer
 freed 1.2 GB in ~/.cache/go-build (2 paths)

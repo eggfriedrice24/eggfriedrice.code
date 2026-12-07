@@ -6,7 +6,7 @@ expression: "format!(\"### completed\\n{}\\n### failed\\n{}\", every_way(&comple
 === 40 columns, colour
 [end]
 
-  \e[2mreviewer allowed: persistence for th…\e[0m
+  \e[32m✓\e[0m allowed \e[2m· persistence · reviewer\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
 I added the alias.
@@ -19,7 +19,7 @@ I added the alias.
 === 40 columns, NO_COLOR
 [end]
 
-  \e[2mreviewer allowed: persistence for th…\e[0m
+  ✓ allowed \e[2m· persistence · reviewer\e[0m
   ✓ \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
 I added the alias.
@@ -32,7 +32,7 @@ I added the alias.
 === 80 columns, colour
 [end]
 
-  \e[2mreviewer allowed: persistence for this call (low risk; you named your zshrc)\e[0m
+  \e[32m✓\e[0m allowed \e[2m· persistence · reviewer\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
 I added the alias.
@@ -45,7 +45,7 @@ I added the alias.
 === 80 columns, NO_COLOR
 [end]
 
-  \e[2mreviewer allowed: persistence for this call (low risk; you named your zshrc)\e[0m
+  ✓ allowed \e[2m· persistence · reviewer\e[0m
   ✓ \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
 I added the alias.
@@ -60,7 +60,7 @@ I added the alias.
 stdout:
 I added the alias.
 stderr:
-reviewer allowed: persistence for this call (low risk; you named your zshrc)
+✓ allowed · persistence · reviewer
 ✓ $ echo 'alias k=kubectl' >> ~/.zshrc
 
 changed ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc
@@ -70,7 +70,7 @@ changed ~/.config/hypr/new.conf, which did not exist before · record at ~/.loca
 === 40 columns, colour
 [end]
 
-  \e[2mreviewer allowed: persistence for th…\e[0m
+  \e[32m✓\e[0m allowed \e[2m· persistence · reviewer\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
   \e[2mchanged ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc\e[0m
@@ -82,7 +82,7 @@ changed ~/.config/hypr/new.conf, which did not exist before · record at ~/.loca
 === 40 columns, NO_COLOR
 [end]
 
-  \e[2mreviewer allowed: persistence for th…\e[0m
+  ✓ allowed \e[2m· persistence · reviewer\e[0m
   ✓ \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
   \e[2mchanged ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc\e[0m
@@ -94,7 +94,7 @@ changed ~/.config/hypr/new.conf, which did not exist before · record at ~/.loca
 === 80 columns, colour
 [end]
 
-  \e[2mreviewer allowed: persistence for this call (low risk; you named your zshrc)\e[0m
+  \e[32m✓\e[0m allowed \e[2m· persistence · reviewer\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
   \e[2mchanged ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc\e[0m
@@ -106,7 +106,7 @@ changed ~/.config/hypr/new.conf, which did not exist before · record at ~/.loca
 === 80 columns, NO_COLOR
 [end]
 
-  \e[2mreviewer allowed: persistence for this call (low risk; you named your zshrc)\e[0m
+  ✓ allowed \e[2m· persistence · reviewer\e[0m
   ✓ \e[2m$\e[0m \e[2mecho 'alias k=kubectl' >> ~/.zshrc\e[0m
 
   \e[2mchanged ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc\e[0m
@@ -119,7 +119,7 @@ changed ~/.config/hypr/new.conf, which did not exist before · record at ~/.loca
 [end]
 stdout:
 stderr:
-reviewer allowed: persistence for this call (low risk; you named your zshrc)
+✓ allowed · persistence · reviewer
 ✓ $ echo 'alias k=kubectl' >> ~/.zshrc
 
 changed ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc

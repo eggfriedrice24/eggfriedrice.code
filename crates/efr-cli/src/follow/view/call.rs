@@ -633,13 +633,15 @@ impl Call {
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((DID_NOT_RUN.to_owned(), Tone::Dim));
             }
+            // NOTE: the move asks to be read, so its words are in the text role and the
+            // time muted (LN5-Long 2): `moved to job j4 after 42s`.
             Outcome::Moved(job) => {
-                let mut words = format!("moved to job {}", format::one_line(job.as_str()));
-                if let Some(took) = took.filter(|took| *took >= ROW_TIME) {
-                    words.push_str(&format!(" after {}", format::row_time(took)));
-                }
                 suffix.push((GAP.to_owned(), Tone::Plain));
-                suffix.push((words, Tone::Dim));
+                let words = format!("moved to job {}", format::one_line(job.as_str()));
+                suffix.push((words, Tone::Text));
+                if let Some(took) = took.filter(|took| *took >= ROW_TIME) {
+                    suffix.push((format!(" after {}", format::row_time(took)), Tone::Dim));
+                }
             }
             Outcome::LeftRunning => {
                 suffix.push((GAP.to_owned(), Tone::Plain));
@@ -1035,28 +1037,49 @@ fn indented_pieces(pieces: &[Piece], options: &RenderOptions) -> String {
 /// time").
 pub(crate) fn tail(lines: &[String], options: &RenderOptions) -> String {
     let lines: Vec<String> = lines.iter().map(|line| line.trim_start().to_owned()).collect();
-    tail_in(&lines, Tone::Dim, options)
+    tail_in(&lines, Tone::Dim, None, options)
 }
 
-/// The last lines of output of a failed call, 2 columns under the text of its row, in
-/// `text`, with the spaces at their start, as the output wrote them (`   -->
-/// src/a.rs:9:9`).
-pub(crate) fn failed_tail(lines: &[String], options: &RenderOptions) -> String {
-    tail_in(lines, Tone::Text, options)
+/// The columns at the end of an error line that its cut keeps: the place of a panic or
+/// the time of a test run, such as `rn/tests.rs:212:9:` (the spec row "Errors").
+pub(crate) const ERROR_END: usize = 18;
+
+/// The last lines of output of a failed call, 2 columns under the text of its row,
+/// muted (LN6-Fail 9 and 10), with the spaces at their start, as the output wrote them
+/// (`   --> src/a.rs:9:9`), and each path under `home` from `~` (D25). A line that does
+/// not fit is cut in its middle and keeps its last [`ERROR_END`] columns:
+/// `panicked at crates/efr-daemon/s…rn/tests.rs:212:9:`.
+pub(crate) fn failed_tail(
+    lines: &[String],
+    home: Option<&std::path::Path>,
+    options: &RenderOptions,
+) -> String {
+    let lines: Vec<String> = match home {
+        Some(home) => lines.iter().map(|line| format::tilde_in(line, home)).collect(),
+        None => lines.to_vec(),
+    };
+    tail_in(&lines, Tone::Dim, Some(ERROR_END), options)
 }
 
-/// [`tail`] in `tone`, the lines as they are, cut at the room of the lane.
-fn tail_in(lines: &[String], tone: Tone, options: &RenderOptions) -> String {
+/// [`tail`] in `tone`, the lines as they are, cut at the room of the lane: at its end,
+/// or in its middle with the last `keep_end` columns.
+fn tail_in(
+    lines: &[String],
+    tone: Tone,
+    keep_end: Option<usize>,
+    options: &RenderOptions,
+) -> String {
     let method = options.width_method();
     let room = format::lane_room(options).saturating_sub(TAIL_INDENT.len());
     let fit = format::lane_fit(options).saturating_sub(TAIL_INDENT.len());
+    let more = options.glyphs().more;
     let mut out = String::new();
     for line in lines {
         // NOTE: elsewhere than on a terminal no screen sets a width, so nothing is cut.
-        let line = if options.is_terminal() && !format::fits(line, fit, method) {
-            format::cut(line, room, options.glyphs().more, method)
-        } else {
-            line.clone()
+        let line = match keep_end {
+            _ if !options.is_terminal() || format::fits(line, fit, method) => line.clone(),
+            Some(keep_end) => format::cut_middle(line, room, keep_end, more, method),
+            None => format::cut(line, room, more, method),
         };
         out.push_str(TAIL_INDENT);
         out.push_str(&format::paint(&line, tone, options));

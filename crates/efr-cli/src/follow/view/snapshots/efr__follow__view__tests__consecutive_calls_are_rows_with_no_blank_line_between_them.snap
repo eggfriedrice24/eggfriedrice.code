@@ -18,7 +18,7 @@ Checking.
 \e[?2026l
 ---
 \e[?2026h\r\e[1A\e[J  \e[1;31m✗\e[0m \e[2m$\e[0m df -h  \e[31mexit 1\e[0m
-    ...
+    \e[2m...\e[0m
 \e[?2026l
 ---
 \e[?2026h

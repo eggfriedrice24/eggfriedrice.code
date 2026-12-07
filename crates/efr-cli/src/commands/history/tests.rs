@@ -1287,8 +1287,9 @@ fn history_shows_reviewer_and_backup_lines() {
     insta::assert_snapshot!(format!("{plain}---\n{verbose}"));
 }
 
-/// TM-Calls 25 with errata 9: a refusal of efr's floor names the line with the floor's
-/// text in one `!` row, as the view writes it; the call gets no row of its own.
+/// A refusal of efr's floor is the row of its call, `! $ <line>  refused · <what>`, as the
+/// view writes it (the spec row "efr rows", in place of TM-Calls 25 with errata 9); the
+/// floor's text shows only in `--verbose`.
 #[test]
 fn history_shows_a_floor_refusal_in_one_row() {
     let line = "echo Host x >> ~/.ssh/config";
@@ -1351,9 +1352,10 @@ fn history_shows_a_floor_refusal_in_one_row() {
     let options = RenderOptions::new(100).with_terminal(false);
     let home = Some(Path::new("/home/user"));
     let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
-    assert!(plain.contains("! efr: echo Host x >> ~/.ssh/config: a secret (floor)\n"), "{plain}");
+    let row = "! $ echo Host x >> ~/.ssh/config  refused \u{b7} a secret (denied)\n";
+    assert!(plain.contains(row), "{plain}");
     assert_eq!(plain.matches(line).count(), 1, "{plain}");
-    assert!(!plain.contains("refused \u{b7}"), "{plain}");
+    assert!(!plain.contains(text), "{plain}");
 }
 
 /// A turn of `auto` in phase E: the user answers `a` to a write question, the rule is
@@ -2012,10 +2014,7 @@ fn history_says_who_moved_a_call_to_a_job_and_what_the_move_covered() {
         next_cursor: None,
     };
     let plain = show(&page, &RenderOptions::new(100).with_terminal(false));
-    assert!(
-        plain.contains("job j3 \u{b7} output $SCRATCH/jobs/j3.out \u{b7} ends in 60 min\n"),
-        "{plain}"
-    );
+    assert!(plain.contains("job j3 \u{b7} $SCRATCH/jobs/j3.out\n"), "{plain}");
     assert!(plain.contains("your move covered: write; efr: a job asks in cautious\n"), "{plain}");
 }
 

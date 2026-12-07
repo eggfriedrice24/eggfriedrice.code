@@ -722,7 +722,7 @@ fn a_failed_call_commits_its_block_with_the_last_lines_of_its_output() {
     let out = readable(&framed(view.event(&call_completed(2), SIZE, false), &mut view).out);
     assert_eq!(
         out,
-        "\\e[?2026h\\r\\e[4A\\e[J\n  \\e[1;31m\u{2717}\\e[0m \\e[2m$\\e[0m make  \\e[31mexit 2\\e[0m\n    cc -c a.c\n    error: no rule\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[4A\\e[J\n  \\e[1;31m\u{2717}\\e[0m \\e[2m$\\e[0m make  \\e[31mexit 2\\e[0m\n    \\e[2mcc -c a.c\\e[0m\n    \\e[2merror: no rule\\e[0m\n\\e[?2026l"
     );
 }
 
@@ -901,7 +901,7 @@ fn a_completed_call_settles_its_input_and_drops_the_question() {
     // The question goes; the call's row and the last line of its output stay.
     assert!(!out.contains("type the answer"), "{out}");
     assert!(out.contains("\\e[2m$\\e[0m sudo true  \\e[31mexit 1\\e[0m\n"), "{out}");
-    assert!(out.contains("\n    [sudo] password for egg:\n"), "{out}");
+    assert!(out.contains("\n    \\e[2m[sudo] password for egg:\\e[0m\n"), "{out}");
 }
 
 #[test]

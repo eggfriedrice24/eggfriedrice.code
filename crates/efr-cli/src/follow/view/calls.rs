@@ -148,6 +148,10 @@ impl TurnView {
             notes.extend(lines.map(call::note));
         }
         let lined = self.kept.lined.remove(call_id);
+        // NOTE: a call that the reviewer or the floor refused is one row that says so,
+        // with what it asked for in place of efrd's reason (the spec row "efr rows").
+        let words = self.kept.refusals.remove(call_id);
+        let refusal = &words.or_else(|| refusal.clone());
         let verdict = self.kept.proof.verdict(event, !notes.is_empty());
         let step = match self.call.take().filter(|call| call.call_id == *call_id) {
             // NOTE: the `!` row named the line, and the floor's text that a refusal of
@@ -232,7 +236,7 @@ impl TurnView {
         let edit = call.edit(changed.changes, changed.diff);
         let mut block = call.row(self.event_at, outcome, edit.as_ref(), &options);
         if outcome.failed() {
-            block.push_str(&call::failed_tail(lines, &options));
+            block.push_str(&call::failed_tail(lines, self.home.as_deref(), &options));
         } else if outcome.keeps_tail() {
             block.push_str(&call::tail(lines, &options));
         }

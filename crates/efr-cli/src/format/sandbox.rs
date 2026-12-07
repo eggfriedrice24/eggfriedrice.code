@@ -18,7 +18,7 @@ use efr_protocol::{
     Verdict,
 };
 
-use efr_render::Glyphs;
+use efr_render::{Glyphs, RenderOptions, text_width};
 
 use super::card::{self, Card, Row};
 use super::route::Pieces;
@@ -1112,6 +1112,71 @@ pub(crate) fn refusal_names_line(judged: &Judged<'_>, exit: Option<&Requested>) 
         && exit.is_some_and(|exit| !exit.record.action.line.trim().is_empty())
 }
 
+/// The words after `refused · ` on the row of a call that the reviewer or efr's floor
+/// refused (the spec row "efr rows"): what the first refused need opens (`refused`, the
+/// ids of the record's needs), else the first kind of the exit, such as `session bus`
+/// or `network (github.com)`; empty with no exit. The rationale shows only in `-v`.
+/// `None` for a verdict that is no such refusal: an allow, an unsure verdict, or a
+/// refusal that no model of the reviewer gave, whose `!` row says so.
+pub(crate) fn refusal_words(
+    judged: &Judged<'_>,
+    refused: &[String],
+    exit: Option<&Requested>,
+    home: Option<&Path>,
+) -> Option<String> {
+    let refusal = match judged.judge {
+        JudgeKind::Classifier => judged.risk.is_some(),
+        JudgeKind::Floor => true,
+        _ => false,
+    };
+    if !refusal || judged.verdict != Verdict::Deny {
+        return None;
+    }
+    let Some(exit) = exit else {
+        return Some(String::new());
+    };
+    let need = exit.record.action.needs.iter().find(|need| refused.contains(&need.id));
+    let (kind, grants) = match need {
+        Some(need) => (need.kind, need.grants.as_slice()),
+        None => match exit.kinds.first() {
+            Some(kind) => (*kind, exit.grants.as_slice()),
+            None => return Some(String::new()),
+        },
+    };
+    let part = kind_part(kind, grants, Some(&exit.record), home);
+    Some(part.strip_prefix("the ").unwrap_or(&part).to_owned())
+}
+
+/// The word of a row of an allow of the reviewer: `✓ allowed · write ~/notes.txt ·
+/// reviewer`.
+const ALLOWED: &str = "allowed";
+
+/// Who allowed on the row of an allow of the reviewer.
+const REVIEWER: &str = "reviewer";
+
+/// The row of an allow of the reviewer (the spec row "efr rows", LN5-Imv 2): `✓`, the
+/// word `allowed` in the text role, then what the exit opens and `reviewer`, muted:
+/// `✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer`. A path that
+/// does not fit the room of the lane is cut in its middle,
+/// `~/…/applications/imv.desktop`. The risk and the reason show only in `-v`.
+fn allowed_row(exit: Option<&Requested>, home: Option<&Path>, options: &RenderOptions) -> Pieces {
+    let glyphs = options.glyphs();
+    let method = options.width_method();
+    let what = exit.map_or_else(|| "this call".to_owned(), |exit| exit_what(exit, home));
+    let separator = glyphs.separator;
+    let head = format!("{} {ALLOWED} {separator} ", glyphs.ok);
+    let end = format!(" {separator} {REVIEWER}");
+    let room = crate::format::lane_room(options)
+        .saturating_sub(text_width(&head, method) + text_width(&end, method));
+    let what = crate::format::cut_path_middle(&what, room, glyphs.more, method);
+    vec![
+        (glyphs.ok.to_owned(), Tone::Success),
+        (format!(" {ALLOWED} "), Tone::Text),
+        (format!("{separator} {what}"), Tone::Dim),
+        (end, Tone::Dim),
+    ]
+}
+
 /// What a refusal names: the line of the call, else what the exit opens.
 fn subject(exit: Option<&Requested>, home: Option<&Path>) -> String {
     match exit {
@@ -1136,19 +1201,22 @@ pub(crate) struct Judged<'a> {
     pub(crate) skipped: &'a [String],
 }
 
-/// The row of a verdict before its call (TM-Calls 22 to 27, errata 1 and 9), muted:
-/// an allow of the reviewer or of an always rule with what the call got after a colon
-/// on the same line (`: github.com:443 reachable, the variable GH_TOKEN`, `host
-/// network` in `warning`); a refusal as one `!` row (the mark in `warning`): the
-/// reviewer's, `reviewer: no answer (skipped ...): <line> did not run` when no model of
-/// its chain answered, and efr's own floor after `efr:`, with its text only when efrd
-/// sends one. `None` for a verdict that a question's card shows.
+/// The row of a verdict before its call, in `options` of the lane: an allow of the
+/// reviewer as [`allowed_row`]; an allow of an always rule, muted, with what the call
+/// got after a colon on the same line (`: github.com:443 reachable, the variable
+/// GH_TOKEN`, `host network` in `warning`; TM-Calls 27, errata 1); a refusal as one `!`
+/// row (the mark in `warning`): `reviewer: no answer (skipped ...): <line> did not run`
+/// when no model of its chain answered, and the reviewer's or efr's floor's (after
+/// `efr:`) for a verdict whose call shows no row. The row of a call that a reviewer or
+/// the floor refused says so itself ([`refusal_words`]). `None` for a verdict that a
+/// question's card shows.
 pub(crate) fn judged_row(
     judged: &Judged<'_>,
     exit: Option<&Requested>,
     home: Option<&Path>,
-    glyphs: &Glyphs,
+    options: &RenderOptions,
 ) -> Option<Pieces> {
+    let glyphs = options.glyphs();
     let refusal = |line: String| {
         vec![
             (glyphs.refused.to_owned(), Tone::Attention),
@@ -1157,12 +1225,7 @@ pub(crate) fn judged_row(
         ]
     };
     match (judged.judge, judged.verdict) {
-        (JudgeKind::Classifier, Verdict::Allow) => {
-            let line = reviewed(judged.verdict, judged.risk, judged.rationale, exit, home)?;
-            let mut row = vec![(line, Tone::Dim)];
-            row.extend(granted(exit, home));
-            Some(row)
-        }
+        (JudgeKind::Classifier, Verdict::Allow) => Some(allowed_row(exit, home, options)),
         // NOTE: no model of the chain answered, so the verdict has no risk.
         (JudgeKind::Classifier, Verdict::Deny) if judged.risk.is_none() => {
             let subject = subject(exit, home);

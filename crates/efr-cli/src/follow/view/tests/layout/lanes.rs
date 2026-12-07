@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{
     Act, LOOK, Played, bare, ended, every_way_in, exit_requested, message, output, played,
-    review_started, reviewed, started, turn_started,
+    played_at, review_started, reviewed, started, turn_started,
 };
 use crate::terminal::Size;
 use crate::testing::{design_options, exit_info};
@@ -28,10 +28,11 @@ fn acts(script: Vec<(i64, Event)>) -> Vec<Act> {
 }
 
 /// The rows that a terminal of `cols` columns keeps at the end of `script`, with their
-/// paint, in `options`.
+/// paint, in `options`, for the user of the frames (`turns::HOME`).
 fn screen(script: Vec<(i64, Event)>, options: RenderOptions, cols: u16) -> Vec<String> {
-    let size = Size { cols, rows: 40 };
-    let Played { screen, .. } = played(turns::turn(), LOOK, options, size, &acts(script));
+    let size = Size { cols, rows: 60 };
+    let acts = acts(script);
+    let Played { screen, .. } = played_at(turns::HOME, turns::turn(), LOOK, options, size, &acts);
     screen.rows
 }
 
@@ -56,6 +57,7 @@ fn frame_row(name: &str, start: &str) -> String {
 }
 
 mod changes;
+mod errors;
 mod fold;
 
 /// The column of the first character of `row` that is not a space.
@@ -148,10 +150,11 @@ fn the_changes_row_of_the_imv_turn_is_its_frames() {
     }
 }
 
-/// In a window of 140 columns a row of work is never wider than 100: a command row, an
-/// error line under a failed call and a note of the reviewer are cut at 99 columns,
-/// their text after its last whole word or at a character. Through a pipe they stay
-/// whole (D18).
+/// In a window of 140 columns a row of work is never wider than 100: a command row and
+/// an error line under a failed call are cut at 99 columns, their text after its last
+/// whole word, at a character, or in the middle of an error line. Through a pipe they
+/// stay whole (D18). A refusal of the reviewer is the row of its call, with what it
+/// asked for and no reason, on a terminal and through a pipe (the spec row "efr rows").
 #[test]
 fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
     let command = format!("cargo test --workspace {}", "--features a-long-feature ".repeat(6));
@@ -178,17 +181,22 @@ fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
     let Played { screen, .. } = played(super::turn(), LOOK, options, size, &script);
     let rows: Vec<String> = screen.rows.iter().map(|row| bare(row)).collect();
     let width = |row: &str| display_width(row, WidthMethod::CodePoint);
-    for start in ["$ cargo test", "error: the test", "! reviewer refused"] {
+    for start in ["$ cargo test", "error: the test"] {
         let row = &rows[row_of(&rows, start)];
-        assert!(row.ends_with('\u{2026}'), "{start}: {row:?}");
+        assert!(row.contains('\u{2026}'), "{start}: {row:?}");
         assert!(width(row) <= 99, "{start}: {} columns: {row:?}", width(row));
     }
     for row in &rows {
         assert!(width(row) <= 100, "{row:?}");
     }
+    let refused = format!("  ! $ {line}  refused \u{b7} network");
+    assert_eq!(rows[row_of(&rows, "! $ curl")], refused);
     let piped = RenderOptions::new(140).with_terminal(false);
     let Played { err, .. } = played(super::turn(), LOOK, piped, Size::default(), &script);
-    for whole in [command.trim_end(), error.trim_end(), rationale] {
+    for whole in [command.trim_end(), error.trim_end(), refused.trim_start()] {
         assert!(err.contains(whole), "{whole:?} whole through a pipe: {err}");
+    }
+    for rows in [rows.join("\n"), err] {
+        assert!(!rows.contains("never named") && !rows.contains("high risk"), "{rows}");
     }
 }

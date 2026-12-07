@@ -136,9 +136,13 @@ When the call ends, one row stays. The first column tells how it ended:
 - `✓`: the call went well. The row is dim, and the time shows from a tenth of a second
   on.
 - `✗`: the call failed. The command, the exit code and the time stand out, and the
-  last three lines of its output stay below it.
-- `!`: efr refused the call before it ran, and says why.
+  last three lines of its output stay below it, dim. A long line keeps its start and
+  its end, so a file name and a line number stay.
+- `!`: efr or the reviewer refused the call before it ran, and the row says what the
+  call asked for, such as `refused · network`. `efr history -v` shows the reason.
 - `·`: you denied the call, so it did not run.
+- `✓ allowed · write ~/.zshrc · reviewer`: the reviewer let the next call out of the
+  sandbox for this one call.
 - `→`: the command runs on as a background job (Ctrl+B), or in the hidden shell.
 
 No blank line stands between calls. A command that is too long for the screen is one

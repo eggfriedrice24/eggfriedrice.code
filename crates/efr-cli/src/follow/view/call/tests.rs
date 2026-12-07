@@ -308,10 +308,32 @@ fn the_tail_is_the_last_three_lines_with_text_four_columns_in() {
     let options = RenderOptions::new(20);
     insta::assert_snapshot!(readable(&tail(&lines, &options)));
     assert_eq!(tail(&lines, &options.clone().with_terminal(false)).lines().count(), 3);
-    // A failed call keeps the spaces at the start of its lines, in the text role. The
-    // lines stand 2 columns under the text of the row, in the lane.
-    let failed = super::failed_tail(&["   --> src/a.rs:9:9".to_owned()], &options);
-    assert_eq!(readable(&failed), "     --> src/a.rs:\u{2026}\n");
+    // A failed call keeps the spaces at the start of its lines, muted. The lines stand 2
+    // columns under the text of the row, in the lane. With no room for the end that a
+    // cut keeps, the line is cut at its end.
+    let failed = super::failed_tail(&["   --> src/a.rs:9:9".to_owned()], None, &options);
+    assert_eq!(bare(&failed), "     --> src/a.rs:\u{2026}\n");
+}
+
+/// An error line that does not fit is cut in its middle and keeps its last 18 columns
+/// (the spec row "Errors"); a path under the home starts with `~` (D25). Through a pipe
+/// the line stays whole.
+#[test]
+fn an_error_line_keeps_its_end_and_names_the_home_with_a_tilde() {
+    let home = std::path::Path::new("/home/u");
+    let line = "thread 'main' panicked at /home/u/p/app/crates/efr-daemon/src/turn/tests.rs:212:9:";
+    let options = RenderOptions::new(60);
+    let failed = super::failed_tail(&[line.to_owned()], Some(home), &options);
+    assert_eq!(
+        bare(&failed),
+        "  thread 'main' panicked at ~/p/app/crat\u{2026}rn/tests.rs:212:9:\n"
+    );
+    assert_eq!(
+        efr_render::text_width(bare(&failed).trim_end(), WidthMethod::CodePoint),
+        format::lane_room(&options)
+    );
+    let piped = super::failed_tail(&[line.to_owned()], Some(home), &options.with_terminal(false));
+    assert_eq!(bare(&piped), format!("  {}\n", line.replace("/home/u", "~")));
 }
 
 #[test]

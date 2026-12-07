@@ -391,7 +391,6 @@ fn a_moved_call_ends_with_its_job_and_no_check_mark() {
     let (_, err, _) = feed(&mut view, &events, true);
     assert_eq!(
         err,
-        "\u{2192} $ make deploy  moved to job j3\n  job j3 \u{b7} output \
-         $SCRATCH/jobs/j3.out \u{b7} ends in 60 min\n"
+        "\u{2192} $ make deploy  moved to job j3\n  job j3 \u{b7} $SCRATCH/jobs/j3.out\n"
     );
 }

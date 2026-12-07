@@ -280,9 +280,22 @@ struct Played {
 /// Plays `acts` of the turn `turn` on a view with `look`, `options` and a screen of
 /// `size`.
 fn played(turn: TurnId, look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> Played {
+    played_at("/home/user", turn, look, options, size, acts)
+}
+
+/// [`played`] for a user whose home directory is `home`, such as the user of the Lanes
+/// frames (`efr_test_support::design::turns::HOME`).
+fn played_at(
+    home: &str,
+    turn: TurnId,
+    look: Look,
+    options: RenderOptions,
+    size: Size,
+    acts: &[Act],
+) -> Played {
     let terminal = options.is_terminal();
     let mut view =
-        TurnView::new(turn, options).with_look(look).with_home(Some(PathBuf::from("/home/user")));
+        TurnView::new(turn, options).with_look(look).with_home(Some(PathBuf::from(home)));
     view.start();
     let mut screen = Screen::new(size.cols);
     let (mut out, mut err) = (String::new(), String::new());

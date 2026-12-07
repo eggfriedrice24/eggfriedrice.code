@@ -518,6 +518,9 @@ struct Kept {
     /// Refused calls whose `!` row of the reviewer or of the floor named their line:
     /// they get no row of their own (TM-Calls 24, 25, 26).
     lined: HashSet<CallId>,
+    /// Running calls that the reviewer or efr's floor refused, with the words after
+    /// `refused · ` on their row (`format::sandbox::refusal_words`).
+    refusals: HashMap<CallId, String>,
 }
 
 /// The tool call whose output is arriving now.
@@ -1854,8 +1857,12 @@ impl TurnView {
                 risk,
                 rationale,
                 skipped,
+                refused,
                 ..
-            } => self.judged(*call_id, *verdict, *risk, rationale.as_deref(), skipped, size),
+            } => {
+                let why = (rationale.as_deref(), skipped.as_slice(), refused.as_slice());
+                self.judged(*call_id, *verdict, *risk, why, size)
+            }
             Event::ExitJudged {
                 call_id,
                 judge: JudgeKind::Always,
@@ -1873,8 +1880,8 @@ impl TurnView {
                     skipped: &[],
                 };
                 let exit = self.exits.get(call_id);
-                let glyphs = self.options.glyphs();
-                let row = sandbox::judged_row(&judged, exit, self.home.as_deref(), glyphs)
+                let options = self.options_of(Block::Settled, size);
+                let row = sandbox::judged_row(&judged, exit, self.home.as_deref(), &options)
                     .unwrap_or_default();
                 self.covered(*call_id, &row, size)
             }
