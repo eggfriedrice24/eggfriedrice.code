@@ -34,6 +34,10 @@ const RISK: &str = "runs with your full rights: files, secrets, network";
 /// The mark of a program that a sandboxed call wrote or may have written.
 const UNTRUSTED: &str = "untrusted: written in the sandbox";
 
+/// The kind of a `privilege` exit of a socket that gives root, such as docker's, in the
+/// exit record of `efr history --verbose`.
+const ROOT_SOCKET: &str = "a socket that gives root";
+
 /// The dim trace of the first contained call of a turn: where it can write. A call
 /// with no proxy has no network in the sandbox.
 pub(crate) const CONTAINED_IN_PROJECT: &str =
@@ -1456,7 +1460,16 @@ pub(crate) fn exit_record(
     record: &ExitRecord,
     home: Option<&Path>,
 ) -> Vec<String> {
-    let kinds: Vec<String> = kinds.iter().map(|kind| kind_words(*kind)).collect();
+    // NOTE: a socket that gives root, such as docker's, is a `privilege` exit that asks
+    // no password; the word `privilege` reads as sudo (r015 run, D13, D61, D62, H25).
+    let root_socket = grants.iter().any(|grant| socket_path(grant).is_some());
+    let kinds: Vec<String> = kinds
+        .iter()
+        .map(|kind| match kind {
+            ExitKind::Privilege if root_socket => ROOT_SOCKET.to_owned(),
+            _ => kind_words(*kind),
+        })
+        .collect();
     let mut first = format!("exit requested: {} ({})", kinds.join(", "), source_words(source));
     if !grants.is_empty() {
         let opened: Vec<String> = grants.iter().map(|grant| grant_words(grant, home)).collect();

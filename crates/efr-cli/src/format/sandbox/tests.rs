@@ -819,6 +819,29 @@ fn a_privilege_exit_of_a_socket_names_the_socket() {
     assert_eq!(exit_parts(&sudo, home()), ["sudo (you may need to type your password)"]);
 }
 
+/// The exit record of `efr history --verbose` names the kind of a socket that gives
+/// root in words, not as `privilege`, which reads as sudo (r015 run, D61 and H25).
+#[test]
+fn the_record_of_a_socket_that_gives_root_names_it_so() {
+    let docker = Grant::Socket { path: PathBuf::from("/var/run/docker.sock") };
+    let record = record("docker ps -a");
+    let lines = exit_record(
+        &[ExitKind::Privilege],
+        std::slice::from_ref(&docker),
+        ExitSource::Needs,
+        &record,
+        home(),
+    );
+    assert_eq!(
+        lines[0],
+        "exit requested: a socket that gives root (the model asked with needs); a yes opens \
+         the socket /var/run/docker.sock"
+    );
+    // sudo keeps the kind privilege.
+    let lines = exit_record(&[ExitKind::Privilege], &[], ExitSource::Needs, &record, home());
+    assert_eq!(lines[0], "exit requested: privilege (the model asked with needs)");
+}
+
 /// A question about a background job says that its grants stay open for the whole
 /// job, as the facts row does, never "for this call".
 #[test]

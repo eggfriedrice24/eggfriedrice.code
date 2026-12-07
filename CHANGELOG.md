@@ -153,7 +153,8 @@ into the GitHub release notes, and it stops when the section is missing.
   `needs: network, view network`.
 - A question or a review line about the docker socket names the socket. Before, it
   named the first program of the line, such as `timeout`, and said that you may need to
-  type your password. The phone app shows the same words.
+  type your password. The phone app shows the same words. `efr history --verbose`
+  names its kind `a socket that gives root`, not `privilege`.
 - A command that prints a row with no words, such as the hop ` 2:  ` of a silent
   `tracepath`, no longer reads as a question after half a second. A row that stays
   unfinished and quiet for 3 seconds can still show as a command that waits for your
