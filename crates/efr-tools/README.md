@@ -122,9 +122,12 @@ The tools:
   part that failed again with the narrowest need; `needs.outside` as the only way out
   and the last resort, for `sudo` (efr refuses `sudo` without it), a service, timer or
   cron change, a write that efr cannot open in the sandbox; the three needs of gh
-  (`hosts api.github.com`, `unmask ~/.config/gh/hosts.yml`, `keyring`); and that a
-  password that nobody typed is no refusal, so a read that works without `sudo` runs
-  in that form. Each member of `needs` has one text in the schema, and a test holds
+  (`hosts api.github.com`, `unmask ~/.config/gh/hosts.yml`, `keyring`); that `sudo`
+  runs only when the request needs root (the user names `sudo`, or asks for a change
+  or a read that only root can do), never as a fallback read, so when docker does not
+  run or an extra read fails without root, the model reports the cause and gives the
+  user the `sudo` command; and that a password that nobody typed is no refusal, so a
+  read that works without `sudo` runs in that form. Each member of `needs` has one text in the schema, and a test holds
   that each member name has one text and that each text names a member that exists.
   The `view` text says that `ss -p` names no process of the machine, and the `unmask`
   text that an unmask opens only the hidden path that it names.
@@ -135,15 +138,18 @@ The tools:
   proxy, so the model does not poll, and that the `&`, `nohup` and `setsid` processes
   of a normal call stop when the call ends. From v0.0.12 they also hold the monitor recipe: to monitor a log, a
   build, a test run or a deploy, start it as a job with `watch` and end the turn; print
-  one line for each event; match every end state; name a short `max_minutes`, when
-  the user names a time that time plus at most 1 minute (the schema text says the
-  same); lines
+  one line for each event; match every end state; name a short `max_minutes`: when
+  the user names a time, that time plus at most 1 minute, with no time for setup; when
+  the model knows or can read how long the command runs, that time plus at most 1
+  minute; the default for work with no end of its own, such as a server, and for work
+  whose run time the model cannot know or read, such as a build (the schema text says
+  the same); lines
   that match within 1 second are one notice of at most 20 lines (the first 10 and the
   last 10); a watch gives 3 notices unless the model names `max_wakes`
   (`WatchInput::DEFAULT_WAKES`), and at most 10 (`WatchInput::MAX_WAKES`); after the
   last notice the job runs on; the end notice always comes; in `auto` a command that
   needs a login cannot run as a job. The schema text of `max_wakes` says the same. The
-  recipe costs about 203 more tokens per request. `job_moved_text` (from v0.0.4) is the answer of a call whose running
+  recipe is about 1,060 characters, about 260 more tokens per request (v0.0.15). `job_moved_text` (from v0.0.4) is the answer of a call whose running
   command the user moved into a job with Ctrl+B: the job id, the output file, the time
   limit from the move, no poll, the new hidden shell without the old variables,
   functions and aliases, and for a contained command that it gets no port forwards and
