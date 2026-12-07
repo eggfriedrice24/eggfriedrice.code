@@ -277,7 +277,8 @@ those pages after the answer, and the count of the searches on the end line.
 - No tool writes efr's config. A change of efr's settings through the settings tool
   asks you, with the diff of the file.
 - A program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
-  `run0`) asks, and only your own machine answers.
+  `run0`) asks, and only your own machine answers. In `auto` the reviewer decides it
+  in place of a question, and you type the password in efr's view.
 - Your own `[[permissions.rules]]` come after the built-in rules of the mode, so your
   rules win where they match.
 
