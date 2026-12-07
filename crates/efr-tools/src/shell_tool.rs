@@ -4,6 +4,7 @@
 mod declare;
 mod facts;
 mod prompts;
+mod quiet;
 mod reads;
 mod writes;
 
@@ -31,6 +32,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator};
 use serde::Deserialize;
 use serde_json::Value;
 
+use self::quiet::ProbeLine;
 use crate::output::{DEFAULT_OUTPUT_LIMIT, truncate_around};
 use crate::tool::parse_input;
 use crate::{Tool, ToolContext, ToolError, ToolOutputSink, ToolRequirements, ToolResult, ToolSpec};
@@ -746,6 +748,11 @@ impl Tool for ShellTool {
         check_job(&input, interactive)?;
         let declared = declare::declared(&line, ctx.command_dir(), ctx.home.path());
         let timeout = self.timeout(&input);
+        // NOTE: a job never gets the count: its stderr is its output file.
+        let probe = (!input.background)
+            .then(|| ProbeLine::of(&input.command, &line))
+            .flatten()
+            .map(|probe| probe.ask());
         let mut requirements = ToolRequirements::none()
             .with_command(input.command)
             .with_command_dir(ctx.command_dir())
@@ -757,7 +764,8 @@ impl Tool for ShellTool {
             .with_timeout(timeout)
             .with_background(input.background)
             .with_max_minutes(input.max_minutes)
-            .with_watch(input.watch.is_some());
+            .with_watch(input.watch.is_some())
+            .with_probe(probe.unwrap_or_default());
         for path in declared.reads {
             requirements = requirements.with_read(path);
         }
@@ -794,6 +802,7 @@ impl Tool for ShellTool {
         // command left running only for a flagged line that a person approved (DS52).
         let line = shell_words::split(&input.command);
         let flagged = interactive(&input, &line) || prompts::may_prompt(&line, &input.command);
+        let probe = ProbeLine::of(&input.command, &line);
         let request = RunRequest::new(input.command, ctx.cwd.clone())
             .with_timeout(timeout)
             .with_mode(mode)
@@ -814,7 +823,8 @@ impl Tool for ShellTool {
                 let ran =
                     Duration::try_from(ctx.clock.now().duration_since(started)).unwrap_or_default();
                 let launch = Launched { run: ctx.sandbox.as_ref(), home: ctx.home.path() };
-                Ok(self.render(&result, timeout.max(ran), &launch))
+                let quiet = probe.is_some_and(|probe| probe.quiet(&result));
+                Ok(self.render(&result, timeout.max(ran), &launch).with_quiet(quiet))
             }
             // NOTE: nothing clears a busy shell from here: an interrupt reaches the shell
             // only for a call in flight, and this one never started.

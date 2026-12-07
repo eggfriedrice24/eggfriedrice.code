@@ -191,6 +191,28 @@ fn the_list_of_the_last_command(
     assert_eq!(list(line), (members.to_vec(), stderr), "{line:?}");
 }
 
+// Where zsh's options could change the exit code of the line: `errexit` when a command
+// runs before the list, `pipefail` when a pipeline of the list has more than one stage.
+#[rstest]
+#[case::probe_alone("rg TODO src", true, false)]
+#[case::after_a_test("test -d x && rg y z 2>/dev/null", true, false)]
+#[case::after_a_semicolon("make build; rg TODO src 2>/dev/null", false, false)]
+#[case::after_cd("cd src && rg x", true, false)]
+#[case::a_newline_starts_a_list("make\ncd x && rg y", false, false)]
+#[case::a_background_job_starts_a_list("make & rg x", false, false)]
+#[case::a_piped_last("make 2>/dev/null | rg x", true, true)]
+#[case::a_piped_member("systemctl --user list-unit-files | rg -i rex && which rex", true, true)]
+#[case::a_pipe_before_the_list("a | rg x; rg y", false, false)]
+#[case::the_rex_line(REX, false, false)]
+fn whether_the_list_starts_the_line_and_holds_a_pipe(
+    #[case] line: &str,
+    #[case] starts_line: bool,
+    #[case] piped: bool,
+) {
+    let last = last(line);
+    assert_eq!((last.starts_line, last.piped), (starts_line, piped), "{line:?}");
+}
+
 #[rstest]
 #[case::none("rg x", Stderr::Terminal)]
 #[case::null("rg x 2>/dev/null", Stderr::Hidden)]

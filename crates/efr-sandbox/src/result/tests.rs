@@ -8,6 +8,7 @@ use pretty_assertions::assert_eq;
 use crate::layers::{CacheDeletes, CacheLayer, DeleteLimits, LayerEntry, LayerView};
 use crate::result::{
     JobStop, MAX_RESULT_BYTES, SETUP_FAILURE_STATUS, SandboxResult, nonce_hex, parse_nonce_hex,
+    snapshot_is_strict,
 };
 use crate::testing::FakeFs;
 
@@ -60,6 +61,35 @@ fn a_job_result_names_its_stop_and_its_nice_value() {
     assert!(!call.contains("stop") && !call.contains("nice"), "{call}");
     let lifeline = SandboxResult::from_json(br#"{"stop":"lifeline"}"#).unwrap();
     assert_eq!(lifeline.stop, Some(JobStop::Lifeline));
+}
+
+#[test]
+fn the_facts_of_a_probe_read_back_and_are_absent_unless_asked() {
+    let result = SandboxResult {
+        started: true,
+        exit_code: Some(1),
+        stderr_bytes: Some(0),
+        strict_options: Some(false),
+        ..SandboxResult::default()
+    };
+    let text = String::from_utf8(result.to_json().unwrap()).unwrap();
+    assert!(text.contains("\"stderr_bytes\":0"), "{text}");
+    assert_eq!(SandboxResult::from_json(text.as_bytes()).unwrap(), result);
+    let call = String::from_utf8(SandboxResult::default().to_json().unwrap()).unwrap();
+    assert!(!call.contains("stderr_bytes") && !call.contains("strict_options"), "{call}");
+}
+
+#[test]
+fn a_snapshot_is_strict_when_its_setopt_line_names_a_strict_option() {
+    let plain = "f () {\n\tbuiltin setopt localoptions errexit\n}\nalias ll='ls -l'\n\
+                 builtin setopt autocd extendedglob 2>/dev/null\n\
+                 builtin unsetopt errexit pipefail 2>/dev/null\n";
+    assert!(!snapshot_is_strict(plain.as_bytes()));
+    assert!(!snapshot_is_strict(b""));
+    for option in ["errexit", "errreturn", "pipefail", "PIPE_FAIL", "err_exit"] {
+        let text = format!("builtin setopt autocd {option} 2>/dev/null\n");
+        assert!(snapshot_is_strict(text.as_bytes()), "{text}");
+    }
 }
 
 #[test]

@@ -221,6 +221,8 @@ pub(crate) fn spec() -> crate::SandboxSpec {
         job: None,
         reach: None,
         owned_copies: Vec::new(),
+        count_stderr: false,
+        check_options: false,
     }
 }
 

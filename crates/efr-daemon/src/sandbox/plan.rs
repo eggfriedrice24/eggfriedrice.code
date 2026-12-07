@@ -302,6 +302,9 @@ pub(crate) fn build(input: &PlanInput<'_>) -> Planned {
         reach: None,
         // NOTE: efrd fills these in with the files that it copies (`ssh_drop_ins`).
         owned_copies: Vec::new(),
+        // NOTE: efrd sets these for a contained call that is no job (`prepare`).
+        count_stderr: false,
+        check_options: false,
     };
     Planned { spec, notes }
 }

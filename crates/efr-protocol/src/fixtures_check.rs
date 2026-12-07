@@ -128,6 +128,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.extend(event_samples().iter().map(|event| fixture(event_path(event), event)));
     fixtures.push(fixture("events/tool_call_started_freeform.json", &freeform_call_sample()));
     fixtures.push(fixture("events/tool_call_completed_unchanged.json", &unchanged_call_sample()));
+    fixtures.push(fixture("events/tool_call_completed_quiet.json", &quiet_call_sample()));
     fixtures.push(fixture("events/exit_requested_floor_edit.json", &floor_edit_exit_sample()));
     fixtures.push(fixture("events/exit_judged_full.json", &full_judged_sample()));
     fixtures.push(fixture("events/exit_requested_needs.json", &needs_exit_sample()));
@@ -469,6 +470,28 @@ pub(crate) fn unchanged_call_sample() -> Event {
         diff: None,
         proof: Some(CallProof::Unchanged),
         quiet: false,
+        left_running: false,
+        attachments: Vec::new(),
+    }
+}
+
+/// A `tool_call_completed` of a contained `shell` call that is a quiet probe: `rg`
+/// found nothing, exited 1 and wrote nothing to the terminal's stderr. The model reads
+/// the exit code; a client shows the call as a check.
+pub(crate) fn quiet_call_sample() -> Event {
+    Event::ToolCallCompleted {
+        turn_id: turn_id(),
+        call_id: call_id(),
+        output: String::new(),
+        truncated: false,
+        is_error: true,
+        exit_code: Some(1),
+        sandbox: Some(SandboxSummary { confined: true, ..SandboxSummary::default() }),
+        refusal: None,
+        changes: None,
+        diff: None,
+        proof: Some(CallProof::Unchanged),
+        quiet: true,
         left_running: false,
         attachments: Vec::new(),
     }

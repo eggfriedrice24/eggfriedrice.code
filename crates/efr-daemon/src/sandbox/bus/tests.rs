@@ -774,6 +774,7 @@ impl Fixture {
             named_paths: Vec::new(),
             mount_view: false,
             reach: None,
+            probe: efr_tools::ProbeAsk::default(),
         }
     }
 

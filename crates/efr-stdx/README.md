@@ -76,7 +76,11 @@ Modules, in the order of the milestone 1 file map:
   `systemctl` 2, `rg` 3), the line count of the here-documents, the byte offsets
   after each top-level `;`, `&&`, `||` and newline, and the last command with its
   stderr (`Terminal`, `Hidden` or `Elsewhere`) and the pipelines before it in its
-  `&&` or `||` list (`Probe`, `Cd` or `Other`). `is_probe(stage)` is true for a
+  `&&` or `||` list (`Probe`, `Cd` or `Other`). The last command also says whether
+  its list starts the line (`starts_line`) and whether a pipeline of the list has more
+  than one stage (`piped`): when the list starts the line and nothing is piped, no zsh
+  option (`errexit`, `errreturn`, `pipefail`) can change its exit code.
+  `Stderr::and` joins the stderr of two stages. `is_probe(stage)` is true for a
   command that only answers with its exit code: `rg`, `grep`, `which`, `type`,
   `test`, `[`, `[[`, `diff`, `cmp`, `pgrep`, `pidof`, `command -v`, `git grep`,
   `git diff --quiet` and `systemctl is-*`. The view of a call names a long command by

@@ -109,6 +109,8 @@ impl Launcher {
             job: None,
             reach: None,
             owned_copies: Vec::new(),
+            count_stderr: false,
+            check_options: false,
         };
         std::fs::write(dir.join("spec.json"), spec.to_json().unwrap()).unwrap();
         // The launcher refuses a call file that another user could read or write.

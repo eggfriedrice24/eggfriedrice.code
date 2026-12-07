@@ -21,7 +21,9 @@ the model's `efr_provider::ModelInfo::edit_tool` names.
   cover (`may_prompt`, the soft flag), whether it deletes or moves a file
   (`destructive`, which `apply_patch` sets), and, for the shell tool, the model's
   `needs` (`efr_protocol::Needs`) and whether the line goes to a nested shell
-  (`nested`), which the engine reads in the `auto` mode. The daemon adds the facts
+  (`nested`), which the engine reads in the `auto` mode, and what a probe asks of the
+  sandbox's launcher (`probe`, a `ProbeAsk`: count the stderr, read the strict
+  options), which the daemon puts in the spec of a contained call. The daemon adds the facts
   about the line's files and programs (`efr_permissions::CallFacts`) when it copies
   them into the engine's requirements, because this crate cannot name that type. `requirements` is pure: paths are
   resolved lexically (`~` and `~/` under the home directory, relative paths under the
@@ -75,7 +77,8 @@ the model's `efr_provider::ModelInfo::edit_tool` names.
   a shell call of the `auto` mode that the daemon prepared for the sandbox's launcher,
   which the shell tool passes on as `RunRequest::sandbox`.
 - `ToolResult`: the output the model sees, the truncation flag, the error flag, the
-  exit code, and for a call through the sandbox's launcher its summary (names only)
+  exit code, whether the call is a quiet probe (`quiet`), and for a call through the
+  sandbox's launcher its summary (names only)
   and whether the sandbox could not start, so the daemon checks the sandbox again; `ToolOutputSink` hears a call's output while it runs, each change of
   whether its command waits for input with whether a visible prompt looks like a
   password prompt behind a relay (`input_changed`, ignored by default), and is asked
@@ -235,7 +238,17 @@ The tools:
   ends with `[exit code N, cwd DIR]`; a command still running at the timeout gets the
   screen's last lines and a note that it holds the shell, and the result has
   `ToolResult::left_running` (`Completion::Interactive`, `FullScreen` and
-  `StillRunning`), which the conversation records on `tool_call_completed`. The run
+  `StillRunning`), which the conversation records on `tool_call_completed`. A call
+  that ended with a code from 1 to 125 is a quiet probe (`ToolResult::quiet`,
+  `shell_tool/quiet.rs`) when its line ends in a check (`efr_stdx::shell_words::is_probe`)
+  whose `&&` or `||` list holds only checks and `cd`, whose stderr goes nowhere else,
+  and that wrote nothing to stderr: every stage hides it, the launcher counted 0 bytes,
+  or the output is empty. A line whose code a zsh option can change (a list that does
+  not start the line, or a pipe) also needs the launcher's word that the snapshot turns
+  on no strict option, and runs no option setter itself (`set`, `setopt`, `unsetopt`,
+  `emulate`, `source`, `.`, `eval`, `builtin`, `options[...]=`, a program from an
+  expansion). The module doc tells how a contained line gets the user's options and
+  the limits. The run
   names the call (`RunRequest::call`), so only answers for this call reach its command,
   and the tool passes the run's input waits and the questions who can answer to its
   `ToolOutputSink`. The texts the model reads never promise a screen: the user does

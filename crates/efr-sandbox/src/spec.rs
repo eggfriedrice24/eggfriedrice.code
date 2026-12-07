@@ -17,9 +17,10 @@ use crate::paths::is_normal;
 
 /// The version of the spec that this build writes and reads. Version 2 adds
 /// [`SandboxSpec::job`], version 3 [`JobPlan::forward`], version 4
-/// [`SandboxSpec::reach`]: efrd and its launcher copy come from one build, and a stale
-/// copy refuses the spec.
-pub const SPEC_VERSION: u32 = 4;
+/// [`SandboxSpec::reach`], version 5 [`SandboxSpec::count_stderr`] and
+/// [`SandboxSpec::check_options`]: efrd and its launcher copy come from one build, and a
+/// stale copy refuses the spec.
+pub const SPEC_VERSION: u32 = 5;
 
 /// The most ports of a call's reach plan: as many as efrd forwards for all its jobs
 /// ([`MAX_DAEMON_FORWARDS`]).
@@ -154,6 +155,22 @@ pub struct SandboxSpec {
     /// (`efr-sbx connect`). At most [`MAX_OWNED_COPIES`].
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owned_copies: Vec<PathBuf>,
+    /// True when efrd asks for the count of the call's stderr (version 5): the line ends
+    /// in a probe, and a command of the probe's list writes its stderr to the terminal.
+    /// The inner stage then gets the write end of a pipe as the terminal, and the
+    /// launcher copies each byte to its own stderr and counts it
+    /// ([`SandboxResult::stderr_bytes`](crate::SandboxResult::stderr_bytes)). The child's
+    /// stderr is then no terminal. A job and the exit child ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub count_stderr: bool,
+    /// True when efrd asks whether the child shell starts with `errexit`, `errreturn` or
+    /// `pipefail` on (version 5): the line ends in a probe, and one of these options
+    /// could give it the exit code of another command. The launcher reads the options
+    /// line of the trusted shell's `snapshot.zsh`
+    /// ([`SandboxResult::strict_options`](crate::SandboxResult::strict_options)). A job
+    /// and the exit child ignore it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub check_options: bool,
 }
 
 /// ssh's system config, which a call with a proxy plan gets as efrd's copy

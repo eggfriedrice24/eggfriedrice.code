@@ -951,6 +951,28 @@ tool that fails at `socket()` before any route lookup. The tool text names each 
 them, so the model names the need first. A program in the sandbox can forge the F5
 flag; then the model reads one false hint for a view that needs no review.
 
+### The stderr count of a check
+
+A check such as `rg TODO src` or `test -f out/bin` exits 1 when the answer is "no".
+That is no error, and the view shows such a call as a check (a quiet probe). efr must
+know that the check wrote nothing to stderr, because a check that wrote an error, such
+as `rg: src: No such file or directory`, failed for real. Again efr does not read the
+output. When the last command of a contained call is a check and its stderr goes to
+the terminal, the launcher gives the call a pipe in place of the terminal on stderr.
+The launcher copies each byte from the pipe to the terminal and counts the bytes. You
+see the same text, but `[[ -t 2 ]]` is false in such a call. The count covers the
+whole call, also a line of the child shell's own start, so it is never too small. A
+call whose stderr goes to `/dev/null` gets no pipe: then efr knows that the check
+wrote nothing. The child shell replays your zsh options, so `errexit`, `errreturn` or
+`pipefail` can give a line the exit code of another command. When a line could get
+such a code, such as `make; rg x` or `cat f | rg x`, the launcher also reads the
+options of the snapshot. The call is then a check only when none of these options is
+on, and when the line runs no `set`, `setopt`, `emulate`, `source` or `eval` itself.
+A function or an alias that turns on such an option is a limit: efr does not read its
+body. A call outside the sandbox gets no count and no read of the options. It is a
+check only with `2>/dev/null` or with no output at all, and only when no option can
+change its exit code. The model still reads the exit code.
+
 ## The host's network view and mounts
 
 Some system work only reads your machine: what listens on a port, the traffic

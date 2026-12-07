@@ -217,6 +217,8 @@ impl Fixture {
             job: None,
             reach: None,
             owned_copies: Vec::new(),
+            count_stderr: false,
+            check_options: false,
         };
         Ok(Fixture {
             outside: root.join("outside-file"),

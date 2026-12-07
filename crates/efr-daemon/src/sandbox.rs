@@ -44,6 +44,7 @@ use efr_stdx::paths::Dirs;
 use efr_stdx::rng::Rng;
 use efr_stdx::time::{Clock, Stopwatch};
 use efr_store::{Batch, WriterHandle};
+use efr_tools::ProbeAsk;
 use tokio::sync::{Semaphore, watch};
 
 use crate::DaemonError;
@@ -193,6 +194,9 @@ pub(crate) struct PrepareInput<'a> {
     /// The forwards of efrd's jobs, for the reach of a contained foreground call
     /// (v0.0.4 shell items, DS34); `None` for a job, or without jobs.
     pub(crate) reach: Option<&'a Forwards>,
+    /// What the quiet rule of a probe asks of the launcher; only a contained call that
+    /// is no job gets it in its spec.
+    pub(crate) probe: ProbeAsk,
 }
 
 /// A prepared call: the run for the shell, the plan lock, and what the tool result says.
@@ -1189,6 +1193,13 @@ impl SandboxService {
             Vec::new()
         };
         spec.owned_copies = drop_ins.iter().map(|(target, _)| target.clone()).collect();
+        // NOTE: only the launcher of a contained foreground call counts its stderr and
+        // reads the options of the child shell (efr's r016 plan, D9): a job's stderr is
+        // its output file, and the exit child runs with the user's full rights anyway.
+        if spec.launch == SpecLaunch::Contained && job.is_none() {
+            spec.count_stderr = input.probe.count_stderr;
+            spec.check_options = input.probe.check_options;
+        }
         // NOTE: a contained foreground call of a conversation with a forwarding job
         // reaches the forwarded ports in its own namespace (DS34); a job never does.
         let reach_forwards = input.reach.filter(|_| job.is_none());

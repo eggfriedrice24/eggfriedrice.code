@@ -18,7 +18,9 @@ use serde_json::json;
 
 use super::{ShellTool, networked_git, programs};
 use crate::testing::{FakeRunner, Fixture, ids};
-use crate::{AccessMode, NoOutput, PathAccess, Tool as _, ToolContext, ToolError, ToolOutputSink};
+use crate::{
+    AccessMode, NoOutput, PathAccess, ProbeAsk, Tool as _, ToolContext, ToolError, ToolOutputSink,
+};
 
 fn tool() -> ShellTool {
     ShellTool::new(FakeRunner::answering(Ok(CommandResult::finished(Some(0), "", "/"))))
@@ -978,6 +980,35 @@ async fn a_call_with_a_purpose_runs_its_command() {
     let result = tool.invoke(fixture.context(), input, &mut NoOutput).await.unwrap();
     assert_eq!(result.output, "a\n[exit code 0, cwd /tmp]");
     assert_eq!(runner.last_request().command, "ls");
+}
+
+#[rstest::rstest]
+#[case::a_probe(json!({"command": "rg TODO src"}), ProbeAsk { count_stderr: true, check_options: false })]
+#[case::after_a_command(json!({"command": "make; rg x 2>/dev/null"}), ProbeAsk { count_stderr: false, check_options: true })]
+#[case::no_probe(json!({"command": "cargo test"}), ProbeAsk::default())]
+#[case::a_job(json!({"command": "rg TODO src", "background": true}), ProbeAsk::default())]
+fn the_requirements_ask_for_the_facts_of_a_probe(
+    #[case] input: serde_json::Value,
+    #[case] probe: ProbeAsk,
+) {
+    let fixture = Fixture::new();
+    let requirements = tool().requirements(&fixture.context(), &input).unwrap();
+    assert_eq!(requirements.probe, probe, "{input}");
+}
+
+#[tokio::test]
+async fn a_probe_that_said_no_is_quiet_and_stays_an_error_for_the_model() {
+    let fixture = Fixture::new();
+    let said_no = CommandResult::finished(Some(1), "", "/tmp");
+    let tool = ShellTool::new(FakeRunner::answering(Ok(said_no)));
+    let result = tool.invoke(fixture.context(), json!({"command": "rg x"}), &mut NoOutput).await;
+    let result = result.unwrap();
+    assert!(result.quiet && result.is_error, "{result:?}");
+    // The same exit with a line on the terminal is a real error.
+    let wrote = CommandResult::finished(Some(1), "rg: x: No such file\n", "/tmp");
+    let tool = ShellTool::new(FakeRunner::answering(Ok(wrote)));
+    let result = tool.invoke(fixture.context(), json!({"command": "rg x"}), &mut NoOutput).await;
+    assert!(!result.unwrap().quiet);
 }
 
 #[tokio::test]

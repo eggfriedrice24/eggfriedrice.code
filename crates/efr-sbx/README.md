@@ -25,6 +25,18 @@ still there 2 s later (one that runs as another user, such as a root process tha
 starts a new hidden shell. efrd runs `efr-sbx probe --json` to learn whether
 `auto` can run here.
 
+A contained call whose spec asks for the facts of a probe (spec version 5, efr's r016
+plan, W4) gets them in `result.json`. With `count_stderr` the inner stage gets a pipe
+as stderr in place of the launcher's stderr: a thread (`efr-sbx-stderr-copy`) copies
+each byte to the launcher's stderr and counts it, and the count of the whole call, the
+child shell's own lines too, is `stderr_bytes`. The launcher joins the thread after
+the call's processes ended: they all die with the namespace's init, so the pipe ends.
+A failed copy keeps the count; a failed join gives no count. With `check_options` the
+launcher reads the trusted shell's `snapshot.zsh` (at most 16 MiB) before the call and
+sets `strict_options`: true when its `builtin setopt` line turns on `errexit`,
+`errreturn` or `pipefail`, false when it turns on none or there is no snapshot, absent
+when the read failed. A job and the exit child ignore both.
+
 A background job (efr's auto spec, section 3.18) is not a call of the hidden shell:
 efrd starts `efr-sbx run --job` itself, with its own small environment, the job's
 start dir as the working directory, a pipe as stdin (the lifeline) and the output pipe
@@ -249,7 +261,10 @@ stands for efrd, `TestReach`, which answers each `Connect` with an echo or a clo
 the call's clients are `self-test --dial` and its servers `self-test --echo`, on fixed
 ports of the call's own namespace), the end of a call that efrd moved into a job in
 `moved.rs` (the test makes `$CALL/moved` before the start, or while the call waits for
-a marker file of the test), the behaviour
+a marker file of the test), the facts of a probe in `stderr_count.rs` (the count,
+the same text on the launcher's stderr, a pty as the launcher's stderr that the line
+sees only without the count, a snapshot line that counts, the strict options of the
+snapshot, and the refusal of a spec of version 4), the behaviour
 tests, the jobs, the probe, the launch cost with the cost of a job's start (also with
 the forwarder), of a network view call, of a proxy call and of a call with a reach
 helper, and the corpus run) drive the real launcher

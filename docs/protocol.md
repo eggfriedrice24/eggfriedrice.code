@@ -1370,8 +1370,8 @@ No protocol version has shipped yet.
   `/tmp` and the tool caches are outside the proof. A reader that does not know a
   value reads `unknown`. `proof` is absent for a call with no proof and in turns
   recorded before. `quiet` is true for a call that is a quiet probe; it is absent when
-  false, and efrd does not set it yet. `events/tool_call_completed.json` sets both; new
-  fixture `events/tool_call_completed_unchanged.json`.
+  false. `events/tool_call_completed.json` sets both; new fixture
+  `events/tool_call_completed_unchanged.json`.
 - Version 1, additive (unreleased, v0.0.16): the `changes` of a call and of a turn now
   list each file outside the roots that efr copied before the call changed it, under
   `~/` or absolute, with the lines that the call or the turn added and removed. The
@@ -1386,3 +1386,14 @@ No protocol version has shipped yet.
   `changes` counts these files twice; it can leave out each listed file that no entry
   of `undo.roots` counts. The `file_changes` of the fixtures now holds an `uncounted`
   file.
+- Version 1, no wire change (unreleased, v0.0.16): efrd now sets `quiet` of
+  `tool_call_completed`. A `shell` call is a quiet probe when it exited with a code
+  from 1 to 125, its last command is a check such as `rg`, `grep` or `test`, each
+  command before it in its `&&` or `||` list is a check or a `cd`, and it wrote
+  nothing to the terminal's stderr. In `auto` the sandbox's launcher counts the bytes
+  on the call's stderr; a call outside the sandbox must hide its stderr
+  (`2>/dev/null`) or write no output at all. A call whose exit code an option of the
+  user's zsh (`errexit`, `errreturn`, `pipefail`) can change is quiet only when the
+  launcher found none of them on. The call is still an error with its exit code for
+  the model; `is_error` does not change. New fixture
+  `events/tool_call_completed_quiet.json`.

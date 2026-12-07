@@ -331,6 +331,8 @@ impl Fixture {
             job: None,
             reach: None,
             owned_copies: Vec::new(),
+            count_stderr: false,
+            check_options: false,
         };
         let mut env = BTreeMap::new();
         for (name, value) in [

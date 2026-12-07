@@ -67,9 +67,9 @@ use efr_scope::Home;
 use efr_shell::{ShellError, ShellSessions};
 use efr_stdx::time::{Clock, Stopwatch};
 use efr_tools::{
-    AccessMode, ApplyPatchTool, CallIds, EditTool, JournalEntry, NotReady, ReadFileTool, ShellTool,
-    ToolContext, ToolError, ToolOutputSink, ToolRegistry, ToolRequirements, ToolResult, ToolSpec,
-    WriteFileTool, WriteJournal, WrittenKind, blocked_note, bus_note, not_ready_text,
+    AccessMode, ApplyPatchTool, CallIds, EditTool, JournalEntry, NotReady, ProbeAsk, ReadFileTool,
+    ShellTool, ToolContext, ToolError, ToolOutputSink, ToolRegistry, ToolRequirements, ToolResult,
+    ToolSpec, WriteFileTool, WriteJournal, WrittenKind, blocked_note, bus_note, not_ready_text,
 };
 use serde_json::Value;
 use tokio::sync::watch;
@@ -911,11 +911,13 @@ impl DaemonToolbox {
         let mut named_paths: Vec<PathBuf> = Vec::new();
         let mut timeout = None;
         let mut mount_view = false;
+        let mut probe = ProbeAsk::default();
         if let Ok(declared) = self.registry.requirements(&call.name, &context, &call.input) {
             let conversation = call.context.conversation_id;
             (named_paths, mount_view) =
                 declared_names(sandbox, &engine, conversation, &declared).await;
             timeout = declared.timeout;
+            probe = declared.probe;
         }
         // NOTE: the plan lock blocks every write and every plan in the call's projects,
         // also those of other conversations. A call that queues behind a command still
@@ -934,8 +936,14 @@ impl DaemonToolbox {
             return ToolOutcome::error(not_ready_text(held, timeout));
         }
         let reach = self.jobs.as_ref().map(JobTable::forwards);
-        let input =
-            PrepareInput { settings: &settings, engine: &engine, named_paths, mount_view, reach };
+        let input = PrepareInput {
+            settings: &settings,
+            engine: &engine,
+            named_paths,
+            mount_view,
+            reach,
+            probe,
+        };
         let watch = Stopwatch::start();
         let prepared = sandbox.prepare(&call.context, &input).await;
         tracing::debug!(phase = "sandbox_prepare", elapsed_ms = %watch, "phase=sandbox_prepare elapsed_ms={}", watch);
@@ -2183,11 +2191,14 @@ pub(crate) fn outcome(result: ToolResult) -> ToolOutcome {
     };
     let media =
         result.media.into_iter().map(|media| ToolImage { path: media.path, bytes: media.bytes });
-    base.with_truncated(result.truncated)
+    let mut outcome = base
+        .with_truncated(result.truncated)
         .with_exit_code(result.exit_code)
         .with_sandbox(result.sandbox)
         .with_left_running(result.left_running)
-        .with_media(media.collect())
+        .with_media(media.collect());
+    outcome.quiet = result.quiet;
+    outcome
 }
 
 /// A tool error with its causes, for the model: the reason a file could not be read

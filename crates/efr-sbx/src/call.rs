@@ -21,8 +21,9 @@ use std::sync::mpsc::{Receiver, Sender};
 
 use efr_sandbox::{
     APPLY_FILE, EnvFilter, ExportFilter, FsView, JobPlan, MAX_STATE_BYTES, MOVED_FILE, MountPlan,
-    RESULT_FILE, Records, STARTED_FILE, STATE_JSON_FILE, STATE_ZSH_FILE, SandboxResult,
-    SandboxState, SpecLaunch, StartDir, encode_apply, parse_records,
+    RESULT_FILE, Records, SNAPSHOT_FILE, STARTED_FILE, STATE_JSON_FILE, STATE_ZSH_FILE,
+    SandboxResult, SandboxState, SpecLaunch, StartDir, encode_apply, parse_records,
+    snapshot_is_strict,
 };
 
 use crate::call_dir::{CallDir, PrivateDir};
@@ -38,6 +39,10 @@ use crate::{deletes, exit_child, fds, signals};
 
 /// The number the records pipe has in every child shell.
 pub(crate) const RECORDS_FD: i32 = efr_sandbox::RECORDS_FD;
+
+/// The most bytes of `snapshot.zsh` that the launcher reads for its options
+/// (`SandboxSpec::check_options`); a larger snapshot leaves them unknown.
+const MAX_SNAPSHOT_BYTES: usize = 16 * 1024 * 1024;
 
 /// Runs `efr-sbx run`, with `job` for `--job`.
 pub(crate) fn main(call_dir: &Path, job: bool) -> ExitCode {
@@ -204,6 +209,19 @@ fn contained(call: &CallDir, job: Option<&Job>) -> Result<SandboxResult, SbxErro
         Some(bytes) => SandboxState::from_json(&bytes).unwrap_or_default(),
         None => SandboxState::default(),
     };
+    // NOTE: the trusted shell writes the snapshot only at a prompt, never while the call
+    // runs, so this is what the child shell replays. With no snapshot it replays none,
+    // and `zsh -f` starts with every one of these options off.
+    let strict_options = (spec.check_options && job.is_none())
+        .then(|| {
+            let snapshot = spec.runtime.shell_dir.join(SNAPSHOT_FILE);
+            match RealFs.read_file(&snapshot, MAX_SNAPSHOT_BYTES) {
+                Ok(bytes) => Some(snapshot_is_strict(&bytes)),
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Some(false),
+                Err(_) => None,
+            }
+        })
+        .flatten();
     timings.lap("state_read");
     let pwd = shell_pwd()?;
     let start = plan.start_dir(&pwd, state.sandbox_cwd.as_ref(), &spec.runtime.scratch, &fs);
@@ -237,6 +255,7 @@ fn contained(call: &CallDir, job: Option<&Job>) -> Result<SandboxResult, SbxErro
         env,
         stdout: None,
         job: job.is_some(),
+        count_stderr: spec.count_stderr && job.is_none(),
     };
     // NOTE: the overlays have no index, so the kernel would let two of them share an
     // upper dir; the lock holds until launch::run has torn the call's overlays down.
@@ -315,6 +334,8 @@ fn contained(call: &CallDir, job: Option<&Job>) -> Result<SandboxResult, SbxErro
     if records.is_none() && code > 128 {
         result.signal = Some(code - 128);
     }
+    result.stderr_bytes = outcome.stderr_bytes;
+    result.strict_options = strict_options;
     result.summary.mounts_hidden = records.as_ref().is_some_and(|records| records.mounts_hidden);
     // NOTE: read after the command ended, never at the start: efrd makes the file while
     // the call runs, when the user moves it.

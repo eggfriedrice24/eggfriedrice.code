@@ -275,7 +275,7 @@ fn moved_file_lies_in_the_call_dir_masked_for_the_sandbox() {
 fn a_call_with_a_reach_reads_back_and_names_its_own_socket() {
     let call = reach_call();
     assert!(call.check().is_ok());
-    assert_eq!(call.version, 4);
+    assert_eq!(call.version, SPEC_VERSION);
     assert_eq!(call.runtime.reach_socket(), call.runtime.call_dir.join(REACH_SOCKET_FILE));
     assert_eq!(call.runtime.inside_reach_socket(), PathBuf::from("/run/user/1000/efr-reach.sock"));
     let back = SandboxSpec::from_json(&call.to_json().unwrap()).unwrap();
@@ -285,6 +285,26 @@ fn a_call_with_a_reach_reads_back_and_names_its_own_socket() {
     let text = String::from_utf8(plain.to_json().unwrap()).unwrap();
     assert!(!text.contains("reach"), "{text}");
     assert!(check_reach(&plain).is_ok());
+}
+
+#[test]
+fn a_call_that_asks_for_the_facts_of_a_probe_reads_back_and_version_4_is_refused() {
+    let mut probe = spec();
+    probe.count_stderr = true;
+    probe.check_options = true;
+    let text = String::from_utf8(probe.to_json().unwrap()).unwrap();
+    assert!(text.contains("\"count_stderr\": true"), "{text}");
+    assert_eq!(SandboxSpec::from_json(text.as_bytes()).unwrap(), probe);
+    // A call that asks for neither writes neither member.
+    let plain = String::from_utf8(spec().to_json().unwrap()).unwrap();
+    assert!(!plain.contains("count_stderr") && !plain.contains("check_options"), "{plain}");
+    // A launcher of version 5 refuses a spec of version 4, so a stale efrd never runs a
+    // call whose count it cannot ask for.
+    let old = plain.replace(&format!("\"version\": {SPEC_VERSION}"), "\"version\": 4");
+    assert!(matches!(
+        SandboxSpec::from_json(old.as_bytes()),
+        Err(SandboxError::SpecVersion { found: 4, expected: 5 })
+    ));
 }
 
 #[test]

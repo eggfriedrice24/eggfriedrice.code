@@ -22,8 +22,8 @@ use efr_stdx::paths::Dirs;
 use efr_test_support::{TestClock, TestRng, TestStore};
 
 use super::{
-    HostFacts, JobInput, MOUNT_VIEW_FAILED, NOT_PROBED, PrepareInput, SandboxService, Seams,
-    ServiceParts, path_variables,
+    HostFacts, JobInput, MOUNT_VIEW_FAILED, NOT_PROBED, PrepareInput, ProbeAsk, SandboxService,
+    Seams, ServiceParts, path_variables,
 };
 
 /// efrd copies only a drop-in file that root owns: a test cannot make one, so this
@@ -247,6 +247,7 @@ async fn a_prepared_call_has_a_private_call_dir_with_its_spec_and_nonce() {
         named_paths: Vec::new(),
         mount_view: false,
         reach: None,
+        probe: ProbeAsk::default(),
     };
 
     let before = service.prepare(&call(&fixture, Launch::contained(), Vec::new()), &input).await;
@@ -308,6 +309,7 @@ async fn a_desktop_grant_binds_the_socket_of_the_prompts_terminal() {
         named_paths: Vec::new(),
         mount_view: false,
         reach: None,
+        probe: ProbeAsk::default(),
     };
     let instance = fixture.root.join("xrt/hypr/abc_1760000000_1");
     std::fs::create_dir_all(&instance).unwrap();
@@ -383,6 +385,7 @@ async fn mount_view_only_for_a_declared_view() {
         named_paths: Vec::new(),
         mount_view,
         reach: None,
+        probe: ProbeAsk::default(),
     };
 
     let (no_df, with_df) = (input(false), input(true));
@@ -420,6 +423,7 @@ async fn mount_view_job_gets_snapshot_at_start() {
         named_paths: Vec::new(),
         mount_view: true,
         reach: None,
+        probe: ProbeAsk::default(),
     };
     let job = JobInput {
         plan: JobPlan::new(60, 19),
@@ -430,6 +434,46 @@ async fn mount_view_job_gets_snapshot_at_start() {
     let prepared = service.prepare_job(&call, &input, job).await.unwrap();
     assert!(prepared.run.dir.starts_with(service.shell_dir(call.conversation_id).join("jobs")));
     assert_mount_files(&prepared.run.dir);
+}
+
+#[tokio::test]
+async fn only_a_contained_call_asks_its_launcher_for_the_facts_of_a_probe() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service().await;
+    let settings = Settings::default();
+    service.probe(&settings).await;
+    let engine = project_engine(&fixture);
+    let input = PrepareInput {
+        settings: &settings,
+        engine: &engine,
+        named_paths: Vec::new(),
+        mount_view: false,
+        reach: None,
+        probe: ProbeAsk { count_stderr: true, check_options: true },
+    };
+    let read_spec = |dir: &Path| {
+        SandboxSpec::from_json(&std::fs::read(dir.join("spec.json")).unwrap()).unwrap()
+    };
+
+    let contained = call_n(&fixture, 7, Launch::contained(), Vec::new());
+    let prepared = service.prepare(&contained, &input).await.unwrap();
+    let spec = read_spec(&prepared.run.dir);
+    assert!(spec.count_stderr && spec.check_options, "{spec:?}");
+    drop(prepared);
+
+    // The exit child runs with the user's full rights: no count.
+    let outside = call_n(&fixture, 8, Launch::Unsandboxed, Vec::new());
+    let prepared = service.prepare(&outside, &input).await.unwrap();
+    let spec = read_spec(&prepared.run.dir);
+    assert!(!spec.count_stderr && !spec.check_options, "{spec:?}");
+    drop(prepared);
+
+    // A job's stderr is its output file.
+    let job = JobInput { plan: JobPlan::new(60, 19), line: "rg x", env: b"" };
+    let call = call_n(&fixture, 9, Launch::contained(), Vec::new());
+    let prepared = service.prepare_job(&call, &input, job).await.unwrap();
+    let spec = read_spec(&prepared.run.dir);
+    assert!(!spec.count_stderr && !spec.check_options, "{spec:?}");
 }
 
 #[tokio::test]
@@ -445,6 +489,7 @@ async fn mount_view_failure_adds_a_note() {
         named_paths: Vec::new(),
         mount_view: false,
         reach: None,
+        probe: ProbeAsk::default(),
     };
     let first = call(&fixture, Launch::contained(), Vec::new());
     let prepared = service.prepare(&first, &input).await.unwrap();
@@ -471,6 +516,7 @@ async fn an_unmask_grant_gives_the_mounts_below_its_path_their_sizes() {
         named_paths: Vec::new(),
         mount_view: false,
         reach: None,
+        probe: ProbeAsk::default(),
     };
     let first = call(&fixture, Launch::contained(), Vec::new());
     let prepared = service.prepare(&first, &input).await.unwrap();

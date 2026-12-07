@@ -9,6 +9,14 @@
 //! threads drain the records, bwrap's stderr and the status stream while bwrap runs, so
 //! a child that writes its records late never blocks on a full pipe.
 //!
+//! A call whose spec asks for the count of its stderr (`count_stderr`, for a line that
+//! ends in a probe) gets the write end of a pipe as the terminal of the inner stage, in
+//! place of a copy of the launcher's stderr. A fourth thread copies each chunk to the
+//! launcher's stderr and counts the bytes, also a line that the child shell writes at
+//! its start. So the call's stderr is no terminal (`isatty(2)` is false), and its lines
+//! can reach the screen a little later than the lines of its stdout. The inner stage
+//! does not change. Every other call keeps the terminal as it was.
+//!
 //! When the plan has cache overlays, or the call has a network namespace of its own,
 //! the inner stage sends its process id once bwrap's setup is done and waits. The
 //! launcher opens the counters of the call's network namespace through that process
@@ -70,6 +78,9 @@ pub(crate) struct Launch<'a> {
     /// A job: bwrap gets `/dev/null` as stdin, never the lifeline, and the child's
     /// stderr is the launcher's stdout, the output pipe.
     pub(crate) job: bool,
+    /// Count the child's stderr (`SandboxSpec::count_stderr`; never for a job): its
+    /// stderr is a pipe, which a thread copies to the launcher's stderr and counts.
+    pub(crate) count_stderr: bool,
 }
 
 impl std::fmt::Debug for Launch<'_> {
@@ -95,6 +106,9 @@ pub(crate) struct Outcome {
     /// ended; `None` for a call in the host's network namespace, or when the counters
     /// did not open.
     pub(crate) no_route: Option<u32>,
+    /// How many bytes the child wrote to its stderr; `None` without
+    /// [`Launch::count_stderr`], or when the copy thread failed.
+    pub(crate) stderr_bytes: Option<u64>,
 }
 
 /// Runs the launch. `opened` runs once every bind source is open and before bwrap
@@ -109,13 +123,18 @@ pub(crate) fn run(
     let (status_read, status_write) = pipe("make the status pipe")?;
     let (records_read, records_write) = pipe("make the records pipe")?;
     // NOTE: a job has no terminal: its stderr joins its stdout on the output pipe, and
-    // the launcher's own stderr is efrd's log file.
-    let terminal = if launch.job {
-        rustix::io::fcntl_dupfd_cloexec(std::io::stdout().as_fd(), 3)
+    // the launcher's own stderr is efrd's log file. A counted call gets a pipe, whose
+    // bytes the launcher copies to its own stderr.
+    let (terminal, counted) = if launch.job {
+        let copy = rustix::io::fcntl_dupfd_cloexec(std::io::stdout().as_fd(), 3);
+        (copy.map_err(|error| SbxError::os("copy the terminal", error.into()))?, None)
+    } else if launch.count_stderr {
+        let (read, write) = pipe("make the stderr pipe")?;
+        (write, Some(read))
     } else {
-        rustix::io::fcntl_dupfd_cloexec(std::io::stderr().as_fd(), 3)
-    }
-    .map_err(|error| SbxError::os("copy the terminal", error.into()))?;
+        let copy = rustix::io::fcntl_dupfd_cloexec(std::io::stderr().as_fd(), 3);
+        (copy.map_err(|error| SbxError::os("copy the terminal", error.into()))?, None)
+    };
     let mut policy =
         InnerPolicy::new(launch.plan, records_write.as_raw_fd(), Some(terminal.as_raw_fd()));
     policy.argv.clone_from(&launch.argv);
@@ -195,6 +214,10 @@ pub(crate) fn run(
         None => None,
     };
     let statuses = reader("efr-sbx-status", status_read, MAX_SIDE_BYTES)?;
+    let copier = match counted {
+        Some(fd) => Some(copy_stderr(fd)?),
+        None => None,
+    };
     let mut mounts = None;
     let mut uppers = Vec::new();
     let mut counter = None;
@@ -241,6 +264,10 @@ pub(crate) fn run(
         None => Vec::new(),
     };
     let statuses = join(statuses)?.unwrap_or_default();
+    // NOTE: like the records, the pipe ends when the last process of the call is gone:
+    // the namespace's init took every process along, so a background process that kept
+    // its stderr cannot hold the launcher here.
+    let stderr_bytes = copier.and_then(|copier| copier.join().ok());
     timings.lap("teardown");
     let bwrap = match (exit.code(), exit.signal()) {
         (Some(code), _) => BwrapExit::Code(code),
@@ -253,7 +280,38 @@ pub(crate) fn run(
         },
         None => ending(parse_status(&statuses), &String::from_utf8_lossy(&errors), bwrap),
     };
-    Ok(Outcome { ending, records, timings: timings.into_steps(), uppers, no_route })
+    Ok(Outcome { ending, records, timings: timings.into_steps(), uppers, no_route, stderr_bytes })
+}
+
+/// Copies the call's stderr from `fd` to the launcher's own stderr on a thread of its
+/// own, and counts the bytes, until the pipe ends. A write that fails, such as on a
+/// terminal that closed, drops the rest of the copy but not the count, so the child
+/// never blocks on a full pipe.
+fn copy_stderr(fd: OwnedFd) -> Result<JoinHandle<u64>, SbxError> {
+    let task = move || {
+        let mut file = File::from(fd);
+        let mut out = std::io::stderr();
+        let mut chunk = [0_u8; 16 * 1024];
+        let mut copying = true;
+        let mut count = 0_u64;
+        loop {
+            let read = match file.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(read) => read,
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(_) => break,
+            };
+            count = count.saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
+            if copying {
+                copying = out.write_all(chunk.get(..read).unwrap_or_default()).is_ok();
+            }
+        }
+        count
+    };
+    std::thread::Builder::new()
+        .name("efr-sbx-stderr-copy".to_owned())
+        .spawn(task)
+        .map_err(|error| SbxError::os("start the stderr copy thread", error))
 }
 
 /// Ends what bwrap left behind once it exited. bwrap clones the namespace's init and

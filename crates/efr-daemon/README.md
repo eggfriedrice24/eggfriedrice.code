@@ -957,7 +957,12 @@ spec; `docs/sandbox.md` for the user's view):
   (DE41), so an approved write to a repository that is no project cannot plant its git
   hooks unseen. The engine gets `$SSH_AUTH_SOCK` and the socket of `$GPG_AGENT_INFO`
   from the hidden shells' environment as credential sockets
-  (`HostFacts::agent_sockets`), so only the user approves one.
+  (`HostFacts::agent_sockets`), so only the user approves one. The prepare copies the
+  shell tool's `ToolRequirements::probe` (`PrepareInput::probe`) into the spec of a
+  contained call that is no job (`count_stderr`, `check_options`), so the launcher
+  counts the call's stderr and reads the strict options of the snapshot for the quiet
+  rule of a probe. `tools::outcome` carries `ToolResult::quiet` to the conversation,
+  which records it on `tool_call_completed`.
 - The desktop socket of a `desktop` grant (`sandbox/desktop.rs`): `prompt.send` keeps
   the six desktop variables of the prompt's terminal (`ShellContext.desktop`) for its
   conversation; a call takes them, or efrd's own start environment when the prompt

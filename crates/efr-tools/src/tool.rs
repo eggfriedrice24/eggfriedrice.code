@@ -232,6 +232,22 @@ pub struct ToolRequirements {
     pub max_minutes: Option<u32>,
     /// True when the job has a watch pattern (the shell tool's `watch`).
     pub watch: bool,
+    /// What the quiet rule of a probe asks of the sandbox's launcher for a `shell` call
+    /// whose line ends in a probe. No permission code reads it.
+    pub probe: ProbeAsk,
+}
+
+/// What the quiet rule of a probe asks of the sandbox's launcher for one contained
+/// `shell` call, besides the line (efr's r016 plan, section 5). efrd copies it into the
+/// call's spec; a job and a call outside the sandbox get neither.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ProbeAsk {
+    /// Count the bytes that the call writes to its stderr: a command of the probe's
+    /// list writes its stderr to the terminal.
+    pub count_stderr: bool,
+    /// Say whether the child shell starts with `errexit`, `errreturn` or `pipefail` on:
+    /// one of these options could give the line the exit code of another command.
+    pub check_options: bool,
 }
 
 impl ToolRequirements {
@@ -388,6 +404,13 @@ impl ToolRequirements {
         self.watch = watch;
         self
     }
+
+    /// Sets what the quiet rule of a probe asks of the sandbox's launcher.
+    #[must_use]
+    pub fn with_probe(mut self, probe: ProbeAsk) -> Self {
+        self.probe = probe;
+        self
+    }
 }
 
 impl fmt::Debug for ToolRequirements {
@@ -406,6 +429,7 @@ impl fmt::Debug for ToolRequirements {
             .field("background", &self.background)
             .field("max_minutes", &self.max_minutes)
             .field("watch", &self.watch)
+            .field("probe", &self.probe)
             .finish()
     }
 }
@@ -451,6 +475,10 @@ pub struct ToolResult {
     /// The image files that the call read, which the model sees as images: the file of
     /// a `read_file` call on a PNG, JPEG, GIF or WebP image. Empty for other calls.
     pub media: Vec<ToolMedia>,
+    /// True when a `shell` call that exited with a code other than 0 is a quiet probe:
+    /// a check such as `rg` or `test` that said "no" and wrote nothing to the
+    /// terminal's stderr (efr's r016 plan, section 5). It stays an error for the model.
+    pub quiet: bool,
 }
 
 /// An image file that a call read, with its bytes, for the daemon's intake of an
@@ -518,6 +546,7 @@ impl ToolResult {
             left_running: false,
             written: Vec::new(),
             media: Vec::new(),
+            quiet: false,
         }
     }
 
@@ -587,6 +616,13 @@ impl ToolResult {
     #[must_use]
     pub fn with_media(mut self, media: Vec<ToolMedia>) -> Self {
         self.media = media;
+        self
+    }
+
+    /// Marks the call as a quiet probe or not.
+    #[must_use]
+    pub fn with_quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
         self
     }
 }

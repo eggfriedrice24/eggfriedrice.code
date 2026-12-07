@@ -63,7 +63,7 @@ pub enum Stderr {
 impl Stderr {
     /// The stderr of two commands together: elsewhere when one goes elsewhere, else
     /// to the terminal when one goes there, else hidden.
-    fn and(self, other: Stderr) -> Stderr {
+    pub fn and(self, other: Stderr) -> Stderr {
         match (self, other) {
             (Stderr::Elsewhere, _) | (_, Stderr::Elsewhere) => Stderr::Elsewhere,
             (Stderr::Terminal, _) | (_, Stderr::Terminal) => Stderr::Terminal,
@@ -83,6 +83,12 @@ pub struct LastCommand {
     /// Each pipeline before the last one in the same `&&` or `||` list, in order. The
     /// list starts at the start of the line, or after `;`, a newline or `&`.
     pub list: Vec<Member>,
+    /// True when the list starts the line: no command runs before it, so zsh's
+    /// `errexit` cannot end the line with the code of an earlier command.
+    pub starts_line: bool,
+    /// True when the last pipeline or a pipeline of its list has more than one stage:
+    /// with zsh's `pipefail`, an earlier stage can give the exit code.
+    pub piped: bool,
 }
 
 /// A pipeline before the last one in its `&&` or `||` list.
@@ -983,14 +989,10 @@ impl<'l> Scanner<'l> {
         while first > 0 && self.pipelines.get(first).is_some_and(|p| p.joint != ListJoint::Start) {
             first -= 1;
         }
-        let list = self
-            .pipelines
-            .get(first..end)
-            .unwrap_or_default()
-            .iter()
-            .map(Pipeline::member)
-            .collect();
-        Some(LastCommand { stage, stderr: pipeline.stderr(), list })
+        let members = self.pipelines.get(first..end).unwrap_or_default();
+        let list = members.iter().map(Pipeline::member).collect();
+        let piped = members.iter().chain([pipeline]).any(|member| member.stages.len() > 1);
+        Some(LastCommand { stage, stderr: pipeline.stderr(), list, starts_line: first == 0, piped })
     }
 }
 

@@ -93,6 +93,8 @@ impl TestCall {
             job: None,
             reach: None,
             owned_copies: Vec::new(),
+            count_stderr: false,
+            check_options: false,
         };
         private_dir(&runtime.join("bin"));
         private_dir(&runtime.join("zsh"));

@@ -72,7 +72,7 @@ pub use shell_tool::{
 #[cfg(test)]
 use testing::{MemoryJournal, NoOutput};
 pub use tool::{
-    AccessMode, FREEFORM_INPUT, PathAccess, Tool, ToolGrammar, ToolMedia, ToolOutputSink,
+    AccessMode, FREEFORM_INPUT, PathAccess, ProbeAsk, Tool, ToolGrammar, ToolMedia, ToolOutputSink,
     ToolRequirements, ToolResult, ToolSpec, WrittenFile, WrittenKind, freeform_text,
 };
 pub use write_file::WriteFileTool;

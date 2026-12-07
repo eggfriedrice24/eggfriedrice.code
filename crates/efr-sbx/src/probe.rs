@@ -480,6 +480,7 @@ fn launch_self_test(
         env,
         stdout: Some(write),
         job: false,
+        count_stderr: false,
     };
     let reader =
         launch::reader("efr-sbx-self-test", read, 1024 * 1024).map_err(|e| Some(e.chain()))?;
@@ -515,6 +516,7 @@ fn launch_cost(fixture: &fixture::Fixture, mode: CacheMode) -> Option<u64> {
             env: env.clone(),
             stdout: None,
             job: false,
+            count_stderr: false,
         };
         let start = os::now();
         let outcome = launch::run(&launch, &mut || Ok::<(), SbxError>(())).ok()?;

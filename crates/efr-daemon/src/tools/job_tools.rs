@@ -408,6 +408,7 @@ impl DaemonToolbox {
             named_paths,
             mount_view,
             reach: None,
+            probe: efr_tools::ProbeAsk::default(),
         };
         let limit_secs = u64::from(minutes) * 60;
         // NOTE: the launch of a job outside `auto` is the exit child, which gets no

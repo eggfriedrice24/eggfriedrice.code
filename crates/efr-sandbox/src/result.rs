@@ -105,6 +105,41 @@ pub struct SandboxResult {
     /// The nice value that a job got; `None` for a call.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nice: Option<u8>,
+    /// How many bytes the call wrote to its stderr, the child shell's own lines too;
+    /// `None` when the spec did not ask for the count
+    /// ([`SandboxSpec::count_stderr`](crate::SandboxSpec::count_stderr)) or the
+    /// command did not run.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stderr_bytes: Option<u64>,
+    /// Whether the trusted shell's `snapshot.zsh`, which the child shell replays before
+    /// the line, turns on `errexit`, `errreturn` or `pipefail`; false when there is no
+    /// snapshot. `None` when the spec did not ask
+    /// ([`SandboxSpec::check_options`](crate::SandboxSpec::check_options)) or the
+    /// launcher could not read the snapshot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strict_options: Option<bool>,
+}
+
+/// The zsh options that can give a line the exit code of another command than its
+/// last one: `errexit` and `errreturn` end the line at a failed command, `pipefail`
+/// gives a pipeline the code of a failed earlier stage. They are named as the keys of
+/// zsh's `options` table, as `snapshot.zsh` names them.
+pub const STRICT_OPTIONS: &[&str] = &["errexit", "errreturn", "pipefail"];
+
+/// True when the snapshot `bytes` of the trusted shell turns on an option of
+/// [`STRICT_OPTIONS`]: a line that starts with `builtin setopt` names one, in any case
+/// and with any underscores, as zsh reads an option name. The line of the snapshot that
+/// replays the user's options starts so. A line in the body of a function is indented
+/// and does not count: what a function turns on is a limit of the quiet rule.
+pub fn snapshot_is_strict(bytes: &[u8]) -> bool {
+    bytes.split(|byte| *byte == b'\n').any(|line| {
+        let Some(names) = line.strip_prefix(b"builtin setopt ") else { return false };
+        names.split(u8::is_ascii_whitespace).any(|name| {
+            let name: Vec<u8> =
+                name.iter().filter(|byte| **byte != b'_').map(u8::to_ascii_lowercase).collect();
+            STRICT_OPTIONS.iter().any(|option| option.as_bytes() == name.as_slice())
+        })
+    })
 }
 
 /// Why the launcher stopped a job.
