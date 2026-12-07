@@ -31,9 +31,10 @@
 //! cannot read it from its tools: off in manual mode (and how the user turns it on), off
 //! by the setting, or only the stored copy of the web ([`web_line`]). A turn whose
 //! provider has no web tool gets no line, so its block is byte for byte what it was
-//! before web search existed. A turn with the web tool in a mode other than `full` also
-//! gets [`WEB_URLS`]: there the tool opens only pages that its own search found
-//! (`web::hosted_tools`), so a URL of the user goes through `curl`.
+//! before web search existed. A turn with the web tool of a provider that keeps its
+//! fetch to the pages of its own search (`Provider::web_fetch_limited`, Anthropic), in a
+//! mode other than `full`, also gets [`WEB_URLS`]: there the tool opens only pages that
+//! its own search found (`web::hosted_tools`), so a URL of the user goes through `curl`.
 
 mod recent;
 pub(crate) mod secrets;
@@ -119,6 +120,10 @@ pub(crate) struct LiveState {
     pub(crate) switched_from: Option<SwitchedModel>,
     /// What the turn does with the provider's web search (`web.rs`).
     pub(crate) web: WebPlan,
+    /// True when the provider's web tool opens only the pages that its own search
+    /// found outside `full` (`Provider::web_fetch_limited`): only then does
+    /// [`WEB_URLS`] hold.
+    pub(crate) web_fetch_limited: bool,
 }
 
 impl fmt::Debug for LiveState {
@@ -147,6 +152,7 @@ impl fmt::Debug for LiveState {
             .field("wake", &self.wake)
             .field("last_wake", &self.last_wake)
             .field("web", &self.web)
+            .field("web_fetch_limited", &self.web_fetch_limited)
             .finish_non_exhaustive()
     }
 }
@@ -278,8 +284,11 @@ impl LiveState {
         }
         // NOTE: without this line the model sends a URL that the user typed to the web
         // tool, which refuses it ("page not allowed"), and tries again (efr's r015 fix
-        // plan, C3).
-        if !matches!(self.web, WebPlan::Off(_)) && self.mode != Mode::Full {
+        // plan, C3). Only a provider that keeps its fetch to the pages of its search gets
+        // it: OpenAI's `open_page` opens any URL, so there the line would be false (the
+        // user's decision (a) after the r015 review, S3).
+        if self.web_fetch_limited && !matches!(self.web, WebPlan::Off(_)) && self.mode != Mode::Full
+        {
             text.push_str(WEB_URLS);
         }
         let _ = writeln!(text, "Model: {}", self.model);

@@ -117,6 +117,9 @@ pub struct ScenarioSpec {
     /// requests of a turn in a mode that allows web search carry the hosted tool
     /// (`"hosted"`), and the answers give the canonical events of web steps.
     pub web: Option<WebSupport>,
+    /// The replay provider says that its fetch keeps to the pages that its own search
+    /// found, as Anthropic's does (`Provider::web_fetch_limited`).
+    pub web_fetch_limited: bool,
 }
 
 impl ScenarioSpec {
@@ -132,11 +135,20 @@ impl ScenarioSpec {
             project: None,
             one_conversation_per_terminal: false,
             web: None,
+            web_fetch_limited: false,
         }
     }
 
     const fn web(mut self, support: WebSupport) -> Self {
         self.web = Some(support);
+        self
+    }
+
+    /// The web tool of a Claude model: the live web, and a fetch that keeps to the pages
+    /// that its own search found.
+    const fn claude_web(mut self) -> Self {
+        self.web = Some(WebSupport::Live);
+        self.web_fetch_limited = true;
         self
     }
 
@@ -209,11 +221,11 @@ pub const SCENARIOS: &[ScenarioSpec] = &[
     // OpenAI turn with a search, an open and a find in the stored copy, twice, with the
     // note of the stored copy in the first turn only; a manual turn with no web tool; a
     // paused turn that goes on; a search with a shell call, whose steer waits one call.
-    ScenarioSpec::new("web_search_claude").web(WebSupport::Live),
+    ScenarioSpec::new("web_search_claude").claude_web(),
     ScenarioSpec::new("web_search_openai").web(WebSupport::StoredOrLive),
-    ScenarioSpec::new("web_search_manual").web(WebSupport::Live),
-    ScenarioSpec::new("web_search_pause").web(WebSupport::Live),
-    ScenarioSpec::new("web_search_with_tool").web(WebSupport::Live),
+    ScenarioSpec::new("web_search_manual").claude_web(),
+    ScenarioSpec::new("web_search_pause").claude_web(),
+    ScenarioSpec::new("web_search_with_tool").claude_web(),
 ];
 
 /// The fake model server of a scenario that runs a real provider.
@@ -412,6 +424,9 @@ impl Replay {
                 ReplayProvider::new(&scenario.transcript)?.with_redactor(redactor.clone()).paced();
             if let Some(support) = spec.web {
                 provider = provider.with_web_search(support);
+            }
+            if spec.web_fetch_limited {
+                provider = provider.with_web_fetch_limited();
             }
             let provider = Arc::new(provider);
             builder = builder.provider(Arc::clone(&provider));

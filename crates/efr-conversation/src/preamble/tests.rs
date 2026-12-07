@@ -36,6 +36,7 @@ fn minimal() -> LiveState {
         last_wake: false,
         switched_from: None,
         web: WebPlan::Off(WhyOff::NoSupport),
+        web_fetch_limited: false,
     }
 }
 
@@ -599,7 +600,7 @@ fn no_web_line_without_support_or_with_the_live_web() {
     let full_live = LiveState { web: WebPlan::Live, ..full.clone() }.render();
     assert_eq!(full_live, full.render());
     assert!(!before.contains("Web search"), "{before}");
-    let live = LiveState { web: WebPlan::Live, ..minimal() }.render();
+    let live = LiveState { web: WebPlan::Live, web_fetch_limited: true, ..minimal() }.render();
     assert_eq!(live.replace(WEB_URLS, ""), before);
     let manual = LiveState { mode: Mode::Manual, ..minimal() };
     assert_eq!(
@@ -609,16 +610,20 @@ fn no_web_line_without_support_or_with_the_live_web() {
     assert!(!manual.render().contains("Web search"));
 }
 
-/// Outside `full` the web tool opens only pages that its own search found, so the
-/// block sends a URL of the user to curl (efr's r015 fix plan, C3); the line stands
-/// once, after the line of search, whether the web is live or stored.
+/// Outside `full` the web tool of a provider that keeps its fetch to the pages of its
+/// search opens only those pages, so the block sends a URL of the user to curl (efr's
+/// r015 fix plan, C3); the line stands once, after the line of search, whether the web
+/// is live or stored. A provider whose tool opens any URL, such as OpenAI's, gets no
+/// such line, because it would be false there (the user's decision (a), r015 review S3).
 #[test]
 fn the_web_line_of_urls_stands_where_the_web_tool_takes_only_found_pages() {
     for mode in [Mode::Auto, Mode::Cautious] {
         for web in [WebPlan::Live, WebPlan::Stored(StoredCopyReason::Mode)] {
-            let text = LiveState { mode, web, ..minimal() }.render();
+            let text = LiveState { mode, web, web_fetch_limited: true, ..minimal() }.render();
             assert_eq!(text.matches(WEB_URLS).count(), 1, "{mode} {web:?}: {text}");
             assert!(text.contains(&format!("{WEB_URLS}Model: ")), "{text}");
+            let any_url = LiveState { mode, web, web_fetch_limited: false, ..minimal() };
+            assert!(!any_url.render().contains(WEB_URLS), "{mode} {web:?}");
         }
     }
     assert!(WEB_URLS.contains("in auto, name its host in needs.hosts on the first call"));
@@ -628,7 +633,7 @@ fn the_web_line_of_urls_stands_where_the_web_tool_takes_only_found_pages() {
         (Mode::Auto, WebPlan::Off(WhyOff::Setting)),
         (Mode::Manual, WebPlan::Off(WhyOff::Manual)),
     ] {
-        let text = LiveState { mode, web, ..minimal() }.render();
+        let text = LiveState { mode, web, web_fetch_limited: true, ..minimal() }.render();
         assert!(!text.contains(WEB_URLS), "{mode} {web:?}: {text}");
     }
 }

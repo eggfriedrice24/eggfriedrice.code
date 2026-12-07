@@ -582,8 +582,9 @@ request:
    `Web search reads a stored copy of the web, which can be some days old (web.search =
    "cached" in efr's config).`). A turn whose provider has no web tool gets no line, so
    its block keeps its bytes, and a turn with the live web gets no line of search. A
-   turn with the web tool (live or stored) in a mode other than `full` gets one more
-   line, `The web tool opens only pages that its own search found. For a URL that the
+   turn with the web tool (live or stored) of a provider whose fetch keeps to the pages
+   of its own search (`Provider::web_fetch_limited`: Anthropic, not OpenAI, whose
+   `open_page` opens any URL), in a mode other than `full`, gets one more line, `The web tool opens only pages that its own search found. For a URL that the
    user gives, use curl in the shell; in auto, name its host in needs.hosts on the
    first call.` (`preamble::WEB_URLS`), so a URL that the user typed does not end in a
    refused fetch first. A URL from a file is no request of the user, so the line does

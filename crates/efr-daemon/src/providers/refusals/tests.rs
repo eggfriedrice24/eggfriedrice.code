@@ -169,6 +169,10 @@ impl Provider for Scripted {
         WebSupport::Live
     }
 
+    fn web_fetch_limited(&self) -> bool {
+        true
+    }
+
     async fn stream(&self, _request: Request) -> Result<ProviderStream, ProviderError> {
         let events = self.answers.lock().unwrap().pop_front().unwrap()?;
         Ok(Box::pin(futures::stream::iter(events)))
@@ -260,4 +264,6 @@ fn a_watched_provider_passes_its_web_search_on() {
     let clock = TestClock::new();
     let provider = Watched::new(Scripted::new(Vec::new()), PROVIDER, refusals(&clock));
     assert_eq!(provider.web_search(None), WebSupport::Live);
+    // Without it, an Anthropic model would lose the web line of the preamble.
+    assert!(provider.web_fetch_limited());
 }

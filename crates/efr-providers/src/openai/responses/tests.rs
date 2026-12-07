@@ -1041,6 +1041,8 @@ async fn both_backends_take_the_web_tool_and_send_its_items_back_on_the_next_cal
         let setup = setup(&server, config, tokens);
         assert_eq!(setup.provider.web_search(None), WebSupport::StoredOrLive);
         assert_eq!(setup.provider.web_search(Some("high")), WebSupport::StoredOrLive);
+        // `open_page` opens any URL that the model writes.
+        assert!(!setup.provider.web_fetch_limited());
         // The request at `minimal` carries no web tool, so the turn must plan none.
         assert_eq!(setup.provider.web_search(Some("minimal")), WebSupport::None);
         let mut request = request("Does ROB RUN run on Linux?");

@@ -53,6 +53,9 @@ struct OpenCall {
 pub(super) struct WebState {
     /// The plan of the turn: which web the requests carry, or why none.
     pub(super) plan: WebPlan,
+    /// True when the provider's web tool opens only the pages that its own search found
+    /// (`Provider::web_fetch_limited`), so the preamble may say so.
+    pub(super) fetch_limited: bool,
     /// The steps that started and did not end yet, in the order of their starts.
     open: Vec<OpenCall>,
     /// The searches that ended without an error.
@@ -78,6 +81,7 @@ impl WebState {
     pub(super) fn new(plan: WebPlan) -> Self {
         WebState {
             plan,
+            fetch_limited: false,
             open: Vec::new(),
             searches: 0,
             sources: Vec::new(),

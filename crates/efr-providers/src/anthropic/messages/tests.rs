@@ -701,6 +701,8 @@ async fn a_request_with_the_web_tool_sends_both_server_tools_and_holds_the_perio
     mount(&server, ResponseTemplate::new(200).set_body_raw(stream, "text/event-stream")).await;
     let setup = setup(&server, AnthropicConfig::new(), FakeTokens::key());
     assert_eq!(setup.provider.web_search(None), WebSupport::Live);
+    // `url_sources` keeps the fetch to the pages that a search found.
+    assert!(setup.provider.web_fetch_limited());
 
     let events: Vec<ProviderEvent> = setup
         .provider

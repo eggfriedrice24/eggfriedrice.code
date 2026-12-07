@@ -788,6 +788,7 @@ impl Turn {
             config.web.search,
             provider.web_search(settings.effort.as_deref()),
         );
+        self.web.fetch_limited = provider.web_fetch_limited();
         tracing::debug!(web = ?self.web.plan, "the web plan of the turn");
         if snapshot.page.iter().any(|envelope| hosted::notes_stored_copy(&envelope.event)) {
             self.web.noted_before();
@@ -1349,6 +1350,7 @@ impl Turn {
             last_wake: self.spec.is_last_wake(),
             switched_from: self.switched_from.clone(),
             web: self.web.plan,
+            web_fetch_limited: self.web.fetch_limited,
         }
     }
 

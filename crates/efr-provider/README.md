@@ -72,7 +72,11 @@ Modules:
   runs in `full`: then a fetch takes only a URL that a search or a fetch found). It is a field of its own and not a `ToolDefinition`: efr does
   not run it, so `Request::offers`, the toolbox and the permission check never see it.
   `WebSupport` (`None`, `Live`, `StoredOrLive`) is what `Provider::web_search` says;
-  the default `None` keeps every fake provider of the tests as it is. The steps of a
+  the default `None` keeps every fake provider of the tests as it is.
+  `Provider::web_fetch_limited` says whether the provider's fetch keeps to the pages
+  that its own search or fetch found when a request does not allow the URLs of the
+  conversation (true for Anthropic's `url_sources`; false by default, as for OpenAI's
+  `open_page`, which opens any URL); the preamble's web line depends on it. The steps of a
   hosted tool come back as events: `HostedAction` (`Search { query }`,
   `Open { url }`, `Find { pattern, url }`), `HostedOutcome` (`Done { results }`, with
   `WebResult { url, title }` when the provider gives the results, or

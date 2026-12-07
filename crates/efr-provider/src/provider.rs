@@ -61,6 +61,15 @@ pub trait Provider: Send + Sync + fmt::Debug {
         WebSupport::None
     }
 
+    /// True when the provider's web tool opens only a page that its own search or fetch
+    /// found while a request does not allow the URLs of the conversation
+    /// ([`HostedTool::WebSearch`](crate::HostedTool::WebSearch)'s
+    /// `urls_from_conversation`), as Anthropic's web fetch does with its `url_sources`.
+    /// False by default: OpenAI's `open_page` opens any URL that the model writes.
+    fn web_fetch_limited(&self) -> bool {
+        false
+    }
+
     /// Sends `request` and returns the answer as it streams. An error here means the
     /// request failed before any event; later failures arrive as error items.
     async fn stream(&self, request: Request) -> Result<ProviderStream, ProviderError>;

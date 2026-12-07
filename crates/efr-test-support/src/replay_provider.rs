@@ -67,6 +67,8 @@ pub struct ReplayProvider {
     /// What [`Provider::web_search`] answers; [`WebSupport::None`] unless a test says
     /// otherwise, so a request of a turn carries no hosted tool.
     web: WebSupport,
+    /// What [`Provider::web_fetch_limited`] answers; false unless a test says otherwise.
+    fetch_limited: bool,
     redactor: Redactor,
     state: Mutex<State>,
     /// The last transcript line the harness has handled, when the provider is paced.
@@ -160,6 +162,7 @@ impl ReplayProvider {
             id: replay_id(),
             models: Vec::new(),
             web: WebSupport::None,
+            fetch_limited: false,
             redactor: Redactor::new(),
             state: Mutex::new(state),
             handled: None,
@@ -191,6 +194,15 @@ impl ReplayProvider {
     #[must_use]
     pub fn with_web_search(mut self, support: WebSupport) -> Self {
         self.web = support;
+        self
+    }
+
+    /// The same provider, which says that its fetch keeps to the pages that its own
+    /// search found ([`Provider::web_fetch_limited`]), as Anthropic's does: a turn
+    /// outside `full` then gets the preamble's line of URLs.
+    #[must_use]
+    pub fn with_web_fetch_limited(mut self) -> Self {
+        self.fetch_limited = true;
         self
     }
 
@@ -309,6 +321,10 @@ impl Provider for ReplayProvider {
 
     fn web_search(&self, _effort: Option<&str>) -> WebSupport {
         self.web
+    }
+
+    fn web_fetch_limited(&self) -> bool {
+        self.fetch_limited
     }
 
     async fn stream(&self, request: Request) -> Result<ProviderStream, ProviderError> {

@@ -101,9 +101,10 @@ into the GitHub release notes, and it stops when the section is missing.
   grant opened nothing, and the agent said that gh was not logged in. The agent now
   reads that gh needs `hosts api.github.com`, `unmask ~/.config/gh/hosts.yml` and
   `keyring`.
-- Outside `full`, the agent reads that its web tool opens only pages that its own
+- Outside `full`, a Claude model reads that its web tool opens only pages that its own
   search found, so it uses `curl` for a URL that you type. Before, it tried the web tool
-  first, which refused the page.
+  first, which refused the page. An OpenAI model does not get this line, because its
+  web tool opens any URL.
 - The reviewer now has an example of a deny, and its category says what is wrong. A
   line that did not run never shows "fits the request": when a rule of efr refuses the
   line, the category names that rule.

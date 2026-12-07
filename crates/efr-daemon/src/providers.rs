@@ -84,6 +84,12 @@ macro_rules! wrapper_provider {
                 self.inner.web_search(effort)
             }
 
+            // NOTE: the default is false, so a wrapper that does not pass it on would
+            // keep the web line of the preamble from an Anthropic model.
+            fn web_fetch_limited(&self) -> bool {
+                self.inner.web_fetch_limited()
+            }
+
             async fn stream(
                 &self,
                 request: efr_provider::Request,

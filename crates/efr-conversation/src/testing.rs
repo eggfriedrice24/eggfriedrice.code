@@ -764,6 +764,7 @@ impl Setup {
             last_wake: false,
             switched_from: None,
             web: crate::web::WebPlan::Off(crate::web::WhyOff::NoSupport),
+            web_fetch_limited: false,
         }
     }
 

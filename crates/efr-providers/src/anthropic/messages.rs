@@ -270,6 +270,12 @@ impl Provider for AnthropicProvider {
     fn web_search(&self, _effort: Option<&str>) -> WebSupport {
         WebSupport::Live
     }
+
+    // NOTE: `url_sources` keeps the fetch to the pages that a search or a fetch found
+    // outside `full` (`convert.rs`).
+    fn web_fetch_limited(&self) -> bool {
+        true
+    }
 }
 
 /// The HTTP status of a failed attempt, for the notice of its retry: `None` when no
