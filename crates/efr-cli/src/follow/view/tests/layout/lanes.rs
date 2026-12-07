@@ -59,6 +59,7 @@ fn frame_row(name: &str, start: &str) -> String {
 mod changes;
 mod errors;
 mod fold;
+mod live;
 mod questions;
 
 /// The column of the first character of `row` that is not a space.

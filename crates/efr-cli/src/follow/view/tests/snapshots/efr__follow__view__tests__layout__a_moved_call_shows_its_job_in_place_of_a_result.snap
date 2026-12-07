@@ -8,7 +8,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
   \e[33m→\e[0m \e[2m$\e[0m \e[2mfor i in $(seq…\e[0m  moved to job j1
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 [end]
 
@@ -28,7 +28,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
   \e[1m→\e[0m \e[2m$\e[0m \e[2mfor i in $(seq…\e[0m  moved to job j1
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 [end]
 
@@ -48,7 +48,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
   \e[33m→\e[0m \e[2m$\e[0m \e[2mfor i in $(seq 1 600); do echo tick $i; sleep 1; done\e[0m  moved to job j1
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 [end]
 
@@ -68,7 +68,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
   \e[1m→\e[0m \e[2m$\e[0m \e[2mfor i in $(seq 1 600); do echo tick $i; sleep 1; done\e[0m  moved to job j1
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 [end]
 

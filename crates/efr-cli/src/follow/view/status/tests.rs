@@ -146,7 +146,8 @@ fn the_detail_is_the_reasoning_or_the_size_and_the_words_of_a_tool_input() {
         words: words.map(str::to_owned),
     };
     let cases = [
-        (State::Thinking(Some("Reading the logs".to_owned())), Some("Reading the logs")),
+        // NOTE: the reasoning has a row of its own above the status row (T9 of r016).
+        (State::Thinking(Some("Reading the logs".to_owned())), None),
         (State::Thinking(None), None),
         (preparing(0, None), None),
         (preparing(3_250, None), Some("3.2 KB")),
@@ -206,10 +207,16 @@ fn the_time_counts_from_the_start_of_the_turn() {
     assert_eq!(status.elapsed(at(4_500)), Duration::from_millis(1_500));
 }
 
+/// A tool input whose newest words take 100 columns: a long detail at the end of the
+/// row.
+fn long_input() -> State {
+    State::Preparing { call: 1, tool: "x".to_owned(), bytes: 0, words: Some("x".repeat(100)) }
+}
+
 #[test]
 fn a_long_state_is_cut_so_the_row_fits_one_row() {
     let mut status = started(false);
-    status.set(State::Thinking(Some("x".repeat(100))));
+    status.set(long_input());
     status.at(at(12_000), false);
     let row = status.row(at(12_000), &RenderOptions::new(30).with_colour(ColourMode::None));
     assert_eq!(
@@ -254,7 +261,7 @@ fn the_full_tag_counts_in_the_width_of_the_row() {
     let mut status = started(false);
     status.set_full(true);
     status.set_away(true);
-    status.set(State::Thinking(Some("x".repeat(100))));
+    status.set(long_input());
     status.at(at(12_000), false);
     let row = status.row(at(12_000), &RenderOptions::new(44).with_colour(ColourMode::None));
     assert_eq!(
@@ -263,10 +270,10 @@ fn the_full_tag_counts_in_the_width_of_the_row() {
         "{row:?}"
     );
     // The note stands after `full`, and the detail of the state comes last.
-    assert!(bare(&row).contains("thinking   12s   full   away   xx"), "{row:?}");
+    assert!(bare(&row).contains("preparing x   12s   full   away   xx"), "{row:?}");
     // Four columns less leave no room for a detail: the note stays.
     let row = status.row(at(12_000), &RenderOptions::new(40).with_colour(ColourMode::None));
-    assert_eq!(bare(&row), "\u{2022} thinking   12s   full   away\n");
+    assert_eq!(bare(&row), "\u{2022} preparing x   12s   full   away\n");
 }
 
 /// A row at 4 s into the turn, thinking, with the context 43% full and `scope` at its
@@ -389,7 +396,7 @@ fn the_limit_of_the_account_stands_after_the_model_from_90_percent() {
         @r"
     \e[33m•\e[0m \e[2mwriting\e[0m   \e[2m21s\e[0m   \e[32mctx 31%\e[0m   \e[2mopenai/gpt-6.1-sol medium\e[0m
     \e[33m•\e[0m \e[2mwriting\e[0m   \e[2m21s\e[0m   \e[32mctx 31%\e[0m   \e[2mopenai/gpt-6.1-sol medium\e[0m   \e[33m5-hour 92%\e[0m
-    \e[33m•\e[0m \e[2mthinking\e[0m   \e[2m21s\e[0m   \e[32mctx 31%\e[0m   \e[2mopenai/gpt-6.1-sol medium\e[0m   \e[33mweekly 96%\e[0m   \e[2mplanning the docs page\e[0m
+    \e[33m•\e[0m \e[2mthinking\e[0m   \e[2m21s\e[0m   \e[32mctx 31%\e[0m   \e[2mopenai/gpt-6.1-sol medium\e[0m   \e[33mweekly 96%\e[0m
     \e[1m•\e[0m \e[2mwriting\e[0m   \e[2m21s\e[0m   ctx 31%   \e[2mopenai/gpt-6.1-sol medium\e[0m   \e[1m5-hour 92%\e[0m
     \e[33m•\e[0m \e[2mthinking\e[0m   \e[2m21s\e[0m   \e[32mctx 31%\e[0m   \e[2mgpt-6.1-sol\e[0m   \e[33m5-hour 92%\e[0m
     "

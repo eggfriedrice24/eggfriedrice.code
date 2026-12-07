@@ -8,7 +8,7 @@ use efr_protocol::{
     ContextUse, EffectiveSettings, Event, Mode, OverriddenSettings, Scope, TurnId, Usage,
     WebAction, WebError, WebResult, WebSource,
 };
-use efr_test_support::design::{Depth, Frame};
+use efr_test_support::design::{Depth, Frame, expect};
 
 use super::super::super::super::{Look, TurnView};
 use super::super::{Screen, id, message, shell};
@@ -186,14 +186,29 @@ fn status_cells(status_row: usize) -> impl Fn(usize, usize) -> bool {
     move |row, column| row == status_row && (2..11).contains(&column)
 }
 
+/// TM-Web frame 4 in `depth` with its status row cut as the lane cuts it. NOTE: the
+/// board cuts the query of the status row at the full width; the status row stands in
+/// the lane (T9 of r016), with 2 columns less, so its query ends 2 columns sooner.
+fn web_4(depth: Depth) -> Frame {
+    let mut frame = expect(&Frame::load("TM-Web", 4).unwrap(), depth).unwrap();
+    let (board, lane) = ("Runtime ins\u{2026}", "Runtime i\u{2026}");
+    for row in &mut frame.rows {
+        row.text = row.text.replace(board, lane);
+        for segment in &mut row.segments {
+            segment.text = segment.text.replace(board, lane);
+        }
+    }
+    frame
+}
+
 /// TM-Web 4: three searches at once. The status row is the only live row, right under
 /// the rows; it counts the time from the first of the three, names the newest and `+2`.
 /// Each row commits when it ends, in the order of the starts: the fourth search ends
 /// before the third and waits for it.
 #[test]
 fn three_searches_at_once_commit_in_the_order_of_their_starts_web_4() {
-    let frame = Frame::load("TM-Web", 4).unwrap();
     for depth in Depth::ALL {
+        let frame = web_4(depth);
         let mut play = play(depth, frame.cols);
         play.context(22);
         play.event(10, shell(1, "rg -n \"EasyAntiCheat|EOS_\" ~/.steam/steam/logs/compat_log.txt"));

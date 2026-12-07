@@ -73,7 +73,8 @@ directories, a store and provider traffic from one place and never from the mach
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
   (the second with the exit of its shell call and the allow of the reviewer, and
   `imv_desktop()` for the file that the exit writes),
-  `long()` for the calls, the edits with their diffs, the steer, the model's question
+  `long()` for the calls, the edits with their diffs, the steer (with its
+  `steering_delivered`, whose seqs a player fills in), the model's question
   and its answer (`LONG_QUESTION`), the call that the user moves to job j4
   (`LONG_WORKSPACE`) and the push that the user allows (`LONG_PUSH`) of `long-100-*`
   and `long-60-*`,

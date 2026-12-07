@@ -5,7 +5,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo met
 === 40 columns, colour
 [running]
 
-  \e[33m•\e[0m \e[2m$\e[0m cargo metadata --no-deps | jq -r …
+  \e[33m•\e[0m \e[2mcargo, jq\e[0m
+      \e[2m$ cargo metadata --no-deps | jq -r\e[0m
+        \e[2m'.packages[].name'\e[0m
     \e[2mefr-cli\e[0m
     \e[2mefr-render\e[0m
 
@@ -14,12 +16,14 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo met
   \e[32m✓\e[0m \e[2mcargo, jq\e[0m
       \e[2m$ cargo metadata --no-deps | jq…\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 40 columns, NO_COLOR
 [running]
 
-  \e[1m•\e[0m \e[2m$\e[0m cargo metadata --no-deps | jq -r …
+  \e[1m•\e[0m \e[2mcargo, jq\e[0m
+      \e[2m$ cargo metadata --no-deps | jq -r\e[0m
+        \e[2m'.packages[].name'\e[0m
     \e[2mefr-cli\e[0m
     \e[2mefr-render\e[0m
 
@@ -28,12 +32,13 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo met
   ✓ \e[2mcargo, jq\e[0m
       \e[2m$ cargo metadata --no-deps | jq…\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 80 columns, colour
 [running]
 
-  \e[33m•\e[0m \e[2m$\e[0m cargo metadata --no-deps | jq -r '.packages[].name'
+  \e[33m•\e[0m \e[2mcargo, jq\e[0m
+      \e[2m$ cargo metadata --no-deps | jq -r '.packages[].name'\e[0m
     \e[2mefr-cli\e[0m
     \e[2mefr-render\e[0m
 
@@ -42,12 +47,13 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo met
   \e[32m✓\e[0m \e[2mcargo, jq\e[0m
       \e[2m$ cargo metadata --no-deps | jq -r '.packages[].name'\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 80 columns, NO_COLOR
 [running]
 
-  \e[1m•\e[0m \e[2m$\e[0m cargo metadata --no-deps | jq -r '.packages[].name'
+  \e[1m•\e[0m \e[2mcargo, jq\e[0m
+      \e[2m$ cargo metadata --no-deps | jq -r '.packages[].name'\e[0m
     \e[2mefr-cli\e[0m
     \e[2mefr-render\e[0m
 
@@ -56,7 +62,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo met
   ✓ \e[2mcargo, jq\e[0m
       \e[2m$ cargo metadata --no-deps | jq -r '.packages[].name'\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === not a terminal
 [running]

@@ -114,6 +114,17 @@ const _: () = assert!(INDENT.len() == format::DETAIL - format::LANE);
 /// rows says how many lines follow.
 const LIVE_LINES: usize = 3;
 
+/// The rows of the command under the running row of a long shell command, at most
+/// (section 6 of the r016 plan).
+const COMMAND_ROWS: usize = 4;
+
+/// The spaces before the first row of the command under a running row, in the lane:
+/// column 6 of the screen.
+const COMMAND_INDENT: &str = "    ";
+
+/// The spaces before each next row of the command: column 8 of the screen.
+const COMMAND_HANG: &str = "      ";
+
 /// The spaces between what a call does and its time, as between the fields of a row of
 /// efr's own that are not the same piece.
 const GAP: &str = "  ";
@@ -289,6 +300,10 @@ pub(crate) struct Call {
     image: Option<String>,
     /// What a shell call changed, which its row names after its label (`changed`).
     fact: Option<FileChanges>,
+    /// The rows of the command under the label of a long shell command while it runs,
+    /// and the columns that they were wrapped in ([`Call::fit`]): a frame wraps the
+    /// command again only when the width changed.
+    command: Option<(usize, Vec<String>)>,
 }
 
 impl Call {
@@ -304,7 +319,59 @@ impl Call {
             background: false,
             image: None,
             fact: None,
+            command: None,
         }
+    }
+
+    /// Wraps the command of a long shell command for the rows under its running row,
+    /// in a lane of `options`: `$ ` and the command at its spaces (`format::wrap_words`)
+    /// at column 4, the next rows at column 6, [`COMMAND_ROWS`] rows at most; the last
+    /// ends with ` …` when more is left (frame `live-command`). Only the first rows are
+    /// wrapped, and only when the width changed, so a command of 100 KB costs little on
+    /// each frame. A call whose label is the command itself has no such rows.
+    pub(crate) fn fit(&mut self, options: &RenderOptions) {
+        let room = usize::from(options.width()).saturating_sub(COMMAND_INDENT.len());
+        if self.command.as_ref().is_some_and(|(columns, _)| *columns == room) {
+            return;
+        }
+        let glyphs = options.glyphs();
+        let method = options.width_method();
+        let long = self.text.label(glyphs, method).is_some_and(|label| label.long());
+        if !long {
+            return;
+        }
+        // NOTE: each line of a command of several lines starts a row of its own at the
+        // column of the next rows.
+        let hang = COMMAND_HANG.len() - COMMAND_INDENT.len();
+        let mut rows = Vec::new();
+        let mut rest = false;
+        for (at, line) in self.text.lines.iter().enumerate() {
+            let left = COMMAND_ROWS - rows.len();
+            if left == 0 {
+                rest = true;
+                break;
+            }
+            let wrapped = if at == 0 {
+                format::wrap_words(&format!("$ {line}"), room, hang, left, method)
+            } else {
+                format::wrap_words(line, room.saturating_sub(hang), 0, left, method)
+            };
+            rows.extend(wrapped.rows);
+            if wrapped.rest {
+                rest = true;
+                break;
+            }
+        }
+        let row_room = if rows.len() == 1 { room } else { room.saturating_sub(hang) };
+        if rest && let Some(last) = rows.last_mut() {
+            let ended = format!("{last} {}", glyphs.more);
+            *last = if text_width(&ended, method) <= row_room {
+                ended
+            } else {
+                format::cut_words(last, row_room, glyphs.more, method)
+            };
+        }
+        self.command = Some((room, rows));
     }
 
     /// The call ended with `changes`: a shell call names them on its row, such as `new
@@ -370,22 +437,33 @@ impl Call {
         kind: fold::Kind,
         options: &RenderOptions,
     ) -> fold::Item {
-        let work = format::Piece::Work.tone();
-        let label = match self.text.label(options.glyphs(), options.width_method()) {
-            Some(format::Label::Command(command)) => vec![(format!("$ {command}"), work)],
-            Some(format::Label::Purpose(text)) => vec![(text, format::Piece::Purpose.tone())],
-            Some(format::Label::Programs(text) | format::Label::Start(text)) => vec![(text, work)],
-            None => {
-                let (name, lines) = self.named();
-                let what = lines.first().map_or("", String::as_str);
-                vec![(format!("{name} {what}").trim_end().to_owned(), work)]
-            }
-        };
+        let label =
+            self.label_pieces(self.text.label(options.glyphs(), options.width_method()).as_ref());
         let code = match outcome {
             Outcome::Quiet(code) => Some(code),
             _ => None,
         };
         fold::Item { kind, label, code, took: self.took(end), image: self.image.clone() }
+    }
+
+    /// The label `label` of the call as pieces, as its folded row shows it: `$ cmd`, the
+    /// purpose in italic, the programs; with no label, its name and what it does.
+    fn label_pieces(&self, label: Option<&format::Label>) -> Vec<(String, Tone)> {
+        let work = format::Piece::Work.tone();
+        match label {
+            Some(format::Label::Command(command)) => vec![(format!("$ {command}"), work)],
+            Some(format::Label::Purpose(text)) => {
+                vec![(text.clone(), format::Piece::Purpose.tone())]
+            }
+            Some(format::Label::Programs(text) | format::Label::Start(text)) => {
+                vec![(text.clone(), work)]
+            }
+            None => {
+                let (name, lines) = self.named();
+                let what = lines.first().map_or("", String::as_str);
+                vec![(format!("{name} {what}").trim_end().to_owned(), work)]
+            }
+        }
     }
 
     /// True for a call of the shell tool: only its text has the facts of a command.
@@ -464,8 +542,10 @@ impl Call {
     }
 
     /// The rows of the running call at `now`, with `spinner`, the tag `full` when `full`,
-    /// the gauge of `context` and their newlines: each cut to the width with `…` at the
-    /// cut.
+    /// the gauge of `context` and their newlines, each cut to the width with `…` at the
+    /// cut. A long shell command shows by its label, with the rows of its command under
+    /// it ([`Call::fit`]); a short one by `$ cmd` alone; a file write by its row alone
+    /// (D31); a call of another tool by its name and its lines.
     pub(crate) fn running(
         &self,
         spinner: char,
@@ -481,7 +561,22 @@ impl Call {
         let (name, lines) = self.named();
         // The spinner and a space, the name and a space, the time after two spaces, and
         // `full` and the gauge after three each.
-        let mut reserve = 2 + text_width(&name, method) + 1;
+        let glyphs = options.glyphs();
+        // NOTE: a long shell command shows by its label, as its row does when it ends,
+        // with its command under it (frame `live-command`); any other call by its name
+        // and what it does.
+        let label = self.text.label(glyphs, method).filter(format::Label::long);
+        let head = match &label {
+            Some(label) => self.label_pieces(Some(label)),
+            None => {
+                let mut head = vec![(name.clone(), Tone::Dim)];
+                if let Some(first) = lines.first() {
+                    head.push((format!(" {first}"), Tone::Text));
+                }
+                head
+            }
+        };
+        let mut reserve = 2;
         if let Some(time) = &time {
             reserve += GAP.len() + text_width(time, method);
         }
@@ -498,14 +593,8 @@ impl Call {
         }
         let mut out = format::paint(&spinner.to_string(), Tone::Accent, options);
         out.push(' ');
-        out.push_str(&format::paint(&name, Tone::Dim, options));
-        if let Some(head) = lines.first() {
-            out.push(' ');
-            out.push_str(&format::paint(
-                &format::cut(head, room, options.glyphs().more, method),
-                Tone::Text,
-                options,
-            ));
+        for (text, tone) in format::cut_pieces(&head, room, glyphs.more, method) {
+            out.push_str(&format::paint(&text, tone, options));
         }
         if let Some(time) = time {
             out.push_str(GAP);
@@ -520,8 +609,17 @@ impl Call {
             out.push_str(&gauge.paint(options));
         }
         out.push('\n');
-        // NOTE: a moved file's second line is where it goes, which the head names.
-        if self.text.name == patch::TOOL {
+        if let Some((_, rows)) = self.command.as_ref().filter(|_| label.is_some()) {
+            for (at, row) in rows.iter().enumerate() {
+                out.push_str(if at == 0 { COMMAND_INDENT } else { COMMAND_HANG });
+                out.push_str(&format::paint(row, Tone::Dim, options));
+                out.push('\n');
+            }
+            return out;
+        }
+        // NOTE: a moved file's second line is where it goes, which the head names. A
+        // shell command is its label alone, and a file write its row alone (D31).
+        if self.text.name == patch::TOOL || self.shell() || self.file_tool() {
             return out;
         }
         let indent = " ".repeat(self.text_column(&name));
@@ -1031,13 +1129,24 @@ fn indented_pieces(pieces: &[Piece], options: &RenderOptions) -> String {
 }
 
 /// The last lines of output of a running call, 2 columns under the text of its row,
-/// muted, without the spaces at their start and cut to the lane on a terminal. The
-/// prompt of a command that waits for input stays muted too: the answer line under it
-/// is the one row in the warning colour (TM-Live 21 to 23, "one warning colour at a
-/// time").
-pub(crate) fn tail(lines: &[String], options: &RenderOptions) -> String {
-    let lines: Vec<String> = lines.iter().map(|line| line.trim_start().to_owned()).collect();
-    tail_in(&lines, Tone::Dim, None, options)
+/// muted, with the spaces at their start, as the output wrote them (`    Checking`
+/// of cargo, frame `live-fold`), and cut to the lane on a terminal. The prompt of a
+/// command that waits for input stays muted too: the answer line under it is the one
+/// row in the warning colour (TM-Live 21 to 23, "one warning colour at a time"). Each
+/// path under `home` starts with `~` (D25, frame `live-command`).
+pub(crate) fn tail(
+    lines: &[String],
+    home: Option<&std::path::Path>,
+    options: &RenderOptions,
+) -> String {
+    match home {
+        Some(home) => {
+            let lines: Vec<String> =
+                lines.iter().map(|line| format::tilde_in(line, home)).collect();
+            tail_in(&lines, Tone::Dim, None, options)
+        }
+        None => tail_in(lines, Tone::Dim, None, options),
+    }
 }
 
 /// The columns at the end of an error line that its cut keeps: the place of a panic or

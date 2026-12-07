@@ -236,12 +236,12 @@ impl State {
         }
     }
 
-    /// What the state works on, when it changes while the state lasts: the title or the
-    /// newest words of a reasoning, or the size and the newest words of a tool input.
-    /// It ends the row, so the fields before it stand still.
+    /// What the state works on, when it changes while the state lasts: the size and the
+    /// newest words of a tool input. It ends the row, so the fields before it stand
+    /// still. A reasoning has none: its own row stands above the status row (T9 of
+    /// r016, `reasoning`).
     fn detail(&self) -> Option<String> {
         match self {
-            State::Thinking(detail) => detail.clone(),
             State::Preparing { bytes: 0, words, .. } => words.clone(),
             State::Preparing { bytes, words: None, .. } => Some(format::size(*bytes)),
             State::Preparing { bytes, words: Some(words), .. } => {

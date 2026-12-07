@@ -158,7 +158,8 @@ fn shell_with(input: &serde_json::Value) -> Call {
 #[test]
 /// The spec row "Naming" in place of TM-Narrow 19: a long command shows by its
 /// programs, and its command row under the label is a plain cut from the start. The
-/// live row is cut with a mark and keeps its time.
+/// live row is the label with its time, and the command stands under it in 4 rows at
+/// most, the last with the mark of more (T9 of r016).
 fn a_long_command_shows_by_its_programs_with_its_command_row() {
     let long = format!("cargo test {} --no-fail-fast", "x".repeat(100));
     let call = shell(&long);
@@ -167,16 +168,28 @@ fn a_long_command_shows_by_its_programs_with_its_command_row() {
         "\u{2713} cargo  4.1s\n    $ cargo test\u{2026}\n"
     );
     for columns in [40_u16, 80] {
+        let options = RenderOptions::new(columns).with_colour(ColourMode::None);
         let mut running = shell(&long);
         running.show(now());
-        let live = running.running('⠋', at(12_000), false, None, &RenderOptions::new(columns));
-        let width = efr_render::display_width(live.trim_end(), WidthMethod::CodePoint);
-        assert_eq!(width, usize::from(columns), "{}", readable(&live));
-        assert!(
-            live.contains('\u{2026}') && live.ends_with("12s\u{1b}[0m\n"),
-            "{}",
-            readable(&live)
-        );
+        running.fit(&options);
+        let live = bare(&running.running('⠋', at(12_000), false, None, &options));
+        let rows: Vec<&str> = live.lines().collect();
+        assert_eq!(rows[0], "\u{280b} cargo  12s", "{live}");
+        assert_eq!(rows[1], "    $ cargo test", "{live}");
+        // At 40 columns the command needs more than 4 rows: the 4th ends with the mark.
+        // At 80 it fits in 3.
+        let last = rows[rows.len() - 1];
+        if columns == 40 {
+            assert_eq!(rows.len(), 5, "{live}");
+            assert!(last.starts_with("      x") && last.ends_with('\u{2026}'), "{live}");
+        } else {
+            assert_eq!(rows.len(), 4, "{live}");
+            assert!(last.ends_with("x --no-fail-fast"), "{live}");
+        }
+        for row in rows {
+            let width = efr_render::display_width(row, WidthMethod::CodePoint);
+            assert!(width <= usize::from(columns), "{live}");
+        }
     }
 }
 
@@ -269,11 +282,14 @@ fn the_running_rows_show_the_time_from_one_second_on_and_a_few_lines() {
     call.approved(Some(at(20_000)));
     call.show(at(20_000));
     assert!(!call.running('⠹', at(20_500), false, None, &options).contains("s\u{1b}[0m\n"));
-    let several = shell("cd src\nls\nmake\nmake test\nmake install");
-    let rows = several.running('⠹', at(0), false, None, &options.with_colour(ColourMode::None));
+    // A command of several lines shows by its programs, each line on a row of its own
+    // under it, 4 rows at most.
+    let mut several = shell("cd src\nls\nmake\nmake test\nmake install");
+    let plain = options.with_colour(ColourMode::None);
+    several.fit(&plain);
     assert_eq!(
-        readable(&rows),
-        "\\e[1m\u{2839}\\e[0m \\e[2m$\\e[0m cd src\n    ls\n    make\n    \\e[2m(2 more lines)\\e[0m\n"
+        bare(&several.running('⠹', at(0), false, None, &plain)),
+        "\u{2839} cd, ls, make \u{d7}3\n    $ cd src\n      ls\n      make\n      make test \u{2026}\n"
     );
 }
 
@@ -306,8 +322,12 @@ fn the_tail_is_the_last_three_lines_with_text_four_columns_in() {
     );
     assert_eq!(lines, ["     Running tests", " test a ... ok", "test b ... FAILED"]);
     let options = RenderOptions::new(20);
-    insta::assert_snapshot!(readable(&tail(&lines, &options)));
-    assert_eq!(tail(&lines, &options.clone().with_terminal(false)).lines().count(), 3);
+    insta::assert_snapshot!(readable(&tail(&lines, None, &options)));
+    assert_eq!(tail(&lines, None, &options.clone().with_terminal(false)).lines().count(), 3);
+    // A path under the home directory starts with `~` (D25, frame `live-command`).
+    let home = std::path::Path::new("/home/u");
+    let lines = ["/home/u/.cargo/bin/rex".to_owned()];
+    assert_eq!(bare(&tail(&lines, Some(home), &options)), "  ~/.cargo/bin/rex\n");
     // A failed call keeps the spaces at the start of its lines, muted. The lines stand 2
     // columns under the text of the row, in the lane. With no room for the end that a
     // cut keeps, the line is cut at its end.

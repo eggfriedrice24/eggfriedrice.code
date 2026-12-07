@@ -1,61 +1,56 @@
-//! The thought row against the frames of the design: TM-LongTurn 3 (a model that writes
-//! titles) and 4 (a model that writes none), in the three depths.
+//! The thought row of the live zone (T9 of r016): the title bold after the accent mark,
+//! the newest words in italic after the phase has run for 1 s, the mark alone before
+//! them, a cut at the width, and no row once the phase ends.
 
-use std::time::Duration;
+use efr_render::{ColourMode, RenderOptions};
+use jiff::{SignedDuration, Timestamp};
+use pretty_assertions::assert_eq;
 
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use super::Reasoning;
+use crate::testing::readable;
 
-use super::Phase;
-use crate::testing::design_options;
+fn options(cols: u16) -> RenderOptions {
+    RenderOptions::new(cols).with_colour(ColourMode::Ansi16)
+}
 
-/// The row of a phase with `title`, or with the reasoning `text` and no title, that
-/// took `secs` seconds.
-fn row(title: Option<&str>, text: &str, secs: u64, depth: Depth, cols: u16) -> String {
-    let phase =
-        Phase { title: title.map(str::to_owned), head: text.to_owned(), ..Phase::default() };
-    phase.row(Duration::from_secs(secs), &design_options(depth, cols))
+fn now(millis: i64) -> Timestamp {
+    Timestamp::UNIX_EPOCH + SignedDuration::from_millis(millis)
 }
 
 #[test]
-fn a_title_is_bold_after_the_accent_mark_longturn_3() {
-    let frame = Frame::load("LongTurn", 3).unwrap();
-    let rows = [
-        (2, "reading the store", 6),
-        (7, "adding the sqlite store", 11),
-        (32, "fixing the failing import", 4),
-        (43, "checking the old data", 7),
-        (57, "finishing up", 3),
-    ];
-    for depth in Depth::ALL {
-        for (at, title, secs) in rows {
-            let real = row(Some(title), "", secs, depth, frame.cols);
-            assert_rows(&frame, at..=at, &real, depth);
-        }
-    }
+fn a_title_is_bold_after_the_accent_mark() {
+    let mut reasoning = Reasoning::default();
+    reasoning.take(0, "words", Some("Looking at how a steer reaches the loop".to_owned()));
+    reasoning.at(now(0));
+    let row = reasoning.row(&options(60)).unwrap();
+    assert_eq!(
+        readable(&row),
+        "\\e[33m\u{25b8}\\e[0m \\e[1mLooking at how a steer reaches the loop\\e[0m\n"
+    );
+    // A narrow row cuts the title.
+    let row = reasoning.row(&options(20)).unwrap();
+    assert_eq!(readable(&row), "\\e[33m\u{25b8}\\e[0m \\e[1mLooking at how a\u{2026}\\e[0m\n");
 }
 
 #[test]
-fn the_first_words_are_italic_and_cut_inside_a_word_longturn_4() {
-    let frame = Frame::load("LongTurn", 4).unwrap();
-    let rows = [
-        (
-            1,
-            "The user wants sessions in SQLite. First I need to see how the JSON store reads them.",
-            6,
-        ),
-        (
-            6,
-            "Plan: a SqliteStore behind the same trait, the JSON reader stays for old sessions.",
-            11,
-        ),
-        (31, "The test panics at line 88: ended_at is None for sessions that never ended.", 4),
-        (42, "Before touching real data I should run the importer as a dry run first.", 7),
-        (56, "", 3),
-    ];
-    for depth in Depth::ALL {
-        for (at, text, secs) in rows {
-            let real = row(None, text, secs, depth, frame.cols);
-            assert_rows(&frame, at..=at, &real, depth);
-        }
-    }
+fn the_newest_words_are_italic_after_a_second_and_the_mark_stands_alone_before() {
+    let mut reasoning = Reasoning::default();
+    reasoning.take(0, "The steer goes into pending while finish runs.", None);
+    reasoning.at(now(0));
+    assert_eq!(readable(&reasoning.row(&options(60)).unwrap()), "\\e[33m\u{25b8}\\e[0m\n");
+    reasoning.at(now(1_500));
+    let row = readable(&reasoning.row(&options(60)).unwrap());
+    assert!(row.starts_with("\\e[33m\u{25b8}\\e[0m \\e[3m"), "{row}");
+    assert!(row.contains("finish runs."), "{row}");
+}
+
+#[test]
+fn an_ended_phase_has_no_row() {
+    let mut reasoning = Reasoning::default();
+    assert_eq!(reasoning.row(&options(60)), None);
+    reasoning.take(0, "words", None);
+    assert!(reasoning.running());
+    reasoning.end();
+    assert!(!reasoning.running());
+    assert_eq!(reasoning.row(&options(60)), None);
 }

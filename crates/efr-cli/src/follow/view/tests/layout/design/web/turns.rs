@@ -212,13 +212,13 @@ async fn a_claude_turn_of_five_searches_is_the_board_web_3_4_10_13() {
                 if query == "ROB RUN protondb")
         })
         .unwrap();
-    let (four, three, ten, thirteen) = (
-        Frame::load("TM-Web", 4).unwrap(),
+    let (three, ten, thirteen) = (
         Frame::load("TM-Web", 3).unwrap(),
         Frame::load("TM-Web", 10).unwrap(),
         Frame::load("TM-Web", 13).unwrap(),
     );
     for depth in Depth::ALL {
+        let four = super::web_4(depth);
         let mut play = play_of(ran.turn, depth, 100);
         context(&mut play, ran.turn, 22);
         for (at, event) in &events[..=fifth] {

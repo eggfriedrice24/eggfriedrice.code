@@ -20,7 +20,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, command)),\n
   \e[32m✓\e[0m \e[2mecho\e[0m
       \e[2m$ echo "built…\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [asked]
@@ -40,7 +40,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, command)),\n
   ✓ \e[2mecho\e[0m
       \e[2m$ echo "built…\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [asked]
@@ -58,7 +58,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, command)),\n
   \e[32m✓\e[0m \e[2mecho\e[0m
       \e[2m$ echo "built…\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [asked]
@@ -76,7 +76,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, command)),\n
   ✓ \e[2mecho\e[0m
       \e[2m$ echo "built…\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === not a terminal
 [asked]

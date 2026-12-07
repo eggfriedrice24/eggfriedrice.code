@@ -170,9 +170,6 @@ fn the_rows_of_the_design_stick_together_and_prose_stands_apart() {
     let mut spacing = Spacing::default();
     let mixed = [Block::Row, Block::Call, Block::Row, Block::Note, Block::Question, Block::Row];
     assert_eq!(mixed.map(|kind| spacing.before(kind)), ["", "", "", "", "\n", ""]);
-    // A thought row sticks to the row after it.
-    let mut stuck = Spacing::stuck();
-    assert_eq!(stuck.before(Block::Row), "");
 }
 
 #[test]
@@ -437,12 +434,34 @@ fn bench_perf_wrap_command() {
                 points.push((kb, stats.p50));
             }
             slopes.push((kind.clone(), report.slope(&format!("{kind} slope over bytes"), &points)));
+            // The live form of a running call (r016 T9): its command in 4 rows at most.
+            let live = format!("live {kind}");
+            let mut points = Vec::new();
+            for kb in [1_u64, 10, 100] {
+                let line = format!("$ {}", long_command(kb as usize * 1024, spaces));
+                let start = Instant::now();
+                let wrapped = wrap_words(&line, 76, 2, 4, method);
+                let first = start.elapsed();
+                assert_eq!(wrapped.rows.len(), 4);
+                assert!(wrapped.rest);
+                let runs = if first > Duration::from_millis(500) { 0 } else { 4 };
+                let mut samples = vec![first];
+                samples.extend(bench::run(0, runs, || {
+                    std::hint::black_box(wrap_words(&line, 76, 2, 4, method));
+                }));
+                let stats = report.time(&format!("{live} {kb} KB"), &samples);
+                points.push((kb, stats.p50));
+            }
+            slopes.push((live.clone(), report.slope(&format!("{live} slope over bytes"), &points)));
         }
     }
     report.finish();
-    // Budget: the cost grows with the line, not with its square (it was 1.9).
+    // Budget: the cost grows with the line, not with its square (it was 1.9). The live
+    // form wraps 4 rows only: its cost stays near flat (it was 0.98 with no spaces, when
+    // a word counted its whole width).
     for (kind, slope) in slopes {
-        assert!(slope < 1.3, "{kind}: slope {slope:.2} over bytes");
+        let budget = if kind.starts_with("live") { 0.7 } else { 1.3 };
+        assert!(slope < budget, "{kind}: slope {slope:.2} over bytes");
     }
 }
 

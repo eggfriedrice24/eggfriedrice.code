@@ -13,7 +13,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, write_file(1, \"src/m
     \e[1;32m+\e[0m \e[32m    step(2);\e[0m
     \e[2m… 21 more lines\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [end]
@@ -26,7 +26,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, write_file(1, \"src/m
     \e[1m+\e[0m     step(2);
     \e[2m… 21 more lines\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [end]
@@ -39,7 +39,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, write_file(1, \"src/m
     \e[1;32m+\e[0m \e[32m    step(2);\e[0m
     \e[2m… 21 more lines\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [end]
@@ -52,7 +52,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, write_file(1, \"src/m
     \e[1m+\e[0m     step(2);
     \e[2m… 21 more lines\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === not a terminal
 [end]

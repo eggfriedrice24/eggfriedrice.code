@@ -105,7 +105,7 @@ fn a_compaction_says_so_in_the_status_row_until_its_event_and_leaves_one_line() 
     grid.write(&view.frame(SIZE, at(0)));
     view.draft(&draft(11, DraftPart::Compacting { trigger: CompactionTrigger::Auto }), SIZE);
     grid.write(&view.frame(SIZE, at(1_200)));
-    assert_eq!(grid.lines(), ["\u{2022} compacting context   1s   ctx 99%"]);
+    assert_eq!(grid.lines(), ["  \u{2022} compacting context   1s   ctx 99%"]);
     let event = Event::ConversationCompacted(compaction(CompactionTrigger::Auto, 24_100));
     view.envelope(&sent(12, 6_000, event), SIZE, false);
     let frame = view.frame(SIZE, at(6_000));
@@ -115,7 +115,7 @@ fn a_compaction_says_so_in_the_status_row_until_its_event_and_leaves_one_line() 
         [
             "",
             "  context compacted (auto): 231k \u{2192} 24k tokens \u{b7} kept 3 turns \u{b7} summary 3.2k",
-            "\u{2022} waiting for the model   6s   ctx 11%",
+            "  \u{2022} waiting for the model   6s   ctx 11%",
         ]
     );
     // The line is muted, the gauge is in the colour of its level.
@@ -506,7 +506,7 @@ fn a_switch_carries_the_compaction_that_came_first() {
             "",
             "  \u{21c4} work/gpt-5.5 high  was work/claude-opus-5-5 high",
             // The status row names the model of the switch.
-            "\u{2022} compacting context   work/gpt-5.5 high",
+            "  \u{2022} compacting context   work/gpt-5.5 high",
         ]
     );
 }

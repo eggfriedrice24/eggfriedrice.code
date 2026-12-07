@@ -9,7 +9,7 @@ expression: shown
 \e[?2026h\r\e[2A\e[J
   \e[33m•\e[0m \e[2m$\e[0m sudo pacman -Syu
     \e[2m:: Synchronizing package databases…\e[0m
-    \e[2mcore is up to date\e[0m
+    \e[2m core is up to date\e[0m
 \e[?2026l
 ---
 

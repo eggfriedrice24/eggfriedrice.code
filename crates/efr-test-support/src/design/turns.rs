@@ -17,7 +17,9 @@
 //!   (D44), the text before the first edit, the 4 edits of one file with their diffs
 //!   (only the first shows its lines), the failed test, two runs of 2
 //!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, then the
-//!   answer. 4m 12s, `ctx 46%`.
+//!   answer. 4m 12s, `ctx 46%`. The user typed the steer in the input row; the
+//!   `steering_delivered` that the next model call sends names no steer, so a player
+//!   puts in the sequence numbers that it gave the steers.
 //!
 //! Each turn runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
@@ -355,6 +357,7 @@ pub fn long() -> Vec<(i64, Event)> {
         (99_100, started(10, "shell", lint.clone(), true)),
         (106_900, completed(10, 0, false)),
         (107_000, steer),
+        (109_000, Event::SteeringDelivered { turn_id: turn(), steers: Vec::new() }),
         (110_000, started(11, "read_file", read("crates/efr-daemon/src/state.rs"), false)),
         (110_010, ended(11, End::default())),
         (120_000, started(12, "edit", edit_input(LONG_TURN_RS), false)),

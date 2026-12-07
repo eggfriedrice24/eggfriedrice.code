@@ -322,7 +322,9 @@ fn a_running_call_is_the_board() {
     // TM-Calls 1, TM-Legend 14 and 15, TM-Sequence 5, TM-Depths 3, 7, 11: the spinner,
     // the command in text, the time after two spaces, the gauge after three, the tail 4
     // columns in, muted.
-    let tail = "   Compiling efr-daemon v0.0.5 (crates/efr-daemon)\ntest turn::tests::steer_during_turn ... ok\ntest turn::tests::steer_after_finish ... ok\n";
+    // NOTE: the board drew the tail with the spaces at the start of a line cut; the
+    // Lanes build keeps them (`live-fold` of r016), so this output has none.
+    let tail = "Compiling efr-daemon v0.0.5 (crates/efr-daemon)\ntest turn::tests::steer_during_turn ... ok\ntest turn::tests::steer_after_finish ... ok\n";
     for depth in Depth::ALL {
         let mut play = Play::new(depth, 100);
         play.context(38).event(10, shell(1, "cargo test -p efr-daemon steer"));

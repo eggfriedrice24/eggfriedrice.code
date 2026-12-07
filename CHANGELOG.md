@@ -35,6 +35,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - A question and your answer stay as two rows, `?` and `›`.
 - The answer starts with `●` at column 0. A text of the model before a call is one dim
   row. The reasoning row shows only while the model thinks.
+- While the model thinks, its title or its newest words stand above the status row.
+  The status row and a running call stand 2 columns in. A running long command shows
+  its command under its label, in 4 rows at most. A blank row stands above the input
+  row.
 
 ## [0.0.15] - 2026-12-07
 

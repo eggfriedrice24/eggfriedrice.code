@@ -125,7 +125,7 @@ expression: shown
       \e[1;32m+\e[0m \e[32m    let a = 2;\e[0m
         }
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 40 columns, NO_COLOR
 [asked]
@@ -250,7 +250,7 @@ expression: shown
       \e[1m+\e[0m     let a = 2;
         }
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 80 columns, colour
 [asked]
@@ -375,7 +375,7 @@ expression: shown
       \e[1;32m+\e[0m \e[32m    let a = 2;\e[0m
         }
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === 80 columns, NO_COLOR
 [asked]
@@ -500,7 +500,7 @@ expression: shown
       \e[1m+\e[0m     let a = 2;
         }
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m1s\e[0m
 
 === not a terminal
 [asked]

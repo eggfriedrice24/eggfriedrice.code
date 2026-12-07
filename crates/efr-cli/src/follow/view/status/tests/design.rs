@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use efr_protocol::{ContextUse, EffectiveSettings, Mode, OverriddenSettings};
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use efr_test_support::design::{Depth, Frame, assert_rows, expect};
 use jiff::SignedDuration;
 
 use super::super::{Model, State, Status};
@@ -131,11 +131,45 @@ fn work() -> Model {
 /// Checks the rows of frame `number` of `board`, each drawn from what `shown` gives, in
 /// each depth.
 fn check(board: &str, number: u32, shown: &[Shown]) {
+    check_without(board, number, None, shown);
+}
+
+/// [`check`] of frame `number` of `board` without `detail` and the gap before it at the
+/// end of a row, in each depth: the TM boards draw the title of the reasoning as the
+/// detail of the status row, and the Lanes build (T9 of r016) gives the reasoning a row
+/// of its own above it.
+fn check_without(board: &str, number: u32, detail: Option<&str>, shown: &[Shown]) {
     let frame = Frame::load(board, number).unwrap();
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
         let rows: String = shown.iter().map(|shown| shown.row(&options)).collect();
-        assert_rows(&frame, .., &rows, depth);
+        let mut expected = expect(&frame, depth).unwrap();
+        if let Some(detail) = detail {
+            strip(&mut expected, detail);
+        }
+        assert_rows(&expected, .., &rows, depth);
+    }
+}
+
+/// `frame` without `detail` and the gap before it at the end of a row.
+fn strip(frame: &mut Frame, detail: &str) {
+    let gap = format!("   {detail}");
+    for row in &mut frame.rows {
+        let Some(at) = row.text.find(&gap) else { continue };
+        row.text.truncate(at);
+        let mut left = at;
+        let mut kept = Vec::new();
+        for mut segment in std::mem::take(&mut row.segments) {
+            if left == 0 {
+                break;
+            }
+            if segment.text.len() > left {
+                segment.text.truncate(left);
+            }
+            left -= segment.text.len();
+            kept.push(segment);
+        }
+        row.segments = kept;
     }
 }
 
@@ -182,11 +216,11 @@ fn twenty_seconds_without_data_is_a_warning_note_live_2() {
 
 #[test]
 fn the_title_of_the_reasoning_ends_the_row_live_3() {
-    // NOTE: the frame's live line of the reasoning above the row is gone (DECISIONS.md
-    // 2, "No live line for the reasoning"); the fixture drops it and moves the title to
-    // the end of the row, after the scope.
-    let state = State::Thinking(Some("planning the migration".to_owned()));
-    check("Live", 3, &[Shown::new(state, 9).ctx(12)]);
+    // NOTE: the fixture moves the title to the end of the row, after the scope; the
+    // Lanes build gives it a row of its own (T9 of r016), so the row ends at the scope.
+    let title = "planning the migration";
+    let state = State::Thinking(Some(title.to_owned()));
+    check_without("Live", 3, Some(title), &[Shown::new(state, 9).ctx(12)]);
 }
 
 #[test]
@@ -228,24 +262,28 @@ fn full_follows_the_scope_live_11() {
 
 #[test]
 fn home_and_its_directory_end_the_row_before_the_detail_live_12() {
-    let state = State::Thinking(Some("reading the ruleset".to_owned()));
+    let title = "reading the ruleset";
+    let state = State::Thinking(Some(title.to_owned()));
     let shown = Shown { scope: Some("\u{2302} /etc/nftables.d"), ..Shown::new(state, 3).ctx(8) };
-    check("Live", 12, &[shown]);
+    check_without("Live", 12, Some(title), &[shown]);
 }
 
 #[test]
 fn without_motion_the_spinner_is_a_still_dot_live_14() {
     // NOTE: the frame names the project `efr`; the fixture writes `app` (spec 2.2
     // item 6).
-    let state = State::Thinking(Some("planning the migration".to_owned()));
-    check("Live", 14, &[Shown { motion: false, ..Shown::new(state, 9).ctx(12) }]);
+    let title = "planning the migration";
+    let state = State::Thinking(Some(title.to_owned()));
+    let shown = Shown { motion: false, ..Shown::new(state, 9).ctx(12) };
+    check_without("Live", 14, Some(title), &[shown]);
 }
 
 #[test]
 fn every_field_shows_at_160_and_100_columns_live_25_26() {
-    let state = State::Thinking(Some("planning the migration".to_owned()));
-    check("Live", 25, &[Shown::new(state.clone(), 9).ctx(12)]);
-    check("Live", 26, &[Shown::new(state, 9).ctx(12)]);
+    let title = "planning the migration";
+    let state = State::Thinking(Some(title.to_owned()));
+    check_without("Live", 25, Some(title), &[Shown::new(state.clone(), 9).ctx(12)]);
+    check_without("Live", 26, Some(title), &[Shown::new(state, 9).ctx(12)]);
 }
 
 #[test]

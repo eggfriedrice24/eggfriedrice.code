@@ -22,8 +22,10 @@
 //! ask for the running turn's input as well.
 //!
 //! While a tool call of this turn runs on a terminal, its row (`call`) sits in the
-//! live zone with the spinner and its time, in place of the status row, and the last
-//! three lines of its output with text in them follow, muted and cut to the width. When
+//! live zone at column 2 with the spinner and its time, in place of the status row. A
+//! long command shows by its programs, with the command under it in 4 rows at most
+//! (`$ cmd` at column 6), and the last three lines of its output with text in them
+//! follow at column 4, muted, cut to the width, with `~` for the home directory. When
 //! the call ends, one row is written once in its place that says how it ended, and a
 //! failed call keeps its last lines of output. Calls that follow each other and that
 //! changed nothing fold into one row (`fold`), as `format::fold::Proof` decides. When
@@ -71,10 +73,11 @@
 //! [`TurnView::tick`] draws the status row again ten times a second. A message's text
 //! goes into its renderer at the pace of the frames (`message`), and the status row
 //! (`status`) says what the turn does: waiting for the model, thinking, writing,
-//! preparing a tool call or running one. While the model reasons, one muted line in
-//! italic above the status row shows the newest words of the reasoning, and a phase of
-//! reasoning of 2 s or more leaves one row in the scrollback, such as `▸ Reading the
-//! logs  thought 6s` (`reasoning`). Drafts ([`TurnView::draft`]), the part of a
+//! preparing a tool call or running one. The status row stands at column 2. While the
+//! model reasons, the thought row stands above it: the title of the reasoning in bold,
+//! or else its newest words in italic after the first second (`reasoning`). The phase
+//! leaves nothing in the scrollback. With the input row, a blank row stands above the
+//! input row. Drafts ([`TurnView::draft`]), the part of a
 //! running turn that the daemon sends before it records it, merge with the persisted
 //! updates: a persisted update that repeats text the drafts showed changes nothing. On
 //! a terminal the cursor hides while the status row shows, and comes back for a
@@ -1244,7 +1247,7 @@ impl TurnView {
                 if *index < self.next_index {
                     return Step::default();
                 }
-                self.end_reasoning(Block::Message);
+                self.end_reasoning();
                 self.state(State::Writing);
                 // NOTE: a text that starts with no characters says only that the model
                 // writes: a message with nothing in it would leave a blank row.
@@ -1265,7 +1268,7 @@ impl TurnView {
                 Step::default()
             }
             DraftPart::ToolInput { call, tool, bytes, tail } => {
-                self.end_reasoning(Block::Row);
+                self.end_reasoning();
                 // NOTE: the card of the model's question is its call, and the call has no
                 // row, so the status row says that the model writes, not `preparing`.
                 if tool == card::ASK_USER {
@@ -1307,7 +1310,7 @@ impl TurnView {
                 Step::default()
             }
             DraftPart::Compacting { .. } => {
-                self.end_reasoning(Block::Message);
+                self.end_reasoning();
                 self.state(State::Compacting);
                 Step::default()
             }
@@ -1336,7 +1339,7 @@ impl TurnView {
                 Step::default()
             }
             DraftPart::Retrying { attempt, wait_ms, reason, .. } => {
-                self.end_reasoning(Block::Message);
+                self.end_reasoning();
                 let wait = Duration::from_millis(*wait_ms);
                 let reason = format::one_line(reason);
                 self.state(State::Retrying { attempt: *attempt, wait, reason });
@@ -1458,24 +1461,23 @@ impl TurnView {
                 );
             }
         }
-        // NOTE: a reasoning without a title puts its newest words in the place of the
-        // title. The state is set at each frame, because the words come with the
-        // frames: a phase shows none in its first second.
-        if let Some(words) = self.reasoning.words(options.glyphs().more, options.width_method())
-            && let Some(status) = &mut self.status
-            && matches!(status.state(), State::Thinking(_))
-        {
-            status.set(State::Thinking(Some(words)));
+        // NOTE: the rows of work, the thought and the status row stand in the lane.
+        let lane = self.options_of(Block::Row, size);
+        if let Some(call) = &mut self.call {
+            call.fit(&lane);
         }
         let mut body = self.live_body(size, now);
         // NOTE: a card is the last thing on the screen: the status row and the input row
         // hide while it shows, also when another client answers it (TM-Questions note,
         // frame 6).
         let card = self.question.as_ref().is_some_and(|shown| !shown.committed);
-        // A running call's line carries the spinner instead of the row.
-        let row = match &self.status {
+        // A running call's line carries the spinner instead of the row. While the model
+        // thinks, the thought stands right above the row (frame `thought-live`).
+        let mut row = match &self.status {
             Some(status) if !self.ended && !asking && !call_shown && !card => {
-                status.row(now, &options)
+                let mut rows = self.reasoning.row(&lane).unwrap_or_default();
+                rows.push_str(&status.row(now, &lane));
+                self.laned(Block::Row, &rows)
             }
             _ => String::new(),
         };
@@ -1506,6 +1508,15 @@ impl TurnView {
         // While a card shows, the open answer line of the model's question takes its
         // place.
         let input = self.input.as_ref().filter(|input| input.shown && !self.ended && !card);
+        // NOTE: a blank row stands between the input row and the rows above it (the
+        // frames of the Lanes build, such as `live-command`).
+        if input.is_some() {
+            if !row.is_empty() {
+                row.push('\n');
+            } else if !body.is_empty() && !body.ends_with("\n\n") {
+                body.push('\n');
+            }
+        }
         let tail = match input {
             Some(input) => input.row(&options, effective_width(size)),
             None => self
@@ -1752,15 +1763,7 @@ impl TurnView {
             status.stir();
         }
         if ends_drafts(event) {
-            // NOTE: a call row follows the thought row with no blank line, as a row
-            // follows a row; prose and the end take their blank line above it.
-            let next =
-                if matches!(event, Event::ToolCallStarted { .. } | Event::WebCallStarted { .. }) {
-                    Block::Row
-                } else {
-                    Block::Message
-                };
-            self.end_reasoning(next);
+            self.end_reasoning();
         }
         self.decide_held(event);
         // NOTE: the question of the call and its answer come before its first rows, as
@@ -1819,7 +1822,7 @@ impl TurnView {
                 // NOTE: drafts showed most of this text before it was recorded; an update
                 // that adds nothing must not take the row back from a newer draft state.
                 if *index >= self.next_index && self.adds_text(*index, *offset, delta) {
-                    self.end_reasoning(Block::Message);
+                    self.end_reasoning();
                     self.state(State::Writing);
                 }
                 self.message_delta(*index, *offset, delta, size)
@@ -2619,7 +2622,7 @@ impl TurnView {
     fn wrap_up(&mut self) -> Step {
         // The rows of a call that still wait show what ran.
         let header = self.due_header(self.size);
-        self.end_reasoning(Block::Message);
+        self.end_reasoning();
         self.asking = None;
         self.saving = None;
         self.surface = None;
@@ -2955,28 +2958,13 @@ impl TurnView {
         }
     }
 
-    /// Ends the phase of reasoning that runs: a phase that took long enough leaves its
-    /// row in the scrollback. The row sticks to the text or the tool call that follows
-    /// it, a block of kind `next`: the row stands where that block would stand, so the
-    /// blank line before prose goes above the row, and after a row, such as a call or
-    /// the `⇄` line, a row before a call has none (TM-LongTurn 3, 4). Any other block,
-    /// such as a question or the end line, keeps its blank line. Inside a message that
-    /// still streams there is no row, because it would cut the text of the message in
-    /// two.
-    fn end_reasoning(&mut self, next: Block) {
-        if !self.reasoning.running() {
-            return;
+    /// Ends the phase of reasoning that runs: its row leaves the live zone, and nothing
+    /// goes to the scrollback.
+    fn end_reasoning(&mut self) {
+        if self.reasoning.running() {
+            self.reasoning.end();
+            self.dirty = true;
         }
-        self.dirty = true;
-        let options = self.options_of(Block::Row, self.size);
-        let Some(row) = self.reasoning.end(&options).filter(|_| self.message.is_none()) else {
-            return;
-        };
-        let mut committed = self.spacing.before(next).to_owned();
-        // NOTE: the row of a thought is work, whatever block follows it.
-        committed.push_str(&self.laned(Block::Row, &row));
-        self.spacing = Spacing::stuck();
-        self.stage(&committed);
     }
 
     /// Keeps `committed` for the next frame, after the text that the current message
@@ -3068,7 +3056,7 @@ impl TurnView {
             work.push_str(&call.running(spinner, now, full, context, &lane));
         }
         if let Some(running) = &self.running {
-            work.push_str(&call::tail(&running.lines, &lane));
+            work.push_str(&call::tail(&running.lines, self.home.as_deref(), &lane));
             if let Some(kind) = running.asking {
                 let command = self.commands.get(&running.call_id).map(String::as_str);
                 let line = kind.line(command.and_then(program), lane.glyphs());

@@ -19,7 +19,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [asked]
@@ -38,7 +38,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [asked]
@@ -56,7 +56,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
-\e[33m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [asked]
@@ -74,7 +74,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
-\e[1m•\e[0m \e[2mwaiting for the model\e[0m
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === not a terminal
 [asked]

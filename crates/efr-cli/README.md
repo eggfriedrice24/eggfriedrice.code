@@ -224,27 +224,25 @@ Replies:
   one frame of its arrival; nothing holds it back to pace it. What streams is what
   `efr_render::render` makes of the whole text.
 - While the model reasons on a terminal (`reasoning` drafts), the status row says
-  `thinking` and ends with the bold title of the reasoning, after the time, the gauge
-  and the scope, so those stand still (`State::detail` in `status.rs`). A reasoning
-  without a title puts its newest words in that place, cut from the start with `…`, without the
-  Markdown marks (`follow/view/reasoning.rs`), by the rules of `follow/view/newest.rs`:
-  whole words in at most 50 columns (`WORDS_COLUMNS`), whose start moves 4 words at a
-  time (`WORDS_STEP`). The words show only when the phase has run for 1 s
-  (`WORDS_AFTER`): the summary of a short phase comes in one piece just before its tool
-  call, and its words would show for a moment and go. No row of the live zone holds the reasoning, because a row that comes
-  and goes moves the status row. A phase of reasoning ends at text, a tool input or
-  compaction draft, a text update, the end of a message, a call's start or the end of
-  the turn. A phase of 2 s or more
-  (its time from the frames that drew it) leaves one row at column 0 in the
-  scrollback: `▸ <title>  thought 6s`, the mark in the `accent` role, the newest
-  title in the `text` role and bold, the time muted; without a title, the first words
-  in the `text` role and italic, cut with `…` after 59 columns, also inside a word
-  (TM-LongTurn 4); with no words, `▸ thought 3s`. The row sticks to what follows it, so
-  the blank line goes above it. No row inside a message
-  that streams. Bold and italic stay with `NO_COLOR`; a pipe gets none of it. The
-  reasoning goes nowhere else from the client.
+  `thinking`, and the thought row stands right above it at column 2 (T9 of r016, the
+  frame `thought-live`): `▸ <title>`, the mark in the `accent` role and the newest
+  title in the `text` role and bold, cut to the lane with `…`
+  (`follow/view/reasoning.rs`). A reasoning without a title shows its newest words in
+  that place in italic, cut from the start with `…`, without the Markdown marks, by
+  the rules of `follow/view/newest.rs`: whole words in at most 50 columns
+  (`WORDS_COLUMNS`), whose start moves 4 words at a time (`WORDS_STEP`). The words
+  show only when the phase has run for 1 s (`WORDS_AFTER`), and the mark stands alone
+  before that: the summary of a short phase comes in one piece just before its tool
+  call, and its words would show for a moment and go. The status row holds no words of
+  the reasoning (`State::detail` in `status.rs`). A phase of reasoning ends at text, a
+  tool input or compaction draft, a text update, the end of a message, a call's start
+  or the end of the turn: its row goes, and nothing of it goes to the scrollback. Bold
+  and italic stay with `NO_COLOR`; a pipe gets none of it. The reasoning goes nowhere
+  else from the client.
 - While a turn runs on a terminal, the last row of the live zone is the status row
-  (TM-Live): `⠼ thinking   9s   ctx 12%   work/claude-opus-5-5 high   app   <detail>`.
+  (TM-Live), at column 2 in the lane of the rows of work, with the width of the lane
+  (T9 of r016): `⠼ preparing shell   9s   ctx 12%   work/claude-opus-5-5 high   app   <detail>`.
+  With the input row, a blank row stands between it and the input row.
   The fields stand three spaces apart in a fixed order: a braille spinner (one frame
   each 100 ms) in the `accent` role and a space, the state in the `muted` role with its
   note two spaces after it, from 1 s on the time since `turn_started` (`12s`, `1m 05s`,
@@ -258,8 +256,8 @@ Replies:
   (`turn_started` with `mode: full`, `full` in the `error` role), and last the detail,
   what changes all the time (`State::detail` in `status.rs`). A queued turn shows no
   gauge and no model. The states: `waiting for the running turn` (a queued prompt),
-  `waiting for the model`, `thinking` (a reasoning draft; the newest bold title of the
-  reasoning, or its newest words, is the detail), `writing`, `preparing <tool>` (a
+  `waiting for the model`, `thinking` (a reasoning draft, with no detail: the thought
+  row above shows the reasoning), `writing`, `preparing <tool>` (a
   tool input draft, the newest call of the answer; its size is the detail, such as
   `3.2 KB`, and from the `tail` of its drafts the newest words of an input that the
   model has written for 1 s follow the size by the same rules as the words of a
@@ -468,7 +466,8 @@ Replies:
   cut: `→ $ cargo test --workspace…  moved to job j4 after 42s`. efr reads only the
   first 200 characters of a purpose, drops its escape sequences, control and format
   characters, folds its blanks and drops a `$` at its start. Off a terminal nothing is
-  cut but the label. The running row shows the command as before.
+  cut but the label. The running row of such a call shows the whole command under the
+  label (see the running call below).
 
   ```text
   ✓ write the imv desktop file  4.1s
@@ -521,8 +520,8 @@ Replies:
   2 s (whole seconds from 10 s). A run of one call is the row of that call alone, with
   no command row. The row grows in the live zone and is written once when anything
   else is written: a message, another call, an answer, a steer, a question, the end of
-  the turn. A short thought, a status and a draft break nothing. A thought row of 2 s
-  or more still does, until the thought rows leave the scrollback (S10). Off a
+  the turn. A thought, a status and a draft break nothing: a thought shows only in
+  the live zone (T9 of r016). Off a
   terminal and with `efr history --verbose` nothing folds (D13).
 - A quiet probe (`quiet: true`: a nonzero exit with a silent stderr, such as `rg` that
   finds nothing) that does not fold is no error row: `Outcome::Quiet` gives the dim
@@ -557,16 +556,23 @@ Replies:
   history` writes the same rows from the same events, with the whole query on one row
   (the terminal wraps a long one), and `--verbose` adds under a search its
   first three results and `… 5 more · cited: 1, 3`, and under an open its finds.
-- On a terminal, a call of the followed turn shows in the live zone while it runs: the
-  spinner (`accent`), the name (`muted`) and what it does (`text`) cut to the width
-  with `…` at the cut, from 1 s on how long it has run after two spaces, then the tag
-  `full` in `error` in a full turn and the gauge of the context after three spaces
-  each, such as `⠹ $ cargo test -p app  12s   ctx 43%`; up to three more lines of a
-  command of several (or two and `(5 more lines)`); then the last three lines of its
-  output with text in them (from `tool_call_output_updated`), 4 columns in, muted and
-  cut to the width. The status row hides meanwhile, because the call's row carries
-  the spinner. A call whose approval waits shows nothing until the answer, and its
-  time counts from the answer.
+- On a terminal, a call of the followed turn shows in the live zone while it runs, at
+  column 2 in the lane (T9 of r016, the frames `live-command`, `live-fold` and
+  `live-edit`): the spinner (`accent`), the name (`muted`) and what it does (`text`)
+  cut to the lane with `…` at the cut, from 1 s on how long it has run after two
+  spaces, then the tag `full` in `error` in a full turn and the gauge of the context
+  after three spaces each, such as `⠹ $ cargo test -p app  12s   ctx 43%`. A command
+  whose label is not the whole command (`format::Label::long`, such as a long command
+  or one of several lines) shows by its label, such as `⠹ cargo, jq  12s`, and the
+  command stands under it, muted: `$ cmd` at column 6, the next rows at column 8, each
+  line of the command on a row of its own, wrapped at its spaces, 4 rows at most, the
+  4th ending with ` …` when more is left (`Call::fit`, which wraps again only when the
+  width changes). Then come the last three lines of its output with text in them (from
+  `tool_call_output_updated`), at column 4, muted, cut to the width, with the spaces
+  at their start kept and `~` for the home directory (`call::tail`). A running edit,
+  patch or file tool is its row only, with no diff. The status row hides meanwhile,
+  because the call's row carries the spinner. A call whose approval waits shows
+  nothing until the answer, and its time counts from the answer.
 - What a call changed comes with its `tool_call_completed`, from the daemon's own
   snapshots, so it works in every project, git or not, and in `$SCRATCH`. A file
   write's row names its file, muted as its word is (LN5-Imv), and the lines that it
@@ -1020,7 +1026,8 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   Esc. Bracketed paste is on while the row exists (`CSI ? 2004 h`)
   and off on every way out, a panic and SIGQUIT included (`TurnView::restore`).
 - The row is `› ` and the text, or the muted hint `enter steer · tab queue · esc
-  interrupt` while it is empty. While a shell call of the followed turn that Ctrl+B can
+  interrupt · ctrl+o all` while it is empty (D43 of r016). A blank row stands above
+  it. While a shell call of the followed turn that Ctrl+B can
   move has shown for 2 s (a short call never makes it flash), the hint starts with
   `ctrl+b background · `, so a narrow screen still shows it. The hint starts one column after the cursor, so the
   cursor stays on a blank cell and does not cover a letter of the hint; efr never

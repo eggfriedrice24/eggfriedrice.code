@@ -1828,8 +1828,10 @@ async fn a_tick_moves_the_spinner_and_writes_only_the_status_row() {
         timing.advance(super::TICK);
         shows_on(&seen, Stream::Stdout, |text| text.len() > before).await;
         let tick = seen.stdout()[before..].to_owned();
-        // Up to the status row, which changed from its spinner, and nothing erased.
-        assert!(tick.starts_with("\x1b[?2026h\r\x1b[1A\x1b[33m\u{2819}"), "{}", readable(&tick));
+        // Up to the status row, which changed from its spinner in the lane, and nothing
+        // erased.
+        let spinner = "\x1b[?2026h\r\x1b[1A\x1b[1C \x1b[33m\u{2819}";
+        assert!(tick.starts_with(spinner), "{}", readable(&tick));
         assert!(!tick.contains("\x1b[J"), "{}", readable(&tick));
         assert!(tick.ends_with(progress::RUNNING), "the bar goes again: {}", readable(&tick));
         conn.item(sub, &item(11, turn_completed())).await;

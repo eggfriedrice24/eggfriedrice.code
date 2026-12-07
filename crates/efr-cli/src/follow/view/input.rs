@@ -25,7 +25,7 @@ use crate::row::RowLine;
 pub(crate) const MAX_ROWS: usize = 5;
 
 /// The keys of the hint in an empty input row, with what they do.
-pub(crate) const HINT: &[&str] = &["enter steer", "tab queue", "esc interrupt"];
+pub(crate) const HINT: &[&str] = &["enter steer", "tab queue", "esc interrupt", "ctrl+o all"];
 
 /// What the hint starts with while a shell call of the turn runs that Ctrl+B can move:
 /// first, so a narrow screen still shows it.

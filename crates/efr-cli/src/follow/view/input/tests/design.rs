@@ -10,7 +10,8 @@ use super::{Input, typed, user_message};
 use crate::testing::design_options;
 
 /// Checks rows `range` of frame `number` of `board` against what `draw` gives at each
-/// depth.
+/// depth. NOTE: the TM boards draw the hint before the Lanes build added `ctrl+o all` to
+/// its end (D43 of r016), so the check leaves that part out.
 fn check(
     board: &str,
     number: u32,
@@ -20,7 +21,8 @@ fn check(
     let frame = Frame::load(board, number).unwrap();
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
-        assert_rows(&frame, range.clone(), &draw(&options, frame.cols), depth);
+        let drawn = draw(&options, frame.cols).replacen(" \u{b7} ctrl+o all", "", 1);
+        assert_rows(&frame, range.clone(), &drawn, depth);
     }
 }
 

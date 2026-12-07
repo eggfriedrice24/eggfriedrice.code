@@ -268,8 +268,6 @@ impl Block {
 #[derive(Debug, Default)]
 pub(crate) struct Spacing {
     last: Option<Block>,
-    /// The last block was a row that sticks to the message or the call after it.
-    stuck: bool,
     /// The prompt line stands right above, on a terminal: the first block gets one
     /// blank line under it (the Lanes build).
     prompt: bool,
@@ -282,30 +280,20 @@ impl Spacing {
         Spacing { prompt: true, ..Spacing::default() }
     }
 
-    /// After a row that sticks to the message or the tool call that follows it, such as
-    /// the row of a phase of reasoning: that block comes with no blank line, and any
-    /// other block with one, as after a message.
-    pub(crate) fn stuck() -> Self {
-        Spacing { last: Some(Block::Message), stuck: true, prompt: false }
-    }
-
     /// What to write before a block of `kind`.
     pub(crate) fn before(&mut self, kind: Block) -> &'static str {
         let separator = self.peek(kind);
         self.last = Some(kind);
-        self.stuck = false;
         separator
     }
 
     /// True when the last block is a row of the design (a call row with what stands
-    /// under it, an answer line, a notice) that sticks to nothing: prose after it gets a
-    /// blank line.
+    /// under it, an answer line, a notice): prose after it gets a blank line.
     pub(crate) fn after_row(&self) -> bool {
-        !self.stuck
-            && matches!(
-                self.last,
-                Some(Block::Note | Block::Call | Block::Settled | Block::Answer | Block::Row)
-            )
+        matches!(
+            self.last,
+            Some(Block::Note | Block::Call | Block::Settled | Block::Answer | Block::Row)
+        )
     }
 
     /// True while no block stands under the prompt line: the next block gets the blank
@@ -320,9 +308,6 @@ impl Spacing {
     pub(crate) fn peek(&self, kind: Block) -> &'static str {
         if self.prompt && self.last.is_none() {
             return "\n";
-        }
-        if self.stuck && matches!(kind, Block::Message | Block::Call | Block::Row) {
-            return "";
         }
         if kind.designed() || self.last.is_some_and(Block::designed) {
             return Spacing::designed(self.last, kind);
@@ -679,6 +664,19 @@ fn start(text: &str, columns: usize, method: WidthMethod) -> String {
     out
 }
 
+/// The width of `text` when it takes at most `columns` columns, else `None`. It stops
+/// at the first piece past `columns`, so a long text costs only what fits.
+fn width_within(text: &str, columns: usize, method: WidthMethod) -> Option<usize> {
+    let mut used = 0;
+    for piece in pieces(text, method) {
+        used += text_width(piece, method);
+        if used > columns {
+            return None;
+        }
+    }
+    Some(used)
+}
+
 /// The column of the rows of work of a turn (the Lanes build, r016): its mark.
 pub(crate) const LANE: usize = 2;
 /// The column of what a row of work shows under it: the lines of an error, a diff.
@@ -823,7 +821,6 @@ pub(crate) struct Wrapped {
 /// puts `hang` spaces before it. A word wider than a row breaks inside, between two
 /// pieces; the spaces at a break go, and the spaces inside a row stay. The wrap stops
 /// after `limit` rows, so a caller that shows 4 rows wraps only 4.
-#[cfg_attr(not(test), expect(dead_code, reason = "the full form of the lanes uses it (S12)"))]
 pub(crate) fn wrap_words(
     text: &str,
     room: usize,
@@ -847,8 +844,12 @@ pub(crate) fn wrap_words(
     while !rest.is_empty() {
         let row_room = if rows.is_empty() { room } else { next_room };
         let (word, after) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
-        let width = text_width(gap, method) + text_width(word, method);
-        if used + width <= row_room {
+        // NOTE: the width of a long word counts only up to the room, so a command of
+        // 100 KB with no space costs its 4 rows, not its whole length.
+        let room_left = row_room.saturating_sub(used);
+        let width = width_within(gap, room_left, method)
+            .and_then(|gap| width_within(word, room_left - gap, method).map(|word| gap + word));
+        if let Some(width) = width {
             row.push_str(gap);
             row.push_str(word);
             used += width;

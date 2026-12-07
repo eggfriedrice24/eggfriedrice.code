@@ -858,16 +858,24 @@ fn the_long_turn_is_the_board_with_titles_and_without() {
     // row (rows 19 to 23 are one row), and the second edit of `sqlite.rs` shows its row
     // only (rows 39 to 41 go). An answer to a question is two rows between blank rows
     // (`lanes::questions`): the lines of rows 51 and 59. A text that a call follows is
-    // one lane note (r016 T8, `lanes`): rows 8 to 11 and 47 to 49 are one row each.
+    // one lane note (r016 T8, `lanes`): rows 8 to 11 and 47 to 49 are one row each. The
+    // thought shows only in the live zone above the status row (r016 T9, `lanes::live`):
+    // the thought rows 2, 7, 32, 43 and 57 go, and with row 7 the blank row above it,
+    // because the note under it follows the call row as a row.
     let three = [
+        (2..3, 0),
         (4..5, 0),
+        (6..8, 0),
         (8..12, 1),
         (12..14, 1),
         (19..24, 1),
+        (32..33, 0),
         (39..42, 0),
+        (43..44, 0),
         (45..46, 0),
         (47..50, 1),
         (51..52, 3),
+        (57..58, 0),
         (59..60, 4),
     ];
     let four = three.clone().map(|(range, stands)| (range.start - 1..range.end - 1, stands));
@@ -939,7 +947,16 @@ fn moment(play: &mut Play, number: u32, from: usize, depth: Depth) {
         efr_test_support::design::expect(&Frame::load("Sequence", number).unwrap(), depth).unwrap();
     let wanted = &frame.rows[from..];
     let screen = play.shown();
-    let all: Vec<&str> = screen.split_inclusive('\n').collect();
+    let mut all: Vec<&str> = screen.split_inclusive('\n').collect();
+    // NOTE: the Lanes build puts a blank row above the input row (r016 T9, the frames
+    // such as `live-command`); the board has none.
+    let input = all.iter().rposition(|row| plain(row).starts_with('\u{203a}'));
+    if let Some(at) = input.filter(|at| *at > 0 && plain(all[at - 1]).trim().is_empty()) {
+        all.remove(at - 1);
+    }
+    // NOTE: the board has no thought row above the status row (r016 T9); the lanes
+    // frames check it (`lanes::live`). A thought row is never in the scrollback.
+    all.retain(|row| !plain(row).trim_start().starts_with('\u{25b8}'));
     assert!(
         all.len() >= wanted.len(),
         "frame {number}: {} rows on the screen:\n{}",
@@ -974,6 +991,10 @@ fn moment(play: &mut Play, number: u32, from: usize, depth: Depth) {
                 "\u{203a}   enter steer",
                 "\u{203a}   ctrl+b background \u{b7} enter steer",
             );
+        }
+        // NOTE: the hint of the Lanes build ends with `ctrl+o all` (r016 D43).
+        if want.trim_end().ends_with("esc interrupt") {
+            want = format!("{} \u{b7} ctrl+o all", want.trim_end());
         }
         assert_eq!(
             timeless(text.trim_end()),

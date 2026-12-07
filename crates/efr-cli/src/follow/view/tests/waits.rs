@@ -62,7 +62,7 @@ fn input(bytes: usize, tail: Option<&str>) -> DraftPart {
 #[test]
 fn a_retry_shows_in_the_frame_after_it_and_counts_down_to_the_next_try() {
     let (mut view, mut grid, size) = view_of(80);
-    assert_eq!(frame(&mut view, &mut grid, size, 0), ["\u{2022} waiting for the model"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 0), ["  \u{2022} waiting for the model"]);
     view.draft(&draft(11, DraftPart::Connecting), size);
     view.draft(
         &draft(11, retrying(1, Duration::from_millis(1_800), "the provider answered 503")),
@@ -70,27 +70,27 @@ fn a_retry_shows_in_the_frame_after_it_and_counts_down_to_the_next_try() {
     );
     assert_eq!(
         frame(&mut view, &mut grid, size, 10),
-        ["\u{2022} trying again in 2s (the provider answered 503)"]
+        ["  \u{2022} trying again in 2s (the provider answered 503)"]
     );
     assert_eq!(
         frame(&mut view, &mut grid, size, 900),
-        ["\u{2022} trying again in 1s (the provider answered 503)"]
+        ["  \u{2022} trying again in 1s (the provider answered 503)"]
     );
     // The next attempt connects: the row keeps the words of the wait.
     view.draft(&draft(11, DraftPart::Connecting), size);
     assert_eq!(
         frame(&mut view, &mut grid, size, 1_900),
-        ["\u{2022} trying again (the provider answered 503)   1s"]
+        ["  \u{2022} trying again (the provider answered 503)   1s"]
     );
     // A second wait names the try that comes.
     view.draft(&draft(11, retrying(2, Duration::from_secs(3), "the connection failed")), size);
     assert_eq!(
         frame(&mut view, &mut grid, size, 2_000),
-        ["\u{2022} trying again in 3s (try 3, the connection failed)   2s"]
+        ["  \u{2022} trying again in 3s (try 3, the connection failed)   2s"]
     );
     // The provider took the call: the row waits for the model again.
     view.draft(&draft(11, DraftPart::Connected), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 2_100), ["\u{2022} waiting for the model   2s"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 2_100), ["  \u{2022} waiting for the model   2s"]);
 }
 
 #[test]
@@ -103,7 +103,7 @@ fn the_first_text_after_a_retry_ends_the_wait() {
     // NOTE: one blank row stands under the prompt line, above the first block.
     assert_eq!(
         frame(&mut view, &mut grid, size, 1_200),
-        ["", "\u{25cf} It is zsh.", "", "\u{2022} writing   1s"]
+        ["", "\u{25cf} It is zsh.", "", "  \u{2022} writing   1s"]
     );
 }
 
@@ -113,7 +113,7 @@ fn the_reason_of_a_retry_is_one_line_that_is_safe_to_print() {
     view.draft(&draft(11, retrying(1, Duration::from_secs(1), "busy\n\x1b[2J")), size);
     assert_eq!(
         frame(&mut view, &mut grid, size, 10),
-        ["\u{2022} trying again in 1s (busy \u{241b}[2J)"]
+        ["  \u{2022} trying again in 1s (busy \u{241b}[2J)"]
     );
 }
 
@@ -122,14 +122,14 @@ fn a_connect_shows_only_when_it_takes_half_a_second() {
     let (mut view, mut grid, size) = view_of(80);
     view.draft(&draft(11, DraftPart::Connecting), size);
     // A fast connect leaves the row as it was, so the row does not flash.
-    assert_eq!(frame(&mut view, &mut grid, size, 10), ["\u{2022} waiting for the model"]);
-    assert_eq!(frame(&mut view, &mut grid, size, 400), ["\u{2022} waiting for the model"]);
-    assert_eq!(frame(&mut view, &mut grid, size, 510), ["\u{2022} connecting"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 10), ["  \u{2022} waiting for the model"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 400), ["  \u{2022} waiting for the model"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 510), ["  \u{2022} connecting"]);
     view.draft(&draft(11, DraftPart::Connected), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 600), ["\u{2022} waiting for the model"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 600), ["  \u{2022} waiting for the model"]);
     // A connect of the next model call counts from its own start.
     view.draft(&draft(11, DraftPart::Connecting), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 700), ["\u{2022} waiting for the model"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 700), ["  \u{2022} waiting for the model"]);
 }
 
 #[test]
@@ -144,7 +144,11 @@ fn a_connect_does_not_take_the_row_from_the_model_once_it_answers() {
     // A late `connecting` of the call that already answers changes nothing.
     view.draft(&draft(11, DraftPart::Connecting), size);
     view.draft(&draft(11, DraftPart::Connected), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 900), ["\u{2022} thinking   Checking"]);
+    // NOTE: the title stands on its own row above the status row (T9 of r016).
+    assert_eq!(
+        frame(&mut view, &mut grid, size, 900),
+        ["  \u{25b8} Checking", "  \u{2022} thinking"]
+    );
 }
 
 #[test]
@@ -159,7 +163,7 @@ fn the_draft_of_the_model_s_question_shows_as_writing() {
     };
     view.draft(&draft(11, ask), size);
     // The question shows as its card, never as a call: no `preparing ask_user`.
-    assert_eq!(frame(&mut view, &mut grid, size, 1_500), ["\u{2022} writing"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 1_500), ["  \u{2022} writing"]);
 }
 
 #[test]
@@ -170,8 +174,8 @@ fn a_short_tool_input_shows_no_detail() {
     frame(&mut view, &mut grid, size, 100);
     view.draft(&draft(11, input(command.len(), Some(command))), size);
     // Before a second, the input shows no words: it comes in one piece.
-    assert_eq!(frame(&mut view, &mut grid, size, 300), ["\u{2022} preparing shell   20 B"]);
-    assert_eq!(frame(&mut view, &mut grid, size, 1_000), ["\u{2022} preparing shell   20 B"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 300), ["  \u{2022} preparing shell   20 B"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 1_000), ["  \u{2022} preparing shell   20 B"]);
 }
 
 #[test]
@@ -187,7 +191,7 @@ fn a_long_tool_input_shows_its_newest_words_after_a_second_at_the_end_of_the_row
     }
     assert!(
         lines[..9].iter().all(|line| {
-            line.starts_with("\u{2022} preparing shell   app   ") && !line.contains('\u{2026}')
+            line.starts_with("  \u{2022} preparing shell   app   ") && !line.contains('\u{2026}')
         }),
         "{lines:#?}"
     );
@@ -196,11 +200,11 @@ fn a_long_tool_input_shows_its_newest_words_after_a_second_at_the_end_of_the_row
     // at a time.
     assert_eq!(
         lines[10],
-        "\u{2022} preparing shell   1s   app   88 B  \u{2026} sys s = sys.stdin.read() print(len(s.split()))"
+        "  \u{2022} preparing shell   1s   app   88 B  \u{2026} sys s = sys.stdin.read() print(len(s.split()))"
     );
     assert_eq!(
         lines.last().unwrap(),
-        "\u{2022} preparing shell   1s   app   93 B  \u{2026} print(len(s.split())) EOF\"}"
+        "  \u{2022} preparing shell   1s   app   93 B  \u{2026} print(len(s.split())) EOF\"}"
     );
 }
 
@@ -212,7 +216,8 @@ fn a_narrow_screen_cuts_the_input_words_first() {
     frame(&mut view, &mut grid, size, 100);
     view.draft(&draft(11, input(command.len(), Some(command))), size);
     let lines = frame(&mut view, &mut grid, size, 1_200);
-    assert_eq!(lines, ["\u{2022} preparing shell   1s   66 B  \u{2026} --no-f\u{2026}"]);
+    // NOTE: the row stands in the lane, so the words have 2 columns less.
+    assert_eq!(lines, ["  \u{2022} preparing shell   1s   66 B  \u{2026} --no\u{2026}"]);
     assert!(lines[0].chars().count() <= 40, "{lines:?}");
     // Narrower still, the size and the words leave the row and what the turn does
     // stays.
@@ -220,7 +225,7 @@ fn a_narrow_screen_cuts_the_input_words_first() {
     view.draft(&draft(11, input(24, Some(&command[..24]))), size);
     frame(&mut view, &mut grid, size, 100);
     view.draft(&draft(11, input(command.len(), Some(command))), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 1_200), ["\u{2022} preparing shell   1s"]);
+    assert_eq!(frame(&mut view, &mut grid, size, 1_200), ["  \u{2022} preparing shell   1s"]);
 }
 
 #[test]
@@ -239,7 +244,10 @@ fn the_next_call_starts_its_input_words_anew() {
         tail: Some(r#"{"command":"ls"#.to_owned()),
     };
     view.draft(&draft(11, second), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 1_300), ["\u{2022} preparing shell   1s   14 B"]);
+    assert_eq!(
+        frame(&mut view, &mut grid, size, 1_300),
+        ["  \u{2022} preparing shell   1s   14 B"]
+    );
 }
 
 mod design {

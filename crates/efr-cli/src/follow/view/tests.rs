@@ -2219,7 +2219,7 @@ fn the_status_row_shows_from_the_first_frame_and_hides_the_cursor() {
     let first = view.frame(SIZE, at(0));
     assert_eq!(
         readable(&first),
-        "\\e[?25l\\e[?2026h\\e[33m\u{280b}\\e[0m \\e[2mwaiting for the model\\e[0m\n\\e[?2026l"
+        "\\e[?25l\\e[?2026h  \\e[33m\u{280b}\\e[0m \\e[2mwaiting for the model\\e[0m\n\\e[?2026l"
     );
     assert!(view.ticks());
 }
@@ -2231,10 +2231,11 @@ fn a_tick_that_changes_only_the_status_row_writes_only_that_row() {
     view.event(&updated(0, "I will run the test first"), SIZE, false);
     view.frame(SIZE, at(0));
     let tick = view.tick(SIZE, at(100));
-    // Up to the status row, which changed from its first cell, and down again.
+    // Up to the status row, which changed from its first cell in the lane, and down
+    // again.
     assert_eq!(
         readable(&tick),
-        "\\e[?2026h\\r\\e[1A\\e[33m\u{2819}\\e[0m \\e[2m\\e[0mw\\e[0;2mriting\\e[0m\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[1A\\e[1C \\e[33m\u{2819}\\e[0m \\e[2m\\e[0mw\\e[0;2mriting\\e[0m\n\\e[?2026l"
     );
     // A row that does not change writes nothing.
     let mut still = started_view(Look::default()).writing_changes();
@@ -2398,7 +2399,7 @@ fn a_dropped_draft_heals_at_the_next_persisted_update() {
     let healed = view.frame(SIZE, at(200));
     assert!(
         healed.ends_with(
-            "one two three\n\n\x1b[33m\u{2022}\x1b[0m \x1b[2mwriting\x1b[0m\n\x1b[?2026l"
+            "one two three\n\n  \x1b[33m\u{2022}\x1b[0m \x1b[2mwriting\x1b[0m\n\x1b[?2026l"
         ),
         "{}",
         readable(&healed)
@@ -2434,9 +2435,8 @@ fn drafts_after_a_steer_still_show() {
         title: Some("Reading the docs".to_owned()),
     };
     view.draft(&draft(11, thinking), SIZE);
-    assert!(
-        crate::testing::bare(&view.frame(SIZE, at(10))).contains("thinking   Reading the docs")
-    );
+    let shown = crate::testing::bare(&view.frame(SIZE, at(10)));
+    assert!(shown.contains("\u{25b8} Reading the docs\n") && shown.contains("thinking"), "{shown}");
     view.draft(&text_draft(11, 0, "Hello"), SIZE);
     assert!(view.frame(SIZE, at(20)).contains("Hello"));
 }
@@ -2455,8 +2455,9 @@ fn drafts_show_thinking_and_preparing_until_the_call_starts_and_completes() {
     assert!(view.frame(SIZE, at(10)).contains("thinking\x1b[0m"));
     view.draft(&draft(11, reasoning(Some("Reading the \x1b[2Jtest output"))), SIZE);
     let titled = view.frame(SIZE, at(20));
+    // The title stands on the thought row above the status row (T9 of r016).
     assert!(
-        crate::testing::bare(&titled).contains("thinking   Reading the \u{241b}[2Jtest output"),
+        crate::testing::bare(&titled).contains("\u{25b8} Reading the \u{241b}[2Jtest output\n"),
         "{}",
         readable(&titled)
     );
