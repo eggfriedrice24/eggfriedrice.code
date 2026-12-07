@@ -118,9 +118,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - The agent reads that `nmcli` needs the whole system bus and `iw` the whole network,
   and the reviewer lets `nmcli` read over the whole system bus. Before, a question
   about your Wi-Fi took up to four calls.
-- The reviewer allows each need of a run that your message asks for by name, such as
-  the whole network for `run ./check-net.sh`, also when you did not say what the script
-  does. Before, it could refuse such a need because it cannot read the script.
+- The reviewer allows the network need of a script run that your newest message asks
+  for, such as the whole network for `run ./check-net.sh`, also when you did not say
+  which hosts the script reaches. Each other need of that run keeps its own rule.
+  Before, the reviewer could refuse the network need because it cannot read the script.
 - The agent keeps the time limit of a job to the time that you name plus at most 1
   minute, and for a job with needs the reviewer checks it. When you name no time and the
   agent knows how long the script runs, it uses that time plus at most 1 minute. The

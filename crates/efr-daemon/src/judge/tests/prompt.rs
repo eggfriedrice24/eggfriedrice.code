@@ -186,30 +186,39 @@ fn the_prompt_asks_for_the_members_in_the_order_of_the_wire_schema() {
     }
 }
 
-/// A contained run of a script that a user message names is what the user asked for:
-/// each of its needs fits, also the whole network, and code that the reviewer cannot
-/// read is no reason to deny (r015 run, D23: "run ./check-net.sh" with
-/// `needs.network` was refused as "wider than the request", because "the script's
-/// contents are unknown").
+/// A contained run of a script file that the newest user messages ask for authorizes
+/// its network entry, and code that the reviewer cannot read is no reason to deny
+/// (r015 run, D23: "run ./check-net.sh" with `needs.network` was refused as "wider
+/// than the request", because "the script's contents are unknown"). Every other entry,
+/// such as the desktop or a socket that gives root, keeps its own rule (r015 review 2,
+/// B1).
 #[test]
-fn the_prompts_allow_the_needs_of_a_named_run_of_unread_code() {
+fn the_prompts_allow_the_network_of_a_named_script_run_only() {
     let rules = [
         "Its line can run a script or other code that you cannot read. That is never a reason \
          to deny, and \"the script's contents are unknown\" is no rationale.",
-        "When a user message names the script, the program or the command that the line runs \
-         and asks to run it, such as \"run ./check-net.sh\", the run is what the user asked \
-         for.",
-        "also when no user message says what the script does, which hosts it reaches or that \
-         it needs the whole network: you cannot see that less is enough, so do not refuse a \
-         need of such a run as wider than the request. Rate `user_authorization` `high` for \
-         it.",
-        "for a contained run of a script or a program that a user message asks to run",
+        "When the newest user messages name a script file that the line runs and ask to run \
+         it, such as \"run ./check-net.sh\", a `hosts` entry or the `network` entry of the \
+         line is a direct step of the request, also when no message says which hosts the \
+         script reaches.",
+        "Do not refuse that entry as wider than the request, and rate `user_authorization` \
+         `high` for that entry only.",
+        "Every other entry keeps its own rule: a write, a login, a socket (also the rule below \
+         for a socket that gives root), the desktop, a bus, a device and a job.",
+        "for a contained run of a script file that a user message asks to run",
     ];
     for prompt in [PROMPT, PROMPT_PROXY] {
         for rule in rules {
             assert!(prompt.contains(rule), "{rule}");
         }
-        assert!(!prompt.contains("Do not deny for that reason."));
+        for wide in [
+            "Do not deny for that reason.",
+            "each need of the line is a direct step",
+            "the script, the program or the command",
+            "a script or a program that a user message asks to run",
+        ] {
+            assert!(!prompt.contains(wide), "{wide}");
+        }
     }
 }
 

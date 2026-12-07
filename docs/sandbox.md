@@ -662,11 +662,12 @@ The reviewer judges each need alone, and allows the call only when it allows eve
 need. A need that is wider than the request needs is a refusal: the whole network
 when one host is enough, a directory when one file is enough, the whole bus for a
 read, `outside` when a narrower need fits. A contained call can run a script that the
-reviewer cannot read. That is never a reason to refuse. When your message names the
-script, the program or the command and asks to run it, such as `run ./check-net.sh`,
-each need of that run fits your request, also the whole network, and also when you did
-not say what the script does. In other cases the reviewer asks what the worst code
-could do with exactly these grants, not what the script does. The answer names the ids of the needs that it
+reviewer cannot read. That is never a reason to refuse. When your newest message
+names a script file and asks to run it, such as `run ./check-net.sh`, the network need
+of that run fits your request: a host or the whole network, also when you did not say
+which hosts the script reaches. Each other need of that run keeps its own rule, such
+as a write, a login, a socket or the desktop. In other cases the reviewer asks what the worst code could do with exactly
+these grants, not what the script does. The answer names the ids of the needs that it
 refuses. An `allow` that names a refused id counts as a refusal of those needs, and an
 id that the call does not have is dropped. The model then reads which need was refused:
 
