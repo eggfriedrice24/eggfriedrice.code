@@ -520,7 +520,7 @@ yourself, and "the reviewer" in this file then means you.
 | `hosts` | `curl -LO https://example.com/x.tar.gz` with `hosts: ["example.com"]`; `psql` with `hosts: ["localhost:5432"]` | with the proxy, that one host and port through the proxy. A host name on port 22, such as `github.com:22`, or `ssh://host:port` is one ssh tunnel to that host and port. `localhost`, an IP address or another port other than 443 and 80 opens the whole network. With `network.mode = "none"`, every host opens the whole network | `host` | the reviewer; with your clear request for a host that no message names, except the registries of a request to build, install, update or fetch, for an ssh tunnel, and for each grant of the whole network |
 | `network` | `ping -c1 192.168.1.1`, `traceroute`, a Wi-Fi or DNS check | the machine's whole network, with no proxy and no upload limit | `host`, with the grant `open_network` | the reviewer, with your clear request |
 | `view` | `ss -tlnp` with `view: ["network"]`; `df -h` with `view: ["mounts"]`; `systemctl status nginx` with `view: ["system_bus"]` | a read-only view of your machine (see "The host's network view and mounts" and "The bus filter") | none: a view is no exit | nobody: no review |
-| `sockets` | a tool's own Unix socket; `$SSH_AUTH_SOCK`; `/run/docker.sock` | that one socket in the sandbox | `socket`; `privilege` for the socket of a container engine or a service manager | the reviewer. With your clear request for a login ("Logins"), an ssh control socket, and the socket of a container engine or a service manager: that socket gives root, also in the sandbox, so the reviewer judges it as `outside`. Refused inside efr's own secrets or dirs |
+| `sockets` | a tool's own Unix socket; `$SSH_AUTH_SOCK`; `/run/docker.sock` | that one socket in the sandbox | `socket`; `privilege` for the socket of a container engine or a service manager (`root socket` in `efr history --verbose`) | the reviewer. With your clear request for a login ("Logins"), an ssh control socket, and the socket of a container engine or a service manager: that socket gives root, also in the sandbox, so the reviewer judges it as `outside`. Refused inside efr's own secrets or dirs |
 | `bus` | `busctl call ...`, `nmcli radio wifi off` with `bus: "system"` | the whole bus socket | `bus` | for the system bus: the reviewer. For the session bus: only by name ("session bus", "dbus" or "d-bus"), because the whole session bus can start programs outside the sandbox |
 | `desktop` | `hyprctl monitors` with `desktop: ["hyprland"]`; `wl-copy` with `desktop: ["wayland"]` | the control socket of each named desktop and its variable (see "Desktop sockets") | `desktop_ipc` | the reviewer, with your clear request |
 | `device` | `nvme smart-log /dev/nvme0n1` with `device: "/dev/nvme0n1"` | that one device | `device` | the reviewer |
@@ -596,7 +596,9 @@ its route stricter. It never gives a grant. These reads stay:
   look for the word: the kernel refuses `sudo` there (`The "no new privileges" flag is
   set`).
 - The label `privilege`. When the one command of an `outside` line is `sudo` or
-  another such program, its exit has the kind `privilege`.
+  another such program, its exit has the kind `privilege`. The socket of a container
+  engine or a service manager has the same kind, and `efr history --verbose` shows
+  that exit as `root socket`.
 - The publish guard. When a call has a login grant and its one command is
   `npm`, `pnpm` or `yarn` `publish`, `cargo` `publish`, `yank` or `owner`,
   `twine upload` or `gem push`, it runs only by name (`publish`, `yank`, `owner`),

@@ -3,9 +3,9 @@ use std::path::{Path, PathBuf};
 use efr_protocol::{
     ActionFacts, AdminSandboxCheckResult, BlockReason, Blocked, BusKind, BusRefusal, CacheMode,
     ChainStep, CheckOutcome, DesktopKind, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
-    GitCounts, Grant, HostFact, JudgeKind, Judgement, Launch, Mode, ModeFallback, NetworkMode,
-    PathClassName, PauseReason, Presence, PresenceSource, ProgramFact, ReportedFile, Risk,
-    SandboxCheck, SandboxExplainResult, SandboxPathRole, SandboxStatus, Scope, SurfaceChange,
+    GitCounts, Grant, HostFact, JudgeKind, Judgement, Launch, Mode, ModeFallback, NeedFact,
+    NetworkMode, PathClassName, PauseReason, Presence, PresenceSource, ProgramFact, ReportedFile,
+    Risk, SandboxCheck, SandboxExplainResult, SandboxPathRole, SandboxStatus, Scope, SurfaceChange,
     TargetFact, UserAuthorization, Verdict,
 };
 use efr_render::RenderOptions;
@@ -573,7 +573,7 @@ fn the_verbose_record_names_every_fact_but_no_user_message() {
         denials_this_turn: 0,
     };
     let grants = [Grant::Write { path: PathBuf::from("/home/u/Documents") }];
-    let lines = exit_record(&[ExitKind::Write], &grants, ExitSource::Needs, &record, home());
+    let lines = exit_record(&[ExitKind::Write], &grants, ExitSource::Needs, &record, home(), false);
     let text = lines.join("\n");
     assert!(!text.contains("secret plan"), "{text}");
     insta::assert_snapshot!(text);
@@ -752,7 +752,7 @@ fn format_characters_in_a_question_show_as_a_stand_in() {
     };
     let text = question(&info, &record);
     let verbose =
-        exit_record(&[ExitKind::Persistence], &[], ExitSource::Predicted, &record, home())
+        exit_record(&[ExitKind::Persistence], &[], ExitSource::Predicted, &record, home(), false)
             .join("\n");
     for shown in [&text, &verbose] {
         assert!(!shown.chars().any(|c| hidden.contains(&c)), "{shown:?}");
@@ -820,26 +820,59 @@ fn a_privilege_exit_of_a_socket_names_the_socket() {
 }
 
 /// The exit record of `efr history --verbose` names the kind of a socket that gives
-/// root in words, not as `privilege`, which reads as sudo (r015 run, D61 and H25).
+/// root `root socket`, not `privilege`, which reads as sudo (r015 run, D61 and H25). It
+/// reads the kind and the grant of the same need (r015 review 2, N2).
 #[test]
 fn the_record_of_a_socket_that_gives_root_names_it_so() {
     let docker = Grant::Socket { path: PathBuf::from("/var/run/docker.sock") };
-    let record = record("docker ps -a");
+    let mut record = record("docker ps -a");
+    record.action.needs = vec![NeedFact {
+        id: NeedFact::id_at(0),
+        name: "needs.sockets /var/run/docker.sock".to_owned(),
+        kind: ExitKind::Privilege,
+        grants: vec![docker.clone()],
+    }];
+    record.facts.previous_exits_this_turn = vec![(ExitKind::Privilege, Verdict::Allow)];
     let lines = exit_record(
         &[ExitKind::Privilege],
         std::slice::from_ref(&docker),
         ExitSource::Needs,
         &record,
         home(),
+        true,
     );
     assert_eq!(
         lines[0],
-        "exit requested: a socket that gives root (the model asked with needs); a yes opens \
-         the socket /var/run/docker.sock"
+        "exit requested: root socket (the model asked with needs); a yes opens the socket \
+         /var/run/docker.sock"
     );
-    // sudo keeps the kind privilege.
-    let lines = exit_record(&[ExitKind::Privilege], &[], ExitSource::Needs, &record, home());
+    // An earlier exit of the turn that opened a root socket too.
+    assert!(lines.contains(&"  earlier exits this turn: root socket allowed".to_owned()));
+    // sudo keeps the kind privilege: its need opens no grant.
+    let mut sudo = record.clone();
+    sudo.action.line = "sudo pacman -Syu".to_owned();
+    sudo.action.needs[0].name = "needs.outside".to_owned();
+    sudo.action.needs[0].grants.clear();
+    let lines = exit_record(&[ExitKind::Privilege], &[], ExitSource::Needs, &sudo, home(), false);
     assert_eq!(lines[0], "exit requested: privilege (the model asked with needs)");
+    assert!(lines.contains(&"  earlier exits this turn: privilege allowed".to_owned()));
+    // A socket grant of another need, such as the ssh agent's, does not count.
+    let mut agent = sudo.clone();
+    agent.action.needs.push(NeedFact {
+        id: NeedFact::id_at(1),
+        name: "needs.sockets $SSH_AUTH_SOCK".to_owned(),
+        kind: ExitKind::Socket,
+        grants: vec![Grant::Socket { path: PathBuf::from("/run/user/1000/ssh-agent.socket") }],
+    });
+    let lines = exit_record(
+        &[ExitKind::Privilege, ExitKind::Socket],
+        &agent.action.needs[1].grants,
+        ExitSource::Needs,
+        &agent,
+        home(),
+        false,
+    );
+    assert!(lines[0].starts_with("exit requested: privilege, "), "{}", lines[0]);
 }
 
 /// A question about a background job says that its grants stay open for the whole
@@ -1133,7 +1166,8 @@ fn the_verbose_record_names_the_cache_deletes_the_backup_the_edit_and_the_review
     record.facts.denials_in_a_row = 2;
     record.facts.denials_this_turn = 4;
     let lines =
-        exit_record(&[ExitKind::Write], &[], ExitSource::CacheDelete, &record, home()).join("\n");
+        exit_record(&[ExitKind::Write], &[], ExitSource::CacheDelete, &record, home(), false)
+            .join("\n");
     insta::assert_snapshot!(lines);
     assert!(!lines.contains("kubectl"), "the payload never shows: {lines}");
 }

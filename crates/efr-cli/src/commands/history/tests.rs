@@ -1466,6 +1466,60 @@ fn history_verbose_shows_exit_allowed_by_full_mode() {
     assert!(!plain.contains("exit allowed"), "{plain}");
 }
 
+/// The record of a later exit names an earlier one of the same turn by its kind only.
+/// When each earlier `privilege` exit of the turn opened a socket that gives root,
+/// `efr history --verbose` names it `root socket` there too, as in the earlier record
+/// (r015 review 2, N6); after a sudo exit it keeps `privilege`.
+#[test]
+fn history_verbose_names_an_earlier_root_socket_of_the_turn() {
+    let socket = efr_protocol::Grant::Socket { path: PathBuf::from("/var/run/docker.sock") };
+    let need = |kind, grants| efr_protocol::NeedFact {
+        id: efr_protocol::NeedFact::id_at(0),
+        name: "needs".to_owned(),
+        kind,
+        grants,
+    };
+    let second: efr_protocol::CallId = "019a9b1c-3d00-7a10-8b20-0000000000b2".parse().unwrap();
+    let verbose = |first_grants: Vec<efr_protocol::Grant>| {
+        let mut first = exit_record("docker ps", ExitFacts::default());
+        first.action.needs = vec![need(ExitKind::Privilege, first_grants.clone())];
+        let facts = ExitFacts {
+            previous_exits_this_turn: vec![(ExitKind::Privilege, Verdict::Allow)],
+            ..ExitFacts::default()
+        };
+        let later = exit_record("docker logs web", facts);
+        let events = vec![
+            Event::ExitRequested {
+                turn_id: turn(),
+                call_id: call(),
+                kinds: vec![ExitKind::Privilege],
+                grants: first_grants,
+                source: ExitSource::Needs,
+                record: Box::new(first),
+            },
+            Event::ExitRequested {
+                turn_id: turn(),
+                call_id: second,
+                kinds: vec![ExitKind::Host],
+                grants: Vec::new(),
+                source: ExitSource::Needs,
+                record: Box::new(later),
+            },
+        ];
+        let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
+        let page = ConversationHistoryResult { events, next_cursor: None };
+        let options = RenderOptions::new(80).with_terminal(false);
+        let shown = Shown { verbose: true, ..shown_in(&options) };
+        transcript(conversation(), &page, &shown)
+    };
+    let docker = verbose(vec![socket]);
+    assert!(docker.contains("exit requested: root socket ("), "{docker}");
+    assert!(docker.contains("earlier exits this turn: root socket allowed\n"), "{docker}");
+    let sudo = verbose(Vec::new());
+    assert!(sudo.contains("exit requested: privilege ("), "{sudo}");
+    assert!(sudo.contains("earlier exits this turn: privilege allowed\n"), "{sudo}");
+}
+
 /// A turn of `auto` in phase B: efr copies a floor file into its home store, takes a
 /// snapshot before and after, and a later `efr undo` takes the turn back.
 fn undo_events() -> Vec<EventEnvelope> {

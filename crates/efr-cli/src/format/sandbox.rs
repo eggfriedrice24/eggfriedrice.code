@@ -36,7 +36,7 @@ const UNTRUSTED: &str = "untrusted: written in the sandbox";
 
 /// The kind of a `privilege` exit of a socket that gives root, such as docker's, in the
 /// exit record of `efr history --verbose`.
-const ROOT_SOCKET: &str = "a socket that gives root";
+const ROOT_SOCKET: &str = "root socket";
 
 /// The dim trace of the first contained call of a turn: where it can write. A call
 /// with no proxy has no network in the sandbox.
@@ -1450,26 +1450,43 @@ fn verdict_words(verdict: Verdict) -> &'static str {
     }
 }
 
+/// True when exit `record` opens a socket that gives root, such as docker's: a
+/// `privilege` need whose grant is a socket. A `sudo` line is a `privilege` need with no
+/// grant.
+pub(crate) fn opens_root_socket(record: &ExitRecord) -> bool {
+    record.action.needs.iter().any(|need| {
+        need.kind == ExitKind::Privilege && need.grants.iter().any(|g| socket_path(g).is_some())
+    })
+}
+
+/// The words of exit kind `kind` in the record lines; `root_socket` names a `privilege`
+/// kind as a socket that gives root.
+///
+/// NOTE: a socket that gives root, such as docker's, is a `privilege` exit that asks no
+/// password; the word `privilege` reads as sudo (r015 run, D13, D61, D62, H25).
+fn record_kind_words(kind: ExitKind, root_socket: bool) -> String {
+    match kind {
+        ExitKind::Privilege if root_socket => ROOT_SOCKET.to_owned(),
+        _ => kind_words(kind),
+    }
+}
+
 /// The lines of an `exit_requested` event in `efr history --verbose`: the kinds, the
 /// grants and every fact of its record. Names and counts only, as the record holds
-/// them; the user messages are counted, not repeated.
+/// them; the user messages are counted, not repeated. `earlier_root_sockets` is true
+/// when each `privilege` exit of the turn before this one opened a socket that gives
+/// root ([`opens_root_socket`]); the record keeps only the kind of an earlier exit.
 pub(crate) fn exit_record(
     kinds: &[ExitKind],
     grants: &[Grant],
     source: ExitSource,
     record: &ExitRecord,
     home: Option<&Path>,
+    earlier_root_sockets: bool,
 ) -> Vec<String> {
-    // NOTE: a socket that gives root, such as docker's, is a `privilege` exit that asks
-    // no password; the word `privilege` reads as sudo (r015 run, D13, D61, D62, H25).
-    let root_socket = grants.iter().any(|grant| socket_path(grant).is_some());
-    let kinds: Vec<String> = kinds
-        .iter()
-        .map(|kind| match kind {
-            ExitKind::Privilege if root_socket => ROOT_SOCKET.to_owned(),
-            _ => kind_words(*kind),
-        })
-        .collect();
+    let root_socket = opens_root_socket(record);
+    let kinds: Vec<String> =
+        kinds.iter().map(|kind| record_kind_words(*kind, root_socket)).collect();
     let mut first = format!("exit requested: {} ({})", kinds.join(", "), source_words(source));
     if !grants.is_empty() {
         let opened: Vec<String> = grants.iter().map(|grant| grant_words(grant, home)).collect();
@@ -1528,7 +1545,10 @@ pub(crate) fn exit_record(
         let earlier: Vec<String> = facts
             .previous_exits_this_turn
             .iter()
-            .map(|(kind, verdict)| format!("{} {}", kind_words(*kind), verdict_words(*verdict)))
+            .map(|(kind, verdict)| {
+                let kind = record_kind_words(*kind, earlier_root_sockets);
+                format!("{kind} {}", verdict_words(*verdict))
+            })
             .collect();
         lines.push(format!("  earlier exits this turn: {}", earlier.join(", ")));
     }

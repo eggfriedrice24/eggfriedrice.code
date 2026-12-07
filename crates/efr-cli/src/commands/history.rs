@@ -48,8 +48,8 @@ use std::path::{Path, PathBuf};
 use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
-    ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, FileChanges, Launch,
-    Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason, SwitchedModel, TurnId,
+    ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, ExitKind, FileChanges,
+    Launch, Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason, SwitchedModel, TurnId,
     TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
 use efr_render::{Glyphs, RenderOptions, render, render_trace};
@@ -456,6 +456,10 @@ struct Transcript<'a> {
     contained: HashSet<CallId>,
     /// The exit of each call, for the line of its approval and of the reviewer.
     exits: HashMap<CallId, sandbox::Requested>,
+    /// For the `privilege` exits of the current turn so far: true when each opened a
+    /// socket that gives root; `None` before the first. The record of a later exit
+    /// names an earlier one by its kind only.
+    root_sockets: Option<bool>,
     /// The command of each shell call, whose approval shows each of its lines.
     commands: HashMap<CallId, String>,
     /// The newest text of a message that has not completed, which a turn that ended
@@ -562,6 +566,7 @@ impl<'a> Transcript<'a> {
             tools: HashMap::new(),
             contained: HashSet::new(),
             exits: HashMap::new(),
+            root_sockets: None,
             commands: HashMap::new(),
             partial: None,
             printed: None,
@@ -785,6 +790,7 @@ impl<'a> Transcript<'a> {
             Event::TurnStarted { turn_id, settings, cwd, unread_attachments, .. } => {
                 self.turns += 1;
                 self.started = self.at;
+                self.root_sockets = None;
                 self.cwd = Some(cwd.clone());
                 if let Some(settings) = settings {
                     self.effort =
@@ -1060,8 +1066,14 @@ impl<'a> Transcript<'a> {
             }
             Event::ExitRequested { call_id, kinds, grants, source, record, .. } => {
                 if self.verbose {
-                    let lines = sandbox::exit_record(kinds, grants, *source, record, self.home);
+                    let earlier = self.root_sockets == Some(true);
+                    let lines =
+                        sandbox::exit_record(kinds, grants, *source, record, self.home, earlier);
                     self.dim_lines(&lines);
+                }
+                if kinds.contains(&ExitKind::Privilege) {
+                    let root_socket = sandbox::opens_root_socket(record);
+                    self.root_sockets = Some(self.root_sockets.unwrap_or(true) && root_socket);
                 }
                 let exit = sandbox::Requested::new(kinds, grants, *source, record);
                 self.exits.insert(*call_id, exit);
