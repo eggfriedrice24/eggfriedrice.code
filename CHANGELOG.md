@@ -10,6 +10,10 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ## [Unreleased]
 
+### Added
+
+- The `shell` tool takes a `purpose`. A long command shows by its purpose.
+
 ## [0.0.15] - 2026-12-07
 
 ### Added

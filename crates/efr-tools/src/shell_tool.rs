@@ -5,10 +5,6 @@ mod declare;
 mod facts;
 mod prompts;
 mod reads;
-// NOTE: the split as it was before it moved to `efr_stdx::shell_words`, for the test
-// that the move changed no `Line`. The next commit removes it.
-#[cfg(test)]
-mod words;
 mod writes;
 
 pub use facts::{
@@ -43,6 +39,15 @@ use crate::{Tool, ToolContext, ToolError, ToolOutputSink, ToolRequirements, Tool
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct ShellInput {
+    /// What this call is for, in a few plain words,
+    /// such as `find where rex gets started`. The user sees it in place of a long command.
+    // NOTE: text of the model for the user's view only. Clients read it from the
+    // input on the wire; no permission code and no reviewer record reads it, and a
+    // long one is no error (efr's r016 plan, W2).
+    #[serde(default)]
+    #[schemars(length(max = 80))]
+    #[cfg_attr(not(test), expect(dead_code, reason = "only clients and the tests read it"))]
+    purpose: Option<String>,
     /// The command line, as you would type it at a zsh prompt. It may span several
     /// lines.
     command: String,
@@ -271,7 +276,8 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     between calls. It has the user's environment and startup files, and it starts in the \
     user's working directory. The user does not see this shell, and no full-screen program \
     works in it: a command that opens an editor (git commit without -m, crontab -e) fails at \
-    once. Give a command its text yourself (git commit -m) or use write_file.\n\
+    once. Give a command its text yourself (git commit -m) or use write_file. Give each \
+    call a purpose of a few words; the user sees it in place of a long command.\n\
     \n\
     In the auto permission mode, every call runs in a sandbox and gets more only when you \
     name it in needs. efr does not read the line, a script or the output to find what a \

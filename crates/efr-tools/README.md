@@ -98,7 +98,11 @@ The tools:
 
 - `ShellTool` (`shell`) runs a command line in the conversation's hidden zsh through
   `efr_shell::CommandRunner` (the daemon passes its `ShellSessions`). Input:
-  `command`, `timeout_seconds` (default 30, at most 600), `nested_shell` (sentinel
+  `purpose` (from v0.0.16, optional: a few words that say what the call is for, which
+  the user sees in place of a long command; the schema asks for at most 80
+  characters, but a longer one is no error; the tool, the permission code and the
+  exit record never read it, and a test holds that a purpose changes no requirement
+  and no job), `command`, `timeout_seconds` (default 30, at most 600), `nested_shell` (sentinel
   mode, for a `sudo -i`, `bash` or `ssh` started inside the hidden shell; the `auto`
   mode refuses it), `needs` (what a command needs beyond the `auto` sandbox, with
   the limits and the rules of `Needs::check`, such as a reason for each declaration; a
@@ -666,11 +670,7 @@ with symbolic links made where a test needs one). The tests of `apply_patch` and
 `edit` run on the real engine; the shell tool runs against a fake
 `CommandRunner` that scripts results and progress, and tables cover the paths each
 program reads and the declared paths with `cd` and globs. The tables of the split are
-in `efr-stdx`. For one commit, `src/shell_tool/words.rs` keeps the split as it was
-before it moved there, and `src/shell_tool/words/tests.rs` checks that the move
-changed no `Line`: for each string literal in the sources of this crate and of
-`shell_words`, and for random lines. No test starts a
-shell, uses the network or touches the user's home. The real forms of the declared
+in `efr-stdx`. No test starts a shell, uses the network or touches the user's home. The real forms of the declared
 paths have property tests (`src/paths/tests.rs`): on a temporary tree with links to
 dirs and files, relative, dangling and looping links, a link to `..` and a dir that
 cannot be searched, `RealForms` and `with_real_paths` give what the look-up of each

@@ -1351,3 +1351,8 @@ No protocol version has shipped yet.
 - Version 1, no wire change (unreleased, v0.0.15): `exit_source` `predicted` and the
   exit kinds `host_view`, `upload` and `destructive` stay on the wire for stored
   records and full mode.
+- Version 1, no wire change (unreleased, v0.0.16): the input of a `shell` call can hold
+  `purpose`, a few words of the model that say what the call is for. It rides in
+  `tool_call_started.input` as the model wrote it. `purpose` is text of the model with
+  no size limit on the wire; a client takes at most its first 200 characters. No
+  permission code and no exit record reads it. A call without it is as before.
