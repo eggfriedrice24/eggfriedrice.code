@@ -347,7 +347,9 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "write",
         "Paths to write outside the sandbox's write roots. Name one file when one file is \
          enough: it opens only that file, and efr makes a new file empty before the command \
-         runs. The command must write the file in place (>, >>, tee, cp), not replace it with \
+         runs, so a write that keeps a file that is there (cp -n, set -o noclobber, wget -nc) \
+         skips it: use cp or >. The command must write the file in place (>, >>, tee, cp), \
+         not replace it with \
          a rename (sed -i, mv); for such a change, use the edit tool. Name a directory only \
          when the request is about the directory. End \
          the word with / for a directory that does not exist yet; efr makes it first. A \
@@ -386,7 +388,10 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
          needs.outside; it shows the owners of the user's processes only, so say that the \
          others stay hidden). mounts: df and findmnt on \
          the line itself. system_bus and session_bus: status and list queries, such as \
-         systemctl status. view network goes only with write, unmask and the mounts view; \
+         systemctl status; the view does not serve NetworkManager, so nmcli, such as for \
+         the Wi-Fi network, needs bus system, and iw needs needs.network. view network goes \
+         only with write, unmask and \
+         the mounts view; \
          beside needs.network it is not needed.",
     ),
     (
@@ -397,8 +402,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "bus",
-        "The whole message bus, system or session, for a call that changes something. For \
-         a read, use view.",
+        "The whole message bus, system or session, for a call that changes something, and \
+         bus system for nmcli. For other reads, use view.",
     ),
     (
         "desktop",

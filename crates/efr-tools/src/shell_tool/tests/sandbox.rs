@@ -44,8 +44,20 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
             "{member} has no description"
         );
     }
-    assert!(text(&needs["properties"]["bus"]["description"]).contains("For a read, use view"));
+    let bus = text(&needs["properties"]["bus"]["description"]);
+    assert!(bus.contains("For other reads, use view"), "{bus}");
+    // The view's filter has no rules for NetworkManager, so a read of the Wi-Fi network
+    // took three calls before bus system (r015 run, H23).
+    assert!(bus.contains("bus system for nmcli"), "{bus}");
     let write = text(&needs["properties"]["write"]["description"]);
+    // efr makes a new file empty first, so a no-clobber copy skips it (r015 run, D19).
+    assert!(
+        write.contains(
+            "so a write that keeps a file that is there (cp -n, set -o noclobber, wget -nc) \
+             skips it: use cp or >."
+        ),
+        "{write}"
+    );
     // One file when one file is enough, as reviewer rule R2 says (r015 review, S6).
     assert!(write.contains("Name one file when one file is enough"), "{write}");
     assert!(write.contains("it opens only that file"), "{write}");
@@ -53,6 +65,13 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     assert!(write.contains("cannot remove or rename the directory itself"), "{write}");
     let view = text(&needs["properties"]["view"]["description"]);
     assert!(view.contains("beside needs.network it is not needed"), "{view}");
+    assert!(
+        view.contains(
+            "the view does not serve NetworkManager, so nmcli, such as for the Wi-Fi network, \
+             needs bus system, and iw needs needs.network."
+        ),
+        "{view}"
+    );
     // The network view has no owners of the machine's processes (docs/sandbox.md, "The
     // host's network view"), so the text sends the model to outside for them.
     assert!(view.contains("ss -p names no process of the machine"), "{view}");

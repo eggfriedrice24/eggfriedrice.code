@@ -213,6 +213,17 @@ fn the_prompts_allow_the_needs_of_a_named_run_of_unread_code() {
     }
 }
 
+/// The bus filter has no rules for NetworkManager, so a read with nmcli needs the whole
+/// system bus, which the width rule must not refuse (r015 run, H23).
+#[test]
+fn the_prompts_let_nmcli_read_over_the_whole_system_bus() {
+    let rule = "the whole bus for a read (but `nmcli` reads NetworkManager only over the whole \
+                system bus)";
+    for prompt in [PROMPT, PROMPT_PROXY] {
+        assert!(prompt.contains(rule), "{rule}");
+    }
+}
+
 /// The rules of efr's r015 fix plan for the category of a verdict (C6) and for the time
 /// limit of a job (C5) stand in both prompts.
 #[test]
