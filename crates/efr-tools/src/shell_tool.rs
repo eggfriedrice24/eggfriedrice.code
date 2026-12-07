@@ -350,7 +350,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "Paths to write outside the sandbox's write roots. Name one file when one file is \
          enough: it opens only that file, and efr makes a new file empty before the command \
          runs, so a write that keeps a file that is there (cp -n, set -o noclobber, wget -nc) \
-         skips it: use cp or >. The command must write the file in place (>, >>, tee, cp), \
+         skips it or fails: use cp or >. To keep a file that was there before, test it with \
+         [ -s file ]. The command must write the file in place (>, >>, tee, cp), \
          not replace it with \
          a rename (sed -i, mv); for such a change, use the edit tool. Name a directory only \
          when the request is about the directory. End \
@@ -363,11 +364,9 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "hosts",
-        "Hosts that the proxy does not list, such as gitlab.com or api.github.com. Of \
-         GitHub, the proxy lists by default only github.com, codeload.github.com, \
-         raw.githubusercontent.com, objects.githubusercontent.com and \
-         release-assets.githubusercontent.com, so curl of the GitHub API needs hosts \
-         api.github.com, as gh does. For ssh, name the host \
+        "Hosts that the proxy does not list, such as gitlab.com or api.github.com: the \
+         default list has no GitHub API host, so curl of the GitHub API needs it, as gh \
+         does. For ssh, name the host \
          with its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr \
          opens that one host and port through its proxy, when it is on. Any other port that \
          is not 443 or \
@@ -390,8 +389,9 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
          needs.outside; it shows the owners of the user's processes only, so say that the \
          others stay hidden). mounts: df and findmnt on \
          the line itself. system_bus and session_bus: status and list queries, such as \
-         systemctl status; the view does not serve NetworkManager, so nmcli, such as for \
-         the Wi-Fi network, needs bus system, and iw needs needs.network. view network goes \
+         systemctl status; the view does not serve NetworkManager, so a read with nmcli, \
+         such as of the Wi-Fi network, needs bus system, and iw needs needs.network. view \
+         network goes \
          only with write, unmask and \
          the mounts view; \
          beside needs.network it is not needed.",
@@ -405,7 +405,7 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "bus",
         "The whole message bus, system or session, for a call that changes something, and \
-         bus system for nmcli. For other reads, use view.",
+         bus system for a read with nmcli that shows no secret. For other reads, use view.",
     ),
     (
         "desktop",

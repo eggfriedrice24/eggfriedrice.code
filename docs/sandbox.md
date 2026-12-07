@@ -663,8 +663,10 @@ what it saw only in part; the model then makes a smaller edit.
 The reviewer judges each need alone, and allows the call only when it allows every
 need. A need that is wider than the request needs is a refusal: the whole network
 when one host is enough, a directory when one file is enough, the whole bus for a
-read, `outside` when a narrower need fits. A contained call can run a script that the
-reviewer cannot read. That is never a reason to refuse. When your newest message
+read, `outside` when a narrower need fits. A read with `nmcli` that shows no secret is
+an exception: NetworkManager has no narrower way than the whole system bus. A read that
+shows a Wi-Fi password, such as `nmcli -s`, is not such a read. A contained call can
+run a script that the reviewer cannot read. That is never a reason to refuse. When your newest message
 names a script file and asks to run it, such as `run ./check-net.sh`, the network need
 of that run fits your request: a host or the whole network, also when you did not say
 which hosts the script reaches. Each other need of that run keeps its own rule, such

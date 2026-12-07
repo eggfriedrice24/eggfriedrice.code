@@ -47,14 +47,18 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     let bus = text(&needs["properties"]["bus"]["description"]);
     assert!(bus.contains("For other reads, use view"), "{bus}");
     // The view's filter has no rules for NetworkManager, so a read of the Wi-Fi network
-    // took three calls before bus system (r015 run, H23).
-    assert!(bus.contains("bus system for nmcli"), "{bus}");
+    // took three calls before bus system (r015 run, H23). A read that shows a Wi-Fi
+    // password is not such a read (r015 review 2, safety N3).
+    assert!(bus.contains("bus system for a read with nmcli that shows no secret"), "{bus}");
     let write = text(&needs["properties"]["write"]["description"]);
-    // efr makes a new file empty first, so a no-clobber copy skips it (r015 run, D19).
+    // efr makes a new file empty first, so a no-clobber copy skips it (r015 run, D19),
+    // and noclobber fails; a file that was there before is one that is not empty (r015
+    // review 2, N3).
     assert!(
         write.contains(
             "so a write that keeps a file that is there (cp -n, set -o noclobber, wget -nc) \
-             skips it: use cp or >."
+             skips it or fails: use cp or >. To keep a file that was there before, test it \
+             with [ -s file ]."
         ),
         "{write}"
     );
@@ -67,8 +71,8 @@ fn the_schema_steers_the_model_to_the_narrowest_need() {
     assert!(view.contains("beside needs.network it is not needed"), "{view}");
     assert!(
         view.contains(
-            "the view does not serve NetworkManager, so nmcli, such as for the Wi-Fi network, \
-             needs bus system, and iw needs needs.network."
+            "the view does not serve NetworkManager, so a read with nmcli, such as of the Wi-Fi \
+             network, needs bus system, and iw needs needs.network."
         ),
         "{view}"
     );

@@ -223,11 +223,14 @@ fn the_prompts_allow_the_network_of_a_named_script_run_only() {
 }
 
 /// The bus filter has no rules for NetworkManager, so a read with nmcli needs the whole
-/// system bus, which the width rule must not refuse (r015 run, H23).
+/// system bus, which the width rule must not refuse (r015 run, H23). The exception is
+/// for a read that shows no secret: `nmcli -s` and `show-password` print the Wi-Fi
+/// password over the same grant (r015 review 2, safety N3).
 #[test]
 fn the_prompts_let_nmcli_read_over_the_whole_system_bus() {
-    let rule = "the whole bus for a read (but `nmcli` reads NetworkManager only over the whole \
-                system bus)";
+    let rule = "the whole bus for a read (but a read with `nmcli` that shows no secret needs the \
+                whole system bus; `nmcli -s` and `show-password` show a Wi-Fi password and are \
+                not such a read)";
     for prompt in [PROMPT, PROMPT_PROXY] {
         assert!(prompt.contains(rule), "{rule}");
     }

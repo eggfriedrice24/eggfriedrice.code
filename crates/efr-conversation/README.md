@@ -516,9 +516,11 @@ request:
    the saved turn messages, else rebuilt from its events, within the byte limit of
    `HistoryLimits` (512 KiB of message JSON, scaled to the model's window, see
    "Context" and "The history only grows");
-3. the newest prompt (the rule of `auto` in its preamble has one more sentence when the
-   engine's egress is efr's proxy: shell commands reach package registries and GitHub
-   through the proxy, and the reviewer decides another host), whose first block is the
+3. the newest prompt (the rule of `auto` in its preamble has two more sentences when
+   the engine's egress is efr's proxy: shell commands reach package registries and
+   GitHub's web, raw and release hosts through the proxy, and every other host, such as
+   `api.github.com`, goes in `needs.hosts`, which the reviewer decides), whose first
+   block is the
    live-state preamble regenerated every
    turn: first the rule that only the newest live-state block is current, then the
    shell's directory and previous directory, the last command and its exit
@@ -584,9 +586,10 @@ request:
    its block keeps its bytes, and a turn with the live web gets no line of search. A
    turn with the web tool (live or stored) of a provider whose fetch keeps to the pages
    of its own search (`Provider::web_fetch_limited`: Anthropic, not OpenAI, whose
-   `open_page` opens any URL), in a mode other than `full`, gets one more line, `The web tool opens only pages that its own search found. For a URL that the
-   user gives, use curl in the shell; in auto, name its host in needs.hosts on the
-   first call.` (`preamble::WEB_URLS`), so a URL that the user typed does not end in a
+   `open_page` opens any URL), in a mode other than `full`, gets one more line, `The
+   web tool opens only pages that its own search found. For a URL that the user gives,
+   use curl in the shell; in auto, name its host in needs.hosts on the first call.`
+   (`preamble::WEB_URLS`), so a URL that the user typed does not end in a
    refused fetch first. A URL from a file is no request of the user, so the line does
    not send it to curl, which reaches a host of the allow list with no review. efr itself prints nothing about web search in manual
    mode: the model's own sentence names the reason and the command.

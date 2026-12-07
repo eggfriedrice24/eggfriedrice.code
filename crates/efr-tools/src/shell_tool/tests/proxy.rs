@@ -110,15 +110,14 @@ fn hosts_member_text_holds_in_both_modes() {
     // no entry (DS45 of the v0.0.4 shell items plan). An ssh port opens one host and
     // port through the proxy, and the whole network with no proxy; every other port
     // other than 443 or 80 opens the whole network in both modes (efr's r015 fix plan,
-    // step A). It names each GitHub host of the default list, so a curl of the API names
-    // its host on the first call (r015 run, D04, D41, D44, D45).
+    // step A). It says that the default list has no GitHub API host, so a curl of the
+    // API names its host on the first call (r015 run, D04, D41, D44, D45); only that
+    // host, not each host of the list (r015 review 2, N2).
     assert_eq!(
         *text,
-        "Hosts that the proxy does not list, such as gitlab.com or api.github.com. Of GitHub, \
-         the proxy lists by default only github.com, codeload.github.com, \
-         raw.githubusercontent.com, objects.githubusercontent.com and \
-         release-assets.githubusercontent.com, so curl of the GitHub API needs hosts \
-         api.github.com, as gh does. For ssh, name the host with \
+        "Hosts that the proxy does not list, such as gitlab.com or api.github.com: the default \
+         list has no GitHub API host, so curl of the GitHub API needs it, as gh does. For ssh, \
+         name the host with \
          its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr opens \
          that one host and port through its proxy, when it is on. Any other port that is not \
          443 or 80, an IP address or localhost opens the whole network. When the proxy is \
