@@ -118,6 +118,10 @@ into the GitHub release notes, and it stops when the section is missing.
   minute, and for a job with needs the reviewer checks it.
 - When nobody can type a sudo password, the agent runs the same read without sudo
   when one exists, such as `journalctl` as you, and says what it does not show.
+- The agent runs `sudo` only when you ask for sudo or for a change that needs root.
+  When a read fails without root, or docker does not run, it tells you the cause and
+  gives you the sudo command. Before, it could add a sudo read that you did not ask
+  for, and the turn waited for a password.
 
 ### Removed
 

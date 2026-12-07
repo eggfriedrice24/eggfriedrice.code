@@ -503,6 +503,17 @@ fn the_description_promises_no_screen_the_user_cannot_see() {
         ),
         "{description}"
     );
+    // No sudo that the user did not ask for: a read of /var/lib/docker with sudo while
+    // docker was down waited for a password that nobody typed (r015 run, D61 and H25).
+    assert!(
+        description.contains(
+            "Run sudo only when the user asks for sudo or for a change that needs root, such \
+             as a package install. When a read fails without root, or a service such as docker \
+             does not run, report that and its cause, and give the user the sudo command that \
+             shows more; do not run it."
+        ),
+        "{description}"
+    );
 }
 
 /// A job's limit fits the request (efr's r015 fix plan, C5), in the description and in
