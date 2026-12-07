@@ -404,6 +404,16 @@ cmd_guest() {
         fi
     done
     say "bus mount points: /run/dbus /run/systemd/system"
+    # On the runner /etc/resolv.conf is a link to the stub file of systemd-resolved in
+    # /run, and the guest's /run is empty, so the link leads nowhere. The guest writes
+    # the stub file as systemd-resolved does, so the sandbox sees a host like Ubuntu.
+    local resolver
+    resolver=$(readlink -m /etc/resolv.conf)
+    if [[ ! -e "$resolver" && "$resolver" == /run/* ]]; then
+        mkdir -p "${resolver%/*}" || fail "the guest cannot make ${resolver%/*}"
+        printf 'nameserver 127.0.0.53\noptions edns0 trust-ad\n' >"$resolver"
+        say "resolver stub: $resolver"
+    fi
     # The tests keep their fixtures below the target dir of the build
     # (CARGO_TARGET_TMPDIR) and below the workspace's target/tmp (efr-shell); in CI
     # the two are one dir.
