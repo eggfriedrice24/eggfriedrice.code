@@ -116,7 +116,9 @@ across a restart:
   one doc per indexed event, keyed by its sequence number: the text of a prompt, a
   steer or an answer, the command line of a `shell` call, a question of the model with
   its option labels, or an answer that the user typed to it. A typed answer has a kind
-  of its own, so it never names a conversation as a prompt does. `search_fts` is an FTS5
+  of its own, so it never names a conversation as a prompt does. No other kind gives a
+  doc: the title and the first words of a `thought_ended` are reasoning of the model,
+  which search never finds. `search_fts` is an FTS5
   index over it: external content, `unicode61 remove_diacritics 2`, and a prefix
   index of 3 characters, so a search expands no prefix shorter than 3. Its merges run
   in short steps (`automerge` 8, leaves of 1,000 bytes). From migration 12 it has the

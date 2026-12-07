@@ -667,6 +667,28 @@ export type Event =
       turn_id: TurnId;
     }
   | {
+      kind: "thought_ended";
+      /**
+       * How long the phase ran, in whole seconds.
+       */
+      secs: number;
+      /**
+       * The title of the phase: the newest line of the phase that is all bold
+       * (`**Title**`), without the stars, on one line and at most 80 characters.
+       * Absent when the phase has no such line.
+       */
+      title?: string | null;
+      /**
+       * The turn.
+       */
+      turn_id: TurnId;
+      /**
+       * The first words of the phase on one line, at most 80 characters, when it
+       * has no title. Absent with a title, and for a phase with no words.
+       */
+      words?: string | null;
+    }
+  | {
       /**
        * The text added at `offset`.
        */
@@ -8723,6 +8745,7 @@ export const EVENT_KINDS = [
   "turn_started",
   "model_switched",
   "scope_changed",
+  "thought_ended",
   "assistant_message_updated",
   "assistant_message_completed",
   "tool_call_started",

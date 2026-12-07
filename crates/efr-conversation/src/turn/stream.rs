@@ -148,6 +148,11 @@ impl Turn {
                         if let ProviderEvent::Raw(raw) = &event {
                             tracing::debug!(raw = %raw, "the provider sent an event with no canonical form");
                         }
+                        // NOTE: the end of a thought goes before what ended it, so the
+                        // log keeps the order of the model.
+                        if let Some(thought) = self.thoughts.push(&event, clock.now(), self.turn_id()) {
+                            self.record(vec![thought]).await?;
+                        }
                         // NOTE: a web step, its end and a citation are recorded before the
                         // builder takes the event: the start ends the message whose text
                         // the builder still holds as the current one.
@@ -187,8 +192,13 @@ impl Turn {
         // NOTE: dropping the stream closes the provider's connection, so an interrupted
         // answer stops costing tokens before the interrupt is recorded as done.
         drop(stream);
+        // NOTE: an answer that ends, fails or stops while the model reasons ends the
+        // phase too.
+        if let Some(thought) = self.thoughts.end(clock.now(), self.turn_id()) {
+            self.record(vec![thought]).await?;
+        }
         // NOTE: the end of an answer can come inside one draft interval, after drafts
-        // that wait for the timer of the loop. They go now: the reasoning is in no
+        // that wait for the timer of the loop. They go now: the reasoning text is in no
         // event, so a held reasoning draft would be lost.
         if self.drafter.flush_after(clock.now()).is_some() {
             self.drafter.flush(clock.now());

@@ -4412,7 +4412,7 @@
           "type": "object"
         },
         {
-          "description": "More of the reasoning summary of the model. Reasoning never goes into the event\nlog.",
+          "description": "More of the reasoning summary of the model. The reasoning text never goes into\nthe event log. `thought_ended` keeps its title, or its first 80 characters.",
           "properties": {
             "delta": {
               "description": "The reasoning text after `offset`.",
@@ -5042,6 +5042,45 @@
             "turn_id",
             "from",
             "to"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A phase of reasoning of the model ended that ran for 2 s or more. A phase runs\nfrom the first reasoning of the model to the text, the tool call or the step of\nthe web tool that follows it, or to the end of the model's answer. The\nreasoning text never goes into the event log: the event keeps only the title of\nthe phase, or its first words. Both are text of the model, so a client removes\nits marks and its control characters before it shows them.",
+          "properties": {
+            "kind": {
+              "const": "thought_ended",
+              "type": "string"
+            },
+            "secs": {
+              "description": "How long the phase ran, in whole seconds.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "title": {
+              "description": "The title of the phase: the newest line of the phase that is all bold\n(`**Title**`), without the stars, on one line and at most 80 characters.\nAbsent when the phase has no such line.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "turn_id": {
+              "$ref": "#/$defs/TurnId",
+              "description": "The turn."
+            },
+            "words": {
+              "description": "The first words of the phase on one line, at most 80 characters, when it\nhas no title. Absent with a title, and for a phase with no words.",
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "turn_id",
+            "secs"
           ],
           "type": "object"
         },

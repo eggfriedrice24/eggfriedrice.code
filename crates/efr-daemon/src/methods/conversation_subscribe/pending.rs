@@ -84,8 +84,9 @@ impl Boundary {
     /// draft would only show the past again.
     ///
     /// Reasoning ends only with its turn. The next model call of the turn continues
-    /// the reasoning text at the next offset, and reasoning is never in the event log,
-    /// so a reasoning draft from before the end of a message or the start of a tool
+    /// the reasoning text at the next offset, and the reasoning text is never in the
+    /// event log (`thought_ended` keeps only a title or the first words), so a
+    /// reasoning draft from before the end of a message or the start of a tool
     /// call still holds bytes that the subscriber needs. The limits of the account also
     /// hold for the whole turn: the next model call may tell none.
     pub(super) fn ended(&self, draft: &ConversationDraft) -> bool {

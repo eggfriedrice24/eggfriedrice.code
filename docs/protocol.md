@@ -1397,3 +1397,16 @@ No protocol version has shipped yet.
   launcher found none of them on. The call is still an error with its exit code for
   the model; `is_error` does not change. New fixture
   `events/tool_call_completed_quiet.json`.
+- Version 1, additive (unreleased, v0.0.16): new event kind `thought_ended` (`turn_id`,
+  `title`, `words`, `secs`). efrd records it when a phase of reasoning of the model
+  ends that ran for 2 s or more: at the text, the tool call or the step of the web tool
+  that follows it, or at the end of the answer. It comes before the event that ended
+  the phase. `title` is the newest line of the phase that is all bold, without the
+  stars; `words` are the first words of the phase when it has no title. Each is on one
+  line and at most 80 characters, cut at a word, and absent when the phase has none.
+  `secs` is how long the phase ran, in whole seconds. This changes an earlier rule: the
+  reasoning text still never goes into the event log, but its title or its first 80
+  characters now do. Both are text of the model, so a client removes their marks and
+  control characters before it shows them. The search index, the notices and the
+  pushes do not read the event. An older reader decodes it as an unknown event. New fixtures
+  `events/thought_ended.json` and `events/thought_ended_words.json`.

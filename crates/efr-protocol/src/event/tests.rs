@@ -355,6 +355,19 @@ fn undo_applied_has_no_turn_id() {
 }
 
 #[test]
+fn a_thought_has_its_turn_id_and_leaves_out_what_it_has_not() {
+    let thought = Event::ThoughtEnded { turn_id: turn(), title: None, words: None, secs: 2 };
+    assert_eq!(thought.turn_id(), Some(turn()));
+    let json = serde_json::to_value(&thought).unwrap();
+    assert_eq!(
+        json,
+        json!({ "kind": "thought_ended", "turn_id": TURN, "secs": 2 }),
+        "a phase with no title and no words carries neither member"
+    );
+    assert_eq!(serde_json::from_value::<Event>(json).unwrap(), thought);
+}
+
+#[test]
 fn job_notice_has_its_turn_id() {
     let notice = Event::JobNotice {
         conversation_id: ConversationId::from_str(CONVERSATION).unwrap(),

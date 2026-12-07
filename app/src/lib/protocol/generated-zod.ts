@@ -2057,6 +2057,13 @@ export const eventSchema = z.discriminatedUnion("kind", [
     turn_id: turnIdSchema,
   }),
   z.object({
+    kind: z.literal("thought_ended"),
+    secs: z.int().nonnegative(),
+    title: z.string().nullable().exactOptional(),
+    turn_id: turnIdSchema,
+    words: z.string().nullable().exactOptional(),
+  }),
+  z.object({
     delta: z.string(),
     index: z.uint32(),
     kind: z.literal("assistant_message_updated"),

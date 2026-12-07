@@ -129,6 +129,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.push(fixture("events/tool_call_started_freeform.json", &freeform_call_sample()));
     fixtures.push(fixture("events/tool_call_completed_unchanged.json", &unchanged_call_sample()));
     fixtures.push(fixture("events/tool_call_completed_quiet.json", &quiet_call_sample()));
+    fixtures.push(fixture("events/thought_ended_words.json", &untitled_thought_sample()));
     fixtures.push(fixture("events/exit_requested_floor_edit.json", &floor_edit_exit_sample()));
     fixtures.push(fixture("events/exit_judged_full.json", &full_judged_sample()));
     fixtures.push(fixture("events/exit_requested_needs.json", &needs_exit_sample()));
@@ -494,6 +495,17 @@ pub(crate) fn quiet_call_sample() -> Event {
         quiet: true,
         left_running: false,
         attachments: Vec::new(),
+    }
+}
+
+/// A `thought_ended` of a phase with no title, such as the reasoning of a Claude
+/// model: its first words stand in its place.
+pub(crate) fn untitled_thought_sample() -> Event {
+    Event::ThoughtEnded {
+        turn_id: turn_id(),
+        title: None,
+        words: Some("The user asks why the disk is full. I start with the size of /var/log".into()),
+        secs: 3,
     }
 }
 
@@ -2954,6 +2966,12 @@ pub(crate) fn event_samples() -> Vec<Event> {
             turn_id: turn_id(),
             from: Scope::Machine,
             to: Scope::Project(project_id()),
+        },
+        Event::ThoughtEnded {
+            turn_id: turn_id(),
+            title: Some("Reading the journal sizes".into()),
+            words: None,
+            secs: 6,
         },
         message_updated(),
         Event::AssistantMessageCompleted {

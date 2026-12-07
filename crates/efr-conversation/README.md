@@ -600,8 +600,15 @@ request:
 It streams the provider and records coalesced `assistant_message_updated` events (at
 most one per `update_interval` on the injected clock, the text held back sent when the
 interval ends), each with only the text added since the previous one and its byte
-offset, then `assistant_message_completed` with the whole text. While text, reasoning and
-tool input arrive, the turn also sends drafts (`ConversationDraft`, through
+offset, then `assistant_message_completed` with the whole text. A phase of reasoning
+runs from the first reasoning delta of the model to the text, the tool call or the step
+of the web tool that follows it, or to the end of the answer (also one that fails or
+stops). When a phase ran for 2 s or more on the injected clock (`turn::thought`, the
+only place of this limit), the turn records `thought_ended` before the event that
+ended the phase: the title of the phase (its newest all-bold line), or its first words
+when it has none, each on one line and cut at a word to at most 80 characters, and
+its time in whole seconds. The reasoning text itself never goes into the log. While
+text, reasoning and tool input arrive, the turn also sends drafts (`ConversationDraft`, through
 `ConversationDeps::drafts`, a broadcast that the daemon holds): at most one batch per
 `ConversationConfig::draft_interval` (0 by default, so each change goes at once; with
 an interval the first goes at once; the daemon keeps 0 and holds back the drafts of a
@@ -1623,7 +1630,11 @@ and `after_seq`, coalescing on the clock, the same log with and without a listen
 timer without one; `turn/drafter/tests.rs`: the live parts equal the builder's text
 and the joined drafts for any stream of events, the tail of a tool input, the drafts
 of a retry; `turn/tests/waits.rs`: a retry and a connect go at once, the status keeps
-them during the wait, and the log holds none of them), a queued second prompt, receipts and
+them during the wait, and the log holds none of them), the end of a thought
+(`turn/tests/thoughts.rs`: a phase of 3 s with a title gives one `thought_ended` before
+its text and no reasoning text in the log, a phase of 1 s gives none, a failed answer
+ends the phase; `turn/thought/tests.rs`: what ends a phase, the newest title, the cut
+at 80 characters), a queued second prompt, receipts and
 the refusals, a steer after the last model call, and the requests of a client that has
 just seen the end of a turn (`actor/tests.rs` holds the turn's task after its work
 with a tracing layer, so an end recorded too early shows every time). The input row

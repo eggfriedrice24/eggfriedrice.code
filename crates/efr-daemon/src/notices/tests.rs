@@ -195,7 +195,14 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         local_only: false,
         reason: None,
     };
-    let cases: [(&str, Event, Option<&Wake>, Option<&str>); 13] = [
+    // NOTE: a thought is text of the model's reasoning: no notice and no push reads it.
+    let thought = Event::ThoughtEnded {
+        turn_id: turn(),
+        title: Some("Reading the logs".to_owned()),
+        words: None,
+        secs: 5,
+    };
+    let cases: [(&str, Event, Option<&Wake>, Option<&str>); 15] = [
         ("approval", approval, None, Some("a question waits")),
         ("question", question(), None, Some("a question waits")),
         ("wake end", completed(), Some(&wake), Some("job notice turn finished")),
@@ -209,6 +216,8 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         ("still runs", detached(InputWait::None), None, None),
         ("no wait", changed(InputWait::None), None, None),
         ("job end", job_ended(JobState::Exited, Some(0), None), None, None),
+        ("thought", thought.clone(), None, None),
+        ("thought of a wake turn", thought, Some(&wake), None),
     ];
     for (case, event, wake, what) in cases {
         assert_eq!(desktop_what(&event, wake), what, "{case}");
@@ -251,6 +260,13 @@ fn other_events_get_no_line() {
         None
     );
     assert_eq!(line(&Event::TurnCancelled { turn_id: turn() }, Some("x"), None), None);
+    let thought = Event::ThoughtEnded {
+        turn_id: turn(),
+        title: None,
+        words: Some("I look".to_owned()),
+        secs: 3,
+    };
+    assert_eq!(line(&thought, Some("x"), None), None);
 }
 
 #[test]

@@ -174,6 +174,28 @@ pub enum Event {
         to: Scope,
     },
 
+    /// A phase of reasoning of the model ended that ran for 2 s or more. A phase runs
+    /// from the first reasoning of the model to the text, the tool call or the step of
+    /// the web tool that follows it, or to the end of the model's answer. The
+    /// reasoning text never goes into the event log: the event keeps only the title of
+    /// the phase, or its first words. Both are text of the model, so a client removes
+    /// its marks and its control characters before it shows them.
+    ThoughtEnded {
+        /// The turn.
+        turn_id: TurnId,
+        /// The title of the phase: the newest line of the phase that is all bold
+        /// (`**Title**`), without the stars, on one line and at most 80 characters.
+        /// Absent when the phase has no such line.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<String>,
+        /// The first words of the phase on one line, at most 80 characters, when it
+        /// has no title. Absent with a title, and for a phase with no words.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        words: Option<String>,
+        /// How long the phase ran, in whole seconds.
+        secs: u64,
+    },
+
     /// An assistant message grew while the model streamed it. The event carries only
     /// the text added since the previous update, so a long answer costs the log its
     /// length once rather than once per update; `assistant_message_completed` carries
@@ -1298,6 +1320,7 @@ impl Event {
             | Event::TurnStarted { turn_id, .. }
             | Event::ModelSwitched { turn_id, .. }
             | Event::ScopeChanged { turn_id, .. }
+            | Event::ThoughtEnded { turn_id, .. }
             | Event::AssistantMessageUpdated { turn_id, .. }
             | Event::AssistantMessageCompleted { turn_id, .. }
             | Event::ToolCallStarted { turn_id, .. }

@@ -176,6 +176,37 @@ async fn pending_reads_the_four_kinds_and_skips_others() {
     assert_eq!(page.through, Seq::new(12));
 }
 
+/// The title and the first words of a thought are text of the model's reasoning, which
+/// search never finds.
+#[tokio::test]
+async fn a_thought_gives_no_doc() {
+    let (writer, _thread) = writer();
+    create(&writer).await;
+    let thought = |title: Option<&str>, words: Option<&str>| Event::ThoughtEnded {
+        turn_id: testing::turn(1),
+        title: title.map(str::to_owned),
+        words: words.map(str::to_owned),
+        secs: 3,
+    };
+    append(
+        &writer,
+        vec![
+            testing::queued(1, "sync the laptop"),
+            testing::started(1, "/etc/nixos"),
+            thought(Some("Reading the rsync flags"), None),
+            thought(None, Some("rsync needs --delete for this")),
+            completed(1),
+        ],
+    )
+    .await;
+
+    let page = pending_after(&writer, 0).await;
+    index_all(&writer).await;
+
+    assert_eq!(page.rows.iter().map(|row| row.kind).collect::<Vec<_>>(), [DocKind::Prompt]);
+    assert_eq!(found(&writer, "rsync").await, Vec::<u64>::new());
+}
+
 /// The end of the model's question `n` of turn 1.
 fn question_answered(n: u64, answer: UserAnswer) -> Event {
     Event::UserQuestionAnswered {

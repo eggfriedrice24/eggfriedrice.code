@@ -104,8 +104,8 @@ pub enum DraftPart {
         /// The text after `offset`.
         delta: String,
     },
-    /// More of the reasoning summary of the model. Reasoning never goes into the event
-    /// log.
+    /// More of the reasoning summary of the model. The reasoning text never goes into
+    /// the event log. `thought_ended` keeps its title, or its first 80 characters.
     Reasoning {
         /// The offset of `delta` in the reasoning text of the whole turn, in bytes of
         /// UTF-8. The reasoning of a later model call in the same turn continues the

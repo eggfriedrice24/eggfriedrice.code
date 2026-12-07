@@ -43,6 +43,7 @@ mod may_wait;
 mod review;
 mod sandbox;
 mod switch;
+mod thoughts;
 mod tools;
 mod waits;
 mod web;

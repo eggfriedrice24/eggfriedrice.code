@@ -54,6 +54,7 @@ mod hosted;
 mod reason;
 mod review;
 mod stream;
+mod thought;
 mod wait;
 
 use std::collections::{HashMap, HashSet};
@@ -95,6 +96,7 @@ use self::drafter::Drafter;
 use self::hosted::{MAX_PAUSES, WebState};
 use self::review::Reviewed;
 use self::stream::Response;
+use self::thought::Thoughts;
 use self::wait::{Answerer, Ended, Wait, Waited};
 use crate::approvals::{self, Approvals};
 use crate::ask::{self, Question};
@@ -464,6 +466,8 @@ struct Turn {
     streamed: usize,
     /// The drafts of the turn, for live clients only.
     drafter: Drafter,
+    /// The phase of reasoning of the current model call, for its `thought_ended`.
+    thoughts: Thoughts,
     /// The sum of the usage of the turn's model calls.
     usage: Option<TokenUsage>,
     /// The usage of the last model call that reported one.
@@ -597,6 +601,7 @@ impl Turn {
             assistant_index: 0,
             streamed: 0,
             drafter,
+            thoughts: Thoughts::default(),
             usage: None,
             last_call: None,
             call_usage: None,
