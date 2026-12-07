@@ -347,6 +347,8 @@ fn ended(n: u8, exit_code: Option<i32>, output: &str) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -379,6 +381,8 @@ fn wrote(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         refusal: None,
         changes: Some(changes),
         diff: diff.map(str::to_owned),
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -771,6 +775,8 @@ fn long_turn(depth: Depth, titled: bool) -> String {
             refusal: None,
             changes: None,
             diff: None,
+            proof: None,
+            quiet: false,
             left_running: false,
             attachments: Vec::new(),
         },

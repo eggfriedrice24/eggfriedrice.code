@@ -34,6 +34,8 @@ fn left_completed() -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: true,
         attachments: Vec::new(),
     }

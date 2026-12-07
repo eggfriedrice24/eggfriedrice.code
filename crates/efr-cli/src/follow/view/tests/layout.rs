@@ -78,6 +78,8 @@ fn ended(n: u8, exit_code: Option<i32>, refusal: Option<&str>) -> Event {
         refusal: refusal.map(str::to_owned),
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -657,6 +659,8 @@ fn changed(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         refusal: None,
         changes: Some(changes),
         diff: diff.map(str::to_owned),
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }

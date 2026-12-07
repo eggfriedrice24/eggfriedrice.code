@@ -55,6 +55,8 @@ fn completed(call: u64, attachments: Vec<Attachment>) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments,
     }

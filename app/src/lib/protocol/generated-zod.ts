@@ -70,6 +70,7 @@ import type {
   CallBackground,
   CallBackgroundResult,
   CallId,
+  CallProof,
   Capabilities,
   CatalogOrigin,
   CatalogStatus,
@@ -1013,6 +1014,19 @@ export const callBackgroundResultSchema = z
     z.object({ kind: z.literal("unknown") }),
   ])
   .catch({ kind: "unknown" }) satisfies z.ZodType<CallBackgroundResult>;
+
+export const callProofSchema = z
+  .enum([
+    "unchanged",
+    "off",
+    "too_large",
+    "failed",
+    "runs_on",
+    "uncovered",
+    "git_changed",
+    "unknown",
+  ])
+  .catch("unknown") satisfies z.ZodType<CallProof>;
 
 export const capabilitiesSchema = z.looseObject({
   admin: z.boolean().nullable().exactOptional(),
@@ -2088,6 +2102,8 @@ export const eventSchema = z.discriminatedUnion("kind", [
     kind: z.literal("tool_call_completed"),
     left_running: z.boolean().exactOptional(),
     output: z.string(),
+    proof: callProofSchema.nullable().exactOptional(),
+    quiet: z.boolean().exactOptional(),
     refusal: z.string().nullable().exactOptional(),
     sandbox: sandboxSummarySchema.nullable().exactOptional(),
     truncated: z.boolean(),

@@ -24,14 +24,14 @@ use efr_config::{IgnoredFiles, Settings};
 use efr_conversation::{CallContext, SnapshotRecord};
 use efr_permissions::{CoverAsk, Coverage, Engine};
 use efr_protocol::{
-    ChangeKind, FileChange, FileChanges, MAX_NOT_COVERED, Mode, RootFiles, Scope, SnapshotPhase,
-    TurnId, TurnUndoInfo,
+    CallProof, ChangeKind, FileChange, FileChanges, MAX_NOT_COVERED, Mode, RootFiles, Scope,
+    SnapshotPhase, TurnId, TurnUndoInfo,
 };
 use efr_sandbox::WorktreeCheck;
 use efr_scope::Home;
 use efr_snapshot::{
-    CallSnapshot, CoverResult, GitDirs, Limits, NOT_COVERED_REFS, Phase, Root, RootCover,
-    Snapshots, TurnEnd, shown_prefix,
+    CallSnapshot, CallState, CoverResult, GitDirs, Limits, NOT_COVERED_REFS, Phase, Root,
+    RootCover, Snapshots, TurnEnd, shown_prefix,
 };
 use efr_stdx::time::Stopwatch;
 use efr_tools::{WrittenFile, WrittenKind};
@@ -251,19 +251,36 @@ impl CallSnapshots {
         Some((taken, limits))
     }
 
-    /// What the `shell` call changed since [`before_call`](Self::before_call).
+    /// What the `shell` call changed since [`before_call`](Self::before_call), and what
+    /// its snapshots prove ([`proof_of`]); `reach` is what the call could write.
     pub(crate) async fn after_call(
         &self,
         before: Option<(CallSnapshot, Limits)>,
-    ) -> Option<FileChanges> {
-        let (taken, limits) = before?;
-        if taken.is_empty() {
-            return None;
-        }
+        reach: &Reach,
+    ) -> (Option<FileChanges>, Option<CallProof>) {
+        let Some((taken, limits)) = before else { return (None, Some(CallProof::Off)) };
+        let compared = taken.compared();
         let watch = Stopwatch::start();
-        let changes = self.snapshots.after_call(taken, limits).await;
+        let after = self.snapshots.after_call_state(taken, limits).await;
         tracing::debug!(phase = "snapshot_after", elapsed_ms = %watch, "phase=snapshot_after elapsed_ms={}", watch);
-        changes
+        let outside = match reach {
+            Reach::Unconfined => true,
+            Reach::Contained(writable) => !all_compared(writable.clone(), compared).await,
+        };
+        let proof = proof_of(after.state, outside, after.changes.is_some());
+        (after.changes, proof)
+    }
+
+    /// The proof of a call of a tool that is not `shell`: `off` when snapshots are off,
+    /// and `too_large` when the turn or the store already knows that a root of the
+    /// call is too large (it counts no file); else `None`.
+    pub(crate) async fn tool_proof(&self, call: &CallContext) -> Option<CallProof> {
+        if self.limits().is_none() {
+            return Some(CallProof::Off);
+        }
+        let roots = self.base_roots(call);
+        let known = self.snapshots.knows_too_large(call.turn_id, roots).await;
+        known.then_some(CallProof::TooLarge)
     }
 
     /// Before a file tool writes `target`: the turn's first snapshot of each root that
@@ -465,6 +482,46 @@ fn limits_of(settings: &Settings) -> Limits {
         // NOTE: 0 turns the mirror off.
         mirror_max_bytes: u64::from(snapshot.mirror_max_mib) * MIB,
     }
+}
+
+/// What a `shell` call could write, for its proof.
+#[derive(Debug, Clone)]
+pub(crate) enum Reach {
+    /// A contained call: the kernel let it write only these paths besides `$SCRATCH`,
+    /// `/tmp` and the cache layers.
+    Contained(Vec<PathBuf>),
+    /// A call that ran with the user's rights.
+    Unconfined,
+}
+
+/// The proof of a `shell` call with the state `state` of its snapshots; `outside` when
+/// it could write a path that no snapshot compared. The first reason wins: `too_large`,
+/// `failed`, `runs_on`, `uncovered`, `git_changed`, `unchanged`. A call with
+/// `changes` keeps only `too_large`, which holds for the whole turn; its changes say
+/// the rest.
+pub(crate) fn proof_of(state: CallState, outside: bool, changed: bool) -> Option<CallProof> {
+    let proof = match state {
+        CallState::TooLarge => return Some(CallProof::TooLarge),
+        CallState::Failed => CallProof::Failed,
+        CallState::RunsOn => CallProof::RunsOn,
+        _ if outside => CallProof::Uncovered,
+        CallState::GitChanged => CallProof::GitChanged,
+        CallState::Complete => CallProof::Unchanged,
+        _ => CallProof::Uncovered,
+    };
+    (!changed).then_some(proof)
+}
+
+/// True when each path of `writable` lies in a path of `compared`, both as they are on
+/// disk. A path that does not exist yet counts as it is named.
+async fn all_compared(writable: Vec<PathBuf>, compared: Vec<PathBuf>) -> bool {
+    let checked = tokio::task::spawn_blocking(move || {
+        let real = |path: &PathBuf| std::fs::canonicalize(path).unwrap_or_else(|_| path.clone());
+        let compared: Vec<PathBuf> = compared.iter().map(real).collect();
+        writable.iter().map(real).all(|path| compared.iter().any(|root| path.starts_with(root)))
+    })
+    .await;
+    checked.unwrap_or(false)
 }
 
 /// The git dirs of the project at `root` that efrd trusts (plan PB6): those of its

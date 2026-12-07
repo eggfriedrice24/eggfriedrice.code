@@ -14,6 +14,7 @@ use crate::SnapshotError;
 use crate::capture::{self, LeftOut, Limits, Reported, Staged};
 use crate::changes::{self, RootChange, Shown};
 use crate::project_git::GitDirs;
+use crate::proof::{CallAfter, CallState, IndexDigests, RootFacts};
 use crate::runner::{Run, Runner};
 use crate::store::Store;
 use crate::turn::TurnRecord;
@@ -132,12 +133,32 @@ pub struct CallSnapshot {
     pub(crate) owner: Option<Snapshots>,
     /// True when the call's command may still write after the snapshot after it.
     runs_on: bool,
+    /// The facts of each root of `before` for the proof, by its path.
+    facts: HashMap<PathBuf, RootFacts>,
+    /// Why a root that the call asked for has no snapshot: the strongest reason.
+    missed: Option<CallState>,
 }
 
 impl CallSnapshot {
     /// True when no root was snapshotted.
     pub fn is_empty(&self) -> bool {
         self.before.is_empty()
+    }
+
+    /// The canonical paths that the snapshots compare: each root and the trusted git
+    /// dirs whose stamp it takes. A path that a call can write and that lies below
+    /// none of them is outside the proof.
+    pub fn compared(&self) -> Vec<PathBuf> {
+        let mut paths: Vec<PathBuf> = Vec::new();
+        for (root, _, _) in &self.before {
+            paths.push(root.path().to_path_buf());
+            if let Some(dirs) = root.git() {
+                paths.push(dirs.git_dir.clone());
+                paths.push(dirs.common_dir.clone());
+            }
+        }
+        paths.dedup();
+        paths
     }
 
     /// Says that the call's command can still run after its tool answered, such as one
@@ -193,8 +214,21 @@ pub(crate) struct Snap {
     pub(crate) ms: u64,
     /// What the snapshots of the root left out by now.
     pub(crate) left_out: Vec<LeftOut>,
+    /// What this snapshot left out of the files that git does not ignore.
+    pub(crate) listed: Vec<LeftOut>,
     /// The modes other than 0644 and 0755 that they saw.
     pub(crate) modes: BTreeMap<String, u32>,
+}
+
+/// What [`Snapshots::changes_since`] compared.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Compared {
+    /// The changes since the tree before.
+    pub(crate) changes: Vec<RootChange>,
+    /// The new tree, when the caller asked for it and something changed.
+    pub(crate) tree: Option<String>,
+    /// What the compare left out of the files that git does not ignore.
+    pub(crate) listed: Vec<LeftOut>,
 }
 
 /// What one [`Snapshots::snap`] takes besides the changed files.
@@ -237,6 +271,8 @@ struct Inner {
     turns: Mutex<HashMap<TurnId, TurnRecord>>,
     /// The roots whose unreadable files the log named already.
     reported: Reported,
+    /// The digest of each project index that a git stamp read.
+    digests: Arc<IndexDigests>,
 }
 
 impl Snapshots {
@@ -251,6 +287,7 @@ impl Snapshots {
                 slots: Mutex::default(),
                 turns: Mutex::default(),
                 reported: Reported::default(),
+                digests: Arc::default(),
             }),
         }
     }
@@ -282,28 +319,50 @@ impl Snapshots {
             let first = !self.in_turn(turn, root.path());
             let taking = if first { Taking::First } else { Taking::Changes };
             let snap = self.snap(root.path(), &limits, taking).await;
+            let missed = match &snap {
+                Err(Missed::TooLarge) => CallState::TooLarge,
+                _ => CallState::Failed,
+            };
             let snap = if first {
-                self.start_root(conversation, turn, &root, snap, &limits).await?
+                self.start_root(conversation, turn, &root, snap, &limits).await
             } else {
                 match snap {
-                    Ok(snap) => snap,
+                    Ok(snap) => Some(snap),
                     Err(_) => {
                         self.mark_failed(turn, root.path());
-                        return None;
+                        None
                     }
                 }
             };
+            let Some(snap) = snap else { return Err(missed) };
+            let facts = self.root_facts(&root, snap.listed).await;
             let pin = Pin::new(self.slot(root.path()), &snap.tree);
-            Some((root, snap.tree, pin))
+            Ok((root, snap.tree, pin, facts))
         }))
         .await;
-        CallSnapshot {
+        let mut call = CallSnapshot {
             turn: Some(turn),
             conversation: Some(conversation),
-            before: taken.into_iter().flatten().collect(),
+            before: Vec::new(),
             owner: Some(self.clone()),
             runs_on: false,
+            facts: HashMap::new(),
+            missed: None,
+        };
+        for taken in taken {
+            match taken {
+                Ok((root, tree, pin, facts)) => {
+                    if let Some(facts) = facts {
+                        call.facts.insert(root.path().to_path_buf(), facts);
+                    }
+                    call.before.push((root, tree, pin));
+                }
+                Err(missed) => {
+                    call.missed = Some(call.missed.map_or(missed, |known| known.and(missed)));
+                }
+            }
         }
+        call
     }
 
     /// Snapshots the roots of `call` again after the call and lists what changed.
@@ -311,6 +370,15 @@ impl Snapshots {
     /// changed join the turn's `touched` paths of the root, and
     /// `refs/efr/<conversation>/<turn>/last` moves to the new tree.
     pub async fn after_call(&self, call: CallSnapshot, limits: Limits) -> Option<FileChanges> {
+        self.after_call_state(call, limits).await.changes
+    }
+
+    /// [`after_call`](Self::after_call), and what the snapshots prove about the call
+    /// besides its changes ([`CallState`]): the state is complete only when every root
+    /// that the call asked for was taken before it and compared after it, the compare
+    /// left out no path that may have changed, and the git stamp of each root is the
+    /// same.
+    pub async fn after_call_state(&self, call: CallSnapshot, limits: Limits) -> CallAfter {
         let mut call = call;
         call.owner = None;
         // NOTE: marked first, so the `last` ref that this snapshot moves says so too.
@@ -319,24 +387,89 @@ impl Snapshots {
         }
         let turn = call.turn;
         let before = std::mem::take(&mut call.before);
-        let compared =
-            futures::future::join_all(before.into_iter().map(|(root, before, pin)| async move {
+        let mut facts = std::mem::take(&mut call.facts);
+        // NOTE: a call with no root compared nothing, so it proves nothing.
+        let mut state = match call.missed {
+            Some(missed) => missed,
+            None if before.is_empty() => CallState::Incomplete,
+            None => CallState::Complete,
+        };
+        if call.runs_on {
+            state = state.and(CallState::RunsOn);
+        }
+        let compared = futures::future::join_all(before.into_iter().map(|(root, before, pin)| {
+            let facts = facts.remove(root.path());
+            async move {
                 let kept = turn.is_some_and(|turn| self.keeps(turn, root.path()));
                 let compared = self.changes_since(root.path(), &before, &limits, kept).await;
                 drop(pin);
-                let Some((changes, tree)) = compared else {
-                    if let Some(turn) = turn {
-                        self.mark_failed(turn, root.path());
+                let compared = match compared {
+                    Ok(compared) => compared,
+                    Err(missed) => {
+                        if let Some(turn) = turn {
+                            self.mark_failed(turn, root.path());
+                        }
+                        let state = match missed {
+                            Missed::TooLarge => CallState::TooLarge,
+                            Missed::Failed => CallState::Failed,
+                        };
+                        return (None, state);
                     }
-                    return None;
                 };
+                let Compared { changes, tree, listed } = compared;
                 if let (Some(turn), Some(tree)) = (turn, tree) {
                     self.touch(turn, root.path(), &changes, &tree).await;
                 }
-                Some(Shown { root: root.path().to_path_buf(), shown: root.shown, changes })
-            }))
+                let watch = Stopwatch::start();
+                let after = self.root_facts(&root, listed).await;
+                tracing::debug!(phase = "snapshot_stamp", root = %root.path().display(), elapsed_ms = %watch, "phase=snapshot_stamp elapsed_ms={}", watch);
+                let state = match (facts, after) {
+                    (Some(before), Some(after)) => before.compare(&after),
+                    _ => CallState::Incomplete,
+                };
+                let shown = Shown { root: root.path().to_path_buf(), shown: root.shown, changes };
+                (Some(shown), state)
+            }
+        }))
+        .await;
+        let mut shown = Vec::new();
+        for (root, root_state) in compared {
+            shown.extend(root);
+            state = state.and(root_state);
+        }
+        CallAfter { changes: changes::merge(shown), state }
+    }
+
+    /// The facts of `root` for the proof, with `listed`, what its snapshot left out of
+    /// the files that git does not ignore; `None` when they could not be read.
+    async fn root_facts(&self, root: &Root, listed: Vec<LeftOut>) -> Option<RootFacts> {
+        let digests = Arc::clone(&self.inner.digests);
+        let taken = root.clone();
+        let facts = self
+            .runner()
+            .blocking(root.path(), move || RootFacts::take(&taken, &listed, &digests))
             .await;
-        changes::merge(compared.into_iter().flatten().collect())
+        match facts {
+            Ok(facts) => Some(facts),
+            Err(error) => {
+                tracing::warn!(error = %efr_stdx::with_causes(&error), root = %root.path().display(), "the git stamp of a root could not be read");
+                None
+            }
+        }
+    }
+
+    /// True when a root of `roots` has more files than `snapshot.max_files`, as the
+    /// running turn `turn` or a recent snapshot found: the root is skipped, so no
+    /// snapshot of it runs now. It counts no file.
+    pub async fn knows_too_large(&self, turn: TurnId, roots: Vec<PathBuf>) -> bool {
+        let now = self.runner().clock().now();
+        self.canonical(roots.into_iter().map(|path| Root::new(path, "")).collect())
+            .await
+            .iter()
+            .any(|root| {
+                matches!(self.view(turn, root.path()), crate::turn::View::TooLarge)
+                    || self.slot(root.path()).skipped(now)
+            })
     }
 
     /// Makes sure that the turn `turn` has its `pre` snapshot of each of `roots`, before
@@ -446,6 +579,7 @@ impl Snapshots {
         let watch = Stopwatch::start();
         let cached = slot.tree();
         let skip = slot.skip_list();
+        let mut listed = Vec::new();
         let taken: Result<Result<String, &str>, SnapshotError> = async {
             let captured = capture::stage(
                 self.runner(),
@@ -462,6 +596,7 @@ impl Snapshots {
             )
             .await?;
             slot.note(&captured);
+            listed = captured.listed;
             match captured.staged {
                 Staged::Skipped(reason) => Ok(Err(reason)),
                 Staged::Unchanged if cached.is_some() => Ok(Ok(cached.clone().unwrap_or_default())),
@@ -481,6 +616,7 @@ impl Snapshots {
                     files: u32::try_from(files).unwrap_or(u32::MAX),
                     ms: u64::try_from(watch.elapsed().as_millis()).unwrap_or(u64::MAX),
                     left_out: slot.left_out(),
+                    listed,
                     modes: slot.modes(),
                 })
             }
@@ -500,21 +636,21 @@ impl Snapshots {
     /// the root's changes and is compared with `before` directly. Without `tree`, the
     /// new tree is written only when a later snapshot needs it, which saves a git run
     /// in each call that changes files; with it, a call that changed files writes its
-    /// tree at once and returns it. `None` with a line in the log when nothing could
-    /// be compared.
+    /// tree at once and returns it. Why nothing could be compared, with a line in the
+    /// log.
     pub(crate) async fn changes_since(
         &self,
         root: &Path,
         before: &str,
         limits: &Limits,
         tree: bool,
-    ) -> Option<(Vec<RootChange>, Option<String>)> {
+    ) -> Result<Compared, Missed> {
         let slot = self.slot(root);
         let _turn = slot.enter().await;
         let now = self.runner().clock().now();
         if slot.skipped(now) {
             tracing::debug!(root = %root.display(), "no snapshot of this root: it was skipped a short time ago");
-            return None;
+            return Err(Missed::TooLarge);
         }
         let store = Store::new(self.dir(), root);
         let watch = Stopwatch::start();
@@ -537,10 +673,11 @@ impl Snapshots {
             .await?;
             slot.note(&captured);
             let staged = captured.staged;
+            let listed = captured.listed;
             match staged {
                 Staged::Skipped(reason) => Ok(Err(reason)),
                 Staged::Unchanged if cached.as_deref() == Some(before) => {
-                    Ok(Ok((Vec::new(), None)))
+                    Ok(Ok(Compared { listed, ..Compared::default() }))
                 }
                 Staged::Unchanged | Staged::Changed => {
                     if staged == Staged::Changed {
@@ -558,7 +695,7 @@ impl Snapshots {
                     } else {
                         None
                     };
-                    Ok(Ok((changes, written)))
+                    Ok(Ok(Compared { changes, tree: written, listed }))
                 }
             }
         }
@@ -567,15 +704,15 @@ impl Snapshots {
         // root, and a sum of the lines of one name counted each root twice.
         tracing::debug!(phase = "snapshot_changes", root = %root.display(), elapsed_ms = %watch, "phase=snapshot_changes elapsed_ms={}", watch);
         match compared {
-            Ok(Ok(changes)) => Some(changes),
+            Ok(Ok(compared)) => Ok(compared),
             Ok(Err(reason)) => {
                 slot.skip(now);
                 tracing::debug!(root = %root.display(), reason, "no snapshot of this root");
-                None
+                Err(Missed::TooLarge)
             }
             Err(error) => {
                 tracing::warn!(error = %efr_stdx::with_causes(&error), root = %root.display(), "a snapshot failed");
-                None
+                Err(Missed::Failed)
             }
         }
     }

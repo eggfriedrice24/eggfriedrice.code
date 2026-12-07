@@ -35,7 +35,7 @@ use efr_tools::{
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::{DaemonToolbox, SANDBOX_NOT_STARTED, for_model};
+use super::{DaemonToolbox, Reach, SANDBOX_NOT_STARTED, for_model};
 use crate::DaemonError;
 use crate::jobs::{JobKey, JobTable, Matcher, NewJob, Slot, forward, output};
 use crate::sandbox::{JobInput, PrepareInput, Prepared};
@@ -702,8 +702,9 @@ impl JobLaunch {
         // NOTE: the launcher opened every bind source; the job blocks no plan any more.
         drop(prepared.guard);
         let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(true), limits));
+        // NOTE: a job writes on, so the call that starts it proves nothing.
         let changes = match &snapshots {
-            Some(snapshots) => snapshots.after_call(snapshot).await,
+            Some(snapshots) => snapshots.after_call(snapshot, &Reach::Unconfined).await.0,
             None => None,
         };
         let kept = before(snapshots).await;

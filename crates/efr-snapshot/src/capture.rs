@@ -103,13 +103,18 @@ pub(crate) struct Captured {
     pub(crate) record: Record,
     /// True when it looked at the ignored files, so its record holds them.
     pub(crate) scanned_ignored: bool,
+    /// What it left out of the files that git does not ignore: the part of the record
+    /// that the proof of a call compares (`proof.rs`), without what the look at the
+    /// ignored files found.
+    pub(crate) listed: Vec<LeftOut>,
 }
 
 impl Captured {
     fn skipped(reason: &'static str) -> Captured {
         let mut record = Record::default();
         record.leave("", LeftOutReason::RootTooLarge);
-        Captured { staged: Staged::Skipped(reason), record, scanned_ignored: false }
+        let listed = record.left_out.clone();
+        Captured { staged: Staged::Skipped(reason), record, scanned_ignored: false, listed }
     }
 }
 
@@ -279,32 +284,41 @@ pub(crate) async fn stage(
     record.extend(kept_record);
     paths.extend(others);
 
+    // NOTE: what the look at the ignored files finds has a record of its own, so the
+    // proof of a call compares only what the listing of the other files left out.
+    let mut ignored_record = Record::default();
     let mut forced = Vec::new();
     if scan_ignored {
         let mut entries: Vec<String> = Vec::new();
         for entry in ignored_listed.split(|byte| *byte == 0).filter(|entry| !entry.is_empty()) {
             match std::str::from_utf8(entry) {
                 Ok(entry) => entries.push(entry.to_owned()),
-                Err(_) => record.leave(&String::from_utf8_lossy(entry), LeftOutReason::NotUtf8),
+                Err(_) => {
+                    ignored_record.leave(&String::from_utf8_lossy(entry), LeftOutReason::NotUtf8);
+                }
             }
         }
         if limits.ignored_small {
             let base = root.clone();
-            let (taken, ignored_record) =
+            let (taken, small_record) =
                 runner.blocking(&root, move || small_ignored(&base, &entries)).await?;
-            record.extend(ignored_record);
+            ignored_record.extend(small_record);
             forced = taken;
         } else {
             for entry in &entries {
-                record.leave(entry, LeftOutReason::IgnoredOff);
+                ignored_record.leave(entry, LeftOutReason::IgnoredOff);
             }
         }
     }
-    let captured =
-        |staged: Staged, record: Record| Captured { staged, record, scanned_ignored: scan_ignored };
+    let captured = |staged: Staged, mut record: Record, ignored_record: Record| {
+        let listed = record.left_out.clone();
+        record.extend(ignored_record);
+        Captured { staged, record, scanned_ignored: scan_ignored, listed }
+    };
 
     if paths.is_empty() && forced.is_empty() {
-        return Ok(captured(if left { Staged::Changed } else { Staged::Unchanged }, record));
+        let staged = if left { Staged::Changed } else { Staged::Unchanged };
+        return Ok(captured(staged, record, ignored_record));
     }
     if !paths.is_empty() {
         let output = runner
@@ -348,11 +362,11 @@ pub(crate) async fn stage(
             locked(store, "add")?;
             log_failed_add(reported, &root, Added::Ignored, &output);
             for path in unreadable(&output.stderr).paths {
-                record.leave(&path, LeftOutReason::Unreadable);
+                ignored_record.leave(&path, LeftOutReason::Unreadable);
             }
         }
     }
-    Ok(captured(Staged::Changed, record))
+    Ok(captured(Staged::Changed, record, ignored_record))
 }
 
 /// Makes sure that `store` takes exact bytes: its `info/attributes` holds

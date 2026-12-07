@@ -216,6 +216,8 @@ fn the_note_of_a_resend_comes_after_the_call_that_esc_stopped() {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };

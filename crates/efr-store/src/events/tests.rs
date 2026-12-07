@@ -275,6 +275,8 @@ fn turn_event(turn: u64, pick: u64) -> Event {
             refusal: None,
             changes: None,
             diff: None,
+            proof: None,
+            quiet: false,
             left_running: false,
             attachments: Vec::new(),
         },

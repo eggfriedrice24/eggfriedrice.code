@@ -52,6 +52,39 @@ pub struct FileChange {
     pub binary: bool,
 }
 
+/// What efr's snapshots prove about a call that changed no file that they compare
+/// (`tool_call_completed.proof`). Only [`CallProof::Unchanged`] proves that the call
+/// changed nothing; each other value says why the snapshots cannot prove it. A client
+/// that does not know a value reads [`CallProof::Unknown`], and proves nothing with it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum CallProof {
+    /// The call could write only in the roots that efr compared (and in `/tmp` and the
+    /// tool caches), the compare left out no path that changed, and the git stamp of
+    /// each root is the same. Files that git ignores, `/tmp` and the tool caches are
+    /// outside the proof.
+    Unchanged,
+    /// `snapshot.enabled` is off: efr takes no snapshot in this turn.
+    Off,
+    /// A root of the call has more files than `snapshot.max_files`, so efr takes no
+    /// snapshot of it.
+    TooLarge,
+    /// A snapshot of a root of the call failed.
+    Failed,
+    /// The call answered while its command still runs, so it can still write.
+    RunsOn,
+    /// The call could write where efr compared nothing, or the compare left out a
+    /// path that may have changed, such as a nested repository or a large file.
+    Uncovered,
+    /// The git stamp of a root changed: `HEAD`, a ref, a reflog, the config or the
+    /// index of its git dir, such as after `git commit`, `git branch` or `git add`.
+    GitChanged,
+    /// A value that this build does not know.
+    #[serde(other)]
+    Unknown,
+}
+
 /// The files that changed in the roots of a call or a turn while it ran. efr compares
 /// its own snapshots, so a file that another conversation or the user changed at the
 /// same time is listed too.

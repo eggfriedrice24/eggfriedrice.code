@@ -100,6 +100,8 @@ async fn scene() -> Scene {
                 refusal: None,
                 changes: None,
                 diff: None,
+                proof: None,
+                quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
             },
@@ -185,6 +187,8 @@ async fn a_restart_settles_every_kind_of_work_in_flight() {
                     refusal: None,
                     changes: None,
                     diff: None,
+                    proof: None,
+                    quiet: false,
                     left_running: false,
                     attachments: Vec::new(),
                 }

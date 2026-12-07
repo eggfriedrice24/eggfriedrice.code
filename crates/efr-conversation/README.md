@@ -464,6 +464,9 @@ turns.
   `Toolbox::delete_cache_paths` and records `cache_delete_applied` with the call's id;
   the model reads the freed size, or that the deletes stayed private. A denied path
   stays private for the rest of the conversation and is not raised again.
+- `ToolOutcome::proof` and `ToolOutcome::quiet` go to the call's
+  `tool_call_completed` as they are: what the toolbox's snapshots prove about the
+  call (`CallProof`), and whether it is a quiet probe. The turn reads neither.
 - Files outside the roots that a call changed (`ToolOutcome::backups`) are recorded
   as `home_file_changed` after the call's `tool_call_completed`, for the line at the
   end of the turn. A `FileBackup` with an empty `backup` path is a copy in efrd's home

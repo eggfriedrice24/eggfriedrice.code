@@ -336,13 +336,17 @@ async fn bench_perf_shell_call_sandbox() {
     report.finish();
     // The budget: each call writes one `snapshot_before` and one `snapshot_after` line,
     // and each of its two roots (the project and `$SCRATCH`) a line of its own with
-    // another name. Before, the line of each root after the call had the name
-    // `snapshot_after` too, so the time of the snapshots after a call counted twice.
+    // another name for its compare and one for its git stamp. Before, the line of each
+    // root after the call had the name `snapshot_after` too, so the time of the
+    // snapshots after a call counted twice.
     for (files, lines) in counted {
         let calls = CALLS as usize;
-        for (phase, expected) in
-            [("snapshot_before", calls), ("snapshot_after", calls), ("snapshot_changes", 2 * calls)]
-        {
+        for (phase, expected) in [
+            ("snapshot_before", calls),
+            ("snapshot_after", calls),
+            ("snapshot_changes", 2 * calls),
+            ("snapshot_stamp", 2 * calls),
+        ] {
             let found = lines.get(phase).copied().unwrap_or(0);
             assert_eq!(found, expected, "{files} files: the lines of phase={phase}");
         }

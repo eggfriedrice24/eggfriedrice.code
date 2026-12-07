@@ -5,6 +5,7 @@
   "tool": "shell",
   "input": {
     "command": "du -sh /var/log/*",
+    "purpose": "find what fills /var/log",
     "timeout_secs": 30
   },
   "manual_input": true,

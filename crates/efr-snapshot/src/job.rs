@@ -60,8 +60,8 @@ impl Snapshots {
                 let path = root.path().to_path_buf();
                 let compared = self.changes_since(&path, &before, &limits, true).await;
                 drop(pin);
-                let (changes, tree) = compared?;
-                let tree = tree?;
+                let compared = compared.ok()?;
+                let (changes, tree) = (compared.changes, compared.tree?);
                 let skip = self.touched_since(&path, conversation, turn, since).await;
                 let own: Vec<RootChange> =
                     changes.into_iter().filter(|change| !skipped(change, &skip)).collect();

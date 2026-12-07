@@ -1636,6 +1636,17 @@ A model-side peer holds no `approve` scope at all.
   repository or not. The first snapshot of a root in a turn records the turn's mode
   for `auto` and `full`, so a later efrd knows that undo covers what the turn wrote
   outside the roots.
+- The proof of a `shell` call (`tool_call_completed.proof`, `proof_of`): `off` when
+  snapshots are off; else from the `CallState` of `Snapshots::after_call_state` and
+  what the call could write (`Reach`): `too_large`, `failed`, `runs_on`, then
+  `uncovered` for a call outside the sandbox, for a contained call with a write root
+  or a write grant below no compared path (`CallSnapshot::compared`: each root and its
+  trusted git dirs; `$SCRATCH`, `/tmp` and the cache layers need none), or for an
+  incomplete compare; then `git_changed`, and `unchanged` last. The first reason
+  wins. A call with `changes` keeps only `too_large`. A call that starts a job proves
+  nothing. A call of another tool gets `off` when snapshots are off and `too_large`
+  when the turn or a recent snapshot found a root of the call too large
+  (`Snapshots::knows_too_large`, which counts no file); else no proof.
 - A `write_file`, `apply_patch` or `edit` call: the tool's own diffs and line counts (the
   `efr_tools::WrittenFile` of each file it changed) go to `tool_call_completed` as
   `changes` and `diff`, in every directory. A created file is `added`, a deleted one
@@ -2659,8 +2670,8 @@ the test binary, with a git first on its `PATH` that counts its runs.
   1 and 4 contained jobs in the same project. Each `phase` line of efrd is a measure.
   It needs `EFR_TEST_ZSH=1` and `EFR_TEST_SBX_BIN`. Its budget: in the step with no
   job, each call writes one `snapshot_before` and one `snapshot_after` line, and the
-  snapshot of each of its two roots after it a `snapshot_changes` line, so no time
-  counts twice.
+  snapshot of each of its two roots after it a `snapshot_changes` and a
+  `snapshot_stamp` line, so no time counts twice.
 - `bench_perf_home_copy` (`src/home/tests.rs`): `home::prepare`, the copy into the home
   store, `home::after`, the deltas and `home::changed` for a directory of 200, 2,000
   and 20,000 files, with a raised limit. Its budget: `prepare` and `after`, and the

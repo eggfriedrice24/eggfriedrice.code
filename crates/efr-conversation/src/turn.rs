@@ -1515,6 +1515,8 @@ impl Turn {
                 refusal: refused,
                 changes: outcome.changes.take(),
                 diff: outcome.diff.take(),
+                proof: outcome.proof,
+                quiet: outcome.quiet,
                 left_running: outcome.left_running,
                 attachments: kept.clone(),
             }];

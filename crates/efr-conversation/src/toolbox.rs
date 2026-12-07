@@ -15,9 +15,9 @@ use std::path::{Path, PathBuf};
 use async_trait::async_trait;
 use efr_permissions::{ExitNeed, Requirements};
 use efr_protocol::{
-    ApprovedBy, BusyShell, CallId, ConversationId, FileChanges, InputWait, JobInfo, Launch, Mode,
-    Origin, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndo,
-    TurnUndoInfo, TurnUndoResult, UndoId, UndoReason, UndoRefused,
+    ApprovedBy, BusyShell, CallId, CallProof, ConversationId, FileChanges, InputWait, JobInfo,
+    Launch, Mode, Origin, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange,
+    TurnId, TurnUndo, TurnUndoInfo, TurnUndoResult, UndoId, UndoReason, UndoRefused,
 };
 use efr_provider::{EditTool, ToolDefinition};
 use serde_json::Value;
@@ -443,6 +443,10 @@ pub struct ToolOutcome {
     /// The image files that the call read, which the turn keeps as attachments, so the
     /// model sees them.
     pub media: Vec<ToolImage>,
+    /// What efr's snapshots prove about the call, for `tool_call_completed`.
+    pub proof: Option<CallProof>,
+    /// True when the call is a quiet probe, for `tool_call_completed`.
+    pub quiet: bool,
 }
 
 /// An image file that a call read, with its bytes. `Debug` shows only their length.
@@ -475,6 +479,8 @@ impl ToolOutcome {
             job: None,
             left_running: false,
             media: Vec::new(),
+            proof: None,
+            quiet: false,
         }
     }
 
@@ -544,6 +550,13 @@ impl ToolOutcome {
     #[must_use]
     pub fn with_media(mut self, media: Vec<ToolImage>) -> Self {
         self.media = media;
+        self
+    }
+
+    /// Sets what efr's snapshots prove about the call.
+    #[must_use]
+    pub fn with_proof(mut self, proof: Option<CallProof>) -> Self {
+        self.proof = proof;
         self
     }
 }

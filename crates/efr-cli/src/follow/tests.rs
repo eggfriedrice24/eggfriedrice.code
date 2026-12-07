@@ -738,6 +738,8 @@ fn shell_completed(exit_code: i32) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -1192,6 +1194,8 @@ async fn a_queued_prompt_asks_for_the_password_the_running_turn_waits_for() {
                         refusal: None,
                         changes: None,
                         diff: None,
+                        proof: None,
+                        quiet: false,
                         left_running: false,
                         attachments: Vec::new(),
                     },
@@ -1221,6 +1225,8 @@ async fn a_queued_prompt_asks_for_the_password_the_running_turn_waits_for() {
             refusal: None,
             changes: None,
             diff: None,
+            proof: None,
+            quiet: false,
             left_running: false,
             attachments: Vec::new(),
         };

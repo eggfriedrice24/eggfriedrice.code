@@ -184,6 +184,8 @@ fn read(n: u8, path: &str, image: bool) -> [Event; 2] {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: if image { vec![attachment] } else { Vec::new() },
     };

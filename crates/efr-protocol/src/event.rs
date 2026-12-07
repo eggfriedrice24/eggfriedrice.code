@@ -11,14 +11,14 @@ use serde_json::{Map, Value};
 
 use crate::compaction::{is_zero_u32, is_zero_u64};
 use crate::{
-    AccountOut, AttachHow, Attachment, AttachmentId, Blocked, BusRefusal, CallId, ChainStep,
-    CommandId, Compaction, ContextUse, ConversationId, EffectiveSettings, ErrorBody, ExitInfo,
-    ExitKind, ExitRecord, ExitSource, FileChanges, ForwardOutcome, Grant, HeldReason, JobId,
-    JobInfo, JobState, JobStopBy, JudgeKind, Launch, NoticeKind, Origin, PauseReason, Presence,
-    PresenceSource, PtyId, QuestionId, QuestionOption, RefChange, ReportedFile, Risk, RouteScope,
-    SandboxSummary, Scope, Seq, ShellContext, SnapshotPhase, StoredCopyReason, SurfaceChange,
-    SwitchedModel, TurnId, TurnSettings, TurnUndoInfo, UndoId, UserAnswer, UserAuthorization,
-    Verdict, WebAction, WebError, WebResult, WebSource, WithheldReason,
+    AccountOut, AttachHow, Attachment, AttachmentId, Blocked, BusRefusal, CallId, CallProof,
+    ChainStep, CommandId, Compaction, ContextUse, ConversationId, EffectiveSettings, ErrorBody,
+    ExitInfo, ExitKind, ExitRecord, ExitSource, FileChanges, ForwardOutcome, Grant, HeldReason,
+    JobId, JobInfo, JobState, JobStopBy, JudgeKind, Launch, NoticeKind, Origin, PauseReason,
+    Presence, PresenceSource, PtyId, QuestionId, QuestionOption, RefChange, ReportedFile, Risk,
+    RouteScope, SandboxSummary, Scope, Seq, ShellContext, SnapshotPhase, StoredCopyReason,
+    SurfaceChange, SwitchedModel, TurnId, TurnSettings, TurnUndoInfo, UndoId, UserAnswer,
+    UserAuthorization, Verdict, WebAction, WebError, WebResult, WebSource, WithheldReason,
 };
 
 /// Something that happened, as the event log records it and subscribers receive it.
@@ -306,6 +306,19 @@ pub enum Event {
         /// content changed.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         diff: Option<String>,
+        /// What efr's snapshots prove about a call with no `changes`: `unchanged` when
+        /// they prove that the call changed nothing, else why they cannot. `off` and
+        /// `too_large` hold for the whole turn, so a call with `changes` keeps them too.
+        /// Absent for a call that efr took no snapshot of for another reason, and in
+        /// turns recorded before efr proved it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        proof: Option<CallProof>,
+        /// True when a call that ended with an exit code other than 0 is a quiet probe:
+        /// a check such as `rg` or `test` that said "no" and wrote nothing to the
+        /// terminal's stderr. A client shows it as a check, not as an error. False when
+        /// absent.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        quiet: bool,
         /// True when a `shell` call answered the model while its command still runs in
         /// the conversation's hidden shell, such as after its timeout. The shell takes
         /// no other call until that command ends; `shell_command_detached` and

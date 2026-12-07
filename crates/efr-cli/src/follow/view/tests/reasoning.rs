@@ -301,6 +301,8 @@ fn the_row_sticks_to_what_follows_it_and_the_blank_line_goes_above_it() {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };

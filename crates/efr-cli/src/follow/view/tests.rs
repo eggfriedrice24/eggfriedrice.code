@@ -176,6 +176,8 @@ fn notes_sit_between_messages_and_dim() {
                 refusal: None,
                 changes: None,
                 diff: None,
+                proof: None,
+                quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
             },
@@ -222,6 +224,8 @@ fn refused_call_completed() -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -284,6 +288,8 @@ fn a_call_that_efr_refused_says_why() {
         refusal: Some("efr's config (floor)".to_owned()),
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };
@@ -647,6 +653,8 @@ fn call_completed(exit_code: i32) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -1464,6 +1472,8 @@ fn contained_completed(exit_code: i32, sandbox: Option<SandboxSummary>) -> Event
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -1705,6 +1715,8 @@ fn job_only_turn(summary: Option<SandboxSummary>) -> Vec<Event> {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };
@@ -2478,6 +2490,8 @@ fn drafts_show_thinking_and_preparing_until_the_call_starts_and_completes() {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };

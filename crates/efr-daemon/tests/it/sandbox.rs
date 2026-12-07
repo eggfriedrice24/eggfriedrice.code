@@ -1093,6 +1093,86 @@ async fn shell_a_contained_call_cannot_reach_the_snapshot_store() {
     daemon.stop().await.unwrap();
 }
 
+#[tokio::test]
+async fn shell_each_contained_call_says_what_its_snapshots_prove() {
+    let test = "shell_each_contained_call_says_what_its_snapshots_prove";
+    if !zsh_enabled(test) {
+        return;
+    }
+    let Some(launcher) = real_launcher(test) else { return };
+    // NOTE: below the target dir, not /tmp, which the sandbox replaces with its own.
+    let dirs = Arc::new(TestDirs::new_in(Path::new(env!("CARGO_TARGET_TMPDIR"))).unwrap());
+    let project = dirs.create_dir("home/project").unwrap();
+    std::fs::write(project.join("a.txt"), "a\n").unwrap();
+    git(&project, &["init", "-q", "-b", "main"]).await;
+    git(&project, &["add", "a.txt"]).await;
+    git(&project, &["commit", "-q", "-m", "one"]).await;
+    std::fs::write(project.join("b.txt"), "b\n").unwrap();
+    let user_runtime = dirs.create_dir("xrt").unwrap();
+    let env = std::collections::BTreeMap::from([
+        ("HOME".to_owned(), dirs.home().to_string_lossy().into_owned()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("LANG".to_owned(), "C.UTF-8".to_owned()),
+        ("XDG_RUNTIME_DIR".to_owned(), user_runtime.to_string_lossy().into_owned()),
+        ("GIT_CONFIG_NOSYSTEM".to_owned(), "1".to_owned()),
+    ]);
+    let lines = [
+        "git status --short",
+        "git -c user.name=t -c user.email=t@t commit -q --allow-empty -m x",
+        // NOTE: the index is part of the git stamp, so `git add` changes it.
+        "git add b.txt",
+        "git clone -q . vendor/self",
+    ];
+    let model = ScriptedModel::new(lines.iter().map(|line| json!({ "command": line })).collect());
+    let daemon = user_answers(with_zsh(TestDaemon::builder()))
+        .dirs(Arc::clone(&dirs))
+        .shell_env(env)
+        .sandbox_launcher(&launcher)
+        .custom_provider(model)
+        .start()
+        .await
+        .unwrap();
+    let client = daemon.client().await.unwrap();
+    let status: AdminStatusResult = client.call(Method::AdminStatus(AdminStatus {})).await.unwrap();
+    let sandbox = status.sandbox.unwrap();
+    if !sandbox.available {
+        // NOTE: just test-sandbox fails when this says skipped on a ready machine.
+        skip(test, &format!("the probe says the sandbox is unavailable: {:?}", sandbox.reason));
+        return;
+    }
+    let add = Method::AdminProjectAdd(AdminProjectAdd {
+        path: project.clone(),
+        name: None,
+        git_root: false,
+    });
+    let _: AdminProjectAddResult = client.call(add).await.unwrap();
+
+    let (_, events) = run_turn(&daemon, "try it", Mode::Auto, ApprovalDecision::Deny).await;
+    let proofs: Vec<_> = events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            Event::ToolCallCompleted { proof, exit_code, changes, .. } => {
+                Some((*exit_code, *proof, changes.is_some()))
+            }
+            _ => None,
+        })
+        .collect();
+    let unchanged = Some(efr_protocol::CallProof::Unchanged);
+    let git_changed = Some(efr_protocol::CallProof::GitChanged);
+    let uncovered = Some(efr_protocol::CallProof::Uncovered);
+    assert_eq!(
+        proofs,
+        [
+            (Some(0), unchanged, false),
+            (Some(0), git_changed, false),
+            (Some(0), git_changed, false),
+            (Some(0), uncovered, false),
+        ]
+    );
+    drop(client);
+    daemon.stop().await.unwrap();
+}
+
 /// A peer that the model's command leaves behind: it sends the frames in `frames/` to
 /// the daemon's socket and writes every byte of the answers to `out`.
 const PEER: &str = r#"

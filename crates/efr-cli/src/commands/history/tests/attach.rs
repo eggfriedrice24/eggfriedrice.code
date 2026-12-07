@@ -78,6 +78,8 @@ fn events() -> Vec<Event> {
             refusal: None,
             changes: None,
             diff: None,
+            proof: None,
+            quiet: false,
             left_running: false,
             attachments: vec![read],
         },

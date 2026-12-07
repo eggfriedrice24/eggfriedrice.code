@@ -67,7 +67,8 @@ pub use attachment::{
 };
 pub use capabilities::Capabilities;
 pub use changes::{
-    ChangeKind, FileChange, FileChanges, MAX_CALL_DIFF_LINES, MAX_LISTED_FILES, MAX_TURN_DIFF_LINES,
+    CallProof, ChangeKind, FileChange, FileChanges, MAX_CALL_DIFF_LINES, MAX_LISTED_FILES,
+    MAX_TURN_DIFF_LINES,
 };
 pub use compaction::{Compaction, CompactionTrigger, ContextUse};
 pub use device::{DeviceInfo, PROVE_DOMAIN, PairEnd, PairingQr, ProveContext, ProveMessage};

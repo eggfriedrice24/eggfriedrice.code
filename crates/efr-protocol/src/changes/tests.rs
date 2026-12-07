@@ -1,6 +1,6 @@
 use pretty_assertions::assert_eq;
 
-use super::{ChangeKind, FileChange, FileChanges, MAX_LISTED_FILES};
+use super::{CallProof, ChangeKind, FileChange, FileChanges, MAX_LISTED_FILES};
 
 fn file(path: &str, added: u32, removed: u32) -> FileChange {
     FileChange {
@@ -39,4 +39,22 @@ fn optional_members_are_left_out() {
         json,
         serde_json::json!({ "path": "src/a.rs", "kind": "modified", "added": 3, "removed": 1 })
     );
+}
+
+#[test]
+fn each_proof_has_its_snake_case_name_and_a_new_one_reads_as_unknown() {
+    for (proof, name) in [
+        (CallProof::Unchanged, "unchanged"),
+        (CallProof::Off, "off"),
+        (CallProof::TooLarge, "too_large"),
+        (CallProof::Failed, "failed"),
+        (CallProof::RunsOn, "runs_on"),
+        (CallProof::Uncovered, "uncovered"),
+        (CallProof::GitChanged, "git_changed"),
+    ] {
+        assert_eq!(serde_json::to_value(proof).unwrap(), serde_json::json!(name));
+        assert_eq!(serde_json::from_value::<CallProof>(serde_json::json!(name)).unwrap(), proof);
+    }
+    let later: CallProof = serde_json::from_value(serde_json::json!("a_later_proof")).unwrap();
+    assert_eq!(later, CallProof::Unknown);
 }

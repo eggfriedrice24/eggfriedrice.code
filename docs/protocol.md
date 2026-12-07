@@ -1356,3 +1356,19 @@ No protocol version has shipped yet.
   `tool_call_started.input` as the model wrote it. `purpose` is text of the model with
   no size limit on the wire; a client takes at most its first 200 characters. No
   permission code and no exit record reads it. A call without it is as before.
+  `events/tool_call_started.json` now holds a `purpose`.
+- Version 1, additive (unreleased, v0.0.16): `tool_call_completed` gains `proof` and
+  `quiet`. `proof` (new type `call_proof`) says what efr's snapshots prove about a call
+  with no `changes`: `unchanged` when they prove that the call changed nothing, else
+  why they cannot: `off` (snapshots are off), `too_large` (a root has more files than
+  `snapshot.max_files`), `failed` (a snapshot failed), `runs_on` (the command writes
+  on after the call answered), `uncovered` (the call could write a path that no
+  snapshot compares, or the compare left out a path that may have changed) or
+  `git_changed` (`HEAD`, a ref, a reflog, the git config or the index changed). `off`
+  and `too_large` hold for the whole turn, so a call with `changes` keeps them too. A
+  call that is not `shell` gets only `off` or `too_large`. Files that git ignores,
+  `/tmp` and the tool caches are outside the proof. A reader that does not know a
+  value reads `unknown`. `proof` is absent for a call with no proof and in turns
+  recorded before. `quiet` is true for a call that is a quiet probe; it is absent when
+  false, and efrd does not set it yet. `events/tool_call_completed.json` sets both; new
+  fixture `events/tool_call_completed_unchanged.json`.

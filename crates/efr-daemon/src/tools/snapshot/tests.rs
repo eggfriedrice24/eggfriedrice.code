@@ -4,14 +4,16 @@ use std::sync::Arc;
 use efr_config::Settings;
 use efr_conversation::CallContext;
 use efr_permissions::{Engine, Locations};
-use efr_protocol::{CallId, ChangeKind, ConversationId, TurnId};
+use efr_protocol::{CallId, CallProof, ChangeKind, ConversationId, TurnId};
 use efr_scope::{Git, Home};
-use efr_snapshot::{DEFAULT_SNAPSHOT_TIMEOUT, NOT_COVERED_REFS, SnapshotParts, Snapshots};
+use efr_snapshot::{
+    CallState, DEFAULT_SNAPSHOT_TIMEOUT, NOT_COVERED_REFS, SnapshotParts, Snapshots,
+};
 use efr_test_support::TestClock;
 use efr_tools::{WrittenDiff, WrittenFile, WrittenKind, written_diff};
 use pretty_assertions::assert_eq;
 
-use super::{CallSnapshots, with_shown_header, with_shown_paths};
+use super::{CallSnapshots, Reach, proof_of, with_shown_header, with_shown_paths};
 
 fn snapshots(home: &Path, settings: Settings) -> CallSnapshots {
     let clock = TestClock::new();
@@ -226,8 +228,10 @@ async fn a_shell_call_lists_what_it_changed_in_scratch() {
     std::fs::create_dir_all(home.path().join("scratch")).unwrap();
     let before = snapshots.before_call(&call, &[]).await;
     std::fs::write(home.path().join("scratch/out.txt"), "1\n2\n").unwrap();
-    let changes = snapshots.after_call(before).await.unwrap();
+    let (changes, proof) = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+    let changes = changes.unwrap();
     assert_eq!(changes.files[0].path, "$SCRATCH/out.txt");
+    assert_eq!(proof, None, "a call with changes has no proof");
     let turn = snapshots.finish_turn(call.conversation_id, call.turn_id).await.unwrap();
     assert_eq!(turn, changes);
 }
@@ -265,7 +269,7 @@ async fn mirror_max_mib_zero_turns_the_mirror_off() {
         call.turn_id = TurnId::from_uuid(uuid::Uuid::from_u128(turn));
         let limits = snapshots.limits().unwrap();
         let before = snapshots.before_call(&call, &[]).await;
-        snapshots.after_call(before).await;
+        snapshots.after_call(before, &Reach::Unconfined).await;
         (limits, snapshots.turn_end(call.turn_id).await.end.not_covered)
     };
 
@@ -276,4 +280,122 @@ async fn mirror_max_mib_zero_turns_the_mirror_off() {
     let [(_, reason)] = refs.try_into().unwrap();
     assert_eq!(reason, format!("{NOT_COVERED_REFS}snapshot.mirror_max_mib is 0"));
     assert_eq!(kept, [], "with a budget the turn mirrors the refs");
+}
+
+#[test]
+fn the_first_reason_against_a_proof_wins_and_changes_keep_only_too_large() {
+    use CallState::{Complete, Failed, GitChanged, Incomplete, RunsOn, TooLarge};
+    let cases = [
+        (Complete, false, Some(CallProof::Unchanged)),
+        (Complete, true, Some(CallProof::Uncovered)),
+        (GitChanged, false, Some(CallProof::GitChanged)),
+        (GitChanged, true, Some(CallProof::Uncovered)),
+        (Incomplete, false, Some(CallProof::Uncovered)),
+        (RunsOn, true, Some(CallProof::RunsOn)),
+        (Failed, true, Some(CallProof::Failed)),
+        (TooLarge, true, Some(CallProof::TooLarge)),
+    ];
+    for (state, outside, proof) in cases {
+        assert_eq!(proof_of(state, outside, false), proof, "{state:?} outside={outside}");
+        let kept = (state == TooLarge).then_some(CallProof::TooLarge);
+        assert_eq!(proof_of(state, outside, true), kept, "{state:?} with changes");
+    }
+}
+
+/// The store of a home whose `$SCRATCH` is a git repository with one commit, and a
+/// call there.
+async fn in_repository(settings: Settings) -> (tempfile::TempDir, CallSnapshots, CallContext) {
+    let temp = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(temp.path()).unwrap();
+    git_init(&home.join("scratch")).await;
+    let snapshots = snapshots(&home, settings).with_state(home.join("state"));
+    let call = call(&home);
+    (temp, snapshots, call)
+}
+
+/// The changes and the proof of a call that runs the git commands `lines` in the
+/// repository of [`in_repository`], with an untracked `b.txt`, and could write `reach`.
+async fn proof_of_git(
+    lines: &[&[&str]],
+    reach: &Reach,
+) -> (Option<efr_protocol::FileChanges>, Option<CallProof>) {
+    let (_temp, snapshots, call) = in_repository(Settings::default()).await;
+    std::fs::write(call.scratch.join("b.txt"), "b\n").unwrap();
+    let before = snapshots.before_call(&call, &[]).await;
+    let repo = call.scratch.clone();
+    for args in lines {
+        let status = efr_stdx::process::command("git", &repo)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+            .args(*args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .status()
+            .await
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    snapshots.after_call(before, reach).await
+}
+
+#[tokio::test]
+async fn a_contained_call_that_changes_nothing_is_unchanged() {
+    let contained = Reach::Contained(Vec::new());
+    let read: &[&str] = &["status", "--short"];
+    assert_eq!(proof_of_git(&[read], &contained).await, (None, Some(CallProof::Unchanged)));
+}
+
+#[tokio::test]
+async fn a_commit_and_an_add_are_git_changed() {
+    let contained = Reach::Contained(Vec::new());
+    let commit: &[&str] = &["commit", "-q", "--allow-empty", "-m", "x"];
+    assert_eq!(proof_of_git(&[commit], &contained).await, (None, Some(CallProof::GitChanged)));
+    // NOTE: the index is part of the git stamp, so `git add` keeps its own row.
+    let add: &[&str] = &["add", "b.txt"];
+    assert_eq!(proof_of_git(&[add], &contained).await, (None, Some(CallProof::GitChanged)));
+}
+
+#[tokio::test]
+async fn a_clone_into_the_root_is_uncovered() {
+    let contained = Reach::Contained(Vec::new());
+    let clone: &[&str] = &["clone", "-q", ".", "vendor/self"];
+    assert_eq!(proof_of_git(&[clone], &contained).await, (None, Some(CallProof::Uncovered)));
+}
+
+#[tokio::test]
+async fn a_call_that_could_write_outside_the_compared_roots_is_uncovered() {
+    let outside = Reach::Contained(vec![PathBuf::from("/var/tmp/elsewhere")]);
+    assert_eq!(proof_of_git(&[], &outside).await, (None, Some(CallProof::Uncovered)));
+    assert_eq!(proof_of_git(&[], &Reach::Unconfined).await, (None, Some(CallProof::Uncovered)));
+}
+
+#[tokio::test]
+async fn the_git_dir_of_a_root_counts_as_compared() {
+    let (_temp, snapshots, call) = in_repository(Settings::default()).await;
+    let before = snapshots.before_call(&call, &[]).await;
+    let reach = Reach::Contained(vec![call.scratch.join(".git"), call.scratch.join("new")]);
+    assert_eq!(snapshots.after_call(before, &reach).await, (None, Some(CallProof::Unchanged)));
+}
+
+#[tokio::test]
+async fn snapshots_off_say_off_on_every_call() {
+    let mut settings = Settings::default();
+    settings.snapshot.enabled = false;
+    let (_temp, snapshots, call) = in_repository(settings).await;
+    let before = snapshots.before_call(&call, &[]).await;
+    let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+    assert_eq!(after, (None, Some(CallProof::Off)));
+    assert_eq!(snapshots.tool_proof(&call).await, Some(CallProof::Off));
+}
+
+#[tokio::test]
+async fn a_root_over_max_files_is_too_large_and_a_later_read_says_so() {
+    let mut settings = Settings::default();
+    settings.snapshot.max_files = 1;
+    let (_temp, snapshots, call) = in_repository(settings).await;
+    std::fs::write(call.scratch.join("b.txt"), "b\n").unwrap();
+    assert_eq!(snapshots.tool_proof(&call).await, None, "no snapshot ran yet");
+    let before = snapshots.before_call(&call, &[]).await;
+    let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+    assert_eq!(after, (None, Some(CallProof::TooLarge)));
+    assert_eq!(snapshots.tool_proof(&call).await, Some(CallProof::TooLarge));
 }

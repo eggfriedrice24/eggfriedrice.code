@@ -58,8 +58,9 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    CallId, ConversationId, FileChanges, InputWait, Launch, NeedView, Needs, ReportedFile,
-    SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult, UndoRefused,
+    CallId, CallProof, ConversationId, FileChanges, Grant, InputWait, Launch, NeedView, Needs,
+    ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult,
+    UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
@@ -93,6 +94,7 @@ mod undo;
 
 pub(crate) use settings_tool::SettingsTool;
 pub(crate) use snapshot::CallSnapshots;
+use snapshot::Reach;
 
 /// What the model reads for a call that must run through the sandbox's launcher while
 /// this toolbox has no sandbox; it never runs in the hidden shell instead.
@@ -408,12 +410,18 @@ impl DaemonToolbox {
         self.snapshots.as_ref()?.before_call(call, named).await
     }
 
-    /// What a `shell` call changed since [`snapshot_before`](Self::snapshot_before).
+    /// What a `shell` call changed since [`snapshot_before`](Self::snapshot_before), and
+    /// what its snapshots prove; `reach` is what the call could write. Neither with no
+    /// store.
     async fn snapshot_after(
         &self,
         before: Option<(efr_snapshot::CallSnapshot, efr_snapshot::Limits)>,
-    ) -> Option<FileChanges> {
-        self.snapshots.as_ref()?.after_call(before).await
+        reach: &Reach,
+    ) -> (Option<FileChanges>, Option<CallProof>) {
+        match &self.snapshots {
+            Some(snapshots) => snapshots.after_call(before, reach).await,
+            None => (None, None),
+        }
     }
 
     /// Before a `write_file`, `apply_patch` or `edit` call: the turn's first snapshot of
@@ -950,6 +958,18 @@ impl DaemonToolbox {
             jobs.check_guards(None).await;
         }
         let turn_id = call.context.turn_id;
+        // NOTE: a write root that no snapshot compares, such as a root of
+        // `sandbox.write_roots` or a write grant, means no proof for the call.
+        let call_reach = if prepared.contained {
+            let grants = call.context.launch.grants().iter();
+            let granted = grants.filter_map(|grant| match grant {
+                Grant::Write { path } => Some(path.clone()),
+                _ => None,
+            });
+            Reach::Contained(prepared.write_roots.iter().cloned().chain(granted).collect())
+        } else {
+            Reach::Unconfined
+        };
         // NOTE: under the plan lock, so no other call of these projects writes while
         // the snapshot reads them.
         let snapshot = self.snapshot_before(&call.context, &prepared.projects).await;
@@ -1015,7 +1035,7 @@ impl DaemonToolbox {
             };
             let mut outcome = self.finish_move(adopted, parts).await;
             let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(true), limits));
-            outcome.changes = self.snapshot_after(snapshot).await;
+            (outcome.changes, outcome.proof) = self.snapshot_after(snapshot, &call_reach).await;
             // NOTE: what the command writes from now on joins the call's turn at the
             // job's end (DS28).
             self.keep_for_job(&call.context, &prepared.projects, outcome.job.as_ref()).await;
@@ -1107,7 +1127,7 @@ impl DaemonToolbox {
             sandbox.keep_reach(reach, prepared.run.dir.clone());
         }
         let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(!ended), limits));
-        outcome.changes = self.snapshot_after(snapshot).await;
+        (outcome.changes, outcome.proof) = self.snapshot_after(snapshot, &call_reach).await;
         if !notes.is_empty() {
             outcome.output = format!("{}\n{}", outcome.output, notes.join("\n"));
         }
@@ -1116,6 +1136,49 @@ impl DaemonToolbox {
 }
 
 impl DaemonToolbox {
+    /// Runs a call of any tool, with no proof besides the one of a `shell` call's own
+    /// snapshots.
+    async fn invoke_tool(&self, call: ToolCall, out: &mut dyn OutputSink) -> ToolOutcome {
+        if call.name == settings_tool::NAME {
+            return self.settings_tool.invoke(call).await;
+        }
+        if job_tools::is_job_tool(&call.name) {
+            return job_tools::invoke(self.jobs.as_ref(), &call).await;
+        }
+        // NOTE: the one place that copies home files before an approved write (plan
+        // PD9, PB13), so `write_file`, `edit`, `apply_patch` and a line in the exit
+        // child share it. A copy that fails stops the call.
+        let context = call.context.clone();
+        if context.predicts() {
+            self.mark_auto(context.turn_id, context.is_full());
+        }
+        // NOTE: from the first full call on, a command of the turn can write the config
+        // file, so a reload holds a change that loosens permissions until the turn ends
+        // (DF17).
+        if context.is_full() {
+            self.full.begin_turn(context.turn_id);
+        }
+        let copying = match self.copy_before(&context).await {
+            Ok(copying) => copying,
+            Err(reason) => {
+                self.forget_call(context.call_id);
+                return ToolOutcome::error(reason);
+            }
+        };
+        let job = call.name == ShellTool::NAME && is_background(&call.input);
+        let outcome = if job { self.start_job(call).await } else { self.run_call(call, out).await };
+        self.forget_call(context.call_id);
+        let Some(copying) = copying else { return outcome };
+        if job {
+            // NOTE: a job writes after its call answered, so its home copies get no
+            // "after": undo restores their "before" only with --force (plan PC27).
+            self.leave_copy(&context, copying);
+            return outcome;
+        }
+        let backups = self.copy_after(&context, copying).await;
+        outcome.with_backups(backups)
+    }
+
     /// Runs a call of the registry: through the sandbox's launcher, or here.
     async fn run_call(&self, call: ToolCall, out: &mut dyn OutputSink) -> ToolOutcome {
         // NOTE: a call that must run through the sandbox's launcher never falls back to
@@ -1179,7 +1242,8 @@ impl DaemonToolbox {
             // at its end (DS28).
             let kept = snapshot.is_some();
             let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(true), limits));
-            outcome.changes = self.snapshot_after(snapshot).await;
+            (outcome.changes, outcome.proof) =
+                self.snapshot_after(snapshot, &Reach::Unconfined).await;
             if kept {
                 self.keep_for_job(&call_context, &full_projects, outcome.job.as_ref()).await;
             }
@@ -1219,7 +1283,9 @@ impl DaemonToolbox {
                 None => false,
             };
             let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(busy), limits));
-            outcome.changes = self.snapshot_after(snapshot).await;
+            // NOTE: a line in the hidden shell runs with the user's rights.
+            (outcome.changes, outcome.proof) =
+                self.snapshot_after(snapshot, &Reach::Unconfined).await;
         }
         outcome
     }
@@ -1634,44 +1700,18 @@ impl Toolbox for DaemonToolbox {
     }
 
     async fn invoke(&self, call: ToolCall, out: &mut dyn OutputSink) -> ToolOutcome {
-        if call.name == settings_tool::NAME {
-            return self.settings_tool.invoke(call).await;
-        }
-        if job_tools::is_job_tool(&call.name) {
-            return job_tools::invoke(self.jobs.as_ref(), &call).await;
-        }
-        // NOTE: the one place that copies home files before an approved write (plan
-        // PD9, PB13), so `write_file`, `edit`, `apply_patch` and a line in the exit
-        // child share it. A copy that fails stops the call.
+        // NOTE: a `shell` call gets its proof from its own snapshots.
+        let shell = call.name == ShellTool::NAME;
         let context = call.context.clone();
-        if context.predicts() {
-            self.mark_auto(context.turn_id, context.is_full());
-        }
-        // NOTE: from the first full call on, a command of the turn can write the config
-        // file, so a reload holds a change that loosens permissions until the turn ends
-        // (DF17).
-        if context.is_full() {
-            self.full.begin_turn(context.turn_id);
-        }
-        let copying = match self.copy_before(&context).await {
-            Ok(copying) => copying,
-            Err(reason) => {
-                self.forget_call(context.call_id);
-                return ToolOutcome::error(reason);
-            }
-        };
-        let job = call.name == ShellTool::NAME && is_background(&call.input);
-        let outcome = if job { self.start_job(call).await } else { self.run_call(call, out).await };
-        self.forget_call(context.call_id);
-        let Some(copying) = copying else { return outcome };
-        if job {
-            // NOTE: a job writes after its call answered, so its home copies get no
-            // "after": undo restores their "before" only with --force (plan PC27).
-            self.leave_copy(&context, copying);
+        let outcome = Box::pin(self.invoke_tool(call, out)).await;
+        if shell {
             return outcome;
         }
-        let backups = self.copy_after(&context, copying).await;
-        outcome.with_backups(backups)
+        let proof = match &self.snapshots {
+            Some(snapshots) => snapshots.tool_proof(&context).await,
+            None => None,
+        };
+        outcome.with_proof(proof)
     }
 
     async fn shell_cwd(&self, conversation_id: ConversationId) -> Option<PathBuf> {

@@ -192,6 +192,8 @@ fn ended(n: u8, exit_code: Option<i32>, output: &str) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -209,6 +211,8 @@ fn refused(n: u8, reason: &str) -> Event {
         refusal: Some(reason.to_owned()),
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -254,6 +258,8 @@ fn wrote(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         refusal: None,
         changes: Some(changes),
         diff: diff.map(str::to_owned),
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }
@@ -495,6 +501,8 @@ fn refused_by_you(n: u8) -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }

@@ -26,15 +26,15 @@ use crate::{
     AttachmentDiscard, AttachmentDiscardResult, AttachmentId, AttachmentKind, AttachmentLimits,
     AttachmentOrigin, AttachmentPut, AttachmentPutResult, Attention, Base64Bytes, BlockReason,
     Blocked, BusKind, BusProxyOff, BusRefusal, BusyShell, CHUNK_BYTES, CacheMode, CacheSummary,
-    CallBackground, CallBackgroundResult, CallId, Capabilities, CatalogOrigin, CatalogStatus, Cell,
-    ChainStep, ChangeKind, CheckOutcome, ClientFrame, Color, CommandId, Compaction,
-    CompactionBrief, CompactionId, CompactionSummary, CompactionTrigger, ConfigFileError,
-    ConfigStatus, ContextItem, ContextPart, ContextPartKind, ContextUse, ConversationCompact,
-    ConversationCompactResult, ConversationContext, ConversationContextResult, ConversationDelete,
-    ConversationDeleteResult, ConversationDiff, ConversationDiffResult, ConversationHistory,
-    ConversationHistoryResult, ConversationId, ConversationResume, ConversationResumeResult,
-    ConversationSearch, ConversationSearchResult, ConversationSnapshot, ConversationStatus,
-    ConversationSubscribe, ConversationSubscribeItem, ConversationSummary,
+    CallBackground, CallBackgroundResult, CallId, CallProof, Capabilities, CatalogOrigin,
+    CatalogStatus, Cell, ChainStep, ChangeKind, CheckOutcome, ClientFrame, Color, CommandId,
+    Compaction, CompactionBrief, CompactionId, CompactionSummary, CompactionTrigger,
+    ConfigFileError, ConfigStatus, ContextItem, ContextPart, ContextPartKind, ContextUse,
+    ConversationCompact, ConversationCompactResult, ConversationContext, ConversationContextResult,
+    ConversationDelete, ConversationDeleteResult, ConversationDiff, ConversationDiffResult,
+    ConversationHistory, ConversationHistoryResult, ConversationId, ConversationResume,
+    ConversationResumeResult, ConversationSearch, ConversationSearchResult, ConversationSnapshot,
+    ConversationStatus, ConversationSubscribe, ConversationSubscribeItem, ConversationSummary,
     ConversationSwitchPreview, ConversationSwitchPreviewResult, ConversationsList,
     ConversationsListResult, ConversationsRecent, ConversationsRecentResult, ConversationsSearch,
     ConversationsSearchResult, ConversationsWatch, ConversationsWatchItem, CountedUse, Cursor,
@@ -127,6 +127,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.extend(answer_fixtures());
     fixtures.extend(event_samples().iter().map(|event| fixture(event_path(event), event)));
     fixtures.push(fixture("events/tool_call_started_freeform.json", &freeform_call_sample()));
+    fixtures.push(fixture("events/tool_call_completed_unchanged.json", &unchanged_call_sample()));
     fixtures.push(fixture("events/exit_requested_floor_edit.json", &floor_edit_exit_sample()));
     fixtures.push(fixture("events/exit_judged_full.json", &full_judged_sample()));
     fixtures.push(fixture("events/exit_requested_needs.json", &needs_exit_sample()));
@@ -449,6 +450,27 @@ pub(crate) fn freeform_call_sample() -> Event {
         freeform: true,
         manual_input: false,
         launch: None,
+    }
+}
+
+/// A `tool_call_completed` of a contained `shell` call whose snapshots prove that it
+/// changed nothing: the form that a client may fold into one row.
+pub(crate) fn unchanged_call_sample() -> Event {
+    Event::ToolCallCompleted {
+        turn_id: turn_id(),
+        call_id: call_id(),
+        output: "crates/efr-daemon/src/turn.rs:212:    steer(pending);\n".into(),
+        truncated: false,
+        is_error: false,
+        exit_code: Some(0),
+        sandbox: Some(SandboxSummary { confined: true, ..SandboxSummary::default() }),
+        refusal: None,
+        changes: None,
+        diff: None,
+        proof: Some(CallProof::Unchanged),
+        quiet: false,
+        left_running: false,
+        attachments: Vec::new(),
     }
 }
 
@@ -1166,6 +1188,8 @@ pub(crate) fn no_route_samples() -> Vec<(&'static str, Event)> {
                 refusal: None,
                 changes: None,
                 diff: None,
+                proof: None,
+                quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
             },
@@ -2905,7 +2929,11 @@ pub(crate) fn event_samples() -> Vec<Event> {
             turn_id: turn_id(),
             call_id: call_id(),
             tool: "shell".into(),
-            input: json!({ "command": "du -sh /var/log/*", "timeout_secs": 30 }),
+            input: json!({
+                "purpose": "find what fills /var/log",
+                "command": "du -sh /var/log/*",
+                "timeout_secs": 30
+            }),
             manual_input: true,
             launch: Some(Launch::Contained {
                 grants: vec![Grant::Write { path: "/home/me/Documents".into() }],
@@ -2969,6 +2997,8 @@ pub(crate) fn event_samples() -> Vec<Event> {
                 "--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,2 +1,2 @@\n fn main() {\n-    run();\n+    run_all();\n... 12 more lines\n"
                     .into(),
             ),
+            proof: Some(CallProof::TooLarge),
+            quiet: true,
             left_running: true,
             attachments: vec![tool_attachment()],
         },

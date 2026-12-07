@@ -215,6 +215,8 @@ fn a_background_call_says_so_and_its_block_names_the_job() {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     };
@@ -295,6 +297,8 @@ fn completed_without_code() -> Event {
         refusal: None,
         changes: None,
         diff: None,
+        proof: None,
+        quiet: false,
         left_running: false,
         attachments: Vec::new(),
     }

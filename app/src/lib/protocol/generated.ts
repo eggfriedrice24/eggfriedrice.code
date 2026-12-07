@@ -836,6 +836,21 @@ export type Event =
        */
       output: string;
       /**
+       * What efr's snapshots prove about a call with no `changes`: `unchanged` when
+       * they prove that the call changed nothing, else why they cannot. `off` and
+       * `too_large` hold for the whole turn, so a call with `changes` keeps them too.
+       * Absent for a call that efr took no snapshot of for another reason, and in
+       * turns recorded before efr proved it.
+       */
+      proof?: CallProof | null;
+      /**
+       * True when a call that ended with an exit code other than 0 is a quiet probe:
+       * a check such as `rg` or `test` that said "no" and wrote nothing to the
+       * terminal's stderr. A client shows it as a check, not as an error. False when
+       * absent.
+       */
+      quiet?: boolean;
+      /**
        * Why efr refused the call before it ran, in a few words for a person, such as
        * `efr's config (floor)`. Absent for a call that ran, and for one that the user
        * denied or that no answer reached.
@@ -2252,6 +2267,21 @@ export type InputWait = "none" | "visible" | "hidden";
  * What happened to one file.
  */
 export type ChangeKind = "added" | "modified" | "deleted" | "renamed";
+/**
+ * What efr's snapshots prove about a call that changed no file that they compare
+ * (`tool_call_completed.proof`). Only [`CallProof::Unchanged`] proves that the call
+ * changed nothing; each other value says why the snapshots cannot prove it. A client
+ * that does not know a value reads [`CallProof::Unknown`], and proves nothing with it.
+ */
+export type CallProof =
+  | "unchanged"
+  | "off"
+  | "too_large"
+  | "failed"
+  | "runs_on"
+  | "uncovered"
+  | "git_changed"
+  | "unknown";
 /**
  * Why the proxy refused a connection (phase D).
  */

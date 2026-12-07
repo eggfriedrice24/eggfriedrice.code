@@ -17,6 +17,9 @@
 //!   changes, what its snapshots left out ([`LeftOut`]) and the roots it does not
 //!   cover. A root with trusted [`GitDirs`] gets a mirror of its project's refs, and
 //!   [`Root::with_skip`] leaves directories at its top out, such as `$SCRATCH/jobs`.
+//! - [`Snapshots::after_call_state`] ([`CallAfter`], [`CallState`]): whether the
+//!   snapshots prove that a call changed nothing: no left-out path that changed and the
+//!   same git stamp (`HEAD`, refs, reflogs, config, index entries) in each root.
 //! - [`Snapshots::after_job`]: the files that a background job changed join the turn
 //!   that started it at the job's end, without the paths that other turns changed
 //!   meanwhile.
@@ -67,6 +70,7 @@ mod meta;
 mod mirror;
 mod object;
 mod project_git;
+mod proof;
 mod runner;
 mod snapshots;
 mod store;
@@ -85,6 +89,7 @@ pub use home::{
 };
 pub use object::{ObjectId, blob_id, link_id};
 pub use project_git::GitDirs;
+pub use proof::{CallAfter, CallState};
 pub use snapshots::{
     CallSnapshot, DEFAULT_SNAPSHOT_TIMEOUT, Root, SNAPSHOTS_DIR, SnapshotParts, Snapshots,
 };
