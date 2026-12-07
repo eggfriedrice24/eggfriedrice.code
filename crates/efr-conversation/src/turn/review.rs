@@ -147,7 +147,7 @@ impl Turn {
     /// user, keeps the question.
     pub(super) fn reviews(&self, call: &ToolCall, ruling: &Ruling) -> bool {
         let decision = &ruling.decision;
-        let privilege = decision
+        let outside_or_privilege = decision
             .exits()
             .any(|need| matches!(need.kind, ExitKind::Privilege | ExitKind::Outside));
         self.decides_alone(call)
@@ -155,7 +155,7 @@ impl Turn {
             && decision.effect() == Effect::Ask
             && decision.deciding().all(|reason| match reason.cause {
                 Cause::Exit { .. } => true,
-                Cause::Privileged { .. } => privilege,
+                Cause::Privileged { .. } => outside_or_privilege,
                 _ => false,
             })
             && !exit::guarded_tree(decision)
