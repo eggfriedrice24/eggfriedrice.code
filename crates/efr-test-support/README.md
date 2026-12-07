@@ -67,6 +67,11 @@ directories, a store and provider traffic from one place and never from the mach
   reads it. `frame.row(start)` finds a row by the start of its text, so a test names
   "the fold row" and not a number. `assert_text(frame, range, real)` compares the
   text of a row range only; `assert_rows` does the same for a plain frame.
+  `design::turns` gives the turns of the frames as scripts of events, each with the
+  time after the prompt at which efrd sends it: `rex()` for `rex-100` and `rex-60`,
+  `imv_follow_up()` for the second turn of `imv-100` and `imv-60`, and the commands
+  and purposes of their shell calls (`REX_FIND`, `IMV_WRITE`, ...) for a test of one
+  row. A step that tests more rows of a frame adds the events of those rows.
   `Frame::load(board,
   number)` reads a frame;
   `cells(ansi)` reads real output as a terminal shows it (SGR, `ESC [ K` and its fill,
@@ -247,5 +252,7 @@ the seed, the order of interleaved conversations, and that a compaction drops th
 saved messages before its cut in a real store. The wait tests see a
 condition made true by a task, by a thread after real time and through an awaited
 check, a future that is ready or hangs, and check the error at a short limit. The
-fake tailscaled tests read its status, whois and IPN bus watch over its socket. They use no network and no Zig, and only
+fake tailscaled tests read its status, whois and IPN bus watch over its socket. The
+turn script tests check that each script is one turn whose times rise and whose calls
+start before they end. They use no network and no Zig, and only
 the wait tests sleep, for at most a third of a second.

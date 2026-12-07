@@ -18,7 +18,7 @@ use efr_protocol::{
     ApprovalDecision, ChangeKind, ContextUse, Draft, DraftPart, Event, EventEnvelope, FileChange,
     FileChanges, Origin, RouteLabel, RouteScope, Seq, Switch, SwitchedModel, Usage,
 };
-use efr_test_support::design::{Depth, Frame, cells, check_rows_where};
+use efr_test_support::design::{Depth, Frame, cells};
 use serde_json::{Value, json};
 
 use super::super::super::{Look, TurnView};
@@ -26,7 +26,7 @@ use super::super::at;
 use super::{Screen, asked, id, message, shell, started, turn_started};
 use crate::format::route;
 use crate::terminal::Size;
-use crate::testing::{compaction, design_fixed, design_options, turn};
+use crate::testing::{check_tm, compaction, design_fixed, design_options, tm_form, turn};
 
 /// The look of the frames: no motion, the end line, 20 lines of a diff, 8 in a long
 /// turn.
@@ -312,16 +312,17 @@ impl Play {
         self.term.write(&frame);
     }
 
-    /// The rows of the screen now, the live zone too, each with its newline.
+    /// The rows of the screen now, the live zone too, each with its newline, in the form
+    /// of a TM board ([`tm_form`]).
     fn shown(&self) -> String {
-        self.term.shown()
+        tm_form(&self.term.shown())
     }
 
-    /// The rows that the scrollback keeps once the view ends.
+    /// The rows that the scrollback keeps once the view ends, in the form of a TM board.
     fn committed(&mut self) -> String {
         self.view.close();
         self.frame();
-        self.screen.raw()
+        tm_form(&self.screen.raw())
     }
 }
 
@@ -522,7 +523,7 @@ fn check(frame: &Frame, board: impl RangeBounds<usize>, real: &str, depth: Depth
     let code = code_cells(real, 4, depth);
     let marks = list_marks(real);
     let text_only = |row, col| code(row, col) || marks(row, col);
-    if let Err(problem) = check_rows_where(frame, board, real, depth, text_only) {
+    if let Err(problem) = check_tm(frame, board, real, depth, text_only) {
         panic!(
             "the output differs from the design: {problem}\n--- the whole output:\n{}",
             plain(real)
@@ -1085,7 +1086,7 @@ fn the_turn_in_time_is_the_board_at_each_moment() {
         );
         play.view.close();
         play.frame();
-        let shown = play.screen.raw();
+        let shown = tm_form(&play.screen.raw());
         let frame = Frame::load("Sequence", 13).unwrap();
         let last = frame.rows.len() - 1;
         let all: Vec<&str> = shown.split_inclusive('\n').collect();

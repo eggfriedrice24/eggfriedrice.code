@@ -40,8 +40,8 @@ pub(crate) mod status;
 pub(crate) mod web;
 
 pub(crate) use call::{
-    CallText, CommandRow, EDIT_TOOL, RowEnd, call_text, columns, command_line, command_lines,
-    numbered_lines, refused, run_heading, tool_result, wrap_command, wrap_spans,
+    CallText, CommandRow, EDIT_TOOL, Label, RowEnd, call_text, columns, command_line,
+    command_lines, numbered_lines, refused, run_heading, tool_result, wrap_command, wrap_spans,
 };
 pub(crate) use ending::{CACHE_SHOWN_FROM, usage_line};
 pub(crate) use status::{
@@ -98,7 +98,6 @@ pub(crate) enum Tone {
     Badge,
     /// The `muted` role in italic: a purpose, a lane note, the title of a thought (the
     /// Lanes build). Without colour it is dim and italic.
-    #[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
     DimItalic,
 }
 
@@ -609,14 +608,12 @@ pub(crate) const LANE: usize = 2;
 #[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) const DETAIL: usize = 4;
 /// The column of the command row under a row of work: `$ cmd`.
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) const COMMAND: usize = 6;
 /// The widest row of a lane: a wider window keeps its rows at this width (D22).
 pub(crate) const ROW_MAX: usize = 100;
 
 /// The columns that a row of a lane can take: the width of the window up to
 /// [`ROW_MAX`], less 1, so a row never ends in the last column (D22).
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) fn row_room(options: &RenderOptions) -> usize {
     usize::from(options.width()).min(ROW_MAX).saturating_sub(1)
 }
@@ -624,7 +621,6 @@ pub(crate) fn row_room(options: &RenderOptions) -> usize {
 /// `text` cut after the last whole word that fits in `room` columns with `more` after
 /// it, such as `$ which rex; systemctl --user…`; whole when it fits. The spaces before
 /// the cut go. When not even the first word fits, the cut of [`cut`].
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) fn cut_words(text: &str, room: usize, more: &str, method: WidthMethod) -> String {
     if fits(text, room, method) {
         return text.to_owned();

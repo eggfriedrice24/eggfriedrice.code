@@ -10,10 +10,8 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, FROM_SRC)),\
     unset RUST_LOG
 
 [end]
-\e[32m✓\e[0m \e[2m$\e[0m \e[2mcd src\e[0m
-    \e[2mexport RUST_LOG=debug\e[0m
-    \e[2mcargo test -p efr-cli\e[0m
-    \e[2munset RUST_LOG\e[0m  \e[2m2.5s\e[0m
+\e[32m✓\e[0m \e[2mcd, export, cargo, unset\e[0m  \e[2m2.5s\e[0m
+    \e[2m$ cd src  (4 commands)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
 
@@ -25,10 +23,8 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, FROM_SRC)),\
     unset RUST_LOG
 
 [end]
-✓ \e[2m$\e[0m \e[2mcd src\e[0m
-    \e[2mexport RUST_LOG=debug\e[0m
-    \e[2mcargo test -p efr-cli\e[0m
-    \e[2munset RUST_LOG\e[0m  \e[2m2.5s\e[0m
+✓ \e[2mcd, export, cargo, unset\e[0m  \e[2m2.5s\e[0m
+    \e[2m$ cd src  (4 commands)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
 
@@ -40,10 +36,8 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, FROM_SRC)),\
     unset RUST_LOG
 
 [end]
-\e[32m✓\e[0m \e[2m$\e[0m \e[2mcd src\e[0m
-    \e[2mexport RUST_LOG=debug\e[0m
-    \e[2mcargo test -p efr-cli\e[0m
-    \e[2munset RUST_LOG\e[0m  \e[2m2.5s\e[0m
+\e[32m✓\e[0m \e[2mcd, export, cargo, unset\e[0m  \e[2m2.5s\e[0m
+    \e[2m$ cd src  (4 commands)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
 
@@ -55,10 +49,8 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, FROM_SRC)),\
     unset RUST_LOG
 
 [end]
-✓ \e[2m$\e[0m \e[2mcd src\e[0m
-    \e[2mexport RUST_LOG=debug\e[0m
-    \e[2mcargo test -p efr-cli\e[0m
-    \e[2munset RUST_LOG\e[0m  \e[2m2.5s\e[0m
+✓ \e[2mcd, export, cargo, unset\e[0m  \e[2m2.5s\e[0m
+    \e[2m$ cd src  (4 commands)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
 
@@ -70,7 +62,5 @@ stderr:
 [end]
 stdout:
 stderr:
-✓ $ cd src
-    export RUST_LOG=debug
-    cargo test -p efr-cli
-    unset RUST_LOG  2.5s
+✓ cd, export, cargo, unset  2.5s
+    $ cd src  (4 commands)

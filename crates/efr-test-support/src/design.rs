@@ -43,7 +43,10 @@
 //! [`Frame::row`] finds a row by the start of its text. [`LANES_FRAMES`] names each
 //! plain frame with its width and the board frames that draw the same rows, and a test
 //! of this crate holds the two kinds equal. [`LANES_TALK`] names the variant of the
-//! frames of the long turn and of `,last` that the build uses.
+//! frames of the long turn and of `,last` that the build uses. [`turns`] plays the turn
+//! of a frame as a script of events.
+
+pub mod turns;
 
 use std::fmt;
 use std::ops::RangeBounds;

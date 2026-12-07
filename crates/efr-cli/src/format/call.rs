@@ -2,13 +2,105 @@
 //! does, the rows of a long command cut to the width with their marks, and the lines of
 //! a call's end. The calls slice of the terminal look owns this file; `format.rs`
 //! re-exports its items, so callers name them as `format::...`.
+//!
+//! A shell call has a label (the Lanes build, r016, "Naming"): the command itself when
+//! it is one line of [`LABEL_COLUMNS`] columns or less, else the purpose that the model
+//! gave it, else the programs that it runs (`which, systemctl ×2, rg ×3`), else the
+//! start of the command. A long command has its command row under the label: `$ `, the
+//! start of its first line, and how many commands or lines it holds.
+//!
+//! ```text
+//! ✓ $ xdg-mime query default image/png
+//! ✓ write the imv desktop file  new imv.desktop +6
+//!     $ mkdir -p ~/.local/share/applications…  (3 commands)
+//! ✗ rg  exit 2 · 0.0s
+//!     $ rg -n 'Exec=(imv' ~/.local/share/applications
+//! ```
 
 use std::path::Path;
 
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
+use efr_stdx::shell_words::{self, LineFacts};
+use efr_stdx::text::is_format;
 use serde_json::Value;
 
-use super::{Tone, fits, one_line, patch, pieces, visible};
+use super::{Tone, cut_words, fits, one_line, patch, pieces, visible};
+
+/// The most characters of a text of the model that a view reads, such as the purpose of
+/// a call (D39): the wire carries the whole text, and each client takes its start.
+pub(crate) const MODEL_TEXT: usize = 200;
+
+/// The widest label of a call: a command of one line up to this width shows as it is,
+/// and a purpose or the programs are cut to it.
+pub(crate) const LABEL_COLUMNS: usize = 40;
+
+/// The name of the shell tool.
+const SHELL: &str = "shell";
+
+/// `text`, words that a model wrote, as plain words on one line: its first `max`
+/// characters, with no escape sequence (CSI, OSC and the other strings, a lone ESC), no
+/// control character, no C1 control and no format character, and each run of white
+/// space as one space. Safe to print.
+pub(crate) fn plain_words(text: &str, max: usize) -> String {
+    let mut out = String::new();
+    let mut chars = text.chars().take(max).peekable();
+    let mut space = false;
+    while let Some(c) = chars.next() {
+        if c == '\x1b' {
+            skip_escape(&mut chars);
+            continue;
+        }
+        if c.is_whitespace() {
+            space = !out.is_empty();
+            continue;
+        }
+        if c.is_control() || is_format(c) {
+            continue;
+        }
+        if std::mem::take(&mut space) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Skips the rest of an escape sequence after its ESC: a CSI to its final byte, a
+/// string (OSC, DCS, SOS, PM, APC) to its BEL or ST, else the intermediate bytes and
+/// the final byte of any other sequence. A lone ESC skips nothing more.
+fn skip_escape(chars: &mut std::iter::Peekable<impl Iterator<Item = char>>) {
+    match chars.peek() {
+        Some('[') => {
+            chars.next();
+            for c in chars.by_ref() {
+                if ('\u{40}'..='\u{7e}').contains(&c) {
+                    break;
+                }
+            }
+        }
+        Some(']' | 'P' | 'X' | '^' | '_') => {
+            chars.next();
+            while let Some(c) = chars.next() {
+                if c == '\x07' || (c == '\x1b' && chars.next_if_eq(&'\\').is_some()) {
+                    break;
+                }
+            }
+        }
+        _ => {
+            while chars.next_if(|c| ('\u{20}'..='\u{2f}').contains(c)).is_some() {}
+            chars.next_if(|c| ('\u{30}'..='\u{7e}').contains(c));
+        }
+    }
+}
+
+/// The purpose of a call of the shell tool, from its `input`, as [`plain_words`] gives
+/// it, without a `$` and the spaces after it at its start: on every surface `$` means
+/// the real command. `None` when the input has none, or nothing is left.
+pub(crate) fn purpose(input: &Value) -> Option<String> {
+    let words = plain_words(input.get("purpose")?.as_str()?, MODEL_TEXT);
+    let words = words.strip_prefix('$').map_or(words.as_str(), str::trim_start);
+    (!words.is_empty()).then(|| words.to_owned())
+}
 
 /// Keys of a tool's input that best describe a call in one line, in order of
 /// preference.
@@ -72,6 +164,11 @@ pub(crate) struct CallText {
     /// one file with the word of what the patch does to it (`edit`, `write`, `delete`,
     /// `move`), or counts them (`patch 3 files`). Empty for other calls.
     pub(crate) files: Vec<patch::PatchFile>,
+    /// The purpose that the model gave a shell call, as [`purpose`] gives it.
+    pub(crate) purpose: Option<String>,
+    /// The facts of the command of a shell call (`efr_stdx::shell_words::facts`): its
+    /// programs, its commands, its here-documents.
+    pub(crate) facts: Option<LineFacts>,
 }
 
 /// The text of a call of `tool` with `input`, such as `$` and `cargo test -p app`.
@@ -82,10 +179,103 @@ pub(crate) fn call_text(tool: &str, input: &Value) -> CallText {
         Some(text) => patch::files(text),
         None => Vec::new(),
     };
-    CallText { name: call_name(tool).trim_end_matches(':').to_owned(), lines, files }
+    let shell = tool == SHELL;
+    CallText {
+        name: call_name(tool).trim_end_matches(':').to_owned(),
+        lines,
+        files,
+        purpose: if shell { purpose(input) } else { None },
+        facts: shell.then(|| shell_words::facts(&detail)),
+    }
+}
+
+/// What names a shell call on its row (the rule of [`CallText::label`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Label {
+    /// The command, one line of [`LABEL_COLUMNS`] columns or less: `$ cmd`.
+    Command(String),
+    /// The purpose that the model gave the call, cut to [`LABEL_COLUMNS`] columns.
+    Purpose(String),
+    /// The programs of the command, such as `which, systemctl ×2, rg ×3`, cut to
+    /// [`LABEL_COLUMNS`] columns.
+    Programs(String),
+    /// `$ ` and the start of the command, for a command with no program that the facts
+    /// find, cut to [`LABEL_COLUMNS`] columns.
+    Start(String),
+}
+
+impl Label {
+    /// True when the label is not the whole command, so the command row stands under it.
+    pub(crate) fn long(&self) -> bool {
+        !matches!(self, Label::Command(_))
+    }
 }
 
 impl CallText {
+    /// The label of a shell call (the spec row "Naming"):
+    ///
+    /// 1. A command of one line and [`LABEL_COLUMNS`] columns or less: `$ cmd`.
+    /// 2. Else the purpose, cut after a whole word to [`LABEL_COLUMNS`] columns.
+    /// 3. Else the programs of the command: `which, systemctl ×2, rg ×3`, cut the same
+    ///    way.
+    /// 4. Else `$ ` and the start of the command, cut the same way.
+    ///
+    /// `None` for a call of another tool.
+    pub(crate) fn label(&self, glyphs: &Glyphs, method: WidthMethod) -> Option<Label> {
+        let facts = self.facts.as_ref()?;
+        let first = self.lines.first().map_or("", String::as_str);
+        if self.lines.len() <= 1 && fits(first, LABEL_COLUMNS, method) {
+            return Some(Label::Command(first.to_owned()));
+        }
+        let cut = |text: &str| cut_words(text, LABEL_COLUMNS, glyphs.more, method);
+        if let Some(purpose) = &self.purpose {
+            return Some(Label::Purpose(cut(purpose)));
+        }
+        if !facts.programs.is_empty() {
+            let programs: Vec<String> = facts
+                .programs
+                .iter()
+                .map(|(program, count)| match count {
+                    0 | 1 => one_line(program),
+                    count => format!("{} {}{count}", one_line(program), glyphs.times),
+                })
+                .collect();
+            return Some(Label::Programs(cut(&programs.join(", "))));
+        }
+        Some(Label::Start(cut(&format!("$ {first}"))))
+    }
+
+    /// The command row under the label of a long shell command, as pieces in `room`
+    /// columns: `$ `, the start of its first line cut after a whole word, then two
+    /// spaces and `(n commands)` for a line of 2 or more commands, or `(here-doc, n
+    /// lines)` for a line with a here-document. A single long command has no count. The
+    /// command is the text of the model, safe to print and never rewritten (D25).
+    /// `None` for a call of another tool.
+    pub(crate) fn command_row(
+        &self,
+        room: usize,
+        glyphs: &Glyphs,
+        method: WidthMethod,
+    ) -> Option<Vec<(String, Tone)>> {
+        let facts = self.facts.as_ref()?;
+        let first = self.lines.first().map_or("", String::as_str);
+        let count = match (facts.heredoc_lines, facts.commands) {
+            (Some(lines), _) => {
+                let unit = if lines == 1 { "line" } else { "lines" };
+                Some(format!("  (here-doc, {lines} {unit})"))
+            }
+            (None, commands) if commands > 1 => Some(format!("  ({commands} commands)")),
+            _ => None,
+        };
+        let left = room
+            .saturating_sub(2)
+            .saturating_sub(count.as_deref().map_or(0, |count| text_width(count, method)));
+        let mut row =
+            vec![(format!("$ {}", cut_words(first, left, glyphs.more, method)), Tone::Dim)];
+        row.extend(count.map(|count| (count, Tone::Dim)));
+        Some(row)
+    }
+
     /// The same text, with the path of a file tool's call as the user knows it
     /// ([`short_path`]): `crates/app/src/lib.rs` in the turn's directory and
     /// `~/.ssh/config` in the home directory, as the Calls board draws them, also when
@@ -437,3 +627,6 @@ pub(crate) fn tool_result(tool: &str, is_error: bool, exit_code: Option<i32>) ->
 pub(crate) fn refused(tool: &str, reason: &str) -> String {
     format!("{} refused: {}", one_line(tool), one_line(reason))
 }
+
+#[cfg(test)]
+mod tests;

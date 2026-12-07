@@ -2286,7 +2286,9 @@ fn first_turn_with_calls() -> ConversationHistoryResult {
 /// lines of a turn, at 2 columns under its prompt, in the three depths.
 #[test]
 fn the_calls_and_the_end_lines_of_a_transcript_are_the_design() {
-    use efr_test_support::design::{Depth, Frame, assert_rows};
+    use efr_test_support::design::{Depth, Frame};
+
+    use crate::testing::{check_tm, tm_form};
 
     let frame = Frame::load("TM-Commands", 4).unwrap();
     let head = super::Head {
@@ -2298,9 +2300,11 @@ fn the_calls_and_the_end_lines_of_a_transcript_are_the_design() {
         let options = crate::testing::design_options(depth, 100);
         let shown = Shown { head: Some(&head), ..shown_in(&options) };
         let id = "019a9b11-3d00-7a10-8b20-000000000001".parse().unwrap();
-        let text = transcript(id, &first_turn_with_calls(), &shown);
+        // NOTE: the label of a long shell command and its command row (the spec row
+        // "Naming") replace the TM row of the command; the tests of naming own them.
+        let text = tm_form(&transcript(id, &first_turn_with_calls(), &shown));
         let rows: Vec<String> = text.lines().map(|row| format!("{row}\n")).collect();
-        assert_rows(&frame, 3..=11, &rows[2..11].concat(), depth);
+        check_tm(&frame, 3..=11, &rows[2..11].concat(), depth, |_, _| false).unwrap();
     }
 }
 
@@ -2432,7 +2436,9 @@ fn commands_4() -> ConversationHistoryResult {
 /// rows above name; each read is a row of its own (DECISIONS.md).
 #[test]
 fn a_transcript_of_two_turns_is_the_design() {
-    use efr_test_support::design::{Depth, Frame, assert_rows};
+    use efr_test_support::design::{Depth, Frame};
+
+    use crate::testing::{check_tm, tm_form};
 
     let frame = Frame::load("TM-Commands", 4).unwrap();
     let head = super::Head {
@@ -2445,8 +2451,10 @@ fn a_transcript_of_two_turns_is_the_design() {
         let shown =
             Shown { home: Some(Path::new("/home/u")), head: Some(&head), ..shown_in(&options) };
         let id = "019a9b11-3d00-7a10-8b20-000000000001".parse().unwrap();
-        let text = transcript(id, &commands_4(), &shown);
-        assert_rows(&frame, 1..=22, &text, depth);
+        // NOTE: the label of a long shell command and its command row are the tests of
+        // naming's (see above).
+        let text = tm_form(&transcript(id, &commands_4(), &shown));
+        check_tm(&frame, 1..=22, &text, depth, |_, _| false).unwrap();
     }
 }
 

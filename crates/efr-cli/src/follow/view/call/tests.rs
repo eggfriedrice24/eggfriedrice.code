@@ -90,6 +90,16 @@ fn a_denied_call_and_a_moved_one_are_muted() {
         row(&shell("cargo test --workspace"), Some(42_000), Outcome::Moved(&job), 80),
         "\u{2192} $ cargo test --workspace  moved to job j4 after 42s\n"
     );
+    // D35: a moved call names its command, cut to the row, with no purpose and no
+    // command row.
+    let long = shell_with(&json!({
+        "purpose": "run every test",
+        "command": "cargo test --workspace --all-features --no-fail-fast -- --include-ignored",
+    }));
+    assert_eq!(
+        row(&long, Some(42_000), Outcome::Moved(&job), 60),
+        "\u{2192} $ cargo test --workspace\u{2026}  moved to job j4 after 42s\n"
+    );
     assert_eq!(
         row(&call, Some(1_000), Outcome::LeftRunning, 80),
         "\u{2192} $ cargo update -p rusqlite  still runs in the hidden shell\n"
@@ -123,7 +133,7 @@ fn the_rows_are_plain_when_the_output_is_not_a_terminal() {
     let exited = Outcome::Exited(2);
     assert_eq!(
         call.row(Some(at(1_500)), exited, None, &options),
-        "\u{2717} $ make\n    make install  exit 2 \u{b7} 1.5s\n"
+        "\u{2717} make \u{d7}2  exit 2 \u{b7} 1.5s\n    $ make  (2 commands)\n"
     );
     assert_eq!(
         notes(&[note("network: blocked a:443".to_owned())], &options),
@@ -131,16 +141,23 @@ fn the_rows_are_plain_when_the_output_is_not_a_terminal() {
     );
 }
 
+/// A shell call with `input`.
+fn shell_with(input: &serde_json::Value) -> Call {
+    Call::new(call(), format::call_text("shell", input), Some(now()))
+}
+
 #[test]
-/// TM-Narrow 19: a finished command is one row with its time, at any width; the
-/// terminal wraps it, and a copy gives the command as it ran.
-fn a_long_command_is_one_row_and_is_never_cut() {
+/// The spec row "Naming" in place of TM-Narrow 19: a long command shows by its
+/// programs, and its command row under the label is a plain cut from the start. The
+/// live row is cut with a mark and keeps its time.
+fn a_long_command_shows_by_its_programs_with_its_command_row() {
     let long = format!("cargo test {} --no-fail-fast", "x".repeat(100));
     let call = shell(&long);
+    assert_eq!(
+        row(&call, Some(4_100), Outcome::Ran, 60),
+        "\u{2713} cargo  4.1s\n    $ cargo test\u{2026}\n"
+    );
     for columns in [40_u16, 80] {
-        let shown = row(&call, Some(4_100), Outcome::Ran, columns);
-        assert_eq!(shown, format!("\u{2713} $ {long}  4.1s\n"));
-        // The live row is cut with a mark, and keeps its time.
         let mut running = shell(&long);
         running.show(now());
         let live = running.running('⠋', at(12_000), false, None, &RenderOptions::new(columns));
@@ -152,29 +169,76 @@ fn a_long_command_is_one_row_and_is_never_cut() {
             readable(&live)
         );
     }
-    insta::assert_snapshot!(
-        [40_u16, 80].map(|columns| row(&call, Some(4_100), Outcome::Ran, columns)).join("")
-    );
 }
 
 #[test]
-fn the_end_of_a_row_follows_the_command_on_its_row() {
-    // TM-Calls 16 at 60 columns: TM-Narrow wins over the cut after `--dry-run`; the
-    // time follows the command on one row.
+fn a_long_command_shows_by_its_purpose_with_its_command_row() {
+    use efr_test_support::design::turns::{IMV_WRITE, IMV_WRITE_PURPOSE};
+    let call = shell_with(&json!({ "purpose": IMV_WRITE_PURPOSE, "command": IMV_WRITE }));
+    assert_eq!(
+        row(&call, Some(4_100), Outcome::Ran, 60),
+        "\u{2713} write the imv desktop file  4.1s\n    $ mkdir -p ~/.local/share/applications\u{2026}  (3 commands)\n"
+    );
+    // The purpose is muted and italic; the command row is muted.
+    let painted = call.row(None, Outcome::Ran, None, &RenderOptions::new(100));
+    assert!(
+        readable(&painted).starts_with(
+            "\\e[32m\u{2713}\\e[0m \\e[2;3mwrite the imv desktop file\\e[0m\n    \\e[2m$ mkdir"
+        ),
+        "{}",
+        readable(&painted)
+    );
+    // A real error has its purpose in the text role, in italic, and keeps its command row.
+    let failed = call.row(Some(at(300)), Outcome::Exited(1), None, &RenderOptions::new(100));
+    assert!(
+        readable(&failed).starts_with(
+            "\\e[1;31m\u{2717}\\e[0m \\e[3mwrite the imv desktop file\\e[0m  \\e[31mexit 1\\e[0m"
+        ),
+        "{}",
+        readable(&failed)
+    );
+    assert_eq!(bare(&failed).lines().count(), 2);
+    // A refusal is one row: no command row.
+    let refused = row(&call, None, Outcome::Refused("session bus"), 100);
+    assert_eq!(refused, "! write the imv desktop file  refused \u{b7} session bus\n");
+}
+
+/// The purpose of a label in each depth: muted and italic, dim and italic without colour.
+#[test]
+fn a_purpose_is_italic_in_each_depth() {
+    use efr_test_support::design::Depth;
+    use efr_test_support::design::turns::{REX_FIND, REX_FIND_PURPOSE};
+    let call = shell_with(&json!({ "purpose": REX_FIND_PURPOSE, "command": REX_FIND }));
+    let sgr = |depth: Depth| {
+        let options = crate::testing::design_options(depth, 100);
+        let painted = call.row(Some(at(800)), Outcome::Ran, None, &options);
+        let start = painted.find(REX_FIND_PURPOSE).unwrap();
+        let before = &painted[..start];
+        before.rsplit("\x1b[").next().unwrap_or_default().trim_end_matches('m').to_owned()
+    };
+    assert_eq!(sgr(Depth::Ansi16), "2;3");
+    assert_eq!(sgr(Depth::NoColor), "2;3");
+    assert!(sgr(Depth::TrueColor).starts_with("3;38;2;"), "{}", sgr(Depth::TrueColor));
+}
+
+#[test]
+fn the_end_of_a_row_follows_the_label_on_its_row() {
+    // TM-Calls 16 at 60 columns: the command is longer than a label, so its programs
+    // name it and the command row under it is cut from its start.
     let call =
         shell("cargo run -p efr-store --bin migrate -- --dry-run ~/.local/share/efr/sessions");
     assert_eq!(
         row(&call, Some(4_100), Outcome::Ran, 60),
-        "\u{2713} $ cargo run -p efr-store --bin migrate -- --dry-run ~/.local/share/efr/sessions  4.1s\n"
+        "\u{2713} cargo  4.1s\n    $ cargo run -p efr-store --bin migrate -- --dry-run\u{2026}\n"
     );
     // A long reason follows on the same row too.
     let refused = Outcome::Refused("a command that must run outside the sandbox must run alone");
     let shown = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 40);
     assert_eq!(shown.lines().count(), 1, "{shown}");
     assert!(shown.starts_with("! $ cd ~/proj && find . -type f | sort  refused"), "{shown}");
-    // The lines of a command of several lines stand under the first, at its text.
+    // A command of several lines shows by its programs and counts its commands.
     let several = row(&shell("cd src\nmake"), None, Outcome::Ran, 40);
-    assert_eq!(several, "\u{2713} $ cd src\n    make\n");
+    assert_eq!(several, "\u{2713} cd, make\n    $ cd src  (2 commands)\n");
 }
 
 #[test]

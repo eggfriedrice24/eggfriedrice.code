@@ -14,7 +14,7 @@ use super::super::super::super::{Look, TurnView};
 use super::super::{Screen, id, message, shell};
 use super::{Play, all, check, ended, rows, spun};
 use crate::terminal::Size;
-use crate::testing::{bare, design_options, turn};
+use crate::testing::{bare, design_options, tm_form, turn};
 
 /// The look of the frames: no motion, and the line at the end of a turn.
 const LOOK: Look = Look {
@@ -212,13 +212,13 @@ fn three_searches_at_once_commit_in_the_order_of_their_starts_web_4() {
         play.event(12_000, fifth.clone());
         play.now = 13_000;
         play.frame();
-        let shown = spun(&play.screen.raw(), "\u{283c}");
+        let shown = spun(&tm_form(&play.screen.raw()), "\u{283c}");
         check(&frame, 0..=3, &rows(&shown, 0..4), depth, status_cells(3));
         // The fourth ends first and waits for the third.
         play.event(17_000, web_end(&fourth, Some(9), None));
         assert!(!bare(&play.screen.raw()).contains("Steam Deck verified  9"));
         play.event(17_000, web_end(&third, Some(10), None));
-        let shown = spun(&play.screen.raw(), "\u{283c}");
+        let shown = spun(&tm_form(&play.screen.raw()), "\u{283c}");
         check(&frame, 5..=9, &rows(&shown, 1..6), depth, status_cells(4));
         play.event(19_000, web_end(&fifth, Some(10), None));
         let shown = play.committed();

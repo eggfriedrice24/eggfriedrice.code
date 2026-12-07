@@ -379,3 +379,27 @@ fn the_text_check_compares_text_only_and_wraps_at_the_width_of_the_frame() {
         "  \u{2713} 2 checks  find where rex gets started (exit 2) (+1)\n  ! enable rex and check that it runs  refused \u{b7} session bus\n",
     );
 }
+
+#[test]
+fn each_script_of_a_turn_is_one_turn_whose_calls_start_before_they_end() {
+    use efr_protocol::Event;
+
+    use super::turns::{imv_follow_up, rex, turn};
+
+    for script in [rex(), imv_follow_up()] {
+        assert!(script.windows(2).all(|pair| pair[0].0 <= pair[1].0), "the times rise");
+        assert!(matches!(script.first(), Some((0, Event::TurnStarted { .. }))));
+        assert!(matches!(script.last(), Some((_, Event::TurnCompleted { .. }))));
+        let mut started = Vec::new();
+        for (_, event) in &script {
+            assert_eq!(event.turn_id(), Some(turn()));
+            match event {
+                Event::ToolCallStarted { call_id, .. } => started.push(*call_id),
+                Event::ToolCallCompleted { call_id, .. } => {
+                    assert!(started.contains(call_id), "{call_id} ends before it starts");
+                }
+                _ => {}
+            }
+        }
+    }
+}

@@ -19,14 +19,14 @@ use efr_protocol::{
     BlockReason, Blocked, ChangeKind, ContextUse, Draft, DraftPart, Event, EventEnvelope,
     FileChange, FileChanges, InputWait, JobId, SandboxSummary, Seq,
 };
-use efr_test_support::design::{Depth, Frame, cells, check_rows_where, soft_wrap};
+use efr_test_support::design::{Depth, Frame, cells, soft_wrap};
 use serde_json::{Value, json};
 
 use super::super::super::{Look, TurnView};
 use super::super::at;
 use super::{Screen, id, message, shell, started, turn_started};
 use crate::terminal::Size;
-use crate::testing::{design_fixed, design_options, turn};
+use crate::testing::{check_tm, design_fixed, design_options, tm_form, turn};
 
 /// The look of the frames: no motion, 20 lines of a diff, 8 in a long turn.
 const LOOK: Look = Look {
@@ -96,11 +96,12 @@ impl Play {
         *self.view.options.glyphs()
     }
 
-    /// The rows that the scrollback keeps once the view ends.
+    /// The rows that the scrollback keeps once the view ends, in the form of a TM board
+    /// ([`tm_form`]).
     fn committed(&mut self) -> String {
         self.view.close();
         self.frame();
-        self.screen.raw()
+        tm_form(&self.screen.raw())
     }
 }
 
@@ -133,7 +134,7 @@ fn check(
     depth: Depth,
     text_only: impl Fn(usize, usize) -> bool,
 ) {
-    if let Err(problem) = check_rows_where(frame, range, real, depth, text_only) {
+    if let Err(problem) = check_tm(frame, range, real, depth, text_only) {
         panic!("the output differs from the design: {problem}");
     }
 }
@@ -381,29 +382,28 @@ fn the_legend_of_the_call_rows() {
 }
 
 #[test]
-fn a_command_wider_than_the_screen_is_one_row() {
-    // TM-Narrow 19 and 20 (TM-Calls 16 loses: no cut with `\`): the command and its
-    // time are one row, which the terminal wraps at column 0, at 100 columns and again
-    // when the window shrinks to 60.
-    for depth in Depth::ALL {
-        let mut play = Play::new(depth, 100);
-        play.event(10, read(1, "crates/efr-daemon/src/turn.rs"));
-        play.event(20, ended(1, None, ""));
-        play.event(
-            30,
-            shell(
-                2,
-                "cargo test -p efr-daemon --features legacy-store -- \
-                 turn::tests::steer_during_turn turn::tests::steer_after_finish --nocapture",
-            ),
-        );
-        play.event(38_030, ended(2, Some(0), ""));
-        // NOTE: the board draws the path of the read in `text`; the row of a call that
-        // went well is muted (TM-Calls 2), so the check starts at the shell call.
-        let shown: String = play.committed().split_inclusive('\n').skip(1).collect();
-        for number in [19, 20] {
-            let frame = Frame::load("Narrow", number).unwrap();
-            check(&frame, 1.., &soft_wrap(&shown, frame.cols), depth, all);
+fn a_command_wider_than_the_screen_is_its_label_and_a_cut_command_row() {
+    // The spec row "Naming" replaces TM-Narrow 19 and 20 (a long command was one row
+    // that the terminal wrapped): the label names the programs, and the command row
+    // under it is cut after a word to the room of a row, at 100 columns and at 60. No
+    // row is wider than the room.
+    let command = "cargo test -p efr-daemon --features legacy-store -- \
+                   turn::tests::steer_during_turn turn::tests::steer_after_finish --nocapture";
+    for (cols, cut) in [
+        (100, "cargo test -p efr-daemon --features legacy-store -- turn::tests::steer_during_turn"),
+        (60, "cargo test -p efr-daemon --features legacy-store"),
+    ] {
+        for depth in Depth::ALL {
+            let mut play = Play::new(depth, cols);
+            play.event(30, shell(2, command));
+            play.event(38_030, ended(2, Some(0), ""));
+            play.view.close();
+            play.frame();
+            let shown = crate::testing::bare(&play.screen.raw());
+            let want = format!("\u{2713} cargo  38s\n    $ {cut}\u{2026}\n");
+            assert_eq!(shown, want, "{cols} columns in {depth:?}");
+            let room = crate::format::row_room(&design_options(depth, cols));
+            assert!(shown.lines().all(|row| row.chars().count() <= room), "{shown}");
         }
     }
 }

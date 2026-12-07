@@ -583,6 +583,9 @@ impl Call {
                 options,
             );
         }
+        if let Some(rows) = self.shell_rows(mark.clone(), outcome, &suffix, options) {
+            return rows;
+        }
         let body = match lines.as_slice() {
             // NOTE: a moved file reads `move a → b`, with the arrow muted.
             [from, to] if name == "move" => Body::Spans(vec![
@@ -593,6 +596,62 @@ impl Call {
             _ => Body::Command { lines: &lines, tone },
         };
         layout(mark, &name, body, suffix, options)
+    }
+
+    /// The rows of a shell call that ended as `outcome`, with `mark` and `suffix`: its
+    /// label ([`CallText::label`](format::CallText::label)), and the command row under a
+    /// long label of a call that ran. A call that moved to a job names its command, cut
+    /// (D35). `None` for a call of another tool.
+    fn shell_rows(
+        &self,
+        mark: Piece,
+        outcome: Outcome<'_>,
+        suffix: &[Piece],
+        options: &RenderOptions,
+    ) -> Option<String> {
+        let glyphs = options.glyphs();
+        let method = options.width_method();
+        let label = self.text.label(glyphs, method)?;
+        let tone = outcome.text_tone();
+        if let Outcome::Moved(_) = outcome {
+            let first = self.text.lines.first().map_or("", String::as_str);
+            let room = row_room(options).saturating_sub(4 + format::pieces_width(suffix, method));
+            let command = format::cut_words(first, room, glyphs.more, method);
+            let body = Body::Spans(vec![(command, tone)]);
+            return Some(layout(mark, "$", body, suffix.to_vec(), options));
+        }
+        let mut out = match &label {
+            format::Label::Command(command) => {
+                let lines = [command.clone()];
+                layout(mark, "$", Body::Command { lines: &lines, tone }, suffix.to_vec(), options)
+            }
+            format::Label::Purpose(text) => {
+                let italic = if outcome.failed() { Tone::TextItalic } else { Tone::DimItalic };
+                layout(
+                    mark,
+                    "",
+                    Body::Spans(vec![(text.clone(), italic)]),
+                    suffix.to_vec(),
+                    options,
+                )
+            }
+            format::Label::Programs(text) | format::Label::Start(text) => {
+                layout(mark, "", Body::Spans(vec![(text.clone(), tone)]), suffix.to_vec(), options)
+            }
+        };
+        let ran = matches!(
+            outcome,
+            Outcome::Ran | Outcome::Exited(_) | Outcome::Failed | Outcome::LeftRunning
+        );
+        if label.long() && ran {
+            let room = row_room(options).saturating_sub(format::COMMAND - format::LANE);
+            if let Some(row) = self.text.command_row(room, glyphs, method) {
+                out.push_str(&" ".repeat(format::COMMAND - format::LANE));
+                format::paint_pieces(&mut out, &row, options);
+                out.push('\n');
+            }
+        }
+        Some(out)
     }
 }
 
@@ -643,11 +702,22 @@ enum Body<'a> {
     Spans(Vec<Piece>),
 }
 
-/// The rows of a call: `mark`, a space, `name`, a space, then `body`, and `suffix` after
-/// the last row, each row with its newline. Each line of the body is one row, never cut
-/// for the width (TM-Narrow): a row wider than the screen wraps where the terminal
-/// wraps it, and a copy gives the command as it ran. The next lines of a command of
-/// several lines stand under the first, at the column of its text.
+/// The columns that a row of a call can take after the lane on a terminal: the room of
+/// a row of a lane (`format::row_room`) less the lane. Off a terminal nothing is cut
+/// (D18).
+fn row_room(options: &RenderOptions) -> usize {
+    if options.is_terminal() {
+        format::row_room(options).saturating_sub(format::LANE)
+    } else {
+        usize::MAX
+    }
+}
+
+/// The rows of a call: `mark`, a space, `name` and a space when it has one, then `body`,
+/// and `suffix` after the last row, each row with its newline. Each line of the body is
+/// one row, never cut for the width (TM-Narrow): a row wider than the screen wraps where
+/// the terminal wraps it. The next lines of a command of several lines stand under the
+/// first, at the column of its text.
 fn layout(
     mark: Piece,
     name: &str,
@@ -655,33 +725,40 @@ fn layout(
     suffix: Vec<Piece>,
     options: &RenderOptions,
 ) -> String {
-    let mut out = format::paint(&mark.0, mark.1, options);
-    out.push(' ');
-    out.push_str(&format::paint(name, Tone::Dim, options));
     let method = options.width_method();
-    let column = text_width(&mark.0, method) + 1 + text_width(name, method) + 1;
-    let mut pieces = match body {
-        Body::Spans(pieces) if pieces.iter().all(|(text, _)| text.is_empty()) => Vec::new(),
-        Body::Spans(pieces) => {
-            out.push(' ');
-            pieces
+    let mut head = vec![mark, (" ".to_owned(), Tone::Plain)];
+    if !name.is_empty() {
+        head.push((name.to_owned(), Tone::Dim));
+        head.push((" ".to_owned(), Tone::Plain));
+    }
+    let column = format::pieces_width(&head, method);
+    let mut rows: Vec<Vec<Piece>> = match body {
+        Body::Spans(pieces) if pieces.iter().all(|(text, _)| text.is_empty()) => {
+            vec![Vec::new()]
         }
+        Body::Spans(pieces) => vec![pieces],
         Body::Command { lines, tone } => {
-            for (at, line) in lines.iter().enumerate() {
-                if at == 0 {
-                    out.push(' ');
-                } else {
-                    out.push('\n');
-                    out.push_str(&" ".repeat(column));
-                }
-                out.push_str(&format::paint(line, tone, options));
-            }
-            Vec::new()
+            lines.iter().map(|line| vec![(line.clone(), tone)]).collect()
         }
     };
-    pieces.extend(suffix);
-    format::paint_pieces(&mut out, &pieces, options);
-    out.push('\n');
+    if rows.is_empty() {
+        rows.push(Vec::new());
+    }
+    if rows.first().is_some_and(Vec::is_empty) {
+        // NOTE: a row with no body ends after its name.
+        head.pop();
+    }
+    let last = rows.len() - 1;
+    let mut out = String::new();
+    for (at, body) in rows.iter_mut().enumerate() {
+        let mut row = if at == 0 { head.clone() } else { vec![(" ".repeat(column), Tone::Plain)] };
+        row.append(body);
+        if at == last {
+            row.extend_from_slice(&suffix);
+        }
+        format::paint_pieces(&mut out, &row, options);
+        out.push('\n');
+    }
     out
 }
 

@@ -2016,12 +2016,12 @@ fn a_call_of_a_command_of_several_lines_shows_each_line() {
     let step = framed(view.event(&tool_started(FAILED_UNITS), SIZE, false), &mut view);
     insta::assert_snapshot!(readable(&step.out));
 
+    // The running row shows each line; the row of the finished call names its programs,
+    // and its command row shows the first line and counts the commands (the spec row
+    // "Naming"). Off a terminal nothing is cut.
     let mut view = raw_view();
     let (_, err, _) = feed(&mut view, &[tool_started(FROM_SRC), call_completed(0)], false);
-    assert_eq!(
-        err,
-        "\u{2713} $ cd src\n    export RUST_LOG=debug\n    cargo test -p efr-cli\n    unset RUST_LOG\n"
-    );
+    assert_eq!(err, "\u{2713} cd, export, cargo, unset\n    $ cd src  (4 commands)\n");
 }
 
 #[test]

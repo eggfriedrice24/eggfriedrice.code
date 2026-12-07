@@ -951,6 +951,87 @@ pub(crate) fn design_fixed(
     fixed
 }
 
+/// The row that stands for the label of a long shell command in [`tm_form`].
+pub(crate) const NAMED: &str = "\u{1f}named\n";
+
+/// `real` in the form of a TM board, for an old design test. Lanes names a long shell
+/// command by a label and writes its command row under it (the spec row "Naming"). A TM
+/// board draws the whole command on the row of the call. Each label row becomes
+/// [`NAMED`] and its command row goes, so each other row stands where the board has it.
+/// [`check_tm`] leaves the [`NAMED`] rows out of a check: the tests of naming own them.
+pub(crate) fn tm_form(real: &str) -> String {
+    let rows: Vec<&str> = real.split_inclusive('\n').collect();
+    let mut form = String::with_capacity(real.len());
+    let mut index = 0;
+    while let Some(row) = rows.get(index) {
+        if rows.get(index + 1).is_some_and(|next| command_row(next)) {
+            form.push_str(NAMED);
+            index += 2;
+        } else {
+            form.push_str(row);
+            index += 1;
+        }
+    }
+    form
+}
+
+/// True when `row` is the command row of a long shell command: `$ ` after an indent of
+/// 4 columns or more.
+fn command_row(row: &str) -> bool {
+    let text = bare(row);
+    let rest = text.trim_start_matches(' ');
+    rest.starts_with("$ ") && text.len() - rest.len() >= 4
+}
+
+/// [`efr_test_support::design::check_rows_where`] for output in the form of
+/// [`tm_form`]: the runs of rows between its [`NAMED`] rows, each against its rows of
+/// `range`. `text_only` counts its rows from the first row of `real`, as for one check.
+pub(crate) fn check_tm(
+    frame: &efr_test_support::design::Frame,
+    range: impl std::ops::RangeBounds<usize>,
+    real: &str,
+    depth: Depth,
+    text_only: impl Fn(usize, usize) -> bool,
+) -> Result<(), String> {
+    use efr_test_support::design::check_rows_where;
+    use std::ops::Bound;
+    if !real.contains(NAMED) {
+        return check_rows_where(frame, range, real, depth, text_only);
+    }
+    let start = match range.start_bound() {
+        Bound::Included(&n) => n,
+        Bound::Excluded(&n) => n + 1,
+        Bound::Unbounded => 0,
+    };
+    let end = match range.end_bound() {
+        Bound::Included(&n) => n + 1,
+        Bound::Excluded(&n) => n,
+        Bound::Unbounded => frame.rows.len(),
+    };
+    let rows: Vec<&str> = real.split_inclusive('\n').collect();
+    if end.saturating_sub(start) != rows.len() {
+        return Err(format!(
+            "{} rows expected, {} rows written:\n{}",
+            end.saturating_sub(start),
+            rows.len(),
+            bare(real)
+        ));
+    }
+    let mut from = 0;
+    for (index, row) in rows.iter().copied().chain([NAMED]).enumerate() {
+        if row != NAMED {
+            continue;
+        }
+        if from < index {
+            let part = rows[from..index].concat();
+            let board = start + from..start + index;
+            check_rows_where(frame, board, &part, depth, |row, col| text_only(from + row, col))?;
+        }
+        from = index + 1;
+    }
+    Ok(())
+}
+
 /// Facts for a terminal on all three streams, with 16 colours.
 pub(crate) fn terminal_facts() -> TermFacts {
     TermFacts {

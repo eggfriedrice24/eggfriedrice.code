@@ -14,6 +14,10 @@ into the GitHub release notes, and it stops when the section is missing.
 
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
 
+### Changed
+
+- A long command shows by its purpose or its programs, with the cut command under it.
+
 ## [0.0.15] - 2026-12-07
 
 ### Added
