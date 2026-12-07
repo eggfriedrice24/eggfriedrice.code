@@ -40,7 +40,11 @@ pub(super) fn apply(line: &str, found: &mut [ExitNeed]) {
     if !outside && !login {
         return;
     }
-    let Ok(commands) = command::analyze_with_redirects(line) else { return };
+    // NOTE: the split reads `$SCRATCH` as a path, as the one-command rule does, which
+    // let the line through: else a sudo line that writes into `$SCRATCH` kept the kind
+    // `outside`, and the ask of `sudo` beside it went to the user (r015 run, H25).
+    let line = super::known_words_as_literals(line, Some("/scratch"));
+    let Ok(commands) = command::analyze_with_redirects(&line) else { return };
     if outside && let Some(privileged) = commands.iter().find(|c| command::privileged(c).is_some())
     {
         for need in found.iter_mut().filter(|need| need.kind == ExitKind::Outside) {

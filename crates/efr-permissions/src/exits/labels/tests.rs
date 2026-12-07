@@ -28,6 +28,10 @@ fn login() -> ExitNeed {
 #[case::wrapped("env LANG=C sudo id", "env LANG=C sudo id")]
 #[case::helper("echo x | sudo tee /etc/x", "sudo tee /etc/x")]
 #[case::doas("doas reboot", "doas reboot")]
+#[case::scratch(
+    "sudo find /var/lib/docker/containers -name config.v2.json -exec cat '{}' + > $SCRATCH/c.json",
+    "sudo find /var/lib/docker/containers -name config.v2.json -exec cat {} +"
+)]
 fn an_outside_line_of_a_privileged_program_is_a_privilege_exit(
     #[case] line: &str,
     #[case] part: &str,

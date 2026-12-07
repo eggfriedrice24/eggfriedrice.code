@@ -142,11 +142,14 @@ impl Turn {
     ///
     /// Every reason that asks must be an exit. The ask of a privileged program, such as
     /// `sudo`, counts as one when the line has its `privilege` exit, which is the same
-    /// fact in the record. Any other reason that asks, such as a rule of the user, keeps
-    /// the question.
+    /// fact in the record, or an `outside` exit, whose record names each program of the
+    /// line on the same strict route. Any other reason that asks, such as a rule of the
+    /// user, keeps the question.
     pub(super) fn reviews(&self, call: &ToolCall, ruling: &Ruling) -> bool {
         let decision = &ruling.decision;
-        let privilege = decision.exits().any(|need| need.kind == ExitKind::Privilege);
+        let privilege = decision
+            .exits()
+            .any(|need| matches!(need.kind, ExitKind::Privilege | ExitKind::Outside));
         self.decides_alone(call)
             && ruling.approver.is_some()
             && decision.effect() == Effect::Ask

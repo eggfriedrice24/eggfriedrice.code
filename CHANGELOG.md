@@ -141,6 +141,9 @@ into the GitHub release notes, and it stops when the section is missing.
   input.
 - The reviewer now reads that a message such as "what is in my .env" names the
   project's `.env` file.
+- In `auto`, a `sudo` line that writes into `$SCRATCH` now goes to the reviewer, as
+  every other `sudo` line does. Before, efr asked you, and the turn waited when you
+  were away.
 
 ### Security
 

@@ -723,6 +723,23 @@ async fn sudo_goes_to_the_reviewer_under_the_request_rule() {
     assert_eq!(ran[0].approved_by, Some(efr_protocol::ApprovedBy::Reviewer));
 }
 
+/// A sudo line that writes into `$SCRATCH` is a `privilege` exit too, so the reviewer
+/// decides it and nobody asks the user (r015 run, H25: the label missed the line
+/// because of `$SCRATCH`, and the ask of `sudo` alone then went to the user).
+#[tokio::test]
+async fn a_sudo_line_into_scratch_goes_to_the_reviewer() {
+    let line = "sudo find /var/lib/docker/containers -name config.v2.json -exec cat '{}' + \
+                > $SCRATCH/containers.json";
+    let judge = FakeJudge::answering(vec![allows()]);
+    let setup = reviewed(Some(Arc::clone(&judge)));
+    let call = declared(line, json!({ "outside": true }));
+    let (h, question) = decided(setup, call, "which docker containers exist", None).await;
+    assert!(!question);
+    assert_eq!(judge.calls(), 1);
+    assert_eq!(judge.seen()[0].record.action.exits, vec![ExitKind::Privilege]);
+    assert_eq!(count(&h, "approval_requested").await, 0);
+}
+
 /// While the user answers (`classifier.enabled = false`), the kinds that only the user
 /// approves show as such in the question.
 #[tokio::test]
