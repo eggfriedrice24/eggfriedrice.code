@@ -68,7 +68,7 @@ pub(crate) fn list(
     let mut out = String::new();
     for (index, row) in rows.iter().enumerate() {
         let title = match columns(options) {
-            Some(_) => cut(&row.title, title_w, method),
+            Some(_) => cut(&row.title, title_w, glyphs.more, method),
             None => row.title.clone(),
         };
         let mut line = format!(

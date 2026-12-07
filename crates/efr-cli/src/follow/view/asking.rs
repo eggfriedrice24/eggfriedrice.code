@@ -106,7 +106,7 @@ impl TurnView {
         if let Some(home) = self.home.as_deref() {
             for row in &mut card.rows {
                 if let Some(value) = row.value_of(card::WHY) {
-                    let short = sandbox::tilde_in(&value, home);
+                    let short = format::tilde_in(&value, home);
                     if short != value {
                         *row = card::Row::labelled(card::WHY, short);
                     }
@@ -767,7 +767,7 @@ impl TurnView {
             let room = usize::from(effective_width(size))
                 .saturating_sub(text_width(mark, method) + 1)
                 .max(1);
-            words = format::cut(&words, room, method);
+            words = format::cut(&words, room, glyphs.more, method);
         }
         let text = marked_text(mark, tone, &words, &options);
         self.settled_line(About::User(question_id), text, size)

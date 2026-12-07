@@ -154,7 +154,11 @@ impl Phase {
             }
             None => {
                 let room = columns.saturating_sub(mark_width + 1).max(1);
-                row.push_str(&format::paint(&format::cut(&time, room, method), Tone::Dim, options));
+                row.push_str(&format::paint(
+                    &format::cut(&time, room, glyphs.more, method),
+                    Tone::Dim,
+                    options,
+                ));
             }
         }
         row.push('\n');

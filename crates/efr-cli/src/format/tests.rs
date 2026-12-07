@@ -1,8 +1,10 @@
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use efr_protocol::Usage;
-use efr_render::{Colour, ColourMode, Palette, RenderOptions, Role, WidthMethod};
+use efr_render::{Colour, ColourMode, Glyphs, Palette, RenderOptions, Role, WidthMethod};
 use efr_test_support::bench::{self, Report};
+use efr_test_support::design::Frame;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use pretty_assertions::assert_eq;
@@ -10,11 +12,15 @@ use proptest::prelude::{prop, proptest};
 use serde_json::json;
 
 use super::{
-    Block, Spacing, Tone, ago, approval_heading, approval_summary, call_text, code_block, cut,
-    elapsed, lines, local_time, one_line, paint, run_heading, size, tokens, took, tool_result,
-    until, usage_line, wrap_command, wrap_spans,
+    Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
+    approval_summary, call_text, code_block, cut, cut_middle, cut_words, elapsed, lane_rows, lines,
+    local_time, one_line, paint, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
+    until, usage_line, wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
+
+/// The mark of more text in a UTF-8 locale.
+const MORE: &str = Glyphs::UNICODE.more;
 
 fn before(seconds: i64) -> Timestamp {
     now() - SignedDuration::from_secs(seconds)
@@ -97,11 +103,14 @@ fn a_cut_counts_widths_as_the_terminal_does() {
     // A family emoji: three wide code points joined, one wide cluster in Ghostty.
     let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}";
     let text = format!("{family} ok");
-    assert_eq!(cut(&text, 5, WidthMethod::Grapheme), text);
-    assert_eq!(cut(&text, 5, WidthMethod::CodePoint), "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{2026}");
+    assert_eq!(cut(&text, 5, MORE, WidthMethod::Grapheme), text);
+    assert_eq!(
+        cut(&text, 5, MORE, WidthMethod::CodePoint),
+        "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{2026}"
+    );
     // A cluster is never cut in two.
     assert_eq!(
-        cut(&format!("{family}{family}"), 3, WidthMethod::Grapheme),
+        cut(&format!("{family}{family}"), 3, MORE, WidthMethod::Grapheme),
         format!("{family}\u{2026}")
     );
 }
@@ -643,7 +652,246 @@ proptest! {
             before::wrap_spans(&spans, first, rest, method)
         );
         for text in &texts {
-            assert_eq!(cut(text, rest, method), before::cut(text, rest, method));
+            assert_eq!(cut(text, rest, MORE, method), before::cut(text, rest, method));
         }
     }
+}
+
+// --- the lanes (r016) -------------------------------------------------------------
+
+const ASCII: &str = Glyphs::ASCII.more;
+
+/// The row of the plain frame `name` that starts with `start`, without its spaces at
+/// the end.
+fn frame_row(name: &str, start: &str) -> String {
+    let frame = Frame::plain(name).unwrap();
+    let at = frame.row(start).unwrap();
+    frame.rows[at].text.trim_end().to_owned()
+}
+
+/// The columns of `text` in a UTF-8 terminal.
+fn width(text: &str) -> usize {
+    efr_render::text_width(text, WidthMethod::CodePoint)
+}
+
+/// The room of a row of a lane in a window of `cols` columns.
+fn room(cols: u16) -> usize {
+    row_room(&RenderOptions::new(cols))
+}
+
+#[test]
+fn a_row_of_a_lane_ends_before_the_last_column_and_at_most_at_99() {
+    assert_eq!((room(60), room(100), room(140)), (59, 99, 99));
+    assert_eq!((LANE, DETAIL, COMMAND), (2, 4, 6));
+}
+
+#[test]
+fn a_cut_in_the_middle_keeps_the_end_of_a_line_of_output() {
+    let detail = " ".repeat(DETAIL);
+    let line = |text: &str, more: &str| {
+        format!(
+            "{detail}{}",
+            cut_middle(text, room(100) - DETAIL, 18, more, WidthMethod::CodePoint)
+        )
+    };
+    let panic = "thread 'turn::tests::steer_during_last_call' panicked at \
+                 crates/efr-daemon/src/turn/tests.rs:212:9:";
+    let row = line(panic, MORE);
+    assert_eq!(row, frame_row("long-100-answer", "thread"));
+    assert!(row.ends_with("panicked at crates/efr-daemon/s\u{2026}rn/tests.rs:212:9:"), "{row}");
+    assert_eq!(width(&row), 99);
+    // A space at the end of the start goes: no space stands before the mark.
+    let result = "test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered \
+                  out; finished in 0.84s";
+    let row = line(result, MORE);
+    assert_eq!(row, frame_row("long-100-answer", "test result"));
+    assert!(row.ends_with("0 filtered\u{2026} finished in 0.84s"), "{row}");
+    // ASCII.
+    let row = line(panic, ASCII);
+    assert!(row.ends_with("panicked at crates/efr-daemon...rn/tests.rs:212:9:"), "{row}");
+    assert_eq!(width(&row), 99);
+    // A line that fits stays whole; no room for the end gives the cut of the start.
+    assert_eq!(cut_middle("short", 10, 18, MORE, WidthMethod::CodePoint), "short");
+    assert_eq!(cut_middle(panic, 12, 18, MORE, WidthMethod::CodePoint), "thread 'tur\u{2026}");
+}
+
+#[test]
+fn a_cut_after_a_word_ends_the_command_row_and_the_purpose() {
+    let words = |text: &str, room: usize| cut_words(text, room, MORE, WidthMethod::CodePoint);
+    // The command row: `$ `, the first line cut, then the count of the commands.
+    let command_row = |command: &str, count: &str, cols: u16| {
+        let room = room(cols) - COMMAND - "$ ".len() - count.len();
+        format!("{}$ {}{count}", " ".repeat(COMMAND), words(command, room))
+    };
+    let rex = "which rex; systemctl --user list-unit-files | rg -i rex; systemctl \
+               list-unit-files | rg -i rex; rg -il rex ~/.config/systemd ~/.config/autostart \
+               ~/.config/hypr ~/.config/sway ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null";
+    assert_eq!(
+        command_row(rex, "  (4 commands)", 60),
+        "      $ which rex; systemctl --user\u{2026}  (4 commands)"
+    );
+    assert_eq!(
+        command_row(rex, "  (4 commands)", 100),
+        "      $ which rex; systemctl --user list-unit-files | rg -i rex; systemctl\u{2026}  (4 \
+         commands)"
+    );
+    let imv = "mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\\nName=imv\\nExec=imv-dir \
+               %F\\nType=Application\\n' > ~/.local/share/applications/imv.desktop && \
+               update-desktop-database ~/.local/share/applications";
+    let row = command_row(imv, "  (3 commands)", 60);
+    assert_eq!(row, frame_row("imv-60", "$ mkdir"));
+    assert_eq!(width(&row), 59);
+    assert_eq!(command_row(imv, "  (3 commands)", 100), frame_row("imv-100", "$ mkdir"));
+    // A purpose cut at 40 columns.
+    let purpose = "find out how rex is started, which units exist and what the log says";
+    assert_eq!(words(purpose, 40), "find out how rex is started, which\u{2026}");
+    // The first note of the talk turn at 60 (F4).
+    let note = "I start with where rex could be started from: the units, the autostart files \
+                and your compositor config.";
+    let row = format!("{}{}", " ".repeat(LANE), words(note, room(60) - LANE));
+    assert_eq!(row, frame_row("talk-60", "I start"));
+    assert_eq!(width(&row), 59);
+    // A first word wider than the room is cut inside, as `cut` does.
+    assert_eq!(words("supercalifragilistic is long", 8), "superca\u{2026}");
+    assert_eq!(cut_words("supercalifragilistic", 8, ASCII, WidthMethod::CodePoint), "super...");
+    assert_eq!(words("fits whole", 10), "fits whole");
+}
+
+#[test]
+fn a_word_wrap_breaks_at_spaces_and_keeps_the_column() {
+    let wrap = |text: &str, room: usize| wrap_words(text, room, 0, 10, WidthMethod::CodePoint);
+    let indented = |rows: &[String]| -> Vec<String> {
+        rows.iter().map(|row| format!("{}{row}", " ".repeat(DETAIL))).collect()
+    };
+    // The panic line of `,last` at 100 breaks after `panicked at`.
+    let frame = Frame::plain("last-100-answer").unwrap();
+    let at = frame.row("thread").unwrap();
+    let want: Vec<String> =
+        frame.rows[at..at + 2].iter().map(|row| row.text.trim_end().to_owned()).collect();
+    let panic = "thread 'turn::tests::steer_during_last_call' panicked at \
+                 crates/efr-daemon/src/turn/tests.rs:212:9:";
+    let wrapped = wrap(panic, room(100) - DETAIL);
+    assert_eq!(indented(&wrapped.rows), want);
+    assert!(want[0].ends_with("panicked at") && !wrapped.rest);
+    // The unit row of `-v` at 60: `enabled` goes to the next row, at the same column.
+    let unit = frame_row("v-rex-100", "rex.service");
+    let frame = Frame::plain("v-rex-60").unwrap();
+    let at = frame.row("rex.service").unwrap();
+    let want: Vec<String> =
+        frame.rows[at..at + 2].iter().map(|row| row.text.trim_end().to_owned()).collect();
+    assert_eq!(indented(&wrap(unit.trim_start(), room(60) - DETAIL).rows), want);
+    assert_eq!(want[1], "    enabled");
+    // A row of exactly 60 columns does not break.
+    let sixty = format!("{} end", "x".repeat(56));
+    assert_eq!(wrap(&sixty, 60).rows, std::slice::from_ref(&sixty));
+    assert_eq!(wrap(&format!("{sixty}!"), 60).rows, ["x".repeat(56), "end!".to_owned()]);
+}
+
+#[test]
+fn a_word_wrap_hangs_breaks_long_words_and_stops_at_its_limit() {
+    let wrap = |text: &str, room: usize, hang: usize, limit: usize| {
+        wrap_words(text, room, hang, limit, WidthMethod::CodePoint)
+    };
+    let rows = |rows: &[&str], rest: bool| Wrapped {
+        rows: rows.iter().map(|row| (*row).to_owned()).collect(),
+        rest,
+    };
+    // The next rows have the room less the hang; the spaces at a break go.
+    assert_eq!(wrap("aaa bbb ccc ddd", 7, 2, 9), rows(&["aaa bbb", "ccc", "ddd"], false));
+    // A word wider than a row breaks inside it.
+    assert_eq!(wrap("abcdefghij kl", 4, 0, 9), rows(&["abcd", "efgh", "ij", "kl"], false));
+    // The indent of the first row and the spaces inside a row stay.
+    assert_eq!(wrap("  a    b  ", 10, 0, 9), rows(&["  a    b"], false));
+    // The wrap stops at its limit and says that text is left.
+    assert_eq!(wrap("one two three four", 5, 0, 2), rows(&["one", "two"], true));
+    assert_eq!(wrap("one", 5, 0, 1), rows(&["one"], false));
+    assert_eq!(wrap("one", 5, 0, 0), rows(&[], true));
+    assert_eq!(wrap("", 5, 0, 3), rows(&[], false));
+}
+
+#[test]
+fn the_rows_under_a_row_of_a_lane_take_its_indent() {
+    assert_eq!(lane_rows("a\n\nb\n", LANE), "  a\n\n  b\n");
+    assert_eq!(lane_rows("x", DETAIL), "    x");
+}
+
+#[test]
+fn a_path_below_home_in_a_sentence_shows_with_a_tilde() {
+    let home = Path::new("/home/u");
+    let short = |text: &str| tilde_in(text, home);
+    assert_eq!(short("/home/u/.cargo/bin/rex"), "~/.cargo/bin/rex");
+    assert_eq!(short("/home/u2"), "/home/u2");
+    assert_eq!(
+        short("write /home/u/look-test.txt (user data)"),
+        "write ~/look-test.txt (user data)"
+    );
+    assert_eq!(short("write /home/u (user data)"), "write ~ (user data)");
+    assert_eq!(short("read '/home/u/a b' and /home/u/c"), "read '~/a b' and ~/c");
+    // Another user's home, a longer name and a path inside another path stay.
+    assert_eq!(short("write /home/user2/x"), "write /home/user2/x");
+    assert_eq!(short("write /mnt/home/u/x"), "write /mnt/home/u/x");
+    assert_eq!(short("network (github.com)"), "network (github.com)");
+    // No home to shorten by.
+    assert_eq!(tilde_in("write /x", Path::new("/")), "write /x");
+}
+
+/// The table of the depths: the SGR of each piece in 16 colours and without colour.
+#[test]
+fn each_piece_of_a_lane_has_the_look_of_the_depth_table() {
+    let sixteen = RenderOptions::new(80).with_colour(ColourMode::Ansi16);
+    let none = RenderOptions::new(80).with_colour(ColourMode::None);
+    let sgr = |piece: Piece, options: &RenderOptions| {
+        let painted = paint("x", piece.tone(), options);
+        painted
+            .strip_prefix("\x1b[")
+            .and_then(|rest| rest.split_once('m'))
+            .map_or_else(String::new, |(params, _)| params.to_owned())
+    };
+    let table: Vec<(Piece, String, String)> = [
+        Piece::Answer,
+        Piece::Work,
+        Piece::Purpose,
+        Piece::Done,
+        Piece::Failed,
+        Piece::FailedLabel,
+        Piece::FailedPurpose,
+        Piece::FailedExit,
+        Piece::Probe,
+        Piece::Warning,
+        Piece::Mark,
+        Piece::Text,
+        Piece::Reply,
+    ]
+    .into_iter()
+    .map(|piece| (piece, sgr(piece, &sixteen), sgr(piece, &none)))
+    .collect();
+    let want = |piece, ansi: &str, plain: &str| (piece, ansi.to_owned(), plain.to_owned());
+    assert_eq!(
+        table,
+        [
+            want(Piece::Answer, "33", "1"),
+            want(Piece::Work, "2", "2"),
+            want(Piece::Purpose, "2;3", "2;3"),
+            want(Piece::Done, "32", ""),
+            want(Piece::Failed, "1;31", "1"),
+            want(Piece::FailedLabel, "", ""),
+            want(Piece::FailedPurpose, "3", "3"),
+            want(Piece::FailedExit, "31", "1"),
+            want(Piece::Probe, "2", "2"),
+            want(Piece::Warning, "33", "1"),
+            want(Piece::Mark, "33", "1"),
+            want(Piece::Text, "", ""),
+            want(Piece::Reply, "1", "1"),
+        ]
+    );
+}
+
+/// The two tones of the Lanes build in a light terminal, whose palette gives the muted
+/// role a colour of its own: the colour replaces the dim, and the italic stays.
+#[test]
+fn a_purpose_keeps_its_italic_in_the_palette_of_a_light_terminal() {
+    let light = Palette::new().with(Role::Muted, Colour::Rgb(0x6a, 0x6f, 0x7a));
+    let truecolor = RenderOptions::new(80).with_colour(ColourMode::TrueColor).with_palette(light);
+    assert_eq!(paint("why", Tone::DimItalic, &truecolor), "\x1b[3;38;2;106;111;122mwhy\x1b[0m");
+    assert_eq!(paint("\u{25cf}", Piece::Answer.tone(), &truecolor), "\x1b[33m\u{25cf}\x1b[0m");
 }

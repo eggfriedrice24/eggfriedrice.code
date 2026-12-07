@@ -102,7 +102,7 @@ pub(crate) fn command(command: &str, columns: usize) -> String {
     let mut parts = command.lines().filter(|line| !line.trim().is_empty());
     let first = one_line(parts.next().unwrap_or_default().trim());
     let more = parts.next().is_some();
-    let shown = cut(&first, columns, WidthMethod::CodePoint);
+    let shown = cut(&first, columns, Glyphs::UNICODE.more, WidthMethod::CodePoint);
     if more && !shown.ends_with('\u{2026}') { format!("{shown} \u{2026}") } else { shown }
 }
 
@@ -475,7 +475,9 @@ impl JobRow {
     /// and the way to count widths of a terminal; else the full text.
     pub(crate) fn shown(&self, columns: Option<(usize, WidthMethod)>) -> String {
         match columns {
-            Some((room, method)) if self.one_row => cut(&self.text, room.max(1), method),
+            Some((room, method)) if self.one_row => {
+                cut(&self.text, room.max(1), Glyphs::UNICODE.more, method)
+            }
             _ => self.text.clone(),
         }
     }
@@ -621,7 +623,10 @@ pub(crate) fn list(
         .map(|row| {
             let mut lead = Vec::new();
             if let Some(title) = &row.conversation {
-                lead.push((cut(&one_line(title), 24, WidthMethod::CodePoint), Tone::Text));
+                lead.push((
+                    cut(&one_line(title), 24, options.glyphs().more, WidthMethod::CodePoint),
+                    Tone::Text,
+                ));
             }
             lead.push((row.job.id.to_string(), Tone::Text));
             lead.push(state_words(row.job));

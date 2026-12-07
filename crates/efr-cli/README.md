@@ -112,6 +112,15 @@ directory and the terminal on stdin, and the connection's origin is `cli` instea
 
 Replies:
 
+- The parts of the lanes (r016, `format.rs`), which the rows of a turn use from the
+  next steps on: the columns `LANE` (2), `DETAIL` (4) and `COMMAND` (6); `row_room`,
+  the width of the window up to 100, less 1; `cut` with the `more` glyph of the
+  locale, `cut_words` (after the last whole word), `cut_middle` (the start, the mark,
+  the last 18 columns) and `cut_pieces`; `wrap_words`, a greedy word wrap with a hang
+  and a row limit; `lane_rows`, the rows under a row at their column; `tilde_in`, a
+  path below home with `~`; and `Piece`, the table of the depths: the tone of each
+  piece of a row (`Tone::DimItalic` for a purpose, a lane note and the title of a
+  thought).
 - The frame of a turn (`DECISIONS.md` of the terminal look, `follow/view/ending.rs`,
   `format/route.rs`, `format/ending.rs`). A reply has no first line: the prompt line
   shows the scope and the mode. A line comes only when something changed, as pieces

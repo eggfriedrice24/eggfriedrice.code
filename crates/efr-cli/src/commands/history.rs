@@ -640,7 +640,7 @@ impl<'a> Transcript<'a> {
                 continue;
             }
             self.out.push_str(self.spacing.before(Block::Row));
-            self.out.push_str(&indented_rows(&row));
+            self.out.push_str(&format::lane_rows(&row, format::LANE));
             if !self.verbose {
                 continue;
             }
@@ -655,7 +655,7 @@ impl<'a> Transcript<'a> {
                     .map(|finds| web::finds_row(finds, VERBOSE_INDENT, &self.inner)),
                 _ => None,
             };
-            self.out.push_str(&indented_rows(&under.unwrap_or_default()));
+            self.out.push_str(&format::lane_rows(&under.unwrap_or_default(), format::LANE));
         }
     }
 
@@ -755,7 +755,7 @@ impl<'a> Transcript<'a> {
                 for row in &card.rows {
                     if let card::Row::Text(pieces) = row {
                         let rows = ending::rows(pieces, UNDER, &self.inner);
-                        self.out.push_str(&indented_rows(&rows));
+                        self.out.push_str(&format::lane_rows(&rows, format::LANE));
                     }
                 }
                 let labels = options.iter().map(|option| option.label.clone()).collect();
@@ -805,7 +805,7 @@ impl<'a> Transcript<'a> {
                         &self.inner,
                     );
                     self.out.push_str(self.spacing.before(Block::Row));
-                    self.out.push_str(&indented_rows(&rows));
+                    self.out.push_str(&format::lane_rows(&rows, format::LANE));
                 }
                 if let Some(settings) = settings
                     && let Some(fallback) = &settings.fallback
@@ -970,7 +970,7 @@ impl<'a> Transcript<'a> {
                     let edit = call.edit(changes.as_ref(), diff.as_deref());
                     let row = call.row(self.at, outcome, edit.as_ref(), &self.inner);
                     self.out.push_str(self.spacing.before(Block::Row));
-                    self.out.push_str(&indented_rows(&row));
+                    self.out.push_str(&format::lane_rows(&row, format::LANE));
                     if let Some(files) = self.patches.remove(call_id) {
                         self.note(&files);
                     }
@@ -1044,7 +1044,10 @@ impl<'a> Transcript<'a> {
                     Some((*searches, *stored_copy, *stored_copy_note, *stored_copy_reason));
                 if !sources.is_empty() {
                     self.out.push_str(self.spacing.before(Block::Message));
-                    self.out.push_str(&indented_rows(&web::sources(sources, &self.inner)));
+                    self.out.push_str(&format::lane_rows(
+                        &web::sources(sources, &self.inner),
+                        format::LANE,
+                    ));
                 }
             }
             Event::ApprovalRequested { call_id, summary, exit: Some(exit), .. } => {
@@ -1270,7 +1273,7 @@ impl<'a> Transcript<'a> {
             Event::ConversationCompacted(compaction) => {
                 self.out.push_str(self.spacing.before(Block::Row));
                 let rows = context::compacted_rows(compaction, &self.inner);
-                self.out.push_str(&indented_rows(&rows));
+                self.out.push_str(&format::lane_rows(&rows, format::LANE));
                 if self.verbose {
                     self.summary(compaction.focus.as_deref(), compaction.summary.as_deref());
                 }
@@ -1351,7 +1354,7 @@ impl<'a> Transcript<'a> {
                 None => call.header(&self.inner),
             };
             self.out.push_str(self.spacing.before(Block::Row));
-            self.out.push_str(&indented_rows(&row));
+            self.out.push_str(&format::lane_rows(&row, format::LANE));
             for line in job.into_iter().flatten() {
                 self.note(&line);
             }
@@ -1371,7 +1374,7 @@ impl<'a> Transcript<'a> {
             return;
         }
         self.out.push_str(self.spacing.before(Block::Row));
-        self.out.push_str(&indented_rows(&ending::rows(pieces, 0, &self.inner)));
+        self.out.push_str(&format::lane_rows(&ending::rows(pieces, 0, &self.inner), format::LANE));
     }
 
     /// With `--verbose`, the tokens of a turn that carries its usage (DV10).
@@ -1553,14 +1556,14 @@ impl<'a> Transcript<'a> {
         if !self.options.is_terminal() && !rows.ends_with('\n') {
             rows.push('\n');
         }
-        self.out.push_str(&indented_rows(&rows));
+        self.out.push_str(&format::lane_rows(&rows, format::LANE));
     }
 
     /// A row of the turn at 2 columns under its prompt (TM-Commands frame 4), cut to the
     /// screen.
     fn note(&mut self, text: &str) {
         self.out.push_str(self.spacing.before(Block::Row));
-        self.out.push_str(&indented_rows(&render_trace(text, &self.inner)));
+        self.out.push_str(&format::lane_rows(&render_trace(text, &self.inner), format::LANE));
     }
 
     /// Dim rows that keep their indentation and their whole width, unlike a note,
@@ -1606,13 +1609,6 @@ const INDENT: &str = "  ";
 /// The indent of what `--verbose` puts under a row of web search, after [`INDENT`]: 6
 /// columns in all (TM-Web 15).
 const VERBOSE_INDENT: &str = "    ";
-
-/// Each row of `rows` after [`INDENT`]; an empty row stays empty.
-fn indented_rows(rows: &str) -> String {
-    rows.split_inclusive('\n')
-        .map(|row| if row == "\n" { row.to_owned() } else { format!("{INDENT}{row}") })
-        .collect()
-}
 
 /// `at` in `zone` as hours and minutes, `14:31`.
 fn short_time(at: Timestamp, zone: &TimeZone) -> String {

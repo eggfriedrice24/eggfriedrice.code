@@ -382,7 +382,7 @@ pub(crate) fn piece_row(pieces: &[(String, Tone)], options: &RenderOptions) -> S
             (Some(room), Some((_, method))) => {
                 let width = efr_render::text_width(text, method);
                 if width > room {
-                    let cut = format::cut(text, room, method);
+                    let cut = format::cut(text, room, options.glyphs().more, method);
                     out.push_str(&format::paint(&cut, *tone, options));
                     break;
                 }

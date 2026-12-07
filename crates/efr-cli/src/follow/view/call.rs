@@ -438,7 +438,11 @@ impl Call {
         out.push_str(&format::paint(&name, Tone::Dim, options));
         if let Some(head) = lines.first() {
             out.push(' ');
-            out.push_str(&format::paint(&format::cut(head, room, method), Tone::Text, options));
+            out.push_str(&format::paint(
+                &format::cut(head, room, options.glyphs().more, method),
+                Tone::Text,
+                options,
+            ));
         }
         if let Some(time) = time {
             out.push_str(GAP);
@@ -464,7 +468,11 @@ impl Call {
         let shown = if more.len() <= LIVE_LINES { more.len() } else { LIVE_LINES - 1 };
         for line in &more[..shown] {
             out.push_str(&indent);
-            out.push_str(&format::paint(&format::cut(line, room, method), Tone::Text, options));
+            out.push_str(&format::paint(
+                &format::cut(line, room, options.glyphs().more, method),
+                Tone::Text,
+                options,
+            ));
             out.push('\n');
         }
         let hidden = more.len() - shown;
@@ -869,8 +877,11 @@ fn tail_in(lines: &[String], tone: Tone, options: &RenderOptions) -> String {
     let mut out = String::new();
     for line in lines {
         // NOTE: elsewhere than on a terminal no screen sets a width, so nothing is cut.
-        let line =
-            if options.is_terminal() { format::cut(line, room, method) } else { line.clone() };
+        let line = if options.is_terminal() {
+            format::cut(line, room, options.glyphs().more, method)
+        } else {
+            line.clone()
+        };
         out.push_str(TAIL_INDENT);
         out.push_str(&format::paint(&line, tone, options));
         out.push('\n');

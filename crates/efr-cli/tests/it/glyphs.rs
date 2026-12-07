@@ -19,7 +19,6 @@ const NOT_YET: &[&str] = &[
     "crates/efr-cli/src/commands/shell.rs",
     "crates/efr-cli/src/commands/undo.rs",
     "crates/efr-cli/src/follow/view.rs",
-    "crates/efr-cli/src/format.rs",
     "crates/efr-cli/src/format/jobs.rs",
     "crates/efr-cli/src/format/search.rs",
 ];

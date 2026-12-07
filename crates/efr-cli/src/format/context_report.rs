@@ -135,7 +135,10 @@ impl Line {
         }
         let width = usize::from(options.width());
         if text_width(&whole, options.width_method()) > width {
-            return format!("{}\n", cut(&whole, width, options.width_method()));
+            return format!(
+                "{}\n",
+                cut(&whole, width, options.glyphs().more, options.width_method())
+            );
         }
         let mut out = self.text.clone();
         if let Some(muted) = &self.muted {

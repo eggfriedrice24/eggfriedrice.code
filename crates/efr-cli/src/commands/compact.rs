@@ -138,7 +138,7 @@ fn row(
     let room = columns.saturating_sub(2 + time.as_ref().map_or(0, |time| time.len() + 2));
     let mut row =
         options.paint(Role::Accent, &spinner(motion, ticks, options.glyphs()).to_string());
-    let words = format::cut(WORDS, room, options.width_method());
+    let words = format::cut(WORDS, room, options.glyphs().more, options.width_method());
     if !words.is_empty() {
         row.push(' ');
         row.push_str(&options.paint(Role::Muted, &words));

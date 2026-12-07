@@ -533,8 +533,8 @@ impl Status {
         });
         let model = whole.clone().or_else(|| named.map(|model| model.name.clone()));
         // The state, cut to what the row has left.
-        let state = cut_pieces(&[(words, Tone::Dim)], room, glyphs, method);
-        room = room.saturating_sub(pieces_width(&state, method));
+        let state = format::cut_pieces(&[(words, Tone::Dim)], room, glyphs.more, method);
+        room = room.saturating_sub(format::pieces_width(&state, method));
         // The scope grows into what is left; the detail takes the rest.
         let scope = scope.map(|scope| scope.fit(&mut room, glyphs, method));
         // NOTE: the detail leaves a narrow row first, so it shows only when no other
@@ -546,8 +546,9 @@ impl Status {
         let detail = self.detail().filter(|_| !dropped).and_then(|(detail, tone, kept)| {
             let left = room.checked_sub(gap)?;
             let text = left.saturating_sub(text_width(&kept, method));
-            (left >= MIN_DETAIL)
-                .then(|| (format!("{}{kept}", cut(&detail, text, glyphs, method)), tone))
+            (left >= MIN_DETAIL).then(|| {
+                (format!("{}{kept}", format::cut(&detail, text, glyphs.more, method)), tone)
+            })
         });
         let mut row = options.paint(Role::Accent, &spinner.to_string());
         row.push(' ');
@@ -706,58 +707,6 @@ fn cut_left(path: &str, columns: usize, glyphs: &Glyphs, method: WidthMethod) ->
     kept.reverse();
     let slash = if slash { "/" } else { "" };
     format!("{more}{slash}{}", kept.into_iter().collect::<String>())
-}
-
-/// The width of `pieces`.
-fn pieces_width(pieces: &[(String, Tone)], method: WidthMethod) -> usize {
-    pieces.iter().map(|(text, _)| text_width(text, method)).sum()
-}
-
-/// `pieces` cut to `columns` from the end, with `…` at the cut; the first piece keeps
-/// at least one character.
-fn cut_pieces(
-    pieces: &[(String, Tone)],
-    columns: usize,
-    glyphs: &Glyphs,
-    method: WidthMethod,
-) -> Vec<(String, Tone)> {
-    if pieces_width(pieces, method) <= columns {
-        return pieces.to_vec();
-    }
-    let mut out = Vec::new();
-    let mut left = columns;
-    for (text, tone) in pieces {
-        let width = text_width(text, method);
-        if width < left {
-            out.push((text.clone(), *tone));
-            left -= width;
-            continue;
-        }
-        let cut = cut(text, left, glyphs, method);
-        if !cut.trim().is_empty() {
-            out.push((cut, *tone));
-        }
-        break;
-    }
-    // A note gap at the end shows nothing.
-    while out.last().is_some_and(|(text, _)| text.trim().is_empty()) {
-        out.pop();
-    }
-    out
-}
-
-/// `text` cut to `columns` with the mark of more text of `glyphs` at the cut.
-fn cut(text: &str, columns: usize, glyphs: &Glyphs, method: WidthMethod) -> String {
-    let unicode = Glyphs::UNICODE.more;
-    if glyphs.more == unicode || text_width(text, method) <= columns {
-        return format::cut(text, columns, method);
-    }
-    let extra = text_width(glyphs.more, method).saturating_sub(text_width(unicode, method));
-    let cut = format::cut(text, columns.saturating_sub(extra), method);
-    match cut.strip_suffix(unicode) {
-        Some(kept) => format!("{kept}{}", glyphs.more),
-        None => cut,
-    }
 }
 
 /// The gauge of `context` for a row that has `room` columns left, which it then takes

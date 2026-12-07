@@ -44,8 +44,10 @@ renders: the event log keeps raw markdown and the phone app renders natively.
   attributes, for the CLI's context gauge, whose colour changes with its level.
   `RenderOptions::fill` gives the SGR parameters of a background role, for a row that
   the caller tints under its text and 1 column after it, and resets before its newline.
-- `Glyphs`: every glyph of the CLI's own lines (the marks of the design's legend and
-  the mark of the thought row), with `Glyphs::UNICODE` and `Glyphs::ASCII`. The CLI
+- `Glyphs`: every glyph of the CLI's own lines (the marks of the design's legend, the
+  mark of the thought row, and the marks of the lanes: `answer` `●`/`o`, `times`
+  `×`/`x` and `between_calls` ` · `/` // `), with `Glyphs::UNICODE` and
+  `Glyphs::ASCII`. The CLI
   picks the table from the locale; `RenderOptions::glyphs` gives it. No other file of
   this crate or of the CLI writes one of these glyphs as a literal (a test of the CLI
   checks it; the files of today are listed there until the slices move them).

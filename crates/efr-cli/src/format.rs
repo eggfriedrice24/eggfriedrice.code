@@ -7,6 +7,7 @@
 //! cannot drive the terminal.
 
 use std::borrow::Cow;
+use std::path::Path;
 use std::time::Duration;
 
 use efr_protocol::{ApprovalDecision, Origin};
@@ -95,6 +96,10 @@ pub(crate) enum Tone {
     /// Without colour it is bold alone (TM-Questions frame 10: "the badge becomes bold
     /// ?").
     Badge,
+    /// The `muted` role in italic: a purpose, a lane note, the title of a thought (the
+    /// Lanes build). Without colour it is dim and italic.
+    #[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+    DimItalic,
 }
 
 impl Tone {
@@ -116,6 +121,84 @@ impl Tone {
             Tone::AttentionBold => Some((Role::Warning, Attrs::BOLD)),
             Tone::Link => Some((Role::Link, Attrs::NONE)),
             Tone::Badge => Some((Role::Warning, Attrs::BADGE)),
+            Tone::DimItalic => Some((Role::Muted, Attrs::ITALIC)),
+        }
+    }
+}
+
+/// The pieces of the rows of a turn in the Lanes build (r016), each with its tone: the
+/// table of the depths. The role gives the colour; without colour a role keeps what
+/// `efr-render` gives it in place of one (muted is dim; accent, warning and error are
+/// bold).
+///
+/// | Piece | Tone | Role | Always | Without colour |
+/// |---|---|---|---|---|
+/// | `●` of an answer | `Accent` | accent | | bold |
+/// | a row of work: label, items, fact, time, `ctx`, the command row, the done row, the `ctrl+o` header, the job rows, the thought row, the `$ ` of a failed `$ cmd` | `Dim` | muted | | dim |
+/// | a purpose (a label, a fold item, also of a refusal), a lane note, the title of a thought | `DimItalic` | muted | italic | dim, italic |
+/// | `✓` | `Success` | success | | plain |
+/// | `✗` of a real error | `FailureBold` | error | bold | bold |
+/// | the label of a real error (a purpose in italic) | `Text`, `TextItalic` | text | | |
+/// | `exit N` of a real error | `Failure` | error | | bold |
+/// | ` · time` and the 3 lines of a real error | `Dim` | muted | | dim |
+/// | `✗` of a quiet probe and its `exit N` | `Dim` | muted | | dim |
+/// | `(exit N)` in a fold, `!` and `refused · reason` | `Attention` | warning | | bold |
+/// | `?` of a question, `›` of an answer or a steer | `Accent` | accent | | bold |
+/// | the question | `Text` | text | | |
+/// | your answer or steer | `TextBold` | text | bold | bold |
+/// | `N files changed` of the changes row | `Text` | text | | |
+/// | the rows of a diff | the diff roles of today | | | as today |
+///
+/// The boards LN5 and LN6 win over the table of the plan where they differ: `✓` is
+/// plain without colour (not dim, D33), `exit N` of a real error is in the error role
+/// and its time and its lines are muted, the label of a refusal is a purpose, and the
+/// count of the changes row is in the text role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) enum Piece {
+    /// `●` at the start of an answer.
+    Answer,
+    /// A row of work and its parts.
+    Work,
+    /// A purpose, a lane note or the title of a thought.
+    Purpose,
+    /// `✓` of a call or a turn that went well.
+    Done,
+    /// `✗` of a real error.
+    Failed,
+    /// The label of a real error that is no purpose.
+    FailedLabel,
+    /// The purpose of a real error.
+    FailedPurpose,
+    /// `exit N` of a real error.
+    FailedExit,
+    /// `✗` and `exit N` of a quiet probe.
+    Probe,
+    /// `(exit N)` in a fold, `!` of a refusal and `refused · reason`.
+    Warning,
+    /// `?` of a question and `›` of an answer or a steer.
+    Mark,
+    /// The text of a question and the count of the changes row.
+    Text,
+    /// Your answer or steer.
+    Reply,
+}
+
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+impl Piece {
+    /// The tone of the piece.
+    pub(crate) const fn tone(self) -> Tone {
+        match self {
+            Piece::Answer | Piece::Mark => Tone::Accent,
+            Piece::Work | Piece::Probe => Tone::Dim,
+            Piece::Purpose => Tone::DimItalic,
+            Piece::Done => Tone::Success,
+            Piece::Failed => Tone::FailureBold,
+            Piece::FailedLabel | Piece::Text => Tone::Text,
+            Piece::FailedPurpose => Tone::TextItalic,
+            Piece::FailedExit => Tone::Failure,
+            Piece::Warning => Tone::Attention,
+            Piece::Reply => Tone::TextBold,
         }
     }
 }
@@ -492,23 +575,260 @@ pub(crate) fn code_block(info: &str, body: &str) -> String {
     format!("{fence}{info}\n{body}{newline}{fence}\n")
 }
 
-/// `text` cut to `columns` with `…` at the cut, as a terminal that counts widths by
-/// `method` shows it; whole when it fits. A grapheme cluster is never cut in two.
-pub(crate) fn cut(text: &str, columns: usize, method: WidthMethod) -> String {
+/// `text` cut to `columns` with `more` (the glyph of more text, `Glyphs::more`) at the
+/// cut, as a terminal that counts widths by `method` shows it; whole when it fits. A
+/// grapheme cluster is never cut in two.
+pub(crate) fn cut(text: &str, columns: usize, more: &str, method: WidthMethod) -> String {
     if fits(text, columns, method) {
         return text.to_owned();
     }
+    let mut out = start(text, columns.saturating_sub(text_width(more, method)), method);
+    out.push_str(more);
+    out
+}
+
+/// The start of `text` that takes at most `columns` columns, cut between two pieces
+/// (code points or grapheme clusters, by `method`).
+fn start(text: &str, columns: usize, method: WidthMethod) -> String {
     let mut out = String::new();
     let mut used = 0;
     for piece in pieces(text, method) {
         let w = text_width(piece, method);
-        if used + w + 1 > columns {
+        if used + w > columns {
             break;
         }
         out.push_str(piece);
         used += w;
     }
-    out.push('\u{2026}');
+    out
+}
+
+/// The column of the rows of work of a turn (the Lanes build, r016): its mark.
+pub(crate) const LANE: usize = 2;
+/// The column of what a row of work shows under it: the lines of an error, a diff.
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) const DETAIL: usize = 4;
+/// The column of the command row under a row of work: `$ cmd`.
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) const COMMAND: usize = 6;
+/// The widest row of a lane: a wider window keeps its rows at this width (D22).
+pub(crate) const ROW_MAX: usize = 100;
+
+/// The columns that a row of a lane can take: the width of the window up to
+/// [`ROW_MAX`], less 1, so a row never ends in the last column (D22).
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) fn row_room(options: &RenderOptions) -> usize {
+    usize::from(options.width()).min(ROW_MAX).saturating_sub(1)
+}
+
+/// `text` cut after the last whole word that fits in `room` columns with `more` after
+/// it, such as `$ which rex; systemctl --user…`; whole when it fits. The spaces before
+/// the cut go. When not even the first word fits, the cut of [`cut`].
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) fn cut_words(text: &str, room: usize, more: &str, method: WidthMethod) -> String {
+    if fits(text, room, method) {
+        return text.to_owned();
+    }
+    let left = room.saturating_sub(text_width(more, method));
+    let mut end = None;
+    for (at, _) in text.match_indices(' ') {
+        let words = text[..at].trim_end();
+        if words.is_empty() {
+            continue;
+        }
+        if !fits(words, left, method) {
+            break;
+        }
+        end = Some(words);
+    }
+    match end {
+        Some(words) => format!("{words}{more}"),
+        None => cut(text, room, more, method),
+    }
+}
+
+/// `text` cut in the middle to `room` columns: its start, `more`, then its last
+/// `keep_end` columns, such as `panicked at crates/efr-daemon/s…rn/tests.rs:212:9:`;
+/// whole when it fits. A space at the end of the start goes, so no space stands before
+/// `more`. With no room for `keep_end`, the cut of [`cut`].
+#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
+pub(crate) fn cut_middle(
+    text: &str,
+    room: usize,
+    keep_end: usize,
+    more: &str,
+    method: WidthMethod,
+) -> String {
+    if fits(text, room, method) {
+        return text.to_owned();
+    }
+    let more_width = text_width(more, method);
+    let Some(first) = room.checked_sub(more_width + keep_end).filter(|first| *first > 0) else {
+        return cut(text, room, more, method);
+    };
+    let all: Vec<&str> = pieces(text, method).collect();
+    let mut from = all.len();
+    let mut used = 0;
+    while let Some(piece) = from.checked_sub(1).and_then(|at| all.get(at)) {
+        let w = text_width(piece, method);
+        if used + w > keep_end {
+            break;
+        }
+        used += w;
+        from -= 1;
+    }
+    let head = start(text, first, method);
+    let head = head.strip_suffix(' ').unwrap_or(&head);
+    format!("{head}{more}{}", all.get(from..).unwrap_or_default().concat())
+}
+
+/// The rows of a greedy word wrap of `text`, at most `limit` of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Wrapped {
+    /// The rows, each without the indent of its column.
+    pub(crate) rows: Vec<String>,
+    /// True when text is left after the last row, because the wrap stopped at `limit`.
+    pub(crate) rest: bool,
+}
+
+/// `text` wrapped at its spaces (D24): the first row has `room` columns, and each next
+/// row starts at column `hang` of that room, so it has `room - hang` columns; a caller
+/// puts `hang` spaces before it. A word wider than a row breaks inside, between two
+/// pieces; the spaces at a break go, and the spaces inside a row stay. The wrap stops
+/// after `limit` rows, so a caller that shows 4 rows wraps only 4.
+#[cfg_attr(not(test), expect(dead_code, reason = "the full form of the lanes uses it (S12)"))]
+pub(crate) fn wrap_words(
+    text: &str,
+    room: usize,
+    hang: usize,
+    limit: usize,
+    method: WidthMethod,
+) -> Wrapped {
+    if limit == 0 {
+        return Wrapped { rows: Vec::new(), rest: !text.trim().is_empty() };
+    }
+    let next_room = room.saturating_sub(hang).max(1);
+    let mut rows: Vec<String> = Vec::new();
+    // NOTE: the spaces before the first word are the indent of the first row: they stay.
+    let words = text.trim_start_matches(' ');
+    let mut row = text[..text.len() - words.len()].to_owned();
+    let mut used = text_width(&row, method);
+    // True when the row holds a word, so a word that does not fit goes to the next row.
+    let mut has_word = false;
+    let mut gap = "";
+    let mut rest = words.trim_end_matches(' ');
+    while !rest.is_empty() {
+        let row_room = if rows.is_empty() { room } else { next_room };
+        let (word, after) = rest.split_at(rest.find(' ').unwrap_or(rest.len()));
+        let width = text_width(gap, method) + text_width(word, method);
+        if used + width <= row_room {
+            row.push_str(gap);
+            row.push_str(word);
+            used += width;
+            has_word = true;
+            let after_gap = after.trim_start_matches(' ');
+            gap = &after[..after.len() - after_gap.len()];
+            rest = after_gap;
+            continue;
+        }
+        if !has_word {
+            // A word wider than a whole row breaks inside it, after at least one piece.
+            let mut head = start(word, row_room.saturating_sub(used), method);
+            if head.is_empty() {
+                head = pieces(word, method).next().unwrap_or_default().to_owned();
+            }
+            row.push_str(&head);
+            rest = &rest[head.len()..];
+        }
+        rows.push(std::mem::take(&mut row));
+        used = 0;
+        has_word = false;
+        gap = "";
+        if rows.len() == limit {
+            return Wrapped { rows, rest: true };
+        }
+    }
+    if has_word {
+        rows.push(row);
+    }
+    Wrapped { rows, rest: false }
+}
+
+/// Each row of `rows` after `indent` spaces, such as the rows under a row of a lane;
+/// an empty row stays empty.
+pub(crate) fn lane_rows(rows: &str, indent: usize) -> String {
+    let indent = " ".repeat(indent);
+    rows.split_inclusive('\n')
+        .map(|row| if row == "\n" { row.to_owned() } else { format!("{indent}{row}") })
+        .collect()
+}
+
+/// `text` with each path below the home directory `home` written with `~`, such as
+/// `write ~/notes.txt (user data)` for `write /home/u/notes.txt (user data)`. A path
+/// that only starts with the same letters, such as `/home/user2`, stays (D25).
+pub(crate) fn tilde_in(text: &str, home: &Path) -> String {
+    let home = home.display().to_string();
+    if home.is_empty() || home == "/" {
+        return text.to_owned();
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(&home) {
+        let (before, from) = rest.split_at(at);
+        let after = &from[home.len()..];
+        // A path starts the text, or stands after a space, a quote or a bracket.
+        let starts = before
+            .chars()
+            .next_back()
+            .or_else(|| out.chars().next_back())
+            .is_none_or(|c| c.is_whitespace() || matches!(c, '(' | '\'' | '"' | '=' | ':'));
+        // The home directory itself, or a path below it.
+        let ends = after.chars().next().is_none_or(|c| {
+            c == '/' || c.is_whitespace() || matches!(c, ')' | '\'' | '"' | ',' | ';' | ':')
+        });
+        out.push_str(before);
+        out.push_str(if starts && ends { "~" } else { &home });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The width of `pieces`.
+pub(crate) fn pieces_width(pieces: &[(String, Tone)], method: WidthMethod) -> usize {
+    pieces.iter().map(|(text, _)| text_width(text, method)).sum()
+}
+
+/// `pieces` cut to `columns` from the end, with `more` at the cut; the first piece
+/// keeps at least one character. A piece of spaces at the end goes.
+pub(crate) fn cut_pieces(
+    pieces: &[(String, Tone)],
+    columns: usize,
+    more: &str,
+    method: WidthMethod,
+) -> Vec<(String, Tone)> {
+    if pieces_width(pieces, method) <= columns {
+        return pieces.to_vec();
+    }
+    let mut out = Vec::new();
+    let mut left = columns;
+    for (text, tone) in pieces {
+        let width = text_width(text, method);
+        if width < left {
+            out.push((text.clone(), *tone));
+            left -= width;
+            continue;
+        }
+        let cut = cut(text, left, more, method);
+        if !cut.trim().is_empty() {
+            out.push((cut, *tone));
+        }
+        break;
+    }
+    // A note gap at the end shows nothing.
+    while out.last().is_some_and(|(text, _)| text.trim().is_empty()) {
+        out.pop();
+    }
     out
 }
 

@@ -1,9 +1,11 @@
 //! [`Glyphs`]: every glyph of efr's own lines, in one table with a Unicode form and an
 //! ASCII form, so a terminal whose locale is not UTF-8 gets marks it can show.
 //!
-//! The table holds each glyph of the design's legend (`TM-Legend`) and the mark of
-//! the thought row. Each Unicode glyph is one cell wide and in every monospace font:
-//! no emoji and no Nerd Font glyph. The CLI picks the table from the locale
+//! The table holds each glyph of the design's legend (`TM-Legend`), the mark of the
+//! thought row and the marks of the Lanes build (r016): the answer, the count of a
+//! program and the mark between calls. Each Unicode glyph is one cell wide, but the
+//! hunk mark and the mark between calls, and in every monospace font: no emoji and no
+//! Nerd Font glyph. The CLI picks the table from the locale
 //! (`LC_ALL`, then `LC_CTYPE`, then `LANG`, as the zsh plugin does) and passes it in
 //! [`RenderOptions::with_glyphs`](crate::RenderOptions::with_glyphs); a line reads
 //! its marks from [`RenderOptions::glyphs`](crate::RenderOptions::glyphs). No other
@@ -79,6 +81,15 @@ pub struct Glyphs {
     pub shell: &'static str,
     /// The start of a hunk header of a diff: `@@` in both forms.
     pub hunk: &'static str,
+    /// The mark of the answer of the model, at the start of its first row: `●`
+    /// (U+25CF), ASCII `o`.
+    pub answer: &'static str,
+    /// How many times a program runs, as in `rg ×3`: `×` (U+00D7), ASCII `x`.
+    pub times: &'static str,
+    /// Between the calls of one row, such as the items of a fold: ` · ` (U+00B7 with a
+    /// space at each side), ASCII ` // `, because the ASCII `-` of the separator also
+    /// stands in commands.
+    pub between_calls: &'static str,
 }
 
 impl Glyphs {
@@ -111,6 +122,9 @@ impl Glyphs {
         question: "?",
         shell: "$",
         hunk: "@@",
+        answer: "\u{25cf}",
+        times: "\u{d7}",
+        between_calls: " \u{b7} ",
     };
 
     /// The glyphs for a locale that is not UTF-8: ASCII only.
@@ -139,6 +153,9 @@ impl Glyphs {
         question: "?",
         shell: "$",
         hunk: "@@",
+        answer: "o",
+        times: "x",
+        between_calls: " // ",
     };
 
     /// The table for a locale: [`Glyphs::UNICODE`] when `utf8`, else
@@ -178,6 +195,9 @@ impl Glyphs {
             ("question", self.question),
             ("shell", self.shell),
             ("hunk", self.hunk),
+            ("answer", self.answer),
+            ("times", self.times),
+            ("between_calls", self.between_calls),
         ]);
         all
     }

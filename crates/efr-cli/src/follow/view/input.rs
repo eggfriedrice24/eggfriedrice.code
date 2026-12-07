@@ -184,7 +184,7 @@ impl Input {
         }
         let mut out = String::new();
         for row in rows {
-            let row = format::cut(&row, columns, method);
+            let row = format::cut(&row, columns, glyphs.more, method);
             out.push_str(&format::paint(&row, Tone::Dim, options));
             out.push('\n');
         }
@@ -205,7 +205,8 @@ impl Input {
             // 15). A block cursor next to the first letter of the hint looks like it
             // covers that letter, and the user keeps the cursor shape that they chose.
             let hint = hint(self.background, glyphs);
-            let hint = format::cut(&hint, columns.saturating_sub(2).max(1), method);
+            let hint =
+                format::cut(&hint, columns.saturating_sub(2).max(1), options.glyphs().more, method);
             let text = format!("{mark}  {}\n", format::paint(&hint, Tone::Dim, options));
             return Tail { text, cursor: Some(Cursor { line: 0, column: 2 }) };
         }
