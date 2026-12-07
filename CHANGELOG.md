@@ -10,6 +10,8 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-07
+
 ### Added
 
 - `efr project rename NAME [PATH]` gives a project a new name, and the prompt corner
@@ -179,6 +181,9 @@ into the GitHub release notes, and it stops when the section is missing.
 
 - efr now uses url 2.5.9, which fixes RUSTSEC-2026-0592: a URL with many nested
   `blob:` prefixes could overflow the stack.
+- efr now uses serde_json 1.0.157, which fixes RUSTSEC-2026-0649 (a `RawValue` read
+  from a map could hold more than one JSON value) and RUSTSEC-2026-0650 (a crafted
+  input could pass the nesting limit and overflow the stack).
 
 ## [0.0.14] - 2026-11-20
 
@@ -2912,7 +2917,8 @@ The first release, on the AUR as `efr-code` and `efr-code-bin`.
 - Settings in `config.toml` with live reload, `efr config` commands and `efr paths`.
 - The AUR packages `efr-code` and `efr-code-bin`.
 
-[Unreleased]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.14...HEAD
+[Unreleased]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.15...HEAD
+[0.0.15]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.12...v0.0.13
 [0.0.12]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.11...v0.0.12
