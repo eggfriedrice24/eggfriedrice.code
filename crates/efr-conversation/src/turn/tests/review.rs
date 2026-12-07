@@ -7,7 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use efr_permissions::{
-    AutoSupport, CallFacts, Engine, Locations, Requirements, SettingsChange, TargetKind,
+    Action, AutoSupport, CallFacts, CommandPattern, Effect, Engine, Locations, Policy,
+    Requirements, Resource, Rule, SettingsChange, TargetKind,
 };
 use efr_protocol::{
     ApprovalDecision, AttachHow, ChainStep, Event, ExitInfo, ExitKind, JudgeKind, Launch, Mode,
@@ -738,6 +739,42 @@ async fn a_sudo_line_into_scratch_goes_to_the_reviewer() {
     assert_eq!(judge.calls(), 1);
     assert_eq!(judge.seen()[0].record.action.exits, vec![ExitKind::Privilege]);
     assert_eq!(count(&h, "approval_requested").await, 0);
+}
+
+/// An `outside` line whose one command is no privileged program, but whose words name
+/// one, keeps the kind `outside`; its `outside` exit stands on the same strict route, so
+/// the reviewer decides the ask of the word too (r015 review 2, safety N1).
+#[tokio::test]
+async fn an_outside_line_that_only_names_sudo_goes_to_the_reviewer() {
+    let judge = FakeJudge::answering(vec![allows()]);
+    let setup = reviewed(Some(Arc::clone(&judge)));
+    let call = declared("echo sudo > $SCRATCH/x", json!({ "outside": true }));
+    let (h, question) = decided(setup, call, "write the word sudo into a scratch file", None).await;
+    assert!(!question);
+    assert_eq!(judge.calls(), 1);
+    assert_eq!(judge.seen()[0].record.action.exits, vec![ExitKind::Outside]);
+    assert_eq!(count(&h, "approval_requested").await, 0);
+}
+
+/// A rule of the user that asks for sudo keeps the question in `auto`, also for a sudo
+/// line that writes into `$SCRATCH`: only the ask of the privileged program itself
+/// goes to the reviewer (r015 review 2, safety N1).
+#[tokio::test]
+async fn a_user_rule_that_asks_for_sudo_keeps_the_question_for_a_line_into_scratch() {
+    let judge = FakeJudge::answering(vec![allows()]);
+    let mut setup = reviewed(Some(Arc::clone(&judge)));
+    let engine = setup.engine.take().unwrap();
+    let pattern = CommandPattern::new("sudo");
+    let rule = Rule::new(Action::Execute, Resource::Command(pattern), Effect::Ask);
+    let rules = Policy::new(vec![rule]).unwrap();
+    setup.engine =
+        Some(Engine::with_rules(engine.locations().clone(), rules).with_support(*engine.support()));
+    let line = "sudo find /var/lib/docker/containers -name config.v2.json -exec cat '{}' + \
+                > $SCRATCH/containers.json";
+    let call = declared(line, json!({ "outside": true }));
+    let (_h, question) = decided(setup, call, "which docker containers exist", None).await;
+    assert!(question, "the user's rule asks");
+    assert_eq!(judge.calls(), 0);
 }
 
 /// While the user answers (`classifier.enabled = false`), the kinds that only the user
