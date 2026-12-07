@@ -223,6 +223,10 @@ fn the_prompts_ask_for_a_category_of_the_verdict_and_a_job_limit_that_fits() {
         "`max_minutes` must fit the request: when a user message names how long the work runs, \
          deny a limit that is more than 1 minute longer, and write the limit that fits in \
          `rationale`.",
+        // NOTE: a reviewer let 5 pass for "3 minutes" as "within 1 minute of 3 plus
+        // setup" (r015 checklist, A1).
+        "Add no time for setup: for \"3 minutes\", 4 is the longest limit that fits, and 5 \
+         does not.",
     ];
     for prompt in [PROMPT, PROMPT_PROXY] {
         for rule in rules {

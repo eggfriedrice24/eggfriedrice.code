@@ -534,6 +534,18 @@ fn the_texts_ask_for_a_job_limit_that_fits_the_request() {
         max_minutes.contains("When the user names a time, name that time plus at most 1 minute"),
         "{max_minutes}"
     );
+    // A job with no needs gets no review, so the texts must also reach a job whose user
+    // named no time: the default of 60 minutes is for a server, not for a script that
+    // ends by itself (r015 run, D58 got 60 for a script of 90 seconds, D73 3 for 1).
+    assert!(max_minutes.contains("such as 2 for a job of 1 minute"), "{max_minutes}");
+    let known = "When you know or can read how long the command runs, name that time plus at \
+                 most 1 minute. Keep the default only for work with no end of its own, such as \
+                 a server.";
+    assert!(max_minutes.contains(known), "{max_minutes}");
+    let known = "when you know or can read how long the command runs, such as a script that you \
+                 wrote or read, that time plus at most 1 minute. The default of 60 is only for \
+                 work with no end of its own, such as a server.";
+    assert!(spec.description.contains(known), "{}", spec.description);
     assert!(spec.description.contains("Name a need only on the call that uses it."));
 }
 
