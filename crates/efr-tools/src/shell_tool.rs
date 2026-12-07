@@ -349,7 +349,11 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     ),
     (
         "hosts",
-        "Hosts that the proxy does not list, such as gitlab.com. For ssh, name the host \
+        "Hosts that the proxy does not list, such as gitlab.com or api.github.com. Of \
+         GitHub, the proxy lists by default only github.com, codeload.github.com, \
+         raw.githubusercontent.com, objects.githubusercontent.com and \
+         release-assets.githubusercontent.com, so curl of the GitHub API needs hosts \
+         api.github.com, as gh does. For ssh, name the host \
          with its ssh port, such as github.com:22, or ssh://host:2222 for another port: efr \
          opens that one host and port through its proxy, when it is on. Any other port that \
          is not 443 or \

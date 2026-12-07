@@ -473,9 +473,13 @@ const AUTO_RULE_HEAD: &str = "do what the user asks. The request is the permissi
                               needs, name it in needs on the first call.";
 
 /// The sentence of the rule of `auto` when contained commands reach the network
-/// through efr's proxy (phase D2, DP28).
-const AUTO_RULE_PROXY: &str = " Shell commands reach package registries and GitHub through \
-                               efr's proxy; name every other host in needs.hosts.";
+/// through efr's proxy (phase D2, DP28). It names the one GitHub host that the default
+/// list leaves out: a model that read "GitHub" sent curl to api.github.com with no need
+/// (r015 run, D04, D41, D44, D45).
+const AUTO_RULE_PROXY: &str = " Shell commands reach package registries and GitHub's web, \
+                               raw and release hosts through efr's proxy, but not \
+                               api.github.com; name every other host in needs.hosts, such as \
+                               api.github.com for the GitHub API.";
 
 /// The rest of the rule of `auto`.
 const AUTO_RULE_TAIL: &str = " A command that gets a login, or that runs outside the sandbox \

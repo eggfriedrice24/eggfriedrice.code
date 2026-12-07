@@ -336,8 +336,11 @@ fn the_auto_rule_promises_nothing_of_a_later_phase() {
 
 #[test]
 fn auto_rule_has_proxy_sentence_only_with_proxy() {
-    let sentence = "Shell commands reach package registries and GitHub through efr's proxy; \
-                    name every other host in needs.hosts.";
+    // NOTE: the sentence names api.github.com, which the default list leaves out (r015
+    // run, D04).
+    let sentence = "Shell commands reach package registries and GitHub's web, raw and release \
+                    hosts through efr's proxy, but not api.github.com; name every other host \
+                    in needs.hosts, such as api.github.com for the GitHub API.";
     let proxy = LiveState { egress: Egress::Proxy, ..minimal() }.render();
     assert!(proxy.contains(sentence), "{proxy}");
     assert!(
