@@ -976,6 +976,7 @@ impl<'a> Transcript<'a> {
                     self.calls.remove(call_id);
                 } else if let Some(mut call) = self.calls.remove(call_id) {
                     call.read(attachments);
+                    call.changed(changes.as_ref());
                     // NOTE: the row of the view (TM-Commands frame 4), with no diff and no
                     // tail: `--verbose` adds the tails.
                     let outcome = if self.denied.contains(call_id) && refusal.is_none() {

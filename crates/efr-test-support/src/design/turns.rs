@@ -12,7 +12,8 @@
 //!   call that writes a file at home, a short shell call, then the answer. 19 s, `ctx
 //!   7%`, 3 files changed.
 //! - [`long`]: the long turn of `long-100-*` and `long-60-*`. Its first run of 4 calls
-//!   (D44), the text before the first edit, the edits, the failed test, two runs of 2
+//!   (D44), the text before the first edit, the 4 edits of one file with their diffs
+//!   (only the first shows its lines), the failed test, two runs of 2
 //!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, then the
 //!   answer. 4m 12s, `ctx 46%`.
 //!
@@ -263,9 +264,10 @@ pub fn long() -> Vec<(i64, Event)> {
     let shell = |command: &str| json!({ "command": command });
     let find = json!({ "purpose": LONG_FIND_PURPOSE, "command": LONG_FIND });
     let lint = json!({ "purpose": LONG_LINT_PURPOSE, "command": LONG_LINT });
-    let edit = |n: u8, added: u32, removed: u32| {
+    let edit = |n: u8, added: u32, removed: u32, diff: &'static str| {
         let file = file(LONG_TURN_RS, ChangeKind::Modified, added, removed);
-        ended(n, End { changes: Some(FileChanges::from_files(vec![file])), ..End::default() })
+        let changes = Some(FileChanges::from_files(vec![file]));
+        ended(n, End { changes, diff: Some(diff), ..End::default() })
     };
     let failed = ended(
         7,
@@ -290,11 +292,11 @@ pub fn long() -> Vec<(i64, Event)> {
         (1_510, ended(4, End::default())),
         (9_000, answer(0, LONG_NOTE)),
         (10_000, started(5, "edit", edit_input(LONG_TURN_RS), false)),
-        (10_010, edit(5, 4, 1)),
+        (10_010, edit(5, 4, 1, LONG_FIRST_DIFF)),
         (11_000, started(7, "shell", shell(LONG_TEST), true)),
         (52_000, failed),
         (60_000, started(8, "edit", edit_input(LONG_TURN_RS), false)),
-        (60_010, edit(8, 1, 1)),
+        (60_010, edit(8, 1, 1, LONG_SECOND_DIFF)),
         (61_000, started(9, "shell", shell(LONG_TEST), true)),
         (99_000, completed(9, 0, false)),
         (99_100, started(10, "shell", lint.clone(), true)),
@@ -303,9 +305,9 @@ pub fn long() -> Vec<(i64, Event)> {
         (110_000, started(11, "read_file", read("crates/efr-daemon/src/state.rs"), false)),
         (110_010, ended(11, End::default())),
         (120_000, started(12, "edit", edit_input(LONG_TURN_RS), false)),
-        (120_010, edit(12, 2, 3)),
+        (120_010, edit(12, 2, 3, LONG_THIRD_DIFF)),
         (150_000, started(13, "edit", edit_input(LONG_TURN_RS), false)),
-        (150_010, edit(13, 6, 0)),
+        (150_010, edit(13, 6, 0, LONG_FOURTH_DIFF)),
         (151_000, started(14, "shell", shell(LONG_TESTS), true)),
         (203_000, completed(14, 0, false)),
         (203_100, started(15, "shell", lint, true)),
@@ -321,8 +323,51 @@ assertion `left == right` failed: the steer was lost
 test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 ";
 
+/// The diff of the first edit of the long turn: the only one that shows its lines.
+const LONG_FIRST_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
++++ b/crates/efr-daemon/src/turn.rs
+@@ -88,2 +88,5 @@ impl Turn {
+     pub fn finish(&mut self) -> usize {
+-        self.state = State::Done;
++        while let Ok(msg) = self.rx.try_recv() {
++            self.pending.push(msg);
++        }
++        self.state = State::Done;
+";
+
+/// The diff of the second edit of the long turn.
+const LONG_SECOND_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
++++ b/crates/efr-daemon/src/turn.rs
+@@ -131,1 +131,1 @@ fn steer
+-        self.pending.push(msg);
++        self.tx.send(msg)?;
+";
+
+/// The diff of the third edit of the long turn, after the steer.
+const LONG_THIRD_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
++++ b/crates/efr-daemon/src/turn.rs
+@@ -12,3 +12,2 @@ use
+-enum Finish {
+-    Drained,
+-}
++use crate::state::TurnState;
++
+";
+
+/// The diff of the last edit of the long turn, after the question.
+const LONG_FOURTH_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
++++ b/crates/efr-daemon/src/turn.rs
+@@ -140,0 +140,6 @@ fn steer
++        if self.state == TurnState::Done {
++            self.next.push(msg);
++            return Ok(());
++        }
++
++        // NOTE: a steer after the last call starts the next turn.
+";
+
 /// The diff of the edit of `packages/desktop.txt`.
-const DESKTOP_DIFF: &str = "--- a/packages/desktop.txt\n+++ b/packages/desktop.txt\n@@ -13,2 +13,3 @@ desktop\n swayimg\n+imv\n";
+const DESKTOP_DIFF: &str = "--- a/packages/desktop.txt\n+++ b/packages/desktop.txt\n@@ -14,1 +14,2 @@ desktop\n swayimg\n+imv\n";
 
 /// The diff of the edit of `config/mimeapps.list`.
 const MIMEAPPS_DIFF: &str = "--- a/config/mimeapps.list\n+++ b/config/mimeapps.list\n@@ -9,3 +9,5 @@ [Default Applications]\n-image/png=swayimg.desktop\n-image/jpeg=swayimg.desktop\n+image/png=imv.desktop\n+image/jpeg=imv.desktop\n+image/webp=imv.desktop\n+image/gif=imv.desktop\n";

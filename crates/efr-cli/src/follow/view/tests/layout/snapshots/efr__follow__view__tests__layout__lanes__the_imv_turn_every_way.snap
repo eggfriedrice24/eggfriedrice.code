@@ -5,11 +5,11 @@ expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::imv_follow_
 === 60 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
-    \e[36m@@ 13 desktop\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  \e[32m+1\e[0m
+    \e[36m@@ 14 desktop\e[0m
       swayimg
     \e[1;32m+\e[0m \e[32mimv\e[0m
-  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
     \e[36m@@ 9 [Default Applications]\e[0m
     \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
     \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
@@ -17,9 +17,8 @@ expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::imv_follow_
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
-  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -37,11 +36,11 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 === 60 columns, NO_COLOR
 [end]
 
-  ✓ \e[2medit\e[0m packages/desktop.txt  +1
-    \e[2m@@ 13 desktop\e[0m
+  ✓ \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  +1
+    \e[2m@@ 14 desktop\e[0m
       swayimg
     \e[1m+\e[0m imv
-  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+  ✓ \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  +4\e[2m \e[0m\e[1m-2\e[0m
     \e[2m@@ 9 [Default Applications]\e[0m
     \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
     \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
@@ -49,9 +48,8 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
-  ✓ \e[2;3mwrite the imv desktop file\e[0m
+  ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -69,11 +67,11 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 === 100 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
-    \e[36m@@ 13 desktop\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  \e[32m+1\e[0m
+    \e[36m@@ 14 desktop\e[0m
       swayimg
     \e[1;32m+\e[0m \e[32mimv\e[0m
-  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
     \e[36m@@ 9 [Default Applications]\e[0m
     \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
     \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
@@ -81,9 +79,8 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
-  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -101,11 +98,11 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 === 100 columns, NO_COLOR
 [end]
 
-  ✓ \e[2medit\e[0m packages/desktop.txt  +1
-    \e[2m@@ 13 desktop\e[0m
+  ✓ \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  +1
+    \e[2m@@ 14 desktop\e[0m
       swayimg
     \e[1m+\e[0m imv
-  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+  ✓ \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  +4\e[2m \e[0m\e[1m-2\e[0m
     \e[2m@@ 9 [Default Applications]\e[0m
     \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
     \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
@@ -113,9 +110,8 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
-  ✓ \e[2;3mwrite the imv desktop file\e[0m
+  ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -133,11 +129,11 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 === 140 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
-    \e[36m@@ 13 desktop\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  \e[32m+1\e[0m
+    \e[36m@@ 14 desktop\e[0m
       swayimg
     \e[1;32m+\e[0m \e[32mimv\e[0m
-  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
     \e[36m@@ 9 [Default Applications]\e[0m
     \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
     \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
@@ -145,9 +141,8 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
     \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
-  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop \e[32m+6\e[0m
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   \e[32m✓\e[0m \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -165,11 +160,11 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 === 140 columns, NO_COLOR
 [end]
 
-  ✓ \e[2medit\e[0m packages/desktop.txt  +1
-    \e[2m@@ 13 desktop\e[0m
+  ✓ \e[2medit\e[0m \e[2mpackages/desktop.txt\e[0m  +1
+    \e[2m@@ 14 desktop\e[0m
       swayimg
     \e[1m+\e[0m imv
-  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+  ✓ \e[2medit\e[0m \e[2mconfig/mimeapps.list\e[0m  +4\e[2m \e[0m\e[1m-2\e[0m
     \e[2m@@ 9 [Default Applications]\e[0m
     \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
     \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
@@ -177,9 +172,8 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
     \e[1m+\e[0m image/jpeg=imv.desktop
     \e[1m+\e[0m image/webp=imv.desktop
     \e[1m+\e[0m image/gif=imv.desktop
-  ✓ \e[2;3mwrite the imv desktop file\e[0m
+  ✓ \e[2;3mwrite the imv desktop file\e[0m  \e[2mnew\e[0m imv.desktop +6
       \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
-    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
   ✓ \e[2m$ xdg-mime query default image/png\e[0m
 
 Done. imv is in the installer and opens your images; swayimg stays installed.
@@ -204,7 +198,7 @@ Done. imv is in the installer and opens your images; swayimg stays installed.
 - on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
 stderr:
 ✓ edit packages/desktop.txt  +1
-  @@ 13 desktop
+  @@ 14 desktop
     swayimg
   + imv
 ✓ edit config/mimeapps.list  +4 -2
@@ -215,9 +209,8 @@ stderr:
   + image/jpeg=imv.desktop
   + image/webp=imv.desktop
   + image/gif=imv.desktop
-✓ write the imv desktop file
+✓ write the imv desktop file  new imv.desktop +6
     $ mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\nName=imv\nExec=imv-dir %F\nType=Application\n' > ~/.local/share/applications/imv.desktop && update-desktop-database ~/.local/share/applications  (3 commands)
-  new ~/.local/share/applications/imv.desktop
 ✓ $ xdg-mime query default image/png
 sandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)
 

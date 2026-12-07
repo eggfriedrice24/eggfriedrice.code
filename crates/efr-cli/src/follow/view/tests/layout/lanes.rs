@@ -55,6 +55,7 @@ fn frame_row(name: &str, start: &str) -> String {
     frame.rows[at].text.trim_end().to_owned()
 }
 
+mod changes;
 mod fold;
 
 /// The column of the first character of `row` that is not a space.

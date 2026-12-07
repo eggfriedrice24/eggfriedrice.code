@@ -19,7 +19,7 @@ use efr_protocol::{
     BlockReason, Blocked, ChangeKind, ContextUse, Draft, DraftPart, Event, EventEnvelope,
     FileChange, FileChanges, InputWait, JobId, SandboxSummary, Seq,
 };
-use efr_test_support::design::{Depth, Frame, cells, soft_wrap};
+use efr_test_support::design::{Depth, Frame, cells};
 use serde_json::{Value, json};
 
 use super::super::super::{Look, TurnView};
@@ -28,15 +28,8 @@ use super::{Screen, id, message, shell, started, turn_started};
 use crate::terminal::Size;
 use crate::testing::{check_tm, design_fixed, design_options, tm_form, turn};
 
-/// The look of the frames: no motion, 20 lines of a diff, 8 in a long turn.
-const LOOK: Look = Look {
-    motion: false,
-    summary: false,
-    progress: false,
-    diff_lines: 20,
-    diff_lines_long: 8,
-    bell: false,
-};
+/// The look of the frames: no motion.
+const LOOK: Look = Look { motion: false, summary: false, progress: false, bell: false };
 
 /// A turn played on a view and the screen of a terminal `cols` wide.
 struct Play {
@@ -428,7 +421,7 @@ fn a_command_wider_than_the_screen_is_its_label_and_a_cut_command_row() {
 }
 
 #[test]
-fn a_call_that_changed_files_or_met_the_proxy_gets_a_muted_row_under_it() {
+fn a_call_names_the_files_it_changed_and_one_that_met_the_proxy_gets_a_row_under_it() {
     for depth in Depth::ALL {
         let mut play = Play::new(depth, 100);
         // TM-Calls 5.
@@ -453,11 +446,22 @@ fn a_call_that_changed_files_or_met_the_proxy_gets_a_muted_row_under_it() {
         }
         play.event(9_420, end);
         let shown = play.committed();
-        check(&Frame::load("Calls", 5).unwrap(), .., &rows(&shown, 0..2), depth, all);
+        // NOTE: TM-Calls 5 draws the files under the row of the call; Lanes names them
+        // on its row (the spec row "A call that changed something", `short-fact`), whose
+        // tests own the form (`lanes::changes`). The long command gets a label and a
+        // command row (the tests of naming own them).
+        assert_fact(&play, "changed Cargo.toml +1 \u{b7} Cargo.lock +18");
         // NOTE: the end of the turn adds the line of where the sandbox wrote; the rows
         // of the calls come first.
-        check(&Frame::load("Calls", 13).unwrap(), .., &rows(&shown, 2..4), depth, all);
+        check(&Frame::load("Calls", 13).unwrap(), .., &rows(&shown, 1..3), depth, all);
     }
+}
+
+/// Asserts that a row of the calls of `play` ends with the fact `fact`.
+fn assert_fact(play: &Play, fact: &str) {
+    let raw = crate::testing::bare(&play.screen.raw());
+    let row = raw.lines().find(|row| row.contains(fact));
+    assert!(row.is_some_and(|row| row.ends_with(&format!("  {fact}"))), "{fact:?}:\n{raw}");
 }
 
 #[test]
@@ -873,17 +877,31 @@ fn a_file_edit_is_its_row_and_its_diff() {
     // TM-Diffs 1, 2, 3. The blank rows that the board draws between the edits (17,
     // 24, 27, 32) lose to DECISIONS.md 2 ("no blank line between calls"), as TM-Calls
     // 17 and TM-LongTurn 3 draw it: the blocks are compared one by one.
+    // NOTE: the Lanes build replaces the limits of the board (the spec row "Diffs",
+    // D20): a diff shows up to its 4th changed line when that saves 2 rows or more, its
+    // cut row has no hint of `efr diff`, and only the first edit of a file in a turn shows
+    // its lines, so the patch shows no lines of `turn.rs` (board rows 35 to 38). The
+    // rows that Lanes keeps are the board's; the lanes tests of diffs own the rest.
     for (depth, number) in [(Depth::TrueColor, 1), (Depth::Ansi16, 2), (Depth::NoColor, 3)] {
         let frame = Frame::load("Diffs", number).unwrap();
         let shown = diffs_turn(depth, 100).committed();
-        let edit = rows(&shown, 0..17);
-        check(&frame, 0..17, &edit, depth, code_cells(&edit, 4, depth));
+        let edit = rows(&shown, 0..10);
+        check(&frame, 0..10, &edit, depth, code_cells(&edit, 4, depth));
+        let cut = crate::testing::bare(&rows(&shown, 10..11));
+        assert_eq!(cut, "    \u{2026} 20 more lines\n");
         if depth != Depth::TrueColor {
             continue;
         }
+        assert_eq!(crate::testing::bare(&rows(&shown, 16..17)), "    \u{2026} 8 more lines\n");
         // NOTE: a first hunk with no function context has no header row (row 43, the
         // diff of `CHANGELOG.md`).
-        let blocks = [(18..24, 17..23), (25..27, 23..25), (28..32, 25..29), (33..46, 29..42)];
+        let blocks = [
+            (18..23, 11..16),
+            (25..27, 17..19),
+            (28..32, 19..23),
+            (33..35, 23..25),
+            (39..46, 25..32),
+        ];
         for (board, real) in blocks {
             let part = rows(&shown, real);
             let inner = board.start >= 33;
@@ -918,17 +936,18 @@ fn a_file_edit_is_its_row_and_its_diff() {
     check(&Frame::load("Legend", 20).unwrap(), .., &rows(&shown, 1..2), depth, all);
     let added = rows(&shown, 2..3);
     check(&Frame::load("Legend", 21).unwrap(), .., &added, depth, code_cells(&added, 4, depth));
-    check(&Frame::load("Legend", 22).unwrap(), .., &rows(&shown, 3..4), depth, all);
+    // NOTE: TM-Legend 22 adds `· efr diff` to the cut row; Lanes has no hint (D17).
+    assert_eq!(crate::testing::bare(&rows(&shown, 3..4)), "    \u{2026} 14 more lines\n");
 }
 
 #[test]
 fn a_row_of_a_diff_wider_than_the_screen_is_one_row_with_its_tint() {
     // TM-Narrow 15 and 16 (TM-Diffs 4 loses: no cut with `↩`): the tint under the sign
-    // and the text and 1 column after it, no fill to the edge; a long row wraps at
-    // column 0 with its tint, at 100 columns and again in a window of 60.
+    // and the text and 1 column after it, no fill to the edge, at 100 columns and in a
+    // window of 60. NOTE: TM-Narrow wraps a long row at column 0; Lanes cuts it at the
+    // room of the lane with `…` (the spec row "Diffs", D22, D23), as `diff-60` draws it:
+    // the rows above it are the board's, and the long row is one cut row.
     let depth = Depth::TrueColor;
-    let mut play = Play::new(depth, 100);
-    play.event(10, edit_turn(1));
     let diff = "--- a/crates/efr-daemon/src/turn.rs\n+++ b/crates/efr-daemon/src/turn.rs\n\
                 @@ -88,4 +88,8 @@ impl Turn {\n     pub fn finish(&mut self) -> usize {\n\
                 -        self.state = State::Done;\n\
@@ -938,24 +957,23 @@ fn a_row_of_a_diff_wider_than_the_screen_is_one_row_with_its_tint() {
                 +        }\n\
                 +        self.state = State::Done;\n         drained\n... 9 more lines\n";
     let turn_rs = changes(vec![file("crates/efr-daemon/src/turn.rs", ChangeKind::Modified, 5, 1)]);
-    play.event(20, wrote(1, turn_rs, Some(diff)));
-    let shown = play.committed();
-    assert!(!shown.contains("\x1b[K"), "{shown:?}");
-    // NOTE: the Lanes build moves the rows of work 2 columns in, so the long row wraps 2
-    // columns later than the boards draw it: the rows above it are checked, and the long
-    // row stays one whole row that the terminal wraps (S9 cuts a diff row by its own
-    // rule).
     for number in [15, 16] {
         let frame = Frame::load("Narrow", number).unwrap();
-        let real = soft_wrap(&shown, frame.cols);
+        let mut play = Play::new(depth, frame.cols);
+        play.event(10, edit_turn(1));
+        play.event(20, wrote(1, turn_rs.clone(), Some(diff)));
+        let shown = play.committed();
+        assert!(!shown.contains("\x1b[K"), "{shown:?}");
         let long = frame.rows.iter().position(|row| row.text.contains("tracing::")).unwrap();
-        let above = rows(&real, 0..long);
+        let above = rows(&shown, 0..long);
         check(&frame, ..long, &above, depth, code_cells(&above, 4, depth));
+        let row = crate::testing::bare(&rows(&shown, long..long + 1));
+        let text = row.trim_end();
+        assert!(text.starts_with("    +             tracing::debug!"), "{row:?}");
+        assert!(text.ends_with('\u{2026}'), "{row:?}");
+        // The text ends 1 column before the edge, as in `diff-60`; its tint takes it.
+        assert_eq!(text.chars().count(), usize::from(frame.cols) - 1, "{row:?}");
     }
-    let long = "tracing::debug!(\"turn {} drained a steer before the end, {} still pending\", \
-                self.id, self.pending.len());";
-    let bare = crate::testing::bare(&shown);
-    assert!(bare.lines().any(|row| row.trim_end().ends_with(long)), "{bare}");
 }
 
 /// Prints the finished rows of TM-Narrow on stdout, for a person to look at in a real
@@ -1176,31 +1194,40 @@ fn long_turn(depth: Depth) -> (String, Vec<Pair>) {
         300,
     );
     let shown = play.committed();
+    assert_fact(&play, "changed Cargo.toml +1 \u{b7} Cargo.lock +18");
     // NOTE: the frame's rows of a thought, of prose, of `search` and of the answer to
     // the question are other slices' (or wait for a search tool). The turn has no mode,
     // so its reads do not fold (`format::fold`): each fold row of the board stands for
-    // the rows of its reads (`testing::tm`).
+    // the rows of its reads (`testing::tm`). The Lanes build changes three things of
+    // the board (the spec rows "A call that changed something" and "Diffs"): the files
+    // of `cargo add` stand on its row (board rows 12, 13), the diff of the new file shows
+    // 4 changed lines (rows 15 to 23), and the second edit of `sqlite.rs` shows its row
+    // only (rows 39 to 41). The test checks those rows by their text.
     let pairs = vec![
         (0..11, 3..4),
         (11..12, 5..6),
-        (12..31, 12..31),
-        (31..32, 31..32),
-        (32..42, 33..43),
-        (42..46, 44..45),
-        (46..47, 46..47),
-        (47..54, 52..57),
-        (54..55, 58..59),
-        (56..57, 60..61),
-        (57..61, 64..68),
+        (13..18, 14..19),
+        (19..27, 24..32),
+        (27..33, 33..39),
+        (33..34, 42..43),
+        (34..38, 44..45),
+        (38..39, 46..47),
+        (39..46, 52..57),
+        (46..47, 58..59),
+        (48..49, 60..61),
+        (49..53, 64..68),
     ];
     (shown, pairs)
 }
 
 #[test]
 fn the_long_turn_is_one_row_for_each_call() {
-    // TM-LongTurn 3 and 4 (the same calls, one row higher in 4). The write of a new file
-    // is the 14th call: its diff shows `render.diff_lines_long` (8) lines.
+    // TM-LongTurn 3 and 4 (the same calls, one row higher in 4).
     let (shown, pairs) = long_turn(Depth::TrueColor);
+    let bare = |range: Range<usize>| crate::testing::bare(&rows(&shown, range));
+    assert_eq!(bare(12..13), crate::testing::NAMED, "the label row of `cargo add`");
+    assert_eq!(bare(18..19), "    \u{2026} 138 more lines\n");
+    assert_eq!(bare(32..33), "  \u{2713} edit crates/efr-store/src/sqlite.rs  +1 -1\n");
     for (number, shift) in [(3, 0), (4, 1)] {
         let frame = Frame::load("LongTurn", number).unwrap();
         for (real, board) in &pairs {
@@ -1233,8 +1260,9 @@ fn mid_size(depth: Depth) -> String {
 
 #[test]
 fn the_mid_size_turn_in_three_depths() {
-    // TM-BeforeAfter 4, TM-Depths 1, 5, 9: rows 2-3, 8-25 and 30. The edit of six
-    // calls is the 6th call: from it on, a diff shows 8 lines.
+    // TM-BeforeAfter 4, TM-Depths 1, 5, 9: rows 2-3, 8-25 and 30. NOTE: the second edit
+    // of `turn.rs` shows its row only (the spec row "Diffs"): its diff rows 22 to 24 of
+    // the board go.
     for (depth, board, number) in [
         (Depth::TrueColor, "BeforeAfter", 4),
         (Depth::TrueColor, "Depths", 1),
@@ -1243,7 +1271,7 @@ fn the_mid_size_turn_in_three_depths() {
     ] {
         let shown = mid_size(depth);
         let frame = Frame::load(board, number).unwrap();
-        for (real, board) in [(0..2, 2..4), (2..20, 8..26), (20..21, 30..31)] {
+        for (real, board) in [(0..2, 2..4), (2..16, 8..22), (16..17, 25..26), (17..18, 30..31)] {
             let part = rows(&shown, real);
             check(&frame, board, &part, depth, code_cells(&part, 4, depth));
         }
@@ -1297,8 +1325,11 @@ fn the_legend_of_the_rows_under_a_call() {
     // tenth of a second says none.
     play.event(40, ended(2, None, ""));
     let shown = play.committed();
-    check(&Frame::load("Legend", 18).unwrap(), .., &rows(&shown, 1..2), depth, all);
-    check(&Frame::load("Legend", 12).unwrap(), .., &rows(&shown, 2..3), depth, all);
+    // NOTE: TM-Legend 18 draws the files under the row of the call; Lanes names them on
+    // its row (`lanes::changes` owns the form).
+    let fact = crate::testing::bare(&rows(&shown, 0..1));
+    assert!(fact.ends_with("  changed Cargo.toml +1\n"), "{fact:?}");
+    check(&Frame::load("Legend", 12).unwrap(), .., &rows(&shown, 1..2), depth, all);
     // A file edit whose diff is not shown yet (TM-Calls 9, rows 0 and 1).
     let mut play = Play::new(depth, 100);
     let judge = "@@ -88,1 +88,5 @@ impl Turn {\n-a\n+b\n";

@@ -5,112 +5,52 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, write_file(1, \"src/m
 === 40 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2mwrite\e[0m src/main.rs  \e[32m+23\e[0m\e[2m \e[0m\e[31m-1\e[0m
+  \e[32m✓\e[0m \e[2mwrite\e[0m \e[2msrc/main.rs\e[0m  \e[32m+23\e[0m\e[2m \e[0m\e[31m-1\e[0m
       fn main() {
     \e[1;31m-\e[0m \e[31m    println!("old");\e[0m
-    \e[1;32m+\e[0m \e[32m    println!("a new greeting that is much wider than forty columns");\e[0m
+    \e[1;32m+\e[0m \e[32m    println!("a new greeting tha\e[0m…
     \e[1;32m+\e[0m \e[32m    step(1);\e[0m
     \e[1;32m+\e[0m \e[32m    step(2);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(3);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(4);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(5);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(6);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(7);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(8);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(9);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(10);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(11);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(12);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(13);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(14);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(15);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(16);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(17);\e[0m
-    \e[2m… 6 more lines · efr diff\e[0m
+    \e[2m… 21 more lines\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [end]
 
-  ✓ \e[2mwrite\e[0m src/main.rs  +23\e[2m \e[0m\e[1m-1\e[0m
+  ✓ \e[2mwrite\e[0m \e[2msrc/main.rs\e[0m  +23\e[2m \e[0m\e[1m-1\e[0m
       fn main() {
     \e[1m-\e[0m \e[2m    println!("old");\e[0m
-    \e[1m+\e[0m     println!("a new greeting that is much wider than forty columns");
+    \e[1m+\e[0m     println!("a new greeting tha…
     \e[1m+\e[0m     step(1);
     \e[1m+\e[0m     step(2);
-    \e[1m+\e[0m     step(3);
-    \e[1m+\e[0m     step(4);
-    \e[1m+\e[0m     step(5);
-    \e[1m+\e[0m     step(6);
-    \e[1m+\e[0m     step(7);
-    \e[1m+\e[0m     step(8);
-    \e[1m+\e[0m     step(9);
-    \e[1m+\e[0m     step(10);
-    \e[1m+\e[0m     step(11);
-    \e[1m+\e[0m     step(12);
-    \e[1m+\e[0m     step(13);
-    \e[1m+\e[0m     step(14);
-    \e[1m+\e[0m     step(15);
-    \e[1m+\e[0m     step(16);
-    \e[1m+\e[0m     step(17);
-    \e[2m… 6 more lines · efr diff\e[0m
+    \e[2m… 21 more lines\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2mwrite\e[0m src/main.rs  \e[32m+23\e[0m\e[2m \e[0m\e[31m-1\e[0m
+  \e[32m✓\e[0m \e[2mwrite\e[0m \e[2msrc/main.rs\e[0m  \e[32m+23\e[0m\e[2m \e[0m\e[31m-1\e[0m
       fn main() {
     \e[1;31m-\e[0m \e[31m    println!("old");\e[0m
     \e[1;32m+\e[0m \e[32m    println!("a new greeting that is much wider than forty columns");\e[0m
     \e[1;32m+\e[0m \e[32m    step(1);\e[0m
     \e[1;32m+\e[0m \e[32m    step(2);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(3);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(4);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(5);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(6);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(7);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(8);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(9);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(10);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(11);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(12);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(13);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(14);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(15);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(16);\e[0m
-    \e[1;32m+\e[0m \e[32m    step(17);\e[0m
-    \e[2m… 6 more lines · efr diff\e[0m
+    \e[2m… 21 more lines\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [end]
 
-  ✓ \e[2mwrite\e[0m src/main.rs  +23\e[2m \e[0m\e[1m-1\e[0m
+  ✓ \e[2mwrite\e[0m \e[2msrc/main.rs\e[0m  +23\e[2m \e[0m\e[1m-1\e[0m
       fn main() {
     \e[1m-\e[0m \e[2m    println!("old");\e[0m
     \e[1m+\e[0m     println!("a new greeting that is much wider than forty columns");
     \e[1m+\e[0m     step(1);
     \e[1m+\e[0m     step(2);
-    \e[1m+\e[0m     step(3);
-    \e[1m+\e[0m     step(4);
-    \e[1m+\e[0m     step(5);
-    \e[1m+\e[0m     step(6);
-    \e[1m+\e[0m     step(7);
-    \e[1m+\e[0m     step(8);
-    \e[1m+\e[0m     step(9);
-    \e[1m+\e[0m     step(10);
-    \e[1m+\e[0m     step(11);
-    \e[1m+\e[0m     step(12);
-    \e[1m+\e[0m     step(13);
-    \e[1m+\e[0m     step(14);
-    \e[1m+\e[0m     step(15);
-    \e[1m+\e[0m     step(16);
-    \e[1m+\e[0m     step(17);
-    \e[2m… 6 more lines · efr diff\e[0m
+    \e[2m… 21 more lines\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
@@ -124,19 +64,4 @@ stderr:
   +     println!("a new greeting that is much wider than forty columns");
   +     step(1);
   +     step(2);
-  +     step(3);
-  +     step(4);
-  +     step(5);
-  +     step(6);
-  +     step(7);
-  +     step(8);
-  +     step(9);
-  +     step(10);
-  +     step(11);
-  +     step(12);
-  +     step(13);
-  +     step(14);
-  +     step(15);
-  +     step(16);
-  +     step(17);
-  … 6 more lines · efr diff
+  … 21 more lines

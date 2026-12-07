@@ -1326,14 +1326,14 @@
         },
         "diff_lines": {
           "default": 20,
-          "description": "The lines of a file tool's diff that a call shows after it ran, from 0 to 1000;\na muted line then says how many more there are. 0 shows no diff. `efr diff`\nshows all of a turn's diff.",
+          "description": "No effect since 0.0.16: a diff shows 4 changed lines when that saves 2 rows or\nmore, else all of its lines, and only the first edit of a file in a turn shows\nits lines. `efr diff` shows all of a turn's diff. efr reads the key, from 0 to\n1000. A later release removes the key.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
         },
         "diff_lines_long": {
           "default": 8,
-          "description": "The lines of a file tool's diff from the 6th call of a turn on, from 0 to 1000,\nin place of `diff_lines`: a long turn shows shorter diffs. 0 shows no diff\nthere.",
+          "description": "No effect since 0.0.16, as `diff_lines`. efr reads the key, from 0 to 1000. A\nlater release removes the key.",
           "format": "uint32",
           "minimum": 0,
           "type": "integer"

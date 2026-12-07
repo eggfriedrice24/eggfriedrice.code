@@ -12,16 +12,19 @@ its own store and never writes the project's `.git` to take one.
 ### While the turn runs
 
 - When the agent writes a file with a file tool, the row of the call names the file
-  and counts its lines, such as `✓ edit src/a.rs  +3 -1`. The diff follows: its first
-  20 lines, then a dim `… 12 more lines · efr diff`. From the 6th call of a turn on,
-  the diff shows 8 lines, so a long turn stays short. `render.diff_lines` and
-  `render.diff_lines_long` set the counts, and `0` shows no diff. A deleted file
-  shows no diff: the row under it says `deleted; its lines are in efr diff`.
-- When a shell command changes files in the project or in `$SCRATCH`, one dim line
-  under its row names them:
+  and counts its lines, such as `✓ edit src/a.rs  +3 -1`. The diff follows. It shows
+  its lines up to the 4th changed line, then a dim `… 12 more lines`, when that saves
+  2 rows or more. Else it shows all of its lines. Only the first edit of a file in a
+  turn shows its lines. A later edit of the same file shows its row only. `efr diff`
+  shows all of the diff. A deleted file shows no diff: the row under it says
+  `deleted; its lines are in efr diff`.
+- When a shell command changes files in the project or in `$SCRATCH`, its row names
+  them after its command. The row names 2 files of a kind by their base names, or
+  counts them:
 
   ```text
-  changed src/a.rs +3 -1 · Cargo.lock +18 · deleted old.rs (+2 more)
+  ✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18
+  ✓ tidy the build  deleted 14 files
   ```
 
 These lines say what changed while the call ran, not who changed it. A file that your
@@ -210,7 +213,6 @@ and `snapshot.*` settings.
 | `snapshot.keep_turns` | `50` | The turns of each conversation whose snapshots stay. |
 | `snapshot.max_age_days` | `30` | Days with no snapshot before efr deletes the store of a project. |
 | `snapshot.mirror_max_mib` | `512` | The most MiB of git objects that efr copies, so undo can move refs back. `0`: no ref undo. |
-| `render.diff_lines` | `20` | The lines of a file tool's diff that a call shows. |
 | `diff.groups` | `{}` | Your own groups of changed files. |
 
 [config.toml reference](../config.md#snapshot) lists every key.

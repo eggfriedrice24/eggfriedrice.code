@@ -24,6 +24,10 @@ into the GitHub release notes, and it stops when the section is missing.
   nothing changed.
 - A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
   exit code shows in the fold.
+- A call that changed files names them on its own row. Only the first edit of a file
+  in a turn shows its lines.
+- `render.diff_lines` and `render.diff_lines_long` have no effect: a diff shows 4
+  changed lines when that saves 2 rows or more, else all lines.
 
 ## [0.0.15] - 2026-12-07
 

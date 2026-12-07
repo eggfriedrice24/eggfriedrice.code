@@ -140,13 +140,13 @@ pub struct RenderSettings {
     /// is and the tokens that the model wrote, such as `✓ done  42s · ctx 43% · 1.1k
     /// out`. `false` leaves out the time and the cost, and the line of a done turn.
     pub turn_summary: bool,
-    /// The lines of a file tool's diff that a call shows after it ran, from 0 to 1000;
-    /// a muted line then says how many more there are. 0 shows no diff. `efr diff`
-    /// shows all of a turn's diff.
+    /// No effect since 0.0.16: a diff shows 4 changed lines when that saves 2 rows or
+    /// more, else all of its lines, and only the first edit of a file in a turn shows
+    /// its lines. `efr diff` shows all of a turn's diff. efr reads the key, from 0 to
+    /// 1000. A later release removes the key.
     pub diff_lines: u32,
-    /// The lines of a file tool's diff from the 6th call of a turn on, from 0 to 1000,
-    /// in place of `diff_lines`: a long turn shows shorter diffs. 0 shows no diff
-    /// there.
+    /// No effect since 0.0.16, as `diff_lines`. efr reads the key, from 0 to 1000. A
+    /// later release removes the key.
     pub diff_lines_long: u32,
     /// The progress bar of the terminal's tab (OSC 9;4) while a turn runs: `auto`
     /// (only in Ghostty 1.2 or later, kitty 0.47 or later and Windows Terminal, never

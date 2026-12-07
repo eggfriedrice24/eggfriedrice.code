@@ -156,6 +156,7 @@ impl TurnView {
             Some(call) if denied && refusal.is_none() => self.denied_block(&call, &notes, size),
             Some(mut call) => {
                 call.read(attachments);
+                call.changed(changes.as_ref());
                 let outcome = Outcome::of_end(
                     refusal.as_deref(),
                     setup,
@@ -194,9 +195,9 @@ impl TurnView {
     }
 
     /// The rows of call `call`, which ended as `ended` says at the time of the event
-    /// being taken, written once: its row, then the last lines of its output for a
-    /// failed call, the diff of a file write or the row of the files that it changed,
-    /// then `notes`. A call that `format::fold::Proof` lets join goes into the run of
+    /// being taken, written once: its row (with what a shell call changed), then the
+    /// last lines of its output for a failed call, the diff of the first edit of a file
+    /// in the turn, then `notes`. A call that `format::fold::Proof` lets join goes into the run of
     /// folded calls instead (`fold`). When stdout is not a terminal, the rows go to
     /// stderr.
     pub(super) fn call_block(
@@ -227,13 +228,7 @@ impl TurnView {
             }
             self.ending.shell_changed |= call.shell();
         }
-        // NOTE: the limit of a long turn counts this call too (`render.diff_lines_long`).
-        let limit = if self.kept.calls > LONG_TURN {
-            self.look.diff_lines_long
-        } else {
-            self.look.diff_lines
-        };
-        let diff = changed.diff.filter(|diff| limit > 0 && !diff.trim().is_empty());
+        let diff = changed.diff.filter(|diff| !diff.trim().is_empty());
         let edit = call.edit(changed.changes, changed.diff);
         let mut block = call.row(self.event_at, outcome, edit.as_ref(), &options);
         if outcome.failed() {
@@ -250,10 +245,8 @@ impl TurnView {
             let patch =
                 self.tools.get(&call.call_id).is_some_and(|tool| tool == format::patch::TOOL);
             let path = if patch { None } else { call.subject() };
-            block.push_str(&call::diff(diff, path, limit, changed.changes, &options));
-        }
-        if let Some(changes) = changed.changes.filter(|_| diff.is_none() && !deleted) {
-            block.push_str(&call::changes(changes, &options));
+            let edited = &mut self.kept.edited;
+            block.push_str(&call::diff(diff, path, edited, changed.changes, &options));
         }
         block.push_str(&call::notes(notes, &options));
         self.placed(Block::Row, &block)
@@ -349,10 +342,6 @@ impl TurnView {
     }
 }
 
-/// The calls of a turn up to which a file write shows `render.diff_lines` lines of its
-/// diff; from the next one on, `render.diff_lines_long`.
-const LONG_TURN: usize = 5;
-
 /// How a call ended: its outcome, and whether it joins the run of folded calls.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Ended<'a> {
@@ -360,9 +349,9 @@ pub(super) struct Ended<'a> {
     pub(super) verdict: Verdict,
 }
 
-/// The row of the files that a call changed as one plain note, for a call whose row is
-/// not shown; `None` when it changed none.
+/// What a call changed as one plain note, for a call whose row is not shown; `None`
+/// when it changed none.
 fn changes_note(changes: &FileChanges, options: &efr_render::RenderOptions) -> Option<String> {
-    let row = format::changes::plain(&format::changes::call_row(changes, options));
+    let row = format::changes::plain(&format::changes::call_fact(changes, options));
     (!row.is_empty()).then_some(row)
 }

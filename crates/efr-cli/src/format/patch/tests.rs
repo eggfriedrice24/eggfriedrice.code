@@ -214,14 +214,54 @@ fn the_heading_of_a_file_marks_a_delete_and_a_move_in_a_question() {
 }
 
 #[test]
-fn each_file_keeps_its_limit_and_counts_what_it_leaves_out() {
+fn a_short_diff_shows_every_row_and_counts_what_the_daemon_cut() {
     let diffs = file_diffs(DIFF);
     let options = RenderOptions::new(40).with_colour(ColourMode::None).with_terminal(false);
     // NOTE: a first hunk with no function context has no row (TM-Diffs 1).
-    let first = layout(&diffs[0].parts, None, 2, "  ", false, &options);
-    assert_eq!(first, "    fn main() {\n  -     old();\n  \u{2026} 3 more lines\n");
-    let last = layout(&diffs[4].parts, None, 20, "  ", true, &options);
-    assert!(last.ends_with("  \u{2026} 12 more lines \u{b7} efr diff\n"), "{}", readable(&last));
+    let first = layout(&diffs[0].parts, None, "  ", &options);
+    assert_eq!(
+        first,
+        "    fn main() {\n  -     old();\n  +     new();\n  +     more();\n        done();\n"
+    );
+    // No hint of `efr diff` (D17).
+    let last = layout(&diffs[4].parts, None, "  ", &options);
+    assert!(
+        last.ends_with("  +     let a = 2;\n  \u{2026} 12 more lines\n"),
+        "{}",
+        readable(&last)
+    );
+}
+
+/// D20: 4 changed lines and `… n more lines` only when the cut saves 2 rows or more,
+/// so with 5 and 6 changed lines every row shows; n counts the rows left out.
+#[test]
+fn a_diff_shows_4_changed_lines_only_when_the_cut_saves_2_rows() {
+    let options = RenderOptions::new(60).with_colour(ColourMode::None).with_terminal(false);
+    let diff_of = |changed: usize| {
+        let mut diff = "@@ -1,1 +1,13 @@ fn steer() {\n     keep();\n".to_owned();
+        for n in 1..=changed {
+            diff.push_str(&format!("+    step({n});\n"));
+        }
+        diff
+    };
+    for (changed, more) in [(5, None), (6, None), (7, Some(3)), (12, Some(8))] {
+        let diff = diff_of(changed);
+        let parts = crate::format::changes::diff_parts(&diff);
+        let out = layout(&parts, Some("src/turn.rs"), "  ", &options);
+        let rows: Vec<&str> = out.lines().collect();
+        match more {
+            None => {
+                assert_eq!(rows.len(), changed + 2, "{changed}: {out}");
+                assert!(!out.contains('\u{2026}'), "{changed}: {out}");
+            }
+            Some(more) => {
+                // The hunk, the line that stays and 4 changed lines, then the count.
+                assert_eq!(rows.len(), 7, "{changed}: {out}");
+                assert_eq!(rows[5], "  +     step(4);", "{changed}");
+                assert_eq!(rows[6], format!("  \u{2026} {more} more lines"), "{changed}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -230,13 +270,13 @@ fn a_row_of_a_diff_is_its_sign_a_space_and_its_text() {
     let diff = "@@ -88,4 +88,5 @@ impl Turn {\n     keep();\n-    old();\n+    new();\n+\n";
     let parts = crate::format::changes::diff_parts(diff);
     assert_eq!(
-        layout(&parts, Some("src/turn.rs"), 20, "  ", true, &options),
+        layout(&parts, Some("src/turn.rs"), "  ", &options),
         "  @@ 88 impl Turn\n        keep();\n  -     old();\n  +     new();\n  +\n"
     );
     // A new file starts at its first line: its hunk says nothing.
     let new =
         crate::format::changes::diff_parts("--- /dev/null\n+++ b/n.md\n@@ -0,0 +1,1 @@\n+# N\n");
-    assert_eq!(layout(&new, None, 20, "  ", true, &options), "  + # N\n");
+    assert_eq!(layout(&new, None, "  ", &options), "  + # N\n");
     assert_eq!(count(diff), (2, 1));
 }
 
@@ -252,24 +292,31 @@ fn the_hunk_header_is_short() {
     assert_eq!(short_hunk("@@ not a header", glyphs), "@@ not a header");
 }
 
-/// TM-Narrow 15: a row of a diff wider than the screen is one row, with no `↩` and no
-/// erase to the edge: its tint ends 1 column after its text, and the terminal wraps it.
+/// The spec row "Diffs" (D22, D23): on a terminal a row of a diff wider than the room of
+/// the lane is one row, cut there with `…` at a character, with no `↩` and no erase to
+/// the edge: its tint ends 1 column after its text. Off a terminal it is whole.
 #[test]
-fn a_wide_row_of_a_diff_is_one_row_with_its_tint_under_its_text() {
+fn a_wide_row_of_a_diff_is_cut_with_its_tint_under_its_text() {
     let mut palette = efr_render::Palette::new();
     palette.set(efr_render::Role::DiffAddBg, efr_render::Colour::Rgb(25, 44, 23));
     palette.set(efr_render::Role::DiffRemoveBg, efr_render::Colour::Rgb(57, 29, 30));
+    // The options of the lane of a window of 32 columns: a row of work has 29 columns.
     let options = RenderOptions::new(30).with_colour(ColourMode::TrueColor).with_palette(palette);
     let line = "+        while let Ok(msg) = self.rx.try_recv() {";
     let diff = format!("@@ -1,1 +1,1 @@\n{line}\n");
     let parts = crate::format::changes::diff_parts(&diff);
-    let out = layout(&parts, Some("src/turn.rs"), 20, "  ", false, &options);
+    let out = layout(&parts, Some("src/turn.rs"), "  ", &options);
     assert!(!out.contains("\x1b[K"), "{}", readable(&out));
     assert!(!out.contains('\u{21a9}'), "{}", readable(&out));
     assert_eq!(out.matches('\n').count(), 1, "{}", readable(&out));
     let tint = "\x1b[48;2;25;44;23m";
     assert!(out.starts_with(&format!("{tint}  ")), "{}", readable(&out));
-    assert!(out.ends_with(&format!("{tint} \x1b[0m\n")), "{}", readable(&out));
+    assert!(out.ends_with("\u{2026} \x1b[0m\n"), "{}", readable(&out));
+    let shown = crate::testing::bare(&out);
+    assert_eq!(display_width(shown.trim_end(), WidthMethod::CodePoint), 29, "{shown:?}");
+    let piped = options.clone().with_terminal(false);
+    let whole = crate::testing::bare(&layout(&parts, Some("src/turn.rs"), "  ", &piped));
+    assert!(whole.contains("try_recv() {"), "{whole}");
     // The sign splits from the paint after it.
     let painted = split_painted("\x1b[33mabcdef\x1b[0mgh", 4, 4, WidthMethod::CodePoint);
     assert_eq!(painted, ["\x1b[33mabcd\x1b[0m", "\x1b[33mef\x1b[0mgh"]);

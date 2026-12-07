@@ -32,14 +32,7 @@ use crate::testing::{
 
 /// The look of the frames: no motion, the end line, 20 lines of a diff, 8 in a long
 /// turn.
-const LOOK: Look = Look {
-    motion: false,
-    summary: true,
-    progress: false,
-    diff_lines: 20,
-    diff_lines_long: 8,
-    bell: false,
-};
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
 
 /// A terminal's screen with the paint of each cell: the cursor moves (`CSI A`, `B`,
 /// `C`, `D`), the erases (`CSI J`, `K`, `2K`) and the paint (`CSI m`) act, a row
@@ -620,9 +613,9 @@ fn the_mid_size_turn_is_the_board_from_its_first_line_to_its_end() {
     ] {
         let shown = mid_size(depth);
         let frame = Frame::load(board, number).unwrap();
-        let last = frame.rows.len() - 1;
-        shown_if_asked(&frame, &shown);
-        check(&frame, 1..last, &shown, depth);
+        // NOTE: the second edit of `turn.rs` shows its row only (the spec row "Diffs"):
+        // the diff rows 22 to 24 of the board go.
+        check_but(&frame, &[(22..25, 0)], &shown, depth);
     }
 }
 
@@ -829,19 +822,23 @@ fn long_turn(depth: Depth, titled: bool) -> String {
 }
 
 /// Checks the rows of `frame` from row 1 to the row before its last (the prompt lines)
-/// against `real`, but the rows of `skipped`, which `real` does not hold. A fold row of
+/// against `real`, but the rows of each range of `skipped`, for which `real` holds the
+/// number of rows that the range names, in a form that other tests own. A fold row of
 /// reads of the board stands for the row of each read (`written_rows`).
-fn check_but(frame: &Frame, skipped: &[usize], real: &str, depth: Depth) {
+fn check_but(frame: &Frame, skipped: &[(Range<usize>, usize)], real: &str, depth: Depth) {
     shown_if_asked(frame, real);
     let last = frame.rows.len() - 1;
     let mut from = 1;
     let mut written = 0;
-    for end in skipped.iter().copied().chain([last]) {
-        let count: usize = frame.rows[from..end].iter().map(|row| written_rows(&row.text)).sum();
-        let part = rows(real, written..written + count);
-        check(frame, from..end, &part, depth);
-        written += count;
-        from = end + 1;
+    for (range, stands) in skipped.iter().cloned().chain([(last..last, 0)]) {
+        let count: usize =
+            frame.rows[from..range.start].iter().map(|row| written_rows(&row.text)).sum();
+        if count > 0 {
+            let part = rows(real, written..written + count);
+            check(frame, from..range.start, &part, depth);
+        }
+        written += count + stands;
+        from = range.end;
     }
     assert_eq!(written, cells(real).len(), "rows after the frame:\n{}", plain(real));
 }
@@ -850,9 +847,15 @@ fn check_but(frame: &Frame, skipped: &[usize], real: &str, depth: Depth) {
 fn the_long_turn_is_the_board_with_titles_and_without() {
     // TM-LongTurn 3 (titles) and 4 (no titles), "Quiet + thought row": every row
     // between the two prompt lines, but the two `search` rows of each, which wait for
-    // a search tool (there is none yet).
-    for (number, titled, skipped, changes_row) in [(3, true, [4, 45], 75), (4, false, [3, 44], 74)]
-    {
+    // a search tool (there is none yet). NOTE: the Lanes build changes three things of
+    // the board, whose tests own them (`design::the_long_turn_is_one_row_for_each_call`,
+    // `lanes::changes`): the files of `cargo add` stand on its row (rows 12 and 13 of
+    // frame 3 are one row), the diff of the new file shows 4 changed lines and its cut
+    // row (rows 19 to 23 are one row), and the second edit of `sqlite.rs` shows its row
+    // only (rows 39 to 41 go).
+    let three = [(4..5, 0), (12..14, 1), (19..24, 1), (39..42, 0), (45..46, 0)];
+    let four = three.clone().map(|(range, stands)| (range.start - 1..range.end - 1, stands));
+    for (number, titled, skipped, changes_row) in [(3, true, three, 75), (4, false, four, 74)] {
         let base = Frame::load("LongTurn", number).unwrap();
         // NOTE: the board draws truecolor only; 16 colours is the frame that the table of
         // `design::expect` derives. Without colour, inline code keeps its backticks
@@ -1143,6 +1146,7 @@ fn the_end_lines_after_a_diff_are_the_board() {
     let all: Vec<&str> = shown.split_inclusive('\n').collect();
     let frame = Frame::load("Diffs", 1).unwrap();
     let last = all.len();
-    check(&frame, 16..17, all[last - 4], Depth::TrueColor);
+    // NOTE: the board's cut row (row 16) adds `· efr diff`; Lanes has no hint (D17).
+    assert_eq!(crate::testing::bare(all[last - 4]), "    \u{2026} 14 more lines\n");
     check(&frame, 46..49, &all[last - 3..].concat(), Depth::TrueColor);
 }

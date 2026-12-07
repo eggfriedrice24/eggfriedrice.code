@@ -403,10 +403,35 @@ pub(crate) fn count_parts(parts: &DiffParts<'_>) -> (u32, u32) {
     counts
 }
 
-/// The rows of one file's diff, each after `indent`: at most `limit` lines from its
-/// first hunk on, then a muted `… N more lines` for the lines left out and the lines
-/// that the daemon cut, with ` · efr diff` after it when `hint`. The file headers stay
-/// out; they only give the syntax colours, as `path` does for a diff without them.
+/// The changed lines that a cut diff shows (the spec row "Diffs").
+pub(crate) const DIFF_CHANGES: usize = 4;
+
+/// The rows that a cut must save: with fewer left after the shown rows, every row shows
+/// (D20). The row `… n more lines` takes the place of the rows left out.
+const CUT_SAVES: usize = 2;
+
+/// How many lines of `body`, the lines of one file's diff from its first hunk on, show
+/// (D20): the lines up to its [`DIFF_CHANGES`]th changed line, when more than
+/// [`CUT_SAVES`] lines are left after it; else all of them.
+pub(crate) fn shown_lines(body: &[&str]) -> usize {
+    let changed = body.iter().enumerate().filter(|(_, line)| {
+        !line.starts_with("+++ ") && !line.starts_with("--- ") && changed_line(line)
+    });
+    match changed.map(|(at, _)| at).nth(DIFF_CHANGES - 1) {
+        Some(at) if body.len() - (at + 1) > CUT_SAVES => at + 1,
+        _ => body.len(),
+    }
+}
+
+/// True for a line that a diff adds or removes.
+fn changed_line(line: &str) -> bool {
+    matches!(line.as_bytes().first(), Some(b'+' | b'-'))
+}
+
+/// The rows of one file's diff, each after `indent`: its lines from its first hunk on,
+/// cut by [`shown_lines`], then a muted `… n more lines` for the lines left out and the
+/// lines that the daemon cut. The file headers stay out; they only give the syntax
+/// colours, as `path` does for a diff without them.
 ///
 /// - A hunk header is short, in the `diff.hunk` role: `@@ 88 impl Turn`, the first line
 ///   of the new side and the function that git names, without its `{`.
@@ -414,23 +439,16 @@ pub(crate) fn count_parts(parts: &DiffParts<'_>) -> (u32, u32) {
 ///   its text, on the tint of its kind from the indent to 1 column after the text where
 ///   the palette gives one ([`push_tinted`]); a line that stays has two spaces in place
 ///   of its sign.
-/// - A line is one row, never cut (TM-Narrow): on a terminal a line wider than the
-///   screen wraps with its tint, and goes on at column 0. Elsewhere each line is one
-///   row, without colour.
+/// - On a terminal a line wider than the room of the lane is cut there with `…` at a
+///   character (D22, D23), and keeps its tint; it never wraps. Elsewhere each line is
+///   one row, whole and without colour.
 pub(crate) fn layout(
     parts: &DiffParts<'_>,
     path: Option<&str>,
-    limit: usize,
     indent: &str,
-    hint: bool,
     options: &RenderOptions,
 ) -> String {
-    // NOTE: the hunk of a new file shows no row, and neither does a first hunk with no
-    // function context of git, whose place the row of the file gives (TM-Diffs 1: the
-    // diff of `CHANGELOG.md`). So it takes none of the limit.
-    let quiet_first = |line: &str| new_file_hunk(line) || no_context(line);
-    let quiet = usize::from(parts.body.first().is_some_and(|line| quiet_first(line)));
-    let shown = parts.body.len().min(limit.saturating_add(quiet));
+    let shown = shown_lines(&parts.body);
     let hidden = parts.body.len() - shown + parts.cut;
     let mut source: Vec<String> = parts.head.iter().map(|line| (*line).to_owned()).collect();
     if let Some(path) = path.filter(|_| !parts.head.iter().any(|line| line.starts_with("--- "))) {
@@ -451,6 +469,11 @@ pub(crate) fn layout(
     } else {
         paint(indent, Tone::Dim, options)
     };
+    // NOTE: the sign and the space after it stand before the text of a line.
+    let indent_width = text_width(indent, method);
+    let fit = super::lane_fit(options).saturating_sub(indent_width + 2);
+    let room = super::lane_room(options).saturating_sub(indent_width + 2);
+    let more_width = text_width(glyphs.more, method);
     let mut out = String::new();
     for (at, (line, source)) in
         diff_lines(&text, &whole).into_iter().skip(head).zip(body).enumerate()
@@ -472,7 +495,15 @@ pub(crate) fn layout(
                 let mut parts = split_painted(&whole, 1, usize::MAX, method).into_iter();
                 let sign = parts.next().filter(|sign| !bare(sign).is_empty());
                 let sign = sign.unwrap_or_else(|| " ".to_owned());
-                let content = parts.next().unwrap_or_default();
+                let mut content = parts.next().unwrap_or_default();
+                if text_width(&bare(&content), method) > fit {
+                    let room = room.saturating_sub(more_width);
+                    content = split_painted(&content, room, usize::MAX, method)
+                        .into_iter()
+                        .next()
+                        .unwrap_or_default();
+                    content.push_str(glyphs.more);
+                }
                 let body = format!("{painted_indent}{sign} {content}");
                 let body = if line.fill.is_none() { body.trim_end().to_owned() } else { body };
                 push_tinted(&mut out, &body, line.fill.as_deref());
@@ -485,10 +516,7 @@ pub(crate) fn layout(
         }
     }
     if hidden > 0 {
-        let mut more = more_lines(hidden, glyphs);
-        if hint {
-            more.push_str(&format!(" {} efr diff", glyphs.separator));
-        }
+        let more = more_lines(hidden, glyphs);
         out.push_str(&painted_indent);
         out.push_str(&paint(&more, Tone::Dim, options));
         out.push('\n');

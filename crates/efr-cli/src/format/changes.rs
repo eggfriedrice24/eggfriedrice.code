@@ -1,11 +1,11 @@
 //! What a call or a turn changed in the files of its roots, as the daemon's snapshots
-//! see them: the muted row under a call, the line at the end of a turn and the list of
-//! `efr diff --stat`. After an `auto` turn that `efr undo` can take back, the line of
-//! the turn names the roots, the files outside them and the hint, then what no
+//! see them: the fact on the row of a shell call, the line at the end of a turn and the
+//! list of `efr diff --stat`. After an `auto` turn that `efr undo` can take back, the
+//! line of the turn names the roots, the files outside them and the hint, then what no
 //! snapshot covers; `efr history` names each undo and, with `--verbose`, each snapshot.
 //!
 //! ```text
-//! changed src/a.rs +3 -1 · Cargo.lock +18 · deleted old.rs (+2 more)
+//! changed Cargo.toml +1 · Cargo.lock +18 · deleted 14 files
 //! 3 files changed  +24 -7  crates/app/src/turn.rs, tests/steer.rs, CHANGELOG.md
 //! changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn
 //! not covered: target/ (ignored, large), refs of app (shallow)
@@ -83,8 +83,8 @@ pub(crate) fn add_home_change(changes: &mut Vec<HomeChange>, change: HomeChange)
 /// The sign of a count of removed lines: a plain hyphen-minus, as a diff writes it.
 pub(crate) const MINUS: char = '-';
 
-/// The files that a call's row names; the rest are counted.
-const ROW_FILES: usize = 3;
+/// The files of one kind that the fact of a call names; with more, it counts them.
+const FACT_FILES: usize = 2;
 
 /// A piece of text with its tone.
 pub(crate) type Piece = (String, Tone);
@@ -97,6 +97,13 @@ fn word(kind: ChangeKind) -> &'static str {
         ChangeKind::Renamed => "renamed",
         _ => "changed",
     }
+}
+
+/// The last part of `path`, safe to print: `imv.desktop` for
+/// `~/.local/share/applications/imv.desktop`.
+fn base_name(path: &str) -> String {
+    let path = path.trim_end_matches('/');
+    one_line(path.rsplit('/').next().unwrap_or(path))
 }
 
 /// The path of `file`, safe to print: `from → path` for a rename.
@@ -129,59 +136,71 @@ pub(crate) fn counts(added: u32, removed: u32) -> Vec<Piece> {
     pieces
 }
 
-/// What follows the path of `file` in a call's row: `(binary)`, or the counts of a
-/// changed or renamed file. A new or deleted file shows none: the word says it.
-fn row_counts(file: &FileChange) -> Vec<Piece> {
-    if file.binary && file.kind != ChangeKind::Deleted {
-        return vec![(" (binary)".to_owned(), Tone::Dim)];
+/// The counts of `file` after its name in the fact of a call, with a space before them:
+/// `+6`, `+1 -1`, `-212`. None for a binary file and for a file that efr could not
+/// count (`uncounted`).
+fn fact_counts(file: &FileChange) -> Vec<Piece> {
+    if file.binary || file.uncounted {
+        return Vec::new();
     }
-    match file.kind {
-        ChangeKind::Added | ChangeKind::Deleted => Vec::new(),
-        _ => {
-            let counts = counts(file.added, file.removed);
-            if counts.is_empty() {
-                return counts;
-            }
-            let mut pieces = vec![(" ".to_owned(), Tone::Dim)];
-            pieces.extend(counts);
-            pieces
-        }
+    let counts = counts(file.added, file.removed);
+    if counts.is_empty() {
+        return counts;
     }
+    let mut pieces = vec![(" ".to_owned(), Tone::Text)];
+    pieces.extend(counts);
+    pieces
 }
 
-/// The row of changes under a call, such as `changed src/a.rs +3 -1 · Cargo.lock +18 ·
-/// deleted old.rs (+2 more)`: the first files, grouped by their kind in the order the
-/// kinds first come, each after ` · `, then how many more files changed. Empty when
-/// nothing changed.
-pub(crate) fn call_row(changes: &FileChanges, options: &RenderOptions) -> Vec<Piece> {
+/// The fact of a shell call that changed files, on its row (the spec row "A call that
+/// changed something"): `new imv.desktop +6`, `deleted 14 files`, `changed Cargo.toml +1
+/// · Cargo.lock +18`. Each kind of change in the order that the kinds first come: its
+/// word, then its files by their base names with their counts, at most [`FACT_FILES`],
+/// else the count of its files. The word and ` · ` are muted, a name in `text`, the
+/// counts in colour. A rename names both sides. Files that the list of efrd leaves out
+/// end it as `(+2 more)`. Empty when nothing changed.
+pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<Piece> {
     let glyphs = options.glyphs();
     let join = join(glyphs);
-    let shown = &changes.files[..changes.files.len().min(ROW_FILES)];
-    let hidden = changes.files.len() - shown.len() + usize::try_from(changes.more).unwrap_or(0);
-    let mut kinds: Vec<ChangeKind> = Vec::new();
-    for file in shown {
-        if !kinds.contains(&file.kind) {
-            kinds.push(file.kind);
+    let mut words: Vec<&str> = Vec::new();
+    for file in &changes.files {
+        if !words.contains(&word(file.kind)) {
+            words.push(word(file.kind));
         }
     }
     let mut pieces: Vec<Piece> = Vec::new();
-    for (at, kind) in kinds.iter().enumerate() {
+    for (at, kind) in words.iter().enumerate() {
         if at > 0 {
             pieces.push((join.clone(), Tone::Dim));
         }
-        pieces.push((format!("{} ", word(*kind)), Tone::Dim));
-        for (number, file) in shown.iter().filter(|file| file.kind == *kind).enumerate() {
+        pieces.push(((*kind).to_owned(), Tone::Dim));
+        let files: Vec<&FileChange> =
+            changes.files.iter().filter(|file| word(file.kind) == *kind).collect();
+        if files.len() > FACT_FILES {
+            pieces.push((format!(" {}", self::files(files.len())), Tone::Text));
+            continue;
+        }
+        for (number, file) in files.iter().enumerate() {
             if number > 0 {
                 pieces.push((join.clone(), Tone::Dim));
             }
-            pieces.push((path(file, glyphs), Tone::Dim));
-            pieces.extend(row_counts(file));
+            let name = match (&file.from, file.kind) {
+                (Some(from), ChangeKind::Renamed) => {
+                    format!("{} {} {}", base_name(from), glyphs.arrow, base_name(&file.path))
+                }
+                _ => base_name(&file.path),
+            };
+            // NOTE: the first name follows the word; ` · ` stands before the others.
+            let space = if number == 0 { " " } else { "" };
+            pieces.push((format!("{space}{name}"), Tone::Text));
+            pieces.extend(fact_counts(file));
         }
     }
-    match (pieces.is_empty(), hidden) {
+    let more = usize::try_from(changes.more).unwrap_or(usize::MAX);
+    match (pieces.is_empty(), more) {
         (_, 0) => {}
-        (true, hidden) => pieces.push((files_changed(hidden), Tone::Dim)),
-        (false, hidden) => pieces.push((format!(" (+{hidden} more)"), Tone::Dim)),
+        (true, more) => pieces.push((files_changed(more), Tone::Dim)),
+        (false, more) => pieces.push((format!(" (+{more} more)"), Tone::Dim)),
     }
     pieces
 }
@@ -299,11 +318,8 @@ pub(crate) fn turn_row(
             files.sort_by_key(|file| {
                 order.iter().position(|seen| *seen == file.path).unwrap_or(usize::MAX)
             });
-            let names: Vec<String> = files
-                .iter()
-                .take(LINE_FILES)
-                .map(|file| one_line(file.path.rsplit('/').next().unwrap_or(&file.path)))
-                .collect();
+            let names: Vec<String> =
+                files.iter().take(LINE_FILES).map(|file| base_name(&file.path)).collect();
             let mut text = names.join(", ");
             let rest = count.saturating_sub(names.len());
             if rest > 0 && !names.is_empty() {

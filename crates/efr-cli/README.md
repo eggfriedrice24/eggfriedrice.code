@@ -548,41 +548,48 @@ Replies:
   time counts from the answer.
 - What a call changed comes with its `tool_call_completed`, from the daemon's own
   snapshots, so it works in every project, git or not, and in `$SCRATCH`. A file
-  write's row names its file in `text` and the lines that it added (`success`) and
-  removed (`error`), from its `changes`, else counted from its `diff`: `✓ edit
-  src/turn.rs  +5 -1`, `✓ write notes.md new  +12` (`new` muted), `✓ delete
-  src/cache.rs  -212`, `✓ move a.rs → b.rs  +1 -1` (the arrow muted), `✓ patch 3
-  files  +9 -2`. Its diff follows (`format::patch::layout`), 2 columns in: no file
-  headers, no line numbers, no bar. A hunk header is short, `@@ 88 impl Turn` (the
-  first line of the new side and git's function context without its `{`), in
-  `diff.hunk`; the hunk of a new file shows no row, and neither does a first hunk with
-  no function context, whose place the row of the file gives (TM-Diffs 1). A line is its sign (bold in
+  write's row names its file, muted as its word is (LN5-Imv), and the lines that it
+  added (`success`) and removed (`error`), from its `changes`, else counted from its
+  `diff`: `✓ edit src/turn.rs  +5 -1`, `✓ write notes.md new  +12` (`new` muted),
+  `✓ delete src/cache.rs  -212`, `✓ move a.rs → b.rs  +1 -1`, `✓ patch 3 files  +9
+  -2`. The diff of the first edit of a file in the turn follows
+  (`format::patch::layout`), 2 columns into the lane; a later edit of the same file
+  is its row only (`Kept::edited`, the spec row "Diffs"). No file headers, no line
+  numbers, no bar. A hunk header is short, `@@ 88 impl Turn` (the first line of the
+  new side and git's function context without its `{`), in `diff.hunk`; the hunk of a
+  new file shows no row, and neither does a first hunk with no function context,
+  whose place the row of the file gives (TM-Diffs 1). A line is its sign (bold in
   `diff.add` or `diff.remove`), one space and its text with the file's syntax colours
-  (`efr_render::diff_lines`), on the tint of its kind in truecolor, from the indent to
-  1 column after the text (no `ESC [ K`, reset before the newline); a line that stays
-  has two spaces in place of its sign. A line is one row, never cut (TM-Narrow): a
-  line wider than the screen wraps at column 0 with its tint. After
-  `render.diff_lines` rows (20 by default; `render.diff_lines_long`, 8, from the 6th
-  call of a turn on) a muted `… N more lines · efr diff` counts the lines left out
-  and the lines that the daemon cut (its last line `... N more lines`). A deleted
-  file shows the muted row `deleted; its lines are in efr diff` in place of a diff.
-  The diff of an `apply_patch` call of several files holds the diffs of its files one
-  after another, each with its `---` and `+++` lines; the CLI cuts it at each file
-  (`format::patch::file_diffs`; the lines of a hunk are counted from its header, so a
-  removed line `-- note` stays in its hunk) and shows one row for each file at 2
-  columns (the path in `text`, a muted `new`, `delete` or `move` before it, its
-  counts from the call's `changes`), each with its diff at 4 columns and a muted `…
-  N more lines`.
-  A call that shows no diff and has `changes` (a shell call, or a write with
-  `render.diff_lines = 0`) gets one muted row under it, 2 columns in, such as
-  `changed src/a.rs +3 -1 · Cargo.lock +18 · deleted old.rs (+2 more)`: the first
-  three files, grouped by kind (`changed`, `new`, `deleted`, `renamed a → b`) and
-  each after ` · `, `(binary)` for a binary file, the counts of a changed or renamed
-  file with `+N` in the `success` role and `-N` in the `error` role, and how many more
-  files changed. A connection that efr's proxy blocked gets a muted row with the host
-  in `warning`: `network: blocked registry.npmjs.org:443 (not on the allow list) · 3
-  times`. A row wider than the screen is one row, which the terminal wraps. Every
-  path passes through `format::one_line`. The row and the turn's line
+  (`efr_render::diff_lines`), on the tint of its kind in truecolor, from column 0 of
+  the window (`format::lane_rows` keeps the tint under the lane) to 1 column after
+  the text (no `ESC [ K`, reset before the newline); a line that stays has two spaces
+  in place of its sign. On a terminal a line wider than the room of the lane is cut
+  there with `…` at a character and keeps its tint (D22, D23); it never wraps. The cut
+  rule (D20, `patch::shown_lines`): the lines up to the 4th changed line, then a muted
+  `… n more lines` for the lines left out and the lines that the daemon cut (its last
+  line `... N more lines`), when 3 or more lines are left; else every line. No hint
+  of `efr diff`. `render.diff_lines` and `render.diff_lines_long` have no effect
+  (D17). A deleted file shows the muted row `deleted; its lines are in efr diff` in
+  place of a diff. The diff of an `apply_patch` call of several files holds the diffs
+  of its files one after another, each with its `---` and `+++` lines; the CLI cuts it
+  at each file (`format::patch::file_diffs`; the lines of a hunk are counted from its
+  header, so a removed line `-- note` stays in its hunk) and shows one row for each
+  file at 2 columns (the path in `text`, a muted `new`, `delete` or `move` before it,
+  its counts from the call's `changes`), each with its diff at 4 columns when the file
+  is new to the turn.
+  A shell call that ran and has `changes` names them on its row after its label, the
+  fact (`format::changes::call_fact`, the spec row "A call that changed something"):
+  `✓ write the imv desktop file  new imv.desktop +6`, `✓ tidy the build  deleted 14
+  files`, `✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock
+  +18`. Each kind (`changed`, `new`, `deleted`, `renamed a → b`) in the order that it
+  first comes, muted, then its files by their base names in `text`, at most 2, else
+  `N files`; the counts of a file with `+N` in the `success` role and `-N` in the
+  `error` role, none for a binary or uncounted file; ` · ` muted between them, and
+  `(+N more)` for the files that the list left out. The label keeps its room: a fact
+  that does not fit after it is cut with `…`. A connection that efr's proxy blocked
+  gets a muted row with the host in `warning`: `network: blocked
+  registry.npmjs.org:443 (not on the allow list) · 3 times`. Every path passes
+  through `format::one_line`. The row and the turn's line
   say what changed in the roots while the call or the turn ran, not who changed it:
   the snapshots cannot tell, so a file that another conversation or the user's editor
   saved at the same time shows too.
@@ -923,8 +930,8 @@ Replies:
   motion = true                # the spinner and the band of the status row
   turn_summary = true          # the line at the end of each turn
   progress = "auto"            # the progress bar of the tab: auto, on or off
-  diff_lines = 20              # the lines of a file write's diff; 0 shows none
-  diff_lines_long = 8          # the same from the 6th call of a turn on
+  diff_lines = 20              # no effect since 0.0.16
+  diff_lines_long = 8          # no effect since 0.0.16
   turn_input = true            # the input row below a running turn
   bell = false                 # one BEL when a question appears
 
@@ -1587,12 +1594,18 @@ design tests (`follow/view/tests/layout/design.rs`) play real events through a v
 and compare the screen, cell by cell, with the frames of the Calls, Diffs, Legend,
 LongTurn, BeforeAfter, Sequence, Depths, Endings, Commands and Narrow boards in
 truecolor, 16 colours and `NO_COLOR` (`efr_test_support::design`; TM-Narrow 15 and 16
-through `soft_wrap` at 100 and 60 columns). The TM boards draw no lane, so a design
+played at 100 and 60 columns, the long row of the diff cut with `…`). The TM boards
+draw no lane, so a design
 test reads the output in the form of a TM board (`testing::tm_form`, without the blank
 row under the prompt line and after the done row), and its check (`testing::check_tm`
 and `testing::assert_tm`, with `testing/tm.rs`) takes each row of the board in its
-Lanes form: in the lane, with no time under 2 s, with no tokens, with base names, or
-cut with `…`. It leaves out the label row of a long command (the naming tests own it)
+Lanes form: in the lane, with no time under 2 s, with no tokens, with base names, with
+the path of a file tool muted, or cut with `…`; a row on a tint keeps it under the
+lane. Where the Lanes build changes the rows of a board in another way (the files of
+a shell call on its row, the cut rule of a diff, a later edit of a file with no diff,
+no `· efr diff` hint), the TM test leaves those rows out, checks their text, and a
+Lanes test of the same subject owns them (`lanes/changes.rs`).
+It leaves out the label row of a long command (the naming tests own it)
 and the undo line of the board (the changes row tests own it), and the blank rows that
 the Lanes build adds. A long command at 100 and 60 columns, in place of TM-Narrow 19
 and 20, is its label and its cut command row. The Lanes tests
@@ -1607,7 +1620,14 @@ columns, whole through a pipe. The fold tests (`lanes/fold.rs`) compare the fold
 with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
 `snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
 cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and
-play one case for each event that ends a run and for each that does not.
+play one case for each event that ends a run and for each that does not. The tests of
+what a call changed (`lanes/changes.rs`) compare the fact of a shell call with
+`write-fact`, `delete-fact` and `short-fact`, a cut diff row with `diff-60`, the edit,
+diff and write rows with `imv-100`, `imv-60` and cell by cell with LN5-Imv 2 and 4,
+and the edit and diff rows of the long turn with `long-100-note`, `long-60-note`,
+LN5-Long 2 and LN5-Depths 1 and 2: only its first edit of `turn.rs` shows its lines.
+An edit under the home names its path from `~`. `format/patch/tests.rs` holds the
+cut rule for 5, 6, 7 and 12 changed lines, and `format/changes/tests.rs` the fact.
 `format/fold/tests.rs` holds the proof fact by fact and mode by mode, and the row;
 `commands/history/tests/fold.rs` gives the same rows through `efr history`. A TM board
 draws the fold of reads before the Lanes build (`read 4 files ...`): the TM tests
@@ -1628,12 +1648,12 @@ well, a failed call with its tail, a refused call, a command of several lines, a
 command, the file tools, a question for a grant in the sandbox, a question for a run
 with full rights with an untrusted program, the answer lines, a card taller than the
 screen, a whole turn with prose, two calls and a question, a file write with its
-diff (a line wider than 40 columns, the `… N more lines` row, a diff that the daemon
-cut, and `render.diff_lines = 0`), a shell call's row of changed files (kinds, a
-rename, a binary file, the files left out), the line of a turn that changed files
-(also files of several groups),
+diff (a line wider than 40 columns cut with `…`, the `… N more lines` row, a diff
+that the daemon cut), a shell call that names what it changed on its row (kinds, a
+rename, a binary file, the files left out, a fact cut after its label), the line of
+a turn that changed files (also files of several groups),
 a whole turn that writes a file and runs a command, an `apply_patch` call of five
-files (its line, one diff block per file with the limit on each, a new, a deleted and
+files (its line, one diff block per file with the cut rule on each, a new, a deleted and
 a moved file), the question about that patch with every line of every file and the
 delete and the move in the `warning` role, a patch of one file, and an `edit` call
 with its question and the diff of its file.

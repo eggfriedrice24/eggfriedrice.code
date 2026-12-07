@@ -245,15 +245,8 @@ fn play(options: RenderOptions, size: Size, acts: &[Act]) -> String {
     play_with(LOOK, options, size, acts)
 }
 
-/// The look of the cases: no motion, the end-of-turn line, and 20 lines of a diff.
-const LOOK: Look = Look {
-    motion: false,
-    summary: true,
-    progress: false,
-    diff_lines: 20,
-    diff_lines_long: 8,
-    bell: false,
-};
+/// The look of the cases: no motion and the end-of-turn line.
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
 
 /// [`play`] with `look`.
 fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> String {
@@ -755,21 +748,7 @@ fn a_diff_that_the_daemon_cut_counts_the_lines_it_left_out() {
 }
 
 #[test]
-fn without_diff_lines_a_file_write_shows_the_row_of_its_files() {
-    let changes = file_changes(vec![file("src/main.rs", ChangeKind::Modified, 23, 1)], 0);
-    let look = Look { diff_lines: 0, ..LOOK };
-    insta::assert_snapshot!(every_way_with(
-        look,
-        &[
-            Sent(0, turn_started()),
-            Sent(10, write_file(1, "src/main.rs")),
-            Sent(40, changed(1, changes, Some(&main_rs_diff()))),
-        ]
-    ));
-}
-
-#[test]
-fn a_shell_call_that_changed_files_gets_one_row_under_its_result() {
+fn a_shell_call_names_what_it_changed_on_its_row() {
     let mut renamed = file("src/parse/expression.rs", ChangeKind::Renamed, 2, 2);
     renamed.from = Some("src/parse/expr.rs".to_owned());
     let mut logo = file("assets/logo.png", ChangeKind::Modified, 0, 0);
@@ -988,8 +967,8 @@ fn a_patch_of_one_file_shows_its_diff_as_a_write_does() {
         [
             // A patch of one file is named by what it does to the file (TM-Diffs 1). Its
             // first hunk has no function context, so no header row (TM-Diffs 1). The
-            // rows stand in the lane.
-            "  ✓ \\e[2medit\\e[0m src/lib.rs  +1",
+            // rows stand in the lane. The path is muted, as its word is (LN5-Depths 2).
+            "  ✓ \\e[2medit\\e[0m \\e[2msrc/lib.rs\\e[0m  +1",
             "      pub mod parse;",
             "    \\e[1m+\\e[0m pub mod greet;",
         ],

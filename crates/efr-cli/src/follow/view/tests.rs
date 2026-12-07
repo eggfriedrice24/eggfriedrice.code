@@ -2173,14 +2173,7 @@ fn at(millis: i64) -> Timestamp {
 }
 
 /// Every switch of `config.toml` on.
-const ALL: Look = Look {
-    motion: true,
-    summary: true,
-    progress: true,
-    diff_lines: 20,
-    diff_lines_long: 8,
-    bell: false,
-};
+const ALL: Look = Look { motion: true, summary: true, progress: true, bell: false };
 
 /// A terminal view with `look` whose status row runs.
 fn started_view(look: Look) -> TurnView {

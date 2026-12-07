@@ -47,15 +47,20 @@
 //! line of it, so a line wider than the screen wraps where the terminal wraps it, at
 //! column 0, and a copy gives the command as it ran. The time follows the last line.
 //!
-//! A file write names its file in `text` and the lines that it added (`success`) and
-//! removed (`error`), and its diff follows (`format::patch`):
+//! A file write names its file, muted, and the lines that it added (`success`) and
+//! removed (`error`). The first edit of a file in a turn shows its diff under it
+//! (`format::patch`): 4 changed lines and `… n more lines` when that saves 2 rows or
+//! more, else every line. A later edit of the same file is its row only:
 //!
 //! ```text
 //! ✓ edit src/turn.rs  +5 -1
 //!   @@ 88 impl Turn
 //!   -     self.state = State::Done;
 //!   +     while let Ok(msg) = self.rx.try_recv() {
-//!   … 14 more lines · efr diff
+//!   +         self.pending.push(msg);
+//!   +     }
+//!   … 4 more lines
+//! ✓ edit src/turn.rs  +1 -1
 //! ✓ write notes.md new  +12
 //! ✓ delete src/cache.rs  -212
 //!   deleted; its lines are in efr diff
@@ -63,14 +68,13 @@
 //! ✓ patch 3 files  +9 -2
 //!   src/turn.rs  +5 -1
 //!     @@ 131 fn steer
-//!     … 4 more lines
 //! ```
 //!
-//! A call that changed files and shows no diff, such as a shell call, gets one muted
-//! row of the files under it, 2 columns in, with the added lines in the `success` role
-//! and the removed lines in the `error` role. A connection that the proxy blocked gets
-//! a muted row with the host in `warning`.
+//! A shell call that changed files names them on its row after its label
+//! (`format::changes::call_fact`): `✓ write the imv desktop file  new imv.desktop +6`. A
+//! connection that the proxy blocked gets a muted row with the host in `warning`.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use efr_protocol::{
@@ -185,6 +189,19 @@ impl<'a> Outcome<'a> {
         }
     }
 
+    /// True when the command of the call ran, whatever its end: it can have changed
+    /// files, and a long label keeps its command row under it.
+    pub(crate) fn ran(self) -> bool {
+        matches!(
+            self,
+            Outcome::Ran
+                | Outcome::Exited(_)
+                | Outcome::Quiet(_)
+                | Outcome::Failed
+                | Outcome::LeftRunning
+        )
+    }
+
     /// True when the call failed, so its last output lines stay on the screen.
     pub(crate) fn failed(self) -> bool {
         matches!(self, Outcome::Exited(_) | Outcome::Failed)
@@ -270,6 +287,8 @@ pub(crate) struct Call {
     /// The size of the image that it read, such as `image 1920x1080`, which its row
     /// names after two spaces (TM-Attach 5).
     image: Option<String>,
+    /// What a shell call changed, which its row names after its label (`changed`).
+    fact: Option<FileChanges>,
 }
 
 impl Call {
@@ -284,7 +303,17 @@ impl Call {
             header_due: false,
             background: false,
             image: None,
+            fact: None,
         }
+    }
+
+    /// The call ended with `changes`: a shell call names them on its row, such as `new
+    /// imv.desktop +6` (`format::changes::call_fact`). A file tool's row counts its own
+    /// lines ([`Call::edit`]).
+    pub(crate) fn changed(&mut self, changes: Option<&FileChanges>) {
+        self.fact = changes
+            .filter(|changes| self.shell() && (!changes.files.is_empty() || changes.more > 0))
+            .cloned();
     }
 
     /// The call ended with `attachments`: the first image of them is what it read.
@@ -627,7 +656,13 @@ impl Call {
                 options,
             );
         }
-        if let Some(rows) = self.shell_rows(mark.clone(), outcome, &suffix, options) {
+        // NOTE: what a shell call changed stands right after its label, before how it
+        // ended: `✓ write the imv desktop file  new imv.desktop +6`.
+        let fact = match self.fact.as_ref().filter(|_| outcome.ran()) {
+            Some(fact) => format::changes::call_fact(fact, options),
+            None => Vec::new(),
+        };
+        if let Some(rows) = self.shell_rows(mark.clone(), outcome, &fact, &suffix, options) {
             return rows;
         }
         let body = match lines.as_slice() {
@@ -642,14 +677,17 @@ impl Call {
         layout(mark, &name, body, suffix, options)
     }
 
-    /// The rows of a shell call that ended as `outcome`, with `mark` and `suffix`: its
-    /// label ([`CallText::label`](format::CallText::label)), and the command row under a
-    /// long label of a call that ran. A call that moved to a job names its command, cut
-    /// (D35). `None` for a call of another tool.
+    /// The rows of a shell call that ended as `outcome`, with `mark`, `fact` (what it
+    /// changed, `format::changes::call_fact`) and `suffix`: its label
+    /// ([`CallText::label`](format::CallText::label)), and the command row under a long
+    /// label of a call that ran. The label keeps its room: a fact that does not fit after
+    /// it is cut with `…` (D22). A call that moved to a job names its command, cut (D35).
+    /// `None` for a call of another tool.
     fn shell_rows(
         &self,
         mark: Piece,
         outcome: Outcome<'_>,
+        fact: &[Piece],
         suffix: &[Piece],
         options: &RenderOptions,
     ) -> Option<String> {
@@ -657,6 +695,7 @@ impl Call {
         let method = options.width_method();
         let label = self.text.label(glyphs, method)?;
         let tone = outcome.text_tone();
+        let suffix = &fact_suffix(&label, &mark, fact, suffix, options);
         if let Outcome::Moved(_) = outcome {
             let first = self.text.lines.first().map_or("", String::as_str);
             let room =
@@ -684,15 +723,7 @@ impl Call {
                 layout(mark, "", Body::Spans(vec![(text.clone(), tone)]), suffix.to_vec(), options)
             }
         };
-        let ran = matches!(
-            outcome,
-            Outcome::Ran
-                | Outcome::Exited(_)
-                | Outcome::Quiet(_)
-                | Outcome::Failed
-                | Outcome::LeftRunning
-        );
-        if label.long() && ran {
+        if label.long() && outcome.ran() {
             let room = format::lane_room(options).saturating_sub(format::COMMAND - format::LANE);
             if let Some(row) = self.text.command_row(room, glyphs, method) {
                 out.push_str(&" ".repeat(format::COMMAND - format::LANE));
@@ -709,14 +740,14 @@ fn files_count(count: usize) -> String {
     if count == 1 { "1 file".to_owned() } else { format!("{count} files") }
 }
 
-/// The pieces of a file write after its word: the file in `text` (`a → b` for a move,
-/// with the arrow muted), a muted `new` after a new file, then two spaces and the
-/// counts.
+/// The pieces of a file write after its word, muted as the rest of a row of work: the
+/// file (`a → b` for a move), `new` after a new file, then two spaces and the counts in
+/// colour: `✓ edit crates/efr-daemon/src/turn.rs  +4 -1` (LN5-Long).
 fn edit_pieces(edit: &Edit, options: &RenderOptions) -> Vec<Piece> {
-    let mut pieces = vec![(edit.path.clone(), Tone::Text)];
+    let mut pieces = vec![(edit.path.clone(), Tone::Dim)];
     if let Some(to) = &edit.to {
         pieces.push((format!(" {} ", options.glyphs().arrow), Tone::Dim));
-        pieces.push((to.clone(), Tone::Text));
+        pieces.push((to.clone(), Tone::Dim));
     }
     if edit.new {
         pieces.push((" ".to_owned(), Tone::Plain));
@@ -803,6 +834,42 @@ fn layout(
     out
 }
 
+/// `suffix` with the gap and `fact` before it, the fact of a shell call cut with `…`
+/// to the room that `mark`, `label` and `suffix` leave in the lane (D22), so the label
+/// keeps its room. The same `suffix` for no fact.
+fn fact_suffix(
+    label: &format::Label,
+    mark: &Piece,
+    fact: &[Piece],
+    suffix: &[Piece],
+    options: &RenderOptions,
+) -> Vec<Piece> {
+    if fact.is_empty() {
+        return suffix.to_vec();
+    }
+    let method = options.width_method();
+    let named = match label {
+        format::Label::Command(command) => format!("$ {command}"),
+        format::Label::Purpose(text)
+        | format::Label::Programs(text)
+        | format::Label::Start(text) => text.clone(),
+    };
+    let taken = format::pieces_width(std::slice::from_ref(mark), method)
+        + 1
+        + text_width(&named, method)
+        + text_width(GAP, method)
+        + format::pieces_width(suffix, method);
+    let mut out = vec![(GAP.to_owned(), Tone::Plain)];
+    if taken + format::pieces_width(fact, method) > format::lane_fit(options) {
+        let room = format::lane_room(options).saturating_sub(taken);
+        out.extend(format::cut_pieces(fact, room, options.glyphs().more, method));
+    } else {
+        out.extend_from_slice(fact);
+    }
+    out.extend_from_slice(suffix);
+    out
+}
+
 /// The row under a file that the call deleted, in place of its diff.
 pub(crate) fn deleted(options: &RenderOptions) -> String {
     format!("{INDENT}{}\n", format::paint(DELETED, Tone::Dim, options))
@@ -851,35 +918,29 @@ pub(crate) fn blocked_rows(
     rows
 }
 
-/// The row of the files that a call changed, under its row: muted, with the added
-/// lines in the `success` role and the removed ones in the `error` role, as rows that
-/// fit the screen. Nothing when it changed none.
-pub(crate) fn changes(changes: &FileChanges, options: &RenderOptions) -> String {
-    let pieces = format::changes::call_row(changes, options);
-    if pieces.is_empty() {
-        return String::new();
-    }
-    indented_pieces(&pieces, options)
-}
-
-/// The rows of a file write's diff under the call's row, 2 columns in: at most `limit`
-/// lines of each file from its first hunk on (`format::patch::layout`), then a muted
-/// `… N more lines · efr diff` for the lines left out. The file headers stay out,
-/// because the row names the file; they only give the file's syntax colours, as `path`,
-/// the file that the call writes, does for a diff without them. A diff of several
-/// files, such as the one of an `apply_patch` call, shows one row for each file at 2
-/// columns, the file in `text` with its counts, and its diff at 4 columns.
+/// The rows of a file write's diff under the call's row, 2 columns in, by the cut rule
+/// of `format::patch::layout`. The file headers stay out, because the row names the
+/// file; they only give the file's syntax colours, as `path`, the file that the call
+/// writes, does for a diff without them. Only the first edit of a file in a turn shows
+/// its lines: a file in `edited` shows none, and each file that shows goes into it. A
+/// diff of several files, such as the one of an `apply_patch` call, shows one row for
+/// each file at 2 columns, the file with its counts, and the diff of each file that is
+/// new to `edited` at 4 columns.
 pub(crate) fn diff(
     diff: &str,
     path: Option<&str>,
-    limit: usize,
+    edited: &mut HashSet<String>,
     changes: Option<&FileChanges>,
     options: &RenderOptions,
 ) -> String {
     let files = patch::file_diffs(diff);
     if files.len() < 2 {
+        let named = path.or_else(|| files.first().and_then(|file| file.file.path()));
+        if named.is_some_and(|named| !edited.insert(named.to_owned())) {
+            return String::new();
+        }
         let parts = format::changes::diff_parts(diff);
-        return patch::layout(&parts, path, limit, INDENT, true, options);
+        return patch::layout(&parts, path, INDENT, options);
     }
     let inner = format!("{INDENT}{INDENT}");
     let mut out = String::new();
@@ -908,7 +969,10 @@ pub(crate) fn diff(
             out.push('\n');
             continue;
         }
-        out.push_str(&patch::layout(&file.parts, file.file.path(), limit, &inner, false, options));
+        if file.file.path().is_some_and(|path| !edited.insert(path.to_owned())) {
+            continue;
+        }
+        out.push_str(&patch::layout(&file.parts, file.file.path(), &inner, options));
     }
     out
 }

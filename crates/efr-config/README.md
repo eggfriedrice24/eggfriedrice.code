@@ -28,9 +28,9 @@ Modules:
   takes `theme_dark` or `theme_light` by the terminal's background), `theme_dark`
   (default `catppuccin-mocha`), `theme_light` (default `catppuccin-latte`), `palette`
   (the path of a theme file), `motion` (the spinner and the band over the state of the status row),
-  `turn_summary` (the line at the end of each turn), `diff_lines` (the lines of a file
-  tool's diff that a call shows; 0 shows none), `diff_lines_long` (the same from the
-  6th call of a turn on, default 8), `progress` (`AutoOnOff`: `auto`,
+  `turn_summary` (the line at the end of each turn), `diff_lines` and
+  `diff_lines_long` (no effect since 0.0.16: efr reads them, and a fixed rule cuts a
+  diff), `progress` (`AutoOnOff`: `auto`,
   `on` or `off`, for the progress bar of the terminal's tab), `turn_input` (the input
   row of a running turn: Enter steers, Tab queues, Esc interrupts), `bell` (one BEL
   when a question appears, default `false`) and `[render.colors]` (`RenderColors`, with `DiffColors` for the

@@ -3,7 +3,7 @@ use efr_protocol::{ChangeKind, FileChange, FileChanges};
 use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 
-use super::{DiffParts, call_row, diff_parts, more_lines, short_path, stat, turn_line, turn_row};
+use super::{DiffParts, call_fact, diff_parts, more_lines, short_path, stat, turn_line, turn_row};
 use crate::format::Tone;
 use crate::testing::readable;
 
@@ -39,76 +39,86 @@ fn options() -> RenderOptions {
     RenderOptions::new(80)
 }
 
+/// The spec row "A call that changed something": `new imv.desktop +6`, `deleted 14
+/// files`, `changed Cargo.toml +1 · Cargo.lock +18` (`write-fact`, `delete-fact`,
+/// `short-fact`). A file under the home directory shows its base name.
 #[test]
-fn a_row_names_the_first_files_by_kind_and_counts_the_rest() {
-    let changes = changes(
+fn the_fact_of_a_call_names_two_files_of_a_kind_and_counts_more() {
+    let home =
+        changes(vec![file("~/.local/share/applications/imv.desktop", ChangeKind::Added, 6, 0)], 0);
+    assert_eq!(text(&call_fact(&home, &options())), "new imv.desktop +6");
+    let old: Vec<FileChange> = (1..=14)
+        .map(|n| file(&format!("tests/fixtures/old/{n}.json"), ChangeKind::Deleted, 0, 9))
+        .collect();
+    assert_eq!(text(&call_fact(&changes(old, 0), &options())), "deleted 14 files");
+    let cargo = changes(
+        vec![
+            file("crates/efr-store/Cargo.toml", ChangeKind::Modified, 1, 0),
+            file("Cargo.lock", ChangeKind::Modified, 18, 0),
+        ],
+        0,
+    );
+    assert_eq!(text(&call_fact(&cargo, &options())), "changed Cargo.toml +1 \u{b7} Cargo.lock +18");
+    let mixed = changes(
         vec![
             file("src/a.rs", ChangeKind::Modified, 3, 1),
             file("old.rs", ChangeKind::Deleted, 0, 40),
             file("notes.md", ChangeKind::Added, 12, 0),
-            file("b.rs", ChangeKind::Modified, 1, 0),
+            file("src/b.rs", ChangeKind::Modified, 1, 0),
+            file("src/c.rs", ChangeKind::Modified, 1, 0),
         ],
-        1,
+        2,
     );
     assert_eq!(
-        text(&call_row(&changes, &options())),
-        "changed src/a.rs +3 -1 \u{b7} deleted old.rs \u{b7} new notes.md (+2 more)"
+        text(&call_fact(&mixed, &options())),
+        "changed 3 files \u{b7} deleted old.rs -40 \u{b7} new notes.md +12 (+2 more)"
     );
 }
 
 #[test]
-fn files_of_one_kind_share_their_word() {
-    let changes = changes(
-        vec![
-            file("a.rs", ChangeKind::Modified, 3, 1),
-            file("gone.rs", ChangeKind::Deleted, 0, 2),
-            file("b.rs", ChangeKind::Modified, 0, 2),
-        ],
-        0,
-    );
-    // TM-Calls 5: `changed crates/efr-store/Cargo.toml +1 · Cargo.lock +18`.
-    assert_eq!(
-        text(&call_row(&changes, &options())),
-        "changed a.rs +3 -1 \u{b7} b.rs -2 \u{b7} deleted gone.rs"
-    );
-}
-
-#[test]
-fn a_rename_shows_both_paths_and_a_binary_file_no_counts() {
+fn a_rename_names_both_sides_and_an_uncounted_or_binary_file_has_no_counts() {
     let mut renamed = file("src/new.rs", ChangeKind::Renamed, 1, 1);
     renamed.from = Some("src/old.rs".to_owned());
     let mut logo = file("logo.png", ChangeKind::Modified, 0, 0);
     logo.binary = true;
-    let changes = changes(vec![renamed, logo], 0);
+    let mut rc = file("~/.zshrc", ChangeKind::Modified, 4, 1);
+    rc.uncounted = true;
+    let changes = changes(vec![renamed, logo, rc], 0);
     assert_eq!(
-        text(&call_row(&changes, &options())),
-        "renamed src/old.rs \u{2192} src/new.rs +1 -1 \u{b7} changed logo.png (binary)"
+        text(&call_fact(&changes, &options())),
+        "renamed old.rs \u{2192} new.rs +1 -1 \u{b7} changed logo.png \u{b7} .zshrc"
     );
 }
 
+/// LN5-Imv: the word and ` · ` muted, a name in `text`, the counts in colour.
 #[test]
-fn the_counts_are_in_the_success_and_error_roles_and_the_rest_is_muted() {
-    let changes = changes(vec![file("a.rs", ChangeKind::Modified, 3, 1)], 0);
-    let row = call_row(&changes, &options());
-    assert!(row.contains(&("+3".to_owned(), Tone::Success)), "{row:?}");
-    assert!(row.contains(&("-1".to_owned(), Tone::Failure)), "{row:?}");
-    assert!(row.iter().all(|(_, tone)| matches!(tone, Tone::Dim | Tone::Success | Tone::Failure)));
+fn the_fact_mutes_its_words_and_paints_its_counts() {
+    let changes = changes(
+        vec![file("a.rs", ChangeKind::Modified, 3, 1), file("b.rs", ChangeKind::Modified, 1, 0)],
+        0,
+    );
+    let fact = call_fact(&changes, &options());
+    assert_eq!(fact[0], ("changed".to_owned(), Tone::Dim));
+    assert_eq!(fact[1], (" a.rs".to_owned(), Tone::Text));
+    assert!(fact.contains(&("+3".to_owned(), Tone::Success)), "{fact:?}");
+    assert!(fact.contains(&("-1".to_owned(), Tone::Failure)), "{fact:?}");
+    assert!(fact.contains(&(" \u{b7} ".to_owned(), Tone::Dim)), "{fact:?}");
 }
 
 #[test]
 fn a_path_cannot_drive_the_terminal() {
     let changes = changes(vec![file("a\x1b[2Jb.rs", ChangeKind::Added, 1, 0)], 0);
-    assert_eq!(text(&call_row(&changes, &options())), "new a\u{241b}[2Jb.rs");
+    assert_eq!(text(&call_fact(&changes, &options())), "new a\u{241b}[2Jb.rs +1");
 }
 
 #[test]
-fn nothing_changed_gives_no_row_and_no_line() {
+fn nothing_changed_gives_no_fact_and_no_line() {
     let none = FileChanges::default();
-    assert!(call_row(&none, &options()).is_empty());
+    assert!(call_fact(&none, &options()).is_empty());
     assert!(turn_line(&none, &options()).is_empty());
     // Only files that the list left out still count.
     let left_out = FileChanges { more: 3, ..FileChanges::default() };
-    assert_eq!(text(&call_row(&left_out, &options())), "3 files changed");
+    assert_eq!(text(&call_fact(&left_out, &options())), "3 files changed");
     assert_eq!(text(&turn_line(&left_out, &options())), "3 files changed");
 }
 

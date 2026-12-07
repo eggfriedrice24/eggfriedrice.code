@@ -173,14 +173,21 @@ of a question keeps three lines, because you judge that change before it happens
   @@ 88 impl Turn
   -         self.state = State::Done;
   +         while let Ok(msg) = self.rx.try_recv() {
-  … 14 more lines · efr diff
+  +             self.pending.push(msg);
+  +         }
+  … 14 more lines
 ```
+
+A diff shows its lines up to the 4th changed line and `… n more lines` when that
+saves 2 rows or more. Else it shows all of its lines. A row of a diff that is wider
+than the window ends with `…`. Only the first edit of a file in a turn shows its
+lines.
 
 The words are `edit`, `write` (with a dim `new` for a new file), `delete`, `move a → b`
 and `patch 3 files`. A patch of several files shows one row for each file, each with
-its own diff. A command that changed files gets one dim row under it that names them,
-such as `changed Cargo.toml +1 · Cargo.lock +18`. [Undo and diff](undo-and-diff.md)
-tells more.
+its own diff. A command that changed files names them on its row, such as
+`✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18`.
+[Undo and diff](undo-and-diff.md) tells more.
 
 ### Web search
 
@@ -584,8 +591,6 @@ runs.
 | `turn_input` | `true` | The input row. `false`: keys that you type during a turn stay for your shell. |
 | `motion` | `true` | The spinner and the band in the status row. `false` shows a still dot. |
 | `turn_summary` | `true` | The last line of a turn. |
-| `diff_lines` | `20` | The lines of a file tool's diff that a call shows. `0` shows none. |
-| `diff_lines_long` | `8` | The same from the 6th call of a turn on, so a long turn shows shorter diffs. |
 | `bell` | `false` | One bell when a question appears, so the terminal can mark the tab. |
 | `progress` | `"auto"` | The progress bar of the tab: `auto`, `on` or `off`. |
 

@@ -95,10 +95,10 @@
 //! 3 turns, summary 3.2k`.
 //!
 //! What a call changed comes with its end: a file write's row names its file and its
-//! counts, and the first lines of its diff follow (`render.diff_lines`, and
-//! `render.diff_lines_long` from the 6th call of a turn on), a patch the first lines of
-//! each file's diff, and a call that changed files without a diff shown gets one muted
-//! row of them under it (`format::changes`). A turn that changed files ends with one
+//! counts, and the diff of the first edit of a file in the turn follows, cut to 4
+//! changed lines when that saves 2 rows or more (`format::patch::layout`), a patch the
+//! diff of each file that is new to the turn, and a shell call that changed files names
+//! them on its row (`format::changes::call_fact`). A turn that changed files ends with one
 //! line that counts them and names three, right before the line of its time and
 //! tokens. Before both, however the turn ended, comes one muted line for
 //! each file outside the project that runs code later and that the turn changed, such
@@ -497,9 +497,11 @@ struct Kept {
     fold: Fold,
     /// The facts of the turn that decide which of its calls fold (`format::fold`).
     proof: Proof,
-    /// The tool calls of the turn so far: from the 6th on, a diff shows
-    /// `render.diff_lines_long` lines.
+    /// The tool calls of the turn so far.
     calls: usize,
+    /// The files whose diff a call of the turn showed: a later edit of one shows its
+    /// row only (`call::diff`).
+    edited: HashSet<String>,
     /// The model of the turn, for the status row.
     model: Option<Model>,
     /// What the question shown last asked about, with what it asked about and when it
@@ -597,29 +599,16 @@ pub(crate) struct Look {
     /// The progress bar of the terminal's tab shows while the turn runs
     /// (`render.progress`, already checked against the terminal).
     pub(crate) progress: bool,
-    /// The lines of a file write's diff that show under its call; 0 shows the row of
-    /// the files instead (`render.diff_lines`).
-    pub(crate) diff_lines: usize,
-    /// The lines of a file write's diff from the 6th call of a turn on, in place of
-    /// `diff_lines` (`render.diff_lines_long`). The calls slice reads it.
-    pub(crate) diff_lines_long: usize,
     /// One BEL with the frame that first shows a question card (`render.bell`).
     pub(crate) bell: bool,
 }
 
 impl Look {
     /// The look that `render` sets, with the progress bar when `progress` (already
-    /// checked against the terminal).
+    /// checked against the terminal). `render.diff_lines` and `render.diff_lines_long`
+    /// have no effect: the cut rule of a diff is fixed (`format::patch::layout`).
     pub(crate) fn of(render: &efr_config::RenderSettings, progress: bool) -> Look {
-        let lines = |count: u32| usize::try_from(count).unwrap_or(usize::MAX);
-        Look {
-            motion: render.motion,
-            summary: render.turn_summary,
-            progress,
-            diff_lines: lines(render.diff_lines),
-            diff_lines_long: lines(render.diff_lines_long),
-            bell: render.bell,
-        }
+        Look { motion: render.motion, summary: render.turn_summary, progress, bell: render.bell }
     }
 }
 

@@ -70,7 +70,8 @@ directories, a store and provider traffic from one place and never from the mach
   `design::turns` gives the turns of the frames as scripts of events, each with the
   time after the prompt at which efrd sends it: `rex()` for `rex-100` and `rex-60`,
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`,
-  `long()` for the calls, the edits and the steer of `long-100-*` and `long-60-*`,
+  `long()` for the calls, the edits with their diffs and the steer of `long-100-*`
+  and `long-60-*`,
   `probe()` for `fold-cmd-probe`, and the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn runs in
   `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that

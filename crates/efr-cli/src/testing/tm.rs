@@ -6,6 +6,7 @@
 //! - a row of work in the folded form shows no time under 2 s (the spec row "Times");
 //! - the done row shows no tokens (`efr history --verbose` does);
 //! - the changes row names the base names of the files;
+//! - the row of a file tool shows its path muted, as its word is;
 //! - one blank row stands under the prompt line and one after the done row.
 //!
 //! The undo line of a TM board (`changed 4 files ... · efr undo reverts this turn`)
@@ -135,6 +136,8 @@ fn undo_line(text: &str) -> bool {
 /// first of the forms that Lanes can give it; the row as drawn, or in the lane when
 /// `text` stands there, when none is.
 fn lanes_row(row: &Row, text: &str) -> Row {
+    // NOTE: a muted path keeps the text of the row, so each form takes it.
+    let row = &muted_path(row);
     let forms = [row.clone(), untimed(row), untokened(row), base_named(row, text)];
     let in_lane: Vec<Row> = forms.iter().map(laned).collect();
     // NOTE: a row of work cut at the room of the lane: the board's row, in the lane,
@@ -155,13 +158,16 @@ fn lanes_row(row: &Row, text: &str) -> Row {
     row.clone()
 }
 
-/// `row` 2 columns in, in the lane.
+/// `row` 2 columns in, in the lane. A row on a tint, a row of a diff, keeps it under
+/// the lane too (`format::lane_rows`).
 fn laned(row: &Row) -> Row {
     if row.text.trim().is_empty() {
         return row.clone();
     }
     let mut row = row.clone();
-    row.segments.insert(0, Segment { text: "  ".to_owned(), look: Look::default() });
+    let bg = row.segments.first().map(|first| first.look.bg).unwrap_or_default();
+    let look = Look { bg, ..Look::default() };
+    row.segments.insert(0, Segment { text: "  ".to_owned(), look });
     row.text = format!("  {}", row.text);
     row
 }
@@ -221,6 +227,56 @@ fn cut(row: &Row, columns: usize) -> Row {
     }
     row.segments = kept;
     joined(row)
+}
+
+/// The words of the row of a file tool, after its mark.
+const FILE_WORDS: [&str; 5] = ["edit", "write", "delete", "move", "patch"];
+
+/// `row`, the row of a file tool such as `✓ edit crates/a.rs  +5 -1`, with its path in
+/// the look of its word, muted (LN5-Imv 2: `edit packages/desktop.txt`). The counts keep
+/// their colours.
+fn muted_path(row: &Row) -> Row {
+    let mut row = row.clone();
+    let done = row.text.trim_start().starts_with(Glyphs::UNICODE.ok);
+    let word =
+        row.segments.iter().take(4).position(|segment| FILE_WORDS.contains(&segment.text.trim()));
+    let Some(word) = word.filter(|_| done) else {
+        return row;
+    };
+    let look = row.segments[word].look;
+    let rest = row.segments.split_off(word + 1);
+    let mut muting = true;
+    for segment in rest {
+        if !muting || segment.look != Look::default() {
+            muting &= counts_at(&segment.text).is_none();
+            row.segments.push(segment);
+            continue;
+        }
+        // NOTE: without colour the counts can share the segment of the path; the gap
+        // of spaces before them keeps its look.
+        let end = counts_at(&segment.text).unwrap_or(segment.text.len());
+        muting = end == segment.text.len();
+        let (path, tail) = segment.text.split_at(end);
+        let (lead, path) = path.split_at(path.len() - path.trim_start().len());
+        let (path, gap) = path.split_at(path.trim_end().len());
+        row.segments.push(Segment { text: lead.to_owned(), look: segment.look });
+        row.segments.push(Segment { text: path.to_owned(), look });
+        row.segments.push(Segment { text: format!("{gap}{tail}"), look: segment.look });
+    }
+    joined(row)
+}
+
+/// Where the counts of a row of a file tool start in `text`, with the spaces before
+/// them: at a `+` or a `-` after a space or at the start.
+fn counts_at(text: &str) -> Option<usize> {
+    let signs = ['+', '-', '\u{2212}'];
+    if text.trim_start().starts_with(signs) {
+        return Some(0);
+    }
+    text.find(" +").or_else(|| text.find(" -")).or_else(|| text.find(" \u{2212}")).map(|at| {
+        // NOTE: the gap is all the spaces before the sign.
+        text[..at].trim_end().len()
+    })
 }
 
 /// `row` without the tokens of a done row: its parts `1.1k out` and `cache 91%`.

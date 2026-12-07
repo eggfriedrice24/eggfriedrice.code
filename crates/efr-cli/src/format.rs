@@ -806,12 +806,36 @@ pub(crate) fn wrap_words(
 }
 
 /// Each row of `rows` after `indent` spaces, such as the rows under a row of a lane;
-/// an empty row stays empty.
+/// an empty row stays empty. A row that starts on a background, such as a row of a
+/// diff on its tint (`patch::push_tinted`), keeps it under the spaces too: the tint
+/// starts at column 0, as LN5-Imv draws it.
 pub(crate) fn lane_rows(rows: &str, indent: usize) -> String {
     let indent = " ".repeat(indent);
     rows.split_inclusive('\n')
-        .map(|row| if row == "\n" { row.to_owned() } else { format!("{indent}{row}") })
+        .map(|row| {
+            if row == "\n" {
+                return row.to_owned();
+            }
+            let at = leading_background(row).unwrap_or(0);
+            format!("{}{indent}{}", &row[..at], &row[at..])
+        })
         .collect()
+}
+
+/// The end of the SGR sequence at the start of `row` when it sets a background, such
+/// as `ESC [48;2;25;44;23m`; `None` for another start.
+fn leading_background(row: &str) -> Option<usize> {
+    let params = row.strip_prefix("\x1b[")?;
+    let end = params.find('m')?;
+    let params = &params[..end];
+    if !params.bytes().all(|byte| byte.is_ascii_digit() || byte == b';') {
+        return None;
+    }
+    let background = params
+        .split(';')
+        .next()
+        .is_some_and(|first| matches!(first.parse::<u8>(), Ok(40..=48 | 100..=107)));
+    background.then_some(2 + end + 1)
 }
 
 /// `text` with each path below the home directory `home` written with `~`, such as
