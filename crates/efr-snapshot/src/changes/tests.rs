@@ -83,6 +83,7 @@ fn merge_shows_each_root_with_its_prefix_and_keeps_a_nested_path_once() {
             added: 2,
             removed: 1,
             binary: false,
+            uncounted: false,
         }
     );
 }

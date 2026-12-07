@@ -28,6 +28,7 @@ fn modified(path: &str) -> FileChange {
         added: 1,
         removed: 1,
         binary: false,
+        uncounted: false,
     }
 }
 

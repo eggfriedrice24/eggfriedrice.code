@@ -207,6 +207,7 @@ pub(crate) fn edited() -> FileChanges {
         added: 3,
         removed: 1,
         binary: false,
+        uncounted: false,
     }])
 }
 

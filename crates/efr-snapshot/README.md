@@ -163,7 +163,9 @@ auto spec, section 10).
   (16 MiB) in memory, so git never reads a home path and no filter runs. Each copy is
   one ref `refs/efr/<conversation>/<turn>/home/<n>`: `home_before` writes a "before"
   commit before the call, `home_after` an "after" commit, its child, after the call,
-  and lists what changed (`HomeDelta`). A tree holds `files/<path>`, `state/crontab`
+  and lists what changed (`HomeDelta`, with what each copy holds of the path as a
+  `HomeSide`: missing, a file with its blob and mode, a link, a state, or no copy, so
+  the daemon can count the lines of a changed file). A tree holds `files/<path>`, `state/crontab`
   and `state/linger`, and the manifest `efr-home.json`: per path a file with its whole
   mode, a link (stored as a link; its real file is an entry of its own), a missing
   path, a state, or why no copy covers it. A path that only the "after" lists was

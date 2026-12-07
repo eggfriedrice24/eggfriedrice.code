@@ -1802,6 +1802,7 @@ fn a_turn_that_undo_cannot_take_back_shows_the_count_of_its_files() {
         added,
         removed,
         binary: false,
+        uncounted: false,
     };
     let changes = efr_protocol::FileChanges::from_files(vec![
         file("src/a.rs", 3, 1),
@@ -2177,6 +2178,7 @@ fn first_turn_with_calls() -> ConversationHistoryResult {
         added: 5,
         removed: 3,
         binary: false,
+        uncounted: false,
     };
     let changes = efr_protocol::FileChanges { files: vec![turn_rs], more: 0, added: 5, removed: 3 };
     let mut usage = efr_protocol::Usage::new(100_000, 4_200);

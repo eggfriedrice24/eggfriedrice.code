@@ -766,6 +766,8 @@ Replies:
   (`format::changes::undo_line`, as pieces: the count in `text`, the counts in
   colour, the rest muted): the files of the roots by their shown names (`a`, `a and
   b`, `a, b and c`; with home files the roots joined by commas), and the home files.
+  The count leaves out each file of `changes` that no entry of `undo.roots` counts
+  (from v0.0.16 `changes` lists the home files too), so a home file counts once.
   Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Then `not covered: target/ (ignored, large), refs of app
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
   failure or an interrupt. Another turn keeps the line of its files.

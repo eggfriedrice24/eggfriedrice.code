@@ -12,6 +12,7 @@ fn file(path: &str, added: u32, removed: u32) -> FileChange {
         added,
         removed,
         binary: false,
+        uncounted: false,
     }
 }
 

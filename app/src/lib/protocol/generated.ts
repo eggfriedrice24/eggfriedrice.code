@@ -5068,9 +5068,11 @@ export interface SwitchedModel {
   provider?: string | null;
 }
 /**
- * The files that changed in the roots of a call or a turn while it ran. efr compares
- * its own snapshots, so a file that another conversation or the user changed at the
- * same time is listed too.
+ * The files that changed in the roots of a call or a turn while it ran, and each file
+ * outside the roots that efr copied before a call changed it. efr compares its own
+ * snapshots and copies, so a file that another conversation or the user changed at the
+ * same time is listed too. A turn compares the copy of a file outside the roots before
+ * its first call that changed the file with the copy after its last one.
  */
 export interface FileChanges {
   /**
@@ -5120,6 +5122,12 @@ export interface FileChange {
    * Lines removed; 0 for a binary file.
    */
   removed: number;
+  /**
+   * True when efr has no copy of a file outside the roots to count its lines
+   * against, or the file is too large to count: the file counts, its lines do not,
+   * and `added` and `removed` are 0. False when absent.
+   */
+  uncounted?: boolean;
 }
 /**
  * What a contained or unsandboxed call did to the state around it. Names only: no

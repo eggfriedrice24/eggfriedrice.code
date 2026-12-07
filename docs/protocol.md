@@ -1372,3 +1372,17 @@ No protocol version has shipped yet.
   recorded before. `quiet` is true for a call that is a quiet probe; it is absent when
   false, and efrd does not set it yet. `events/tool_call_completed.json` sets both; new
   fixture `events/tool_call_completed_unchanged.json`.
+- Version 1, additive (unreleased, v0.0.16): the `changes` of a call and of a turn now
+  list each file outside the roots that efr copied before the call changed it, under
+  `~/` or absolute, with the lines that the call or the turn added and removed. The
+  turn counts the copy before the first call that changed the file against the copy
+  after the last one, so a file that the turn brings back is not listed. The totals and
+  `more` count these files too. A call whose `changes` list such a file has no `proof`,
+  but for `off` and `too_large`. `file_change` gains `uncounted`: true when efr has no
+  copy of the file to count its lines against (such as a masked file) or a copy is
+  larger than 1 MiB; the file counts, its lines are 0. It is absent when false. A state
+  that is no file, such as the crontab, is not listed. `undo.home_files` still counts
+  the covered files outside the roots, so a client that adds it to the count of
+  `changes` counts these files twice; it can leave out each listed file that no entry
+  of `undo.roots` counts. The `file_changes` of the fixtures now holds an `uncounted`
+  file.

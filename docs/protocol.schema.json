@@ -7839,6 +7839,10 @@
           "format": "uint32",
           "minimum": 0,
           "type": "integer"
+        },
+        "uncounted": {
+          "description": "True when efr has no copy of a file outside the roots to count its lines\nagainst, or the file is too large to count: the file counts, its lines do not,\nand `added` and `removed` are 0. False when absent.",
+          "type": "boolean"
         }
       },
       "required": [
@@ -7850,7 +7854,7 @@
       "type": "object"
     },
     "FileChanges": {
-      "description": "The files that changed in the roots of a call or a turn while it ran. efr compares\nits own snapshots, so a file that another conversation or the user changed at the\nsame time is listed too.",
+      "description": "The files that changed in the roots of a call or a turn while it ran, and each file\noutside the roots that efr copied before a call changed it. efr compares its own\nsnapshots and copies, so a file that another conversation or the user changed at the\nsame time is listed too. A turn compares the copy of a file outside the roots before\nits first call that changed the file with the copy after its last one.",
       "properties": {
         "added": {
           "default": 0,

@@ -413,6 +413,7 @@ impl CallSnapshots {
                 added: u32::try_from(added).unwrap_or(u32::MAX),
                 removed: u32::try_from(removed).unwrap_or(u32::MAX),
                 binary,
+                uncounted: false,
             };
             if file.binary {
                 files.push(change(0, 0, true));

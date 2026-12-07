@@ -299,7 +299,8 @@ fn files(count: usize) -> String {
 /// that hold the files and the files outside the roots that efr copied first, and the
 /// hint. For a turn that only moved refs: `moved 1 ref  in app · efr undo reverts this
 /// turn`. Empty when the turn changed no file or ref that undo covers, or undo cannot
-/// take the turn back now.
+/// take the turn back now. The count leaves out the files outside the roots that
+/// `changes` lists (protocol v0.0.16 on), as `and 2 in ~` names them.
 pub(crate) fn undo_line(
     changes: Option<&FileChanges>,
     undo: &TurnUndoInfo,
@@ -309,7 +310,9 @@ pub(crate) fn undo_line(
         return Vec::new();
     }
     let separator = options.glyphs().separator;
-    let count = changes.map_or(0, file_count);
+    let in_roots: usize = undo.roots.iter().map(|root| root.files as usize).sum();
+    let outside = changes.map_or(0, |changes| changes.files.len().saturating_sub(in_roots));
+    let count = changes.map_or(0, file_count).saturating_sub(outside);
     let home = usize::try_from(undo.home_files).unwrap_or(usize::MAX);
     let roots: Vec<String> =
         undo.roots.iter().filter(|root| root.files > 0).map(|root| one_line(&root.shown)).collect();

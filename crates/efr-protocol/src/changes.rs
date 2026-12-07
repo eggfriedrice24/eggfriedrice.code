@@ -50,6 +50,11 @@ pub struct FileChange {
     /// True when the file is binary, so no lines are counted. False when absent.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub binary: bool,
+    /// True when efr has no copy of a file outside the roots to count its lines
+    /// against, or the file is too large to count: the file counts, its lines do not,
+    /// and `added` and `removed` are 0. False when absent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub uncounted: bool,
 }
 
 /// What efr's snapshots prove about a call that changed no file that they compare
@@ -85,9 +90,11 @@ pub enum CallProof {
     Unknown,
 }
 
-/// The files that changed in the roots of a call or a turn while it ran. efr compares
-/// its own snapshots, so a file that another conversation or the user changed at the
-/// same time is listed too.
+/// The files that changed in the roots of a call or a turn while it ran, and each file
+/// outside the roots that efr copied before a call changed it. efr compares its own
+/// snapshots and copies, so a file that another conversation or the user changed at the
+/// same time is listed too. A turn compares the copy of a file outside the roots before
+/// its first call that changed the file with the copy after its last one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct FileChanges {
     /// The changed files, at most [`MAX_LISTED_FILES`], sorted by path.
@@ -113,6 +120,20 @@ impl FileChanges {
         let more = files.len().saturating_sub(MAX_LISTED_FILES);
         files.truncate(MAX_LISTED_FILES);
         FileChanges { files, more: u32::try_from(more).unwrap_or(u32::MAX), added, removed }
+    }
+
+    /// This list with `extra` added, such as the files outside the roots that a call
+    /// changed: sorted by path and cut to [`MAX_LISTED_FILES`] again, and the totals
+    /// count both.
+    #[must_use]
+    pub fn with_files(self, extra: Vec<FileChange>) -> Self {
+        let added = extra.iter().fold(self.added, |sum, file| sum.saturating_add(file.added));
+        let removed = extra.iter().fold(self.removed, |sum, file| sum.saturating_add(file.removed));
+        let more = self.more;
+        let mut files = self.files;
+        files.extend(extra);
+        let joined = FileChanges::from_files(files);
+        FileChanges { more: joined.more.saturating_add(more), added, removed, ..joined }
     }
 
     /// The number of changed files, the ones left out too.

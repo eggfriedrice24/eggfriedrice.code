@@ -1647,6 +1647,21 @@ A model-side peer holds no `approve` scope at all.
   nothing. A call of another tool gets `off` when snapshots are off and `too_large`
   when the turn or a recent snapshot found a root of the call too large
   (`Snapshots::knows_too_large`, which counts no file); else no proof.
+- The files outside the roots in `changes` (`tools/home_count.rs`, plan D42): after
+  the home copy of a call, each home file that it changed goes into the call's
+  `changes`, with the lines that it added and removed. The lines come from the blobs
+  of the two copies (`HomeDelta::before` and `after`, `Snapshots::home_blob`), counted
+  with `efr_tools::written_diff`. A file that a copy does not hold (a masked file, one
+  over the copy limits, a link) or a blob over 1 MiB is `uncounted`, with no lines; a
+  blob that is no UTF-8 text or holds a NUL byte is `binary`; a state such as the
+  crontab is not listed. A file that the tool's own diff lists already, such as the
+  target of `write_file`, is not listed twice. A call whose `changes` list such a file
+  keeps only the proof `off` or `too_large`. The turn keeps, per file, what the copy
+  before its first change and the copy after its last change hold (`HomeTally::files`),
+  and `turn_changes` counts these two against each other into the turn's `changes`, so
+  a write of 6 lines and then an edit of 1 line count `+6`, and a file that the turn
+  brings back is not listed. `undo.roots` counts only the root files, as before. The
+  copies of a cache delete do not count.
 - A `write_file`, `apply_patch` or `edit` call: the tool's own diffs and line counts (the
   `efr_tools::WrittenFile` of each file it changed) go to `tool_call_completed` as
   `changes` and `diff`, in every directory. A created file is `added`, a deleted one

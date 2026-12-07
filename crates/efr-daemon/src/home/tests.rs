@@ -559,6 +559,8 @@ fn the_changed_paths_of_a_copy_are_those_of_the_old_search() {
                 floor: pick(&rng, 2) == 0,
                 changed: pick(&rng, 4) != 0,
                 covered: pick(&rng, 2) == 0,
+                before: efr_snapshot::HomeSide::Missing,
+                after: efr_snapshot::HomeSide::State,
             })
             .collect();
         assert_eq!(changed(&deltas, &before, &after), old_changed(&deltas, &before, &after));

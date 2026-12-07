@@ -8,7 +8,15 @@ use crate::format::Tone;
 use crate::testing::readable;
 
 fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
-    FileChange { path: path.to_owned(), kind, from: None, added, removed, binary: false }
+    FileChange {
+        path: path.to_owned(),
+        kind,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
 }
 
 fn changes(files: Vec<FileChange>, more: u32) -> FileChanges {
@@ -225,7 +233,7 @@ fn the_undo_line_names_the_roots_and_the_home_files() {
         "changed 2 files  +1  in a, b and 3 in ~ \u{b7} efr undo reverts this turn"
     );
     assert_eq!(
-        line(Some(&two), undo(&[("a", 1), ("empty", 0)], 0)),
+        line(Some(&two), undo(&[("a", 2), ("empty", 0)], 0)),
         "changed 2 files  +1  in a \u{b7} efr undo reverts this turn"
     );
     assert_eq!(line(None, undo(&[], 0)), "", "nothing changed");
@@ -238,6 +246,25 @@ fn the_undo_line_names_the_roots_and_the_home_files() {
     assert_eq!(
         pieces.last(),
         Some(&("in app and 2 in ~ \u{b7} efr undo reverts this turn".to_owned(), Tone::Dim))
+    );
+}
+
+#[test]
+fn the_undo_line_counts_a_file_outside_the_roots_once() {
+    let line =
+        |changes: Option<&FileChanges>, info| text(&super::undo_line(changes, &info, &options()));
+    let both = changes(
+        vec![file("a.rs", ChangeKind::Modified, 1, 0), file("~/notes.md", ChangeKind::Added, 6, 0)],
+        0,
+    );
+    assert_eq!(
+        line(Some(&both), undo(&[("app", 1)], 1)),
+        "changed 1 file  +7  in app and 1 in ~ \u{b7} efr undo reverts this turn"
+    );
+    let home = changes(vec![file("~/notes.md", ChangeKind::Added, 6, 0)], 0);
+    assert_eq!(
+        line(Some(&home), undo(&[], 1)),
+        "changed 1 file  in ~ \u{b7} efr undo reverts this turn"
     );
 }
 

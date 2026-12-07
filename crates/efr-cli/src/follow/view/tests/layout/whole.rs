@@ -359,7 +359,15 @@ fn tool(n: u8, name: &str, input: Value) -> Event {
 }
 
 fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
-    FileChange { path: path.to_owned(), kind, from: None, added, removed, binary: false }
+    FileChange {
+        path: path.to_owned(),
+        kind,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
 }
 
 fn changes(files: Vec<FileChange>, more: u32) -> FileChanges {

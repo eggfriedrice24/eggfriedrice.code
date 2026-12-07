@@ -1664,6 +1664,7 @@ fn file_changes() -> FileChanges {
                 added: 3,
                 removed: 1,
                 binary: false,
+                uncounted: false,
             },
             FileChange {
                 path: "notes.md".into(),
@@ -1672,6 +1673,7 @@ fn file_changes() -> FileChanges {
                 added: 12,
                 removed: 0,
                 binary: false,
+                uncounted: false,
             },
             FileChange {
                 path: "old.rs".into(),
@@ -1680,6 +1682,7 @@ fn file_changes() -> FileChanges {
                 added: 0,
                 removed: 40,
                 binary: false,
+                uncounted: false,
             },
             FileChange {
                 path: "src/new_name.rs".into(),
@@ -1688,6 +1691,7 @@ fn file_changes() -> FileChanges {
                 added: 0,
                 removed: 0,
                 binary: false,
+                uncounted: false,
             },
             FileChange {
                 path: "$SCRATCH/plot.png".into(),
@@ -1696,6 +1700,16 @@ fn file_changes() -> FileChanges {
                 added: 0,
                 removed: 0,
                 binary: true,
+                uncounted: false,
+            },
+            FileChange {
+                path: "~/.config/app/settings.ini".into(),
+                kind: ChangeKind::Modified,
+                from: None,
+                added: 0,
+                removed: 0,
+                binary: false,
+                uncounted: true,
             },
         ],
         more: 2,

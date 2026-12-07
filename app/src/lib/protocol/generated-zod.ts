@@ -1622,6 +1622,7 @@ export const fileChangeSchema = z.object({
   kind: changeKindSchema,
   path: z.string(),
   removed: z.uint32(),
+  uncounted: z.boolean().exactOptional(),
 }) satisfies z.ZodType<FileChange>;
 
 export const fileChangesSchema = z.object({

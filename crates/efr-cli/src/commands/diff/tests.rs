@@ -26,6 +26,7 @@ fn changes() -> FileChanges {
                 added: 1,
                 removed: 1,
                 binary: false,
+                uncounted: false,
             },
             FileChange {
                 path: "notes.md".to_owned(),
@@ -34,6 +35,7 @@ fn changes() -> FileChanges {
                 added: 1,
                 removed: 0,
                 binary: false,
+                uncounted: false,
             },
         ],
         more: 0,
@@ -265,7 +267,15 @@ fn listed(files: Vec<FileChange>, more: u32) -> FileChanges {
 }
 
 fn changed(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
-    FileChange { path: path.to_owned(), kind, from: None, added, removed, binary: false }
+    FileChange {
+        path: path.to_owned(),
+        kind,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
 }
 
 fn completed(n: u8, changes: Option<FileChanges>) -> Event {

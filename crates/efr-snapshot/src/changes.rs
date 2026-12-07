@@ -143,6 +143,7 @@ pub(crate) fn merge(roots: Vec<Shown>) -> Option<FileChanges> {
                 added: change.added,
                 removed: change.removed,
                 binary: change.binary,
+                uncounted: false,
             });
         }
     }

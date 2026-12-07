@@ -10,6 +10,7 @@ fn file(path: &str, added: u32, removed: u32) -> FileChange {
         added,
         removed,
         binary: false,
+        uncounted: false,
     }
 }
 
@@ -30,6 +31,20 @@ fn from_files_sorts_counts_and_cuts_the_list() {
 fn an_empty_list_is_empty() {
     assert!(FileChanges::from_files(Vec::new()).is_empty());
     assert!(!FileChanges::from_files(vec![file("a", 0, 0)]).is_empty());
+}
+
+#[test]
+fn with_files_adds_to_the_list_and_to_the_totals_of_the_files_left_out() {
+    let roots: Vec<FileChange> =
+        (0..MAX_LISTED_FILES + 2).map(|n| file(&format!("f{n:03}"), 2, 1)).collect();
+    let home = FileChange { uncounted: true, ..file("~/.zshrc", 0, 0) };
+    let joined = FileChanges::from_files(roots).with_files(vec![file("~/a.desktop", 6, 0), home]);
+    assert_eq!(joined.count(), MAX_LISTED_FILES as u64 + 4);
+    assert_eq!(joined.files.len(), MAX_LISTED_FILES);
+    assert_eq!(joined.files[0].path, "f000");
+    assert_eq!((joined.added, joined.removed), (2 * (MAX_LISTED_FILES as u32 + 2) + 6, 52));
+    let alone = FileChanges::default().with_files(vec![file("~/a.desktop", 6, 0)]);
+    assert_eq!((alone.count(), alone.added, alone.removed), (1, 6, 0));
 }
 
 #[test]

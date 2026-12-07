@@ -13,7 +13,15 @@ use crate::support::{
 };
 
 fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
-    FileChange { path: path.to_owned(), kind, from: None, added, removed, binary: false }
+    FileChange {
+        path: path.to_owned(),
+        kind,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
 }
 
 /// A shell call that edits, adds, deletes and renames files, and changes a binary file.

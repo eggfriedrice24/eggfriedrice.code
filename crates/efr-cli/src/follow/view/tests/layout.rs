@@ -637,7 +637,15 @@ fn a_card_taller_than_the_screen_goes_to_the_scrollback_and_its_keys_stay() {
 }
 
 fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
-    FileChange { path: path.to_owned(), kind, from: None, added, removed, binary: false }
+    FileChange {
+        path: path.to_owned(),
+        kind,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
 }
 
 fn file_changes(files: Vec<FileChange>, more: u32) -> FileChanges {

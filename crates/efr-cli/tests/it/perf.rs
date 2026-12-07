@@ -560,6 +560,7 @@ fn bench_perf_cli_memory() {
                 added: u32::try_from(lines).unwrap(),
                 removed: 0,
                 binary: false,
+                uncounted: false,
             };
             let result = ConversationDiffResult {
                 turn_id: TURN.parse().unwrap(),
@@ -795,6 +796,7 @@ fn all_history(events: usize) -> Vec<EventEnvelope> {
                     added: 1,
                     removed: 0,
                     binary: false,
+                    uncounted: false,
                 };
                 Event::TurnCompleted {
                     turn_id,

@@ -4,7 +4,7 @@ use efr_stdx::rng::Rng as _;
 use efr_test_support::TestRng;
 use pretty_assertions::assert_eq;
 
-use super::{HomeDelta, Item, Kind, deltas};
+use super::{HomeDelta, HomeSide, Item, Kind, deltas};
 
 /// The old `deltas`, with a linear search of the other copy for each path: the
 /// reference of the first-wins rule and of the order.
@@ -19,6 +19,8 @@ fn old_deltas(before: &[Item], after: &[Item]) -> Vec<HomeDelta> {
             floor: item.floor || was.floor,
             changed: !covered || !was.same_state(item),
             covered,
+            before: HomeSide::of(was),
+            after: HomeSide::of(item),
         });
     }
     for was in before.iter().filter(|was| !after.iter().any(|item| item.path == was.path)) {
@@ -27,6 +29,8 @@ fn old_deltas(before: &[Item], after: &[Item]) -> Vec<HomeDelta> {
             floor: was.floor,
             changed: true,
             covered: false,
+            before: HomeSide::of(was),
+            after: HomeSide::NotCovered,
         });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));

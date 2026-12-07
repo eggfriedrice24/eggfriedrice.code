@@ -43,6 +43,13 @@
         "added": 0,
         "removed": 0,
         "binary": true
+      },
+      {
+        "path": "~/.config/app/settings.ini",
+        "kind": "modified",
+        "added": 0,
+        "removed": 0,
+        "uncounted": true
       }
     ],
     "more": 2,

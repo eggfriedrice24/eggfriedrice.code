@@ -149,6 +149,45 @@ pub struct HomeDelta {
     pub changed: bool,
     /// True when both copies hold the path, so undo can bring it back.
     pub covered: bool,
+    /// What the copy before the call holds of the path.
+    pub before: HomeSide,
+    /// What the copy after the call holds of the path.
+    pub after: HomeSide,
+}
+
+/// What one copy holds of a home path, so the lines of a changed file can be counted
+/// ([`Snapshots::home_blob`] reads the bytes of a file).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum HomeSide {
+    /// Nothing was there.
+    Missing,
+    /// A regular file with the bytes of `blob` and the mode `mode` (`& 0o7777`).
+    File {
+        /// The blob of its bytes.
+        blob: ObjectId,
+        /// Its mode.
+        mode: Option<u32>,
+    },
+    /// A symbolic link whose target is the blob.
+    Link(ObjectId),
+    /// A state such as the crontab, which is no file.
+    State,
+    /// The copy does not hold it, such as a file over the limits or a masked one.
+    NotCovered,
+}
+
+impl HomeSide {
+    fn of(item: &Item) -> HomeSide {
+        let blob = item.blob.as_deref().and_then(ObjectId::parse);
+        match (&item.kind, blob) {
+            (Kind::Missing, _) => HomeSide::Missing,
+            (Kind::File, Some(blob)) => HomeSide::File { blob, mode: item.mode },
+            (Kind::Link, Some(blob)) => HomeSide::Link(blob),
+            (Kind::State, _) => HomeSide::State,
+            (Kind::File | Kind::Link | Kind::NotCovered, _) => HomeSide::NotCovered,
+        }
+    }
 }
 
 /// What undo does with one home path: it writes `write` when the path is `expect`.
@@ -415,6 +454,8 @@ fn deltas(before: &[Item], after: &[Item]) -> Vec<HomeDelta> {
             floor: item.floor || was.floor,
             changed: !covered || !was.same_state(item),
             covered,
+            before: HomeSide::of(was),
+            after: HomeSide::of(item),
         });
     }
     for was in before.iter().filter(|was| !after_paths.contains(was.path.as_str())) {
@@ -423,6 +464,8 @@ fn deltas(before: &[Item], after: &[Item]) -> Vec<HomeDelta> {
             floor: was.floor,
             changed: true,
             covered: false,
+            before: HomeSide::of(was),
+            after: HomeSide::NotCovered,
         });
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));

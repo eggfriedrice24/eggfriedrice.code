@@ -58,9 +58,9 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    CallId, CallProof, ConversationId, FileChanges, Grant, InputWait, Launch, NeedView, Needs,
-    ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult,
-    UndoRefused,
+    CallId, CallProof, ConversationId, FileChange, FileChanges, Grant, InputWait, Launch, NeedView,
+    Needs, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId,
+    TurnUndoResult, UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
@@ -85,6 +85,7 @@ use crate::sandbox::{PrepareInput, SandboxService, facts, lock, quarantine};
 use crate::trusted_programs::TrustedPrograms;
 
 mod cache_deletes;
+mod home_count;
 mod job_tools;
 mod moves;
 mod settings_tool;
@@ -92,6 +93,7 @@ mod shell_children;
 mod snapshot;
 mod undo;
 
+use home_count::HomeChange;
 pub(crate) use settings_tool::SettingsTool;
 pub(crate) use snapshot::CallSnapshots;
 use snapshot::Reach;
@@ -237,8 +239,12 @@ struct HomeTally {
     /// still waits at the end of the turn did not finish (its call was interrupted or
     /// its "after" failed), so undo leaves its paths alone (plan PB12).
     pending: Vec<(CallId, Vec<String>)>,
-    /// The paths of `changed` and the lines of `not_covered`: a call that changes
-    /// thousands of home files adds each one in O(1), and the lists keep their order.
+    /// Each home file that a call of the turn changed, with what the copy before the
+    /// first such call and the copy after the last one hold, for the turn's `changes`.
+    files: Vec<HomeChange>,
+    /// The paths of `changed`, the lines of `not_covered` and the place of each file in
+    /// `files`: a call that changes thousands of home files adds each one in O(1), and
+    /// the lists keep their order.
     seen: TallySeen,
 }
 
@@ -247,9 +253,24 @@ struct HomeTally {
 struct TallySeen {
     changed: HashSet<PathBuf>,
     not_covered: HashSet<String>,
+    files: HashMap<PathBuf, usize>,
 }
 
 impl HomeTally {
+    /// Adds the home files that a call changed: a new file with both its sides, one
+    /// that an earlier call changed with its new "after".
+    fn add_files(&mut self, changes: Vec<HomeChange>) {
+        for change in changes {
+            match self.seen.files.get(&change.path) {
+                Some(&at) => self.files[at].after = change.after,
+                None => {
+                    self.seen.files.insert(change.path.clone(), self.files.len());
+                    self.files.push(change);
+                }
+            }
+        }
+    }
+
     /// Adds the changed files of the copy after the call `call`: a covered file to
     /// `changed`, else its line to `not_covered`. The copy no longer waits.
     fn add_after(&mut self, call: CallId, changed: &[FileBackup], shown: impl Fn(&Path) -> String) {
@@ -1175,8 +1196,22 @@ impl DaemonToolbox {
             self.leave_copy(&context, copying);
             return outcome;
         }
-        let backups = self.copy_after(&context, copying).await;
-        outcome.with_backups(backups)
+        self.finish_copy(&context, copying, outcome).await
+    }
+
+    /// `outcome` after the copy after its call: with the backups of the changed home
+    /// files, and with each one in its `changes`. The turn keeps what the copies hold of
+    /// each file for its own `changes`.
+    async fn finish_copy(
+        &self,
+        call: &CallContext,
+        copying: Copying,
+        outcome: ToolOutcome,
+    ) -> ToolOutcome {
+        let (backups, sides) = self.copy_after(call, copying).await;
+        let files = self.count_home(&sides).await;
+        self.tally(call.turn_id, |tally| tally.add_files(sides));
+        with_home_files(outcome, files).with_backups(backups)
     }
 
     /// Runs a call of the registry: through the sandbox's launcher, or here.
@@ -1400,10 +1435,15 @@ impl DaemonToolbox {
         }
     }
 
-    /// The copy after the call of `copying`, and each changed home file. A copy that
-    /// fails leaves its call unfinished in the store, so undo leaves its paths alone.
-    async fn copy_after(&self, call: &CallContext, copying: Copying) -> Vec<FileBackup> {
-        let Some(snapshots) = &self.snapshots else { return Vec::new() };
+    /// The copy after the call of `copying`, and each changed home file, with what the
+    /// copies hold of it. A copy that fails leaves its call unfinished in the store, so
+    /// undo leaves its paths alone.
+    async fn copy_after(
+        &self,
+        call: &CallContext,
+        copying: Copying,
+    ) -> (Vec<FileBackup>, Vec<HomeChange>) {
+        let Some(snapshots) = &self.snapshots else { return (Vec::new(), Vec::new()) };
         let Copying { copy, before, masks, limits } = copying;
         let prepared = before.clone();
         let after = tokio::task::spawn_blocking(move || home::after(&prepared, &masks, limits))
@@ -1414,13 +1454,26 @@ impl DaemonToolbox {
             Err(error) => {
                 // NOTE: the copy stays pending, so the end of the turn names its targets.
                 tracing::warn!(error = %efr_stdx::with_causes(&error), call_id = %call.call_id, "the copy of home files after a call failed");
-                return Vec::new();
+                return (Vec::new(), Vec::new());
             }
         };
         let changed = home::changed(&deltas, &before, &after);
         let shown = |path: &Path| self.shown_home(path);
         self.tally(call.turn_id, |tally| tally.add_after(call.call_id, &changed, shown));
-        changed
+        let sides = home_count::of(&deltas, &changed);
+        (changed, sides)
+    }
+
+    /// The `changes` entries of the home files `changes`, each shown as the end of a
+    /// turn names it; a state such as the crontab has none.
+    async fn count_home(&self, changes: &[HomeChange]) -> Vec<FileChange> {
+        let Some(snapshots) = &self.snapshots else { return Vec::new() };
+        let mut files = Vec::new();
+        for change in changes {
+            let shown = self.shown_home(&change.path);
+            files.extend(home_count::count(snapshots.store(), change, shown).await);
+        }
+        files
     }
 
     /// Leaves the home copy of the job call `call` without its "after": the end of the
@@ -1864,7 +1917,15 @@ impl Toolbox for DaemonToolbox {
         }
         let mut records = snapshot::records(&ended);
         records.extend(tally.records);
-        TurnChanges { changes: ended.end.changes, undo, snapshots: records }
+        // NOTE: one place counts the files outside the roots: the copy before the first
+        // call that changed a file against the copy after the last one (D42).
+        let files: Vec<HomeChange> = tally.files.into_iter().filter(HomeChange::changed).collect();
+        let files = self.count_home(&files).await;
+        let changes = match (ended.end.changes, files.is_empty()) {
+            (changes, true) => changes,
+            (changes, false) => Some(changes.unwrap_or_default().with_files(files)),
+        };
+        TurnChanges { changes, undo, snapshots: records }
     }
 
     async fn undo(&self, request: UndoRequest) -> Result<TurnUndoResult, UndoRefused> {
@@ -2090,6 +2151,27 @@ pub(crate) fn busy_shell(left: efr_shell::LeftRunning) -> Option<efr_protocol::B
         prompt,
         approved_by,
     })
+}
+
+/// `outcome` with the home files `files` that its call changed in its `changes`, but
+/// for a file that its own diff lists already, such as the target of `write_file`. A
+/// call with changes keeps only a proof that holds for the whole turn.
+fn with_home_files(mut outcome: ToolOutcome, files: Vec<FileChange>) -> ToolOutcome {
+    let listed: HashSet<&str> = outcome
+        .changes
+        .iter()
+        .flat_map(|changes| changes.files.iter().map(|file| file.path.as_str()))
+        .collect();
+    let files: Vec<FileChange> =
+        files.into_iter().filter(|file| !listed.contains(file.path.as_str())).collect();
+    if files.is_empty() {
+        return outcome;
+    }
+    outcome.changes = Some(outcome.changes.take().unwrap_or_default().with_files(files));
+    if !matches!(outcome.proof, Some(CallProof::Off | CallProof::TooLarge)) {
+        outcome.proof = None;
+    }
+    outcome
 }
 
 /// A tool result as the conversation records it.
