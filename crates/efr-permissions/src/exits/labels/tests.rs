@@ -72,6 +72,10 @@ fn a_contained_call_gets_no_privilege_label() {
 #[case::twine("twine upload dist/*", "upload")]
 #[case::gem("gem push x.gem", "push")]
 #[case::wrapped("env NODE_ENV=production npm publish", "publish")]
+// NOTE: the split failed on `$?` and on `$SCRATCH` before r015, so such a publish
+// passed the one-command rule with no guard (r015 review 2, S2).
+#[case::status("cargo publish; echo \"exit=$?\"", "publish")]
+#[case::scratch("npm publish $SCRATCH/pkg.tgz", "publish")]
 fn a_login_line_that_publishes_is_guarded_by_its_verb(#[case] line: &str, #[case] verb: &str) {
     let mut found = vec![login()];
     apply(line, &mut found);
