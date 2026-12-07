@@ -107,6 +107,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - The reviewer now has an example of a deny, and its category says what is wrong. A
   line that did not run never shows "fits the request": when a rule of efr refuses the
   line, the category names that rule.
+- The reviewer allows each need of a run that your message asks for by name, such as
+  the whole network for `run ./check-net.sh`, also when you did not say what the script
+  does. Before, it could refuse such a need because it cannot read the script.
 - The agent keeps the time limit of a job to the time that you name plus at most 1
   minute, and for a job with needs the reviewer checks it.
 - When nobody can type a sudo password, the agent runs the same read without sudo
