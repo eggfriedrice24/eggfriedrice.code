@@ -288,10 +288,10 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     needs.outside is the only way out of the sandbox and the last resort: for sudo (efr \
     refuses sudo without it), for a change of a service, a timer or cron, for a write that \
     efr cannot open in the sandbox, and when no other member fits. Run sudo only when the \
-    user asks for sudo or for a change that needs root, such as a package install. When a \
-    read fails without root, or a service such as docker does not run, report that and its \
-    cause, and give the user the sudo command that shows more; do not run it. A line with \
-    needs.outside \
+    request needs root: the user names sudo, or asks for a change or a read that only root \
+    can do. Do not add a sudo read as a fallback. When a service such as docker does not \
+    run, or an extra read fails without root, report that and its cause, and give the user \
+    the sudo command that shows more; do not run it. A line with needs.outside \
     or with a login (unmask, env, keyring, an agent's socket) must hold one command, apart \
     from read-only helpers such as echo or tail, with no $VAR but $SCRATCH, no $(...) and no \
     here-document, and it cannot run as a job: run it in the foreground with \

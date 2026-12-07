@@ -128,10 +128,11 @@ into the GitHub release notes, and it stops when the section is missing.
   default of 60 minutes is for work with no end of its own, such as a server.
 - When nobody can type a sudo password, the agent runs the same read without sudo
   when one exists, such as `journalctl` as you, and says what it does not show.
-- The agent runs `sudo` only when you ask for sudo or for a change that needs root.
-  When a read fails without root, or docker does not run, it tells you the cause and
-  gives you the sudo command. Before, it could add a sudo read that you did not ask
-  for, and the turn waited for a password.
+- The agent runs `sudo` only when your request needs root: you name sudo, or you ask
+  for a change or a read that only root can do. It does not add a sudo read as a
+  fallback. When docker does not run, or an extra read fails without root, it tells
+  you the cause and gives you the sudo command. Before, it could add a sudo read that
+  you did not ask for, and the turn waited for a password.
 
 ### Removed
 

@@ -503,14 +503,17 @@ fn the_description_promises_no_screen_the_user_cannot_see() {
         ),
         "{description}"
     );
-    // No sudo that the user did not ask for: a read of /var/lib/docker with sudo while
-    // docker was down waited for a password that nobody typed (r015 run, D61 and H25).
+    // No sudo that the request does not need: a read of /var/lib/docker with sudo while
+    // docker was down waited for a password that nobody typed (r015 run, D61 and H25). A
+    // read that only root can do and that the user asks for still runs (the user's
+    // decision of r015 review 2, S2).
     assert!(
         description.contains(
-            "Run sudo only when the user asks for sudo or for a change that needs root, such \
-             as a package install. When a read fails without root, or a service such as docker \
-             does not run, report that and its cause, and give the user the sudo command that \
-             shows more; do not run it."
+            "Run sudo only when the request needs root: the user names sudo, or asks for a \
+             change or a read that only root can do. Do not add a sudo read as a fallback. When \
+             a service such as docker does not run, or an extra read fails without root, report \
+             that and its cause, and give the user the sudo command that shows more; do not \
+             run it."
         ),
         "{description}"
     );
