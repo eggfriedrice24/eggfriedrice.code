@@ -257,7 +257,7 @@ search runs inside the model call. So the mode decides whether the model gets it
   that its web tool opens only pages that its own search found, so for an address that
   you type, the model uses `curl` in the shell, and in `auto` names the host in
   `needs.hosts`. In `full` a Claude model fetches any address of the conversation. An
-  OpenAI model can open any address in every mode, so efr does not tell it this.
+  OpenAI model has no such limit, so efr does not tell it this.
 - The live web is open to every address that the model writes. The sandbox of `auto`
   does not see this traffic, because the provider makes it. `[web] search = "cached"`
   keeps an OpenAI model on the stored copy.
@@ -278,7 +278,7 @@ those pages after the answer, and the count of the searches on the end line.
   asks you, with the diff of the file.
 - A program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
   `run0`) asks, and only your own machine answers. In `auto` the reviewer decides it
-  in place of a question, and you type the password in efr's view.
+  in place of a question, and you type the password in the turn view.
 - Your own `[[permissions.rules]]` come after the built-in rules of the mode, so your
   rules win where they match.
 

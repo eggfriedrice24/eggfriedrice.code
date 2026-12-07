@@ -90,8 +90,8 @@ only for what the command line shows; see "Full mode":
   timeout passes goes on the same way. A call in the sandbox never gets this limit;
 - a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
   `run0`) asks, and only your own machine answers the question, never a phone; in
-  `auto` it needs `needs.outside`, and a contained line with such a program is
-  refused at once;
+  `auto` it needs `needs.outside`, the reviewer decides it in place of a question,
+  and a contained line with such a program is refused at once;
 - a turn from the phone never runs in full mode, and in `cautious` it asks outside
   `$SCRATCH`;
 - in full mode, a delete of `~`, `/`, a system dir, a project or a dir that holds
