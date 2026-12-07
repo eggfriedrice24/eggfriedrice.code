@@ -123,9 +123,10 @@ into the GitHub release notes, and it stops when the section is missing.
   which hosts the script reaches. Each other need of that run keeps its own rule.
   Before, the reviewer could refuse the network need because it cannot read the script.
 - The agent keeps the time limit of a job to the time that you name plus at most 1
-  minute, and for a job with needs the reviewer checks it. When you name no time and the
-  agent knows how long the script runs, it uses that time plus at most 1 minute. The
-  default of 60 minutes is for work with no end of its own, such as a server.
+  minute, with no time for setup, and for a job with needs the reviewer checks it. When
+  you name no time and the agent knows how long the script runs, it uses that time plus
+  at most 1 minute. The agent keeps the default for work with no end of its own, such as
+  a server, and for work whose run time it cannot know, such as a build.
 - When nobody can type a sudo password, the agent runs the same read without sudo
   when one exists, such as `journalctl` as you, and says what it does not show.
 - The agent runs `sudo` only when your request needs root: you name sudo, or you ask

@@ -68,10 +68,11 @@ struct ShellInput {
     background: bool,
     /// The time limit of the job in minutes, from 1 to 1440; default 60. When the user
     /// names a time, name that time plus at most 1 minute, such as 2 for a job of 1
-    /// minute. When you know or can read how long the command runs, name that time plus
-    /// at most 1 minute. Keep the default only for work with no end of its own, such as a
-    /// server. efr cuts a longer limit to its own maximum (480 unless the user changed
-    /// it). Only with background.
+    /// minute, and add no time for setup. When you know or can read how long the command
+    /// runs, name that time plus at most 1 minute. Keep the default for work with no end
+    /// of its own, such as a server, and for work whose run time you cannot know or read,
+    /// such as a build. efr cuts a longer limit to its own maximum (480 unless the user
+    /// changed it). Only with background.
     #[serde(default)]
     #[schemars(range(min = 1, max = 1440))]
     max_minutes: Option<u32>,
@@ -314,10 +315,11 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     To monitor a log, a build, a test run or a deploy, start it as a job with watch and end \
     your turn. Make the command print one line for each event, give a pattern that matches \
     every end state, the failure and the success, and name a max_minutes as short as the \
-    wait needs: when the user names a time, that time plus at most 1 minute; when you know \
-    or can read how long the command runs, such as a script that you wrote or read, that \
-    time plus at most 1 minute. The default of 60 is only for work with no end of its own, \
-    such as a server. Lines that match within 1 second reach you as one notice of at most 20 \
+    wait needs: when the user names a time, that time plus at most 1 minute, with no time \
+    for setup; when you know or can read how long the command runs, such as a script that \
+    you wrote or read, that time plus at most 1 minute. Keep the default for work with no \
+    end of its own, such as a server, and for work whose run time you cannot know or read, \
+    such as a build. Lines that match within 1 second reach you as one notice of at most 20 \
     lines, the first 10 and the last 10. A watch gives you 3 notices unless you name \
     max_wakes, and at most 10; a conversation gets at most 6 notices in one hour, unless the \
     user changed these limits. After the last notice the job runs on. The notice of the \

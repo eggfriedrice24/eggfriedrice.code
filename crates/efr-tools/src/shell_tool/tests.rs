@@ -538,17 +538,25 @@ fn the_texts_ask_for_a_job_limit_that_fits_the_request() {
         "{max_minutes}"
     );
     // A job with no needs gets no review, so the texts must also reach a job whose user
-    // named no time: the default of 60 minutes is for a server, not for a script that
-    // ends by itself (r015 run, D58 got 60 for a script of 90 seconds, D73 3 for 1).
-    assert!(max_minutes.contains("such as 2 for a job of 1 minute"), "{max_minutes}");
+    // named no time: the default is for a server, not for a script that ends by itself
+    // (r015 run, D58 got 60 for a script of 90 seconds, D73 3 for 1). A build whose run
+    // time the model cannot know keeps the default, so no guess stops it (r015 review 2,
+    // S3), and the model adds no time for setup, as the reviewer's rule says (N5).
+    assert!(
+        max_minutes.contains("such as 2 for a job of 1 minute, and add no time for setup."),
+        "{max_minutes}"
+    );
     let known = "When you know or can read how long the command runs, name that time plus at \
-                 most 1 minute. Keep the default only for work with no end of its own, such as \
-                 a server.";
+                 most 1 minute. Keep the default for work with no end of its own, such as a \
+                 server, and for work whose run time you cannot know or read, such as a build.";
     assert!(max_minutes.contains(known), "{max_minutes}");
-    let known = "when you know or can read how long the command runs, such as a script that you \
-                 wrote or read, that time plus at most 1 minute. The default of 60 is only for \
-                 work with no end of its own, such as a server.";
+    let known = "that time plus at most 1 minute, with no time for setup; when you know or can \
+                 read how long the command runs, such as a script that you wrote or read, that \
+                 time plus at most 1 minute. Keep the default for work with no end of its own, \
+                 such as a server, and for work whose run time you cannot know or read, such as \
+                 a build.";
     assert!(spec.description.contains(known), "{}", spec.description);
+    assert!(!spec.description.contains("The default of 60"), "{}", spec.description);
     assert!(spec.description.contains("Name a need only on the call that uses it."));
 }
 
