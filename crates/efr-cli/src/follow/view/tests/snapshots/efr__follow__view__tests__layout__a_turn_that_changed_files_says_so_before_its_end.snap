@@ -5,7 +5,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(900, message(0, \"Done.\"
 === 40 columns, colour
 [end]
 
-Done.
+\e[33m●\e[0m Done.
 
   3 files changed  \e[32m+24\e[0m\e[2m \e[0m\e[31m-7\e[0m
   \e[32m✓\e[0m done  \e[2m1s\e[0m
@@ -14,7 +14,7 @@ Done.
 === 40 columns, NO_COLOR
 [end]
 
-Done.
+\e[1m●\e[0m Done.
 
   3 files changed  +24\e[2m \e[0m\e[1m-7\e[0m
   ✓ done  \e[2m1s\e[0m
@@ -23,7 +23,7 @@ Done.
 === 80 columns, colour
 [end]
 
-Done.
+\e[33m●\e[0m Done.
 
   3 files changed  \e[32m+24\e[0m\e[2m \e[0m\e[31m-7\e[0m  \e[2ma.rs, notes.md, old.rs\e[0m
   \e[32m✓\e[0m done  \e[2m1s\e[0m
@@ -32,7 +32,7 @@ Done.
 === 80 columns, NO_COLOR
 [end]
 
-Done.
+\e[1m●\e[0m Done.
 
   3 files changed  +24\e[2m \e[0m\e[1m-7\e[0m  \e[2ma.rs, notes.md, old.rs\e[0m
   ✓ done  \e[2m1s\e[0m

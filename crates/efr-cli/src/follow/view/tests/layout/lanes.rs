@@ -7,7 +7,7 @@
 use efr_protocol::{Event, ExitFacts, ExitKind, Grant, Launch, Risk, Verdict};
 use efr_render::{ColourMode, RenderOptions, WidthMethod, display_width};
 use efr_test_support::design::turns;
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use efr_test_support::design::{Depth, Frame, assert_rows, assert_text, soft_wrap};
 use serde_json::json;
 
 use super::{
@@ -96,7 +96,7 @@ fn the_rows_of_the_rex_turn_stand_where_its_frames_draw_them() {
         assert_eq!(rows[done + 1..], [""], "{name}: one blank row after the done row");
         // Each row of work stands at column 2, each command row at column 6; the answer
         // stands at column 0.
-        let answer = row_of(&rows, "rex is installed");
+        let answer = row_of(&rows, "\u{25cf} rex is installed");
         assert_eq!(column(&rows[answer]), 0, "{name}");
         for row in rows[1..answer].iter().chain(&rows[answer..]).filter(|row| row.starts_with(' '))
         {
@@ -199,5 +199,80 @@ fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
     }
     for rows in [rows.join("\n"), err] {
         assert!(!rows.contains("never named") && !rows.contains("high risk"), "{rows}");
+    }
+}
+
+/// `talk-100` and `talk-60` (T8): each text of the model before a call is one dim lane
+/// note row, cut at the lane, and it ends the run of folded calls; the answer starts
+/// with `●` at column 0. Every row under the prompt line, by text.
+#[test]
+fn the_talk_turn_is_its_frames() {
+    for cols in [100, 60] {
+        assert_whole(&format!("talk-{cols}"), turns::talk(), cols);
+    }
+}
+
+/// The mark of the rex answer in each depth, cell by cell: the accent in truecolor and in
+/// 16 colours, bold with no colour (LN6-Rex 4, LN6-Depths 1 and 2, at 60 columns).
+#[test]
+fn the_mark_of_the_answer_is_the_design_in_each_depth() {
+    let frames = [
+        (Depth::TrueColor, ("LN6-Rex", 4)),
+        (Depth::Ansi16, ("LN6-Depths", 1)),
+        (Depth::NoColor, ("LN6-Depths", 2)),
+    ];
+    for (depth, (board, number)) in frames {
+        let frame = Frame::load(board, number).unwrap();
+        let rows = screen(turns::rex(), design_options(depth, 60), 60);
+        let start = "\u{25cf} rex is";
+        let at = frame.row(start).unwrap();
+        let real = soft_wrap(&format!("{}\n", rows[row_of(&rows, start)]), 60);
+        assert_rows(&frame, at..at + real.lines().count(), &real, depth);
+    }
+}
+
+/// `note-live-1` (T8): the second text of the talk turn waits held in the live zone
+/// with `●`, under the note of the first text and the call after it.
+#[test]
+fn a_held_text_waits_in_the_live_zone_with_the_mark() {
+    let frame = Frame::plain("note-live-1").unwrap();
+    let script: Vec<_> = turns::talk().into_iter().take(5).collect();
+    let rows = text_rows(script, 100);
+    let real: String = rows.iter().take(6).map(|row| format!("{row}\n")).collect();
+    assert_text(&frame, 1..7, &real);
+}
+
+/// Plays `script` at `cols` columns, with colour as the frames draw it, and checks every
+/// row under the prompt line against the plain frame `name`, by text. The frames start
+/// and end with a prompt line, which the shell draws. Two rows of efr that the Lanes
+/// build does not change are not in the frames, so they go: the `sandbox:` row, the
+/// trace of the `auto` sandbox at the end of the turn, with the blank row before it,
+/// and the row of the language over a fenced code block of the answer (`sh`).
+fn assert_whole(name: &str, script: Vec<(i64, Event)>, cols: u16) {
+    let frame = Frame::plain(name).unwrap();
+    let mut rows: Vec<String> = screen(script, design_options(Depth::TrueColor, cols), cols)
+        .iter()
+        .map(|row| bare(row))
+        .collect();
+    if let Some(at) = rows.iter().position(|row| row.trim_start().starts_with("sandbox: ")) {
+        rows.drain(at.saturating_sub(1)..=at);
+    }
+    rows.retain(|row| row.trim_end() != "sh");
+    let real: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    assert_text(&frame, 1..frame.rows.len() - 1, &real);
+}
+
+/// The lane notes of `talk-*` are dim italic and the mark of the answer is the accent,
+/// cell by cell against LN6-Talk 1 and 2 in truecolor.
+#[test]
+fn the_notes_and_the_mark_of_the_talk_turn_are_the_design() {
+    for (cols, number) in [(100, 1), (60, 2)] {
+        let frame = Frame::load("LN6-Talk", number).unwrap();
+        let rows = screen(turns::talk(), design_options(Depth::TrueColor, cols), cols);
+        for start in ["I start with", "The units exist", "The log shows", "\u{25cf} rex is"] {
+            let at = frame.row(start).unwrap();
+            let real = soft_wrap(&format!("{}\n", rows[row_of(&rows, start)]), cols);
+            assert_rows(&frame, at..at + real.lines().count(), &real, Depth::TrueColor);
+        }
     }
 }

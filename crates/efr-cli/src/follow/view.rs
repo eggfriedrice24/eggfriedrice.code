@@ -188,7 +188,7 @@ use unicode_width::UnicodeWidthChar as _;
 
 use crate::format::card::{self, Card, Footer};
 use crate::format::changes::HomeChange;
-use crate::format::fold::Proof;
+use crate::format::fold::{Form, Proof, Talk, note_row};
 use crate::format::{self, Block, Spacing, Tone, jobs, sandbox};
 use crate::keys::Key;
 use crate::live::{Cursor, LiveZone, Tail, effective_width};
@@ -499,6 +499,13 @@ struct Kept {
     proof: Proof,
     /// The tool calls of the turn so far.
     calls: usize,
+    /// The blocks that came while the text of the model was held (rule 4 of
+    /// `format::fold::Talk`): they are written after the text got its form, a block of a
+    /// known kind with the blank rows that it takes after that form.
+    after_held: Vec<(Option<Block>, String)>,
+    /// The model writes the input of a work tool while its text is held: the live zone
+    /// shows the text in the form of a lane note.
+    noting: bool,
     /// The files whose diff a call of the turn showed: a later edit of one shows its
     /// row only (`call::diff`).
     edited: HashSet<String>,
@@ -1265,6 +1272,12 @@ impl TurnView {
                     self.state(State::Writing);
                     return Step::default();
                 }
+                // NOTE: a held text before a work call shows as the lane note that it
+                // becomes; the scrollback gets it only when the call starts.
+                if self.message.as_ref().is_some_and(Message::held) && !self.kept.noting {
+                    self.kept.noting = true;
+                    self.dirty = true;
+                }
                 // The calls of one answer come one after another: the newest one shows.
                 let shown = match self.status.as_ref().map(Status::state) {
                     Some(State::Preparing { call: shown, .. }) => Some(*shown),
@@ -1412,6 +1425,14 @@ impl TurnView {
         if let Some(message) = &mut self.message {
             let committed = message.push_all();
             self.pending.push_str(&committed);
+            // NOTE: a held text taller than its room is an answer (rule 3 of `Talk`).
+            if message.held() {
+                let columns = usize::from(effective_width(size));
+                let rows = message.held_rows(columns, self.options.width_method());
+                if Talk::new(rows, Talk::room(size.rows)).past_room() {
+                    self.answer_held();
+                }
+            }
         }
         self.fit_question(size, now);
         let committed = std::mem::take(&mut self.pending);
@@ -1741,6 +1762,7 @@ impl TurnView {
                 };
             self.end_reasoning(next);
         }
+        self.decide_held(event);
         // NOTE: the question of the call and its answer come before its first rows, as
         // on a terminal; anything else of the turn shows the call first.
         let question = match event {
@@ -2285,10 +2307,11 @@ impl TurnView {
             let err = self.raw_err(text);
             return Step { out: before, err, ..Step::default() };
         }
-        let mut committed = before;
-        committed.push_str(self.spacing.before(Block::Note));
-        committed.push_str(&self.laned(Block::Note, &render(&options)));
-        self.stage(&committed);
+        if !before.is_empty() {
+            self.stage(&before);
+        }
+        let laned = self.laned(Block::Note, &render(&options));
+        self.spaced(Block::Note, laned);
         Step::default()
     }
 
@@ -2694,23 +2717,28 @@ impl TurnView {
         if self.message.as_ref().is_some_and(|message| message.index != index) {
             committed.push_str(&self.finish_message());
         }
+        // NOTE: on a terminal the blank line before the text waits for its form: a lane
+        // note has none (`answer_held`, `note_held`).
         if self.message.is_none() {
-            if self.terminal() {
-                committed.push_str(self.spacing.before(Block::Message));
-            } else if self.raw_messages > 0 {
+            if !self.terminal() && self.raw_messages > 0 {
                 committed.push('\n');
             }
             self.message = Some(Message::new(index, self.options_at(size)));
         }
         let terminal = self.terminal();
+        let mut held = false;
         if let Some(message) = &mut self.message {
             receive(message);
             // On a terminal the text goes into the renderer at the pace of the frames.
             if !terminal {
                 committed.push_str(&message.push_all());
             }
+            message.complete |= complete;
+            held = message.held();
         }
-        if complete {
+        // NOTE: a held text stays held after its end, until the event that decides its
+        // form (`format::fold::Talk`).
+        if complete && !held {
             committed.push_str(&self.finish_message());
         }
         if !terminal {
@@ -2733,14 +2761,77 @@ impl TurnView {
         self.next_index = message.index.saturating_add(1);
         let text = message.received();
         let open_line = !text.is_empty() && !text.ends_with('\n');
-        let mut rest = message.finish();
+        // NOTE: a held text is an answer here: every way out of the follow writes it.
+        let mut rest = if message.held() {
+            self.spacing.before(Block::Message).to_owned()
+        } else {
+            String::new()
+        };
+        rest.push_str(&message.finish());
         if !self.terminal() {
             self.raw_messages += 1;
             if open_line {
                 rest.push('\n');
             }
         }
+        self.kept.noting = false;
+        rest.push_str(&self.after_held());
         rest
+    }
+
+    /// Writes the held text as an answer, with the mark: the blocks that the renderer
+    /// committed so far, then the blocks that waited for it. The rest of the text
+    /// streams as it comes; a text that ended is finished.
+    fn answer_held(&mut self) {
+        let Some(message) = self.message.as_mut().filter(|message| message.held()) else {
+            return;
+        };
+        if message.complete {
+            let committed = self.finish_message();
+            self.pending.push_str(&committed);
+        } else {
+            let held = message.release();
+            self.pending.push_str(self.spacing.before(Block::Message));
+            self.pending.push_str(&held);
+            self.kept.noting = false;
+            let after = self.after_held();
+            self.pending.push_str(&after);
+        }
+        self.dirty = true;
+    }
+
+    /// Writes the held text as one lane note row (`format::fold::note_row`): no blank
+    /// line stands between it and the call after it, and the run of folded calls ends.
+    fn note_held(&mut self) {
+        let Some(message) = self.message.take() else { return };
+        self.next_index = message.index.saturating_add(1);
+        self.kept.noting = false;
+        let options = self.options_of(Block::Row, self.size);
+        let row = note_row(message.received(), self.home.as_deref(), &options);
+        if !row.is_empty() {
+            self.pending.push_str(self.spacing.before(Block::Row));
+            self.pending.push_str(&self.laned(Block::Row, &row));
+        }
+        let after = self.after_held();
+        self.pending.push_str(&after);
+        self.dirty = true;
+    }
+
+    /// Gives the held text its form when `event` decides it (`format::fold::Talk`).
+    fn decide_held(&mut self, event: &Event) {
+        let Some(message) = self.message.as_mut().filter(|message| message.held()) else {
+            return;
+        };
+        // NOTE: the text that arrived since the last frame counts too; a held text
+        // writes nothing here.
+        message.push_all();
+        let columns = usize::from(effective_width(self.size));
+        let rows = message.held_rows(columns, self.options.width_method());
+        match Talk::new(rows, Talk::room(self.size.rows)).next(Some(event)) {
+            Some(Form::Note) => self.note_held(),
+            Some(Form::Answer) => self.answer_held(),
+            None => {}
+        }
     }
 
     /// Clears the question when it was about `call_id`; true when it was.
@@ -2814,10 +2905,35 @@ impl TurnView {
             let text = format!("{}{text}", self.err_spacing.before(kind));
             return Step { err: self.raw_err(text), ..Step::default() };
         }
-        let mut committed = self.spacing.before(kind).to_owned();
-        committed.push_str(&self.laned(kind, text));
-        self.stage(&committed);
+        let laned = self.laned(kind, text);
+        self.spaced(kind, laned);
         Step::default()
+    }
+
+    /// Stages `text`, a block of `kind`, after the blank rows that it takes. While the
+    /// text of the model is held, the block waits for its form, and its blank rows are
+    /// counted after that form ([`after_held`](Self::after_held)).
+    fn spaced(&mut self, kind: Block, text: String) {
+        if self.message.as_ref().is_some_and(Message::held) {
+            self.kept.after_held.push((Some(kind), text));
+            self.dirty = true;
+            return;
+        }
+        let mut committed = self.spacing.before(kind).to_owned();
+        committed.push_str(&text);
+        self.stage(&committed);
+    }
+
+    /// The blocks that waited for the form of the held text, each after its blank rows.
+    fn after_held(&mut self) -> String {
+        let mut out = String::new();
+        for (kind, text) in std::mem::take(&mut self.kept.after_held) {
+            if let Some(kind) = kind {
+                out.push_str(self.spacing.before(kind));
+            }
+            out.push_str(&text);
+        }
+        out
     }
 
     /// The options of a block of `kind` at `size`: for a block of work, the options of
@@ -2869,6 +2985,13 @@ impl TurnView {
         // NOTE: the `⇄` line and the chip row that wait in the live zone stand before any
         // other block.
         self.release_start();
+        // NOTE: a block that comes while the text of the model is held decides nothing
+        // (rule 4 of `Talk`): it waits for the form of the text and stands after it.
+        if self.message.as_ref().is_some_and(Message::held) {
+            self.kept.after_held.push((None, committed.to_owned()));
+            self.dirty = true;
+            return;
+        }
         // NOTE: the run of folded calls ends with anything that is written after it.
         if !committed.is_empty() {
             self.flush_fold();
@@ -2891,7 +3014,26 @@ impl TurnView {
         // NOTE: the rows of work stand in the lane, rendered in its options (`laned`).
         let lane = self.options_of(Block::Row, size);
         let mut live = self.start_live(&options);
-        live.push_str(self.message.as_ref().map_or("", |message| message.live()));
+        let prose_start = live.len();
+        if let Some(message) = &self.message {
+            if !message.held() {
+                live.push_str(&message.live());
+            } else if self.kept.noting {
+                // NOTE: the form that the text gets when the call starts (LN4-Talk).
+                let row = note_row(message.received(), self.home.as_deref(), &lane);
+                if !row.is_empty() {
+                    live.push_str(self.spacing.peek(Block::Row));
+                    live.push_str(&self.laned(Block::Row, &row));
+                }
+            } else {
+                let text = message.live();
+                if !text.is_empty() {
+                    live.push_str(self.spacing.peek(Block::Message));
+                    live.push_str(&text);
+                }
+            }
+        }
+        let prose_end = (!self.kept.noting).then_some(live.len()).filter(|end| *end > prose_start);
         live.push_str(&self.laned(Block::Row, &self.kept.fold.live(&lane)));
         // NOTE: the unread steers and the queued prompts stand above the call row or the
         // status row, whichever the live zone shows (the rules of TM-Live).
@@ -2960,6 +3102,11 @@ impl TurnView {
         }
         if !call_row {
             live.push_str(&pending);
+        }
+        // NOTE: a blank row stands between the text of the model and the rows under it,
+        // as between prose and a row in the scrollback (LN4-Talk, `note-live-1`).
+        if prose_end == Some(live.len()) && self.status.is_some() && !self.ended {
+            live.push('\n');
         }
         live
     }

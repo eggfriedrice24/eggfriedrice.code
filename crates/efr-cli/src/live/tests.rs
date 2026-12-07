@@ -101,6 +101,21 @@ fn after_a_resize_the_old_live_zone_is_measured_at_the_new_width() {
     assert_eq!(readable(&out), "\\e[?2026h\\r\\e[1A\\e[J\\e[?2026l");
 }
 
+/// A held text of the model at its room (T8 of r016), 6 rows of 30 columns, and then a
+/// resize to half the width: the redraw moves up over the 12 rows that the terminal
+/// reflowed, writes each row of the text once, and commits nothing.
+#[test]
+fn a_held_text_at_its_room_resized_to_half_the_width_is_drawn_once() {
+    let mut zone = LiveZone::default();
+    let held: String = (1..=6).map(|n| format!("{n}{}\n", "x".repeat(29))).collect();
+    zone.redraw("", &held, size(40, 20));
+    let out = zone.redraw("", &held, size(20, 20));
+    assert_eq!(readable(&out), format!("\\e[?2026h\\r\\e[12A\\e[J{held}\\e[?2026l"));
+    for n in 1..=6 {
+        assert_eq!(out.matches(&format!("{n}xxx")).count(), 1, "row {n}: {out:?}");
+    }
+}
+
 #[test]
 fn a_live_zone_taller_than_the_screen_shows_its_last_lines() {
     let mut zone = LiveZone::default();

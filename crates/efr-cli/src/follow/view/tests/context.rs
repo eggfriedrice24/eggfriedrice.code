@@ -530,7 +530,7 @@ fn a_switch_of_account_commits_before_the_reply() {
     board("TM-Endings", 6, 1..=1, &events[..2]);
     let shown = bare(&scrollback(Depth::NoColor, &events));
     assert!(
-        shown.contains("cache starts cold\n\nDocs next.\n"),
+        shown.contains("cache starts cold\n\n\u{25cf} Docs next.\n"),
         "the line, then the blank line between rows and prose: {shown}"
     );
     let mut view = TurnView::new(turn(), RenderOptions::new(80).with_terminal(false));

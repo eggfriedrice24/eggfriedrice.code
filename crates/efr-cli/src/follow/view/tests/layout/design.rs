@@ -642,7 +642,8 @@ fn reads_that_follow_each_other_fold_into_one_growing_row() {
     play.event(20, ended(1, None, ""));
     let one = "  \u{2713} read crates/efr-daemon/src/turn.rs\n";
     assert_eq!(plain_rows(&play.live(30)), one);
-    // A message ends the run; six more reads fold again, in one row that grows.
+    // A message ends the run; six more reads fold again, in one row that grows. The
+    // message is a lane note, as a call follows it.
     play.event(40, message(0, "Next.\n"));
     let mut grown = Vec::new();
     for (n, path) in (2..).zip(paths) {
@@ -663,9 +664,7 @@ fn reads_that_follow_each_other_fold_into_one_growing_row() {
         all_rows,
         [
             "  \u{2713} read crates/efr-daemon/src/turn.rs",
-            "",
-            "Next.",
-            "",
+            "  Next.",
             "  \u{2713} 6 checks  read crates/efr-store/src/lib.rs \u{b7} read crates/efr-store/src/session.rs (+4)",
             "  \u{2713} $ cargo build",
         ]
@@ -885,26 +884,29 @@ fn a_file_edit_is_its_row_and_its_diff() {
     // D20): a diff shows up to its 4th changed line when that saves 2 rows or more, its
     // cut row has no hint of `efr diff`, and only the first edit of a file in a turn shows
     // its lines, so the patch shows no lines of `turn.rs` (board rows 35 to 38). The
-    // rows that Lanes keeps are the board's; the lanes tests of diffs own the rest.
+    // rows that Lanes keeps are the board's; the lanes tests of diffs own the rest. The
+    // text before the first edit is one lane note (r016 T8), in place of rows 0 and 1.
     for (depth, number) in [(Depth::TrueColor, 1), (Depth::Ansi16, 2), (Depth::NoColor, 3)] {
         let frame = Frame::load("Diffs", number).unwrap();
         let shown = diffs_turn(depth, 100).committed();
-        let edit = rows(&shown, 0..10);
-        check(&frame, 0..10, &edit, depth, code_cells(&edit, 4, depth));
-        let cut = crate::testing::bare(&rows(&shown, 10..11));
+        let note = crate::testing::bare(&rows(&shown, 0..1));
+        assert_eq!(note, "  I drain the channel before the end check:\n");
+        let edit = rows(&shown, 1..9);
+        check(&frame, 2..10, &edit, depth, code_cells(&edit, 4, depth));
+        let cut = crate::testing::bare(&rows(&shown, 9..10));
         assert_eq!(cut, "    \u{2026} 20 more lines\n");
         if depth != Depth::TrueColor {
             continue;
         }
-        assert_eq!(crate::testing::bare(&rows(&shown, 16..17)), "    \u{2026} 8 more lines\n");
+        assert_eq!(crate::testing::bare(&rows(&shown, 15..16)), "    \u{2026} 8 more lines\n");
         // NOTE: a first hunk with no function context has no header row (row 43, the
         // diff of `CHANGELOG.md`).
         let blocks = [
-            (18..23, 11..16),
-            (25..27, 17..19),
-            (28..32, 19..23),
-            (33..35, 23..25),
-            (39..46, 25..32),
+            (18..23, 10..15),
+            (25..27, 16..18),
+            (28..32, 18..22),
+            (33..35, 22..24),
+            (39..46, 24..31),
         ];
         for (board, real) in blocks {
             let part = rows(&shown, real);

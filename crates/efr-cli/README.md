@@ -485,6 +485,24 @@ Replies:
   compaction line, the chip row): one logical row, never cut for the width. Only the
   live rows (the status row, the running call, the input row, a card that waits) fit
   the width, because efr draws them again.
+- A text of the model (T8 of r016). On a terminal the answer starts with `●` at
+  column 0 (`RenderOptions::with_answer_mark`; a pipe gets no mark). A text waits held
+  in the live zone, with the mark, while it has room: 10 rows or a third of the screen
+  rows, whichever is smaller (`format::fold::Talk::room`). `format::fold::Talk` then
+  gives its form from the next event: the start of a call of a tool that is not
+  `ask_user`, or of a web call, makes it a lane note; `ask_user`, a question of the
+  model, a steer that the model read, an interrupt and the end of the turn make it an
+  answer; a text past its room is an answer at once, and the blocks that are complete
+  go to the scrollback. Any other event decides nothing: a block that comes while the
+  text is held waits, and is written after the text with the blank rows that it takes
+  after that form. Every way out of the follow (`TurnView::close`) writes a held text
+  as an answer. A lane note is one row at column 2 in `Tone::DimItalic`
+  (`format::fold::note_row`): the text as one plain line (no Markdown marks, through
+  `plain_words` and `tilde_in`), cut after its last whole word that fits the lane. It
+  is a `Block::Row`, so no blank row stands between it and the call, and it ends a run
+  of folded calls. From the first `tool_input` draft of a work tool the live zone draws
+  the held text in the note form; the scrollback gets the note only at the start of
+  the call.
 - Calls that changed nothing and follow each other with nothing between them fold
   into one row (`format/fold.rs`, `view/fold.rs`): `✓ 3 checks  look for imv in the
   installer (exit 1) · find which image viewer it installs (+1)`. `format::fold::Proof`

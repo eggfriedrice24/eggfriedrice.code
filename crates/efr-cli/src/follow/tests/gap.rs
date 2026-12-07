@@ -114,10 +114,16 @@ pub(super) async fn serve_history(
     }
 }
 
-/// The numbers of the messages on the screen, in their order.
+/// The numbers of the messages on the screen, in their order. On a terminal a message
+/// starts with the mark of an answer.
 pub(super) fn shown(out: &str) -> Vec<u64> {
     out.lines()
-        .filter_map(|line| line.trim().strip_prefix("message ")?.strip_suffix('.')?.parse().ok())
+        .filter_map(|line| {
+            let line = crate::testing::bare(line);
+            let line = line.trim();
+            let line = line.strip_prefix("\u{25cf} ").unwrap_or(line);
+            line.strip_prefix("message ")?.strip_suffix('.')?.parse().ok()
+        })
         .collect()
 }
 

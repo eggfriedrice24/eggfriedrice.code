@@ -22,10 +22,13 @@ const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: f
 /// Asserts that row `at` of `shown` is the prose of rows `board` of `frame` as one line.
 /// NOTE: TM-Web breaks the prose of an answer at words, at the width of the frame;
 /// TM-Narrow wins: efr writes a paragraph as one logical line, which the terminal wraps.
-/// The colours of prose are the render slice's, which its own design tests check.
+/// The colours of prose are the render slice's, which its own design tests check. The
+/// mark of an answer (r016 T8) is not on TM-Web: the lanes frames check it.
 fn one_line(frame: &Frame, board: std::ops::RangeInclusive<usize>, shown: &str, at: usize) {
     let words: Vec<&str> = frame.rows[board].iter().map(|row| row.text.trim_end()).collect();
-    assert_eq!(bare(&rows(shown, at..at + 1)), format!("{}\n", words.join(" ")));
+    let row = bare(&rows(shown, at..at + 1));
+    let row = row.strip_prefix("\u{25cf} ").unwrap_or(&row);
+    assert_eq!(row, format!("{}\n", words.join(" ")));
 }
 
 /// A view of a turn on `work/claude-opus-5-5 high` in the home directory, with the

@@ -23,6 +23,30 @@ fn all_text_that_arrived_goes_into_the_renderer_at_once() {
 }
 
 #[test]
+fn a_held_text_keeps_its_blocks_until_it_is_released_or_finished() {
+    let options = RenderOptions::new(40).with_colour(efr_render::ColourMode::None);
+    let mut message = Message::new(0, options.clone());
+    assert!(message.held());
+    message.receive("one\n\ntwo");
+    assert_eq!(message.push_all(), "", "a held text writes nothing");
+    let marked = options.clone().with_answer_mark(true);
+    assert_eq!(message.live(), render("one\n\ntwo", &marked));
+    assert_eq!(message.held_rows(40, efr_render::WidthMethod::default()), 3);
+    // The rows of a narrower screen count the wrap.
+    message.receive(&format!("one\n\ntwo {}", "x".repeat(40)));
+    message.push_all();
+    assert_eq!(message.held_rows(20, efr_render::WidthMethod::default()), 5);
+    let released = message.release();
+    assert_eq!(released, render("one\n\n", &marked));
+    assert!(!message.held());
+    message.receive(&format!("one\n\ntwo {}\n\nthree", "x".repeat(40)));
+    assert_eq!(message.push_all(), format!("\ntwo {}\n", "x".repeat(40)));
+    // Off a terminal nothing is held and nothing is marked.
+    let piped = Message::new(0, options.with_terminal(false));
+    assert!(!piped.held());
+}
+
+#[test]
 fn a_repeat_of_the_start_changes_nothing() {
     let mut message = message();
     message.receive("drafts ran ahead");
@@ -122,7 +146,7 @@ proptest! {
             out.push_str(&message.push_all());
         }
         out.push_str(&message.finish());
-        assert_eq!(out, render(&text, &RenderOptions::new(40)));
+        assert_eq!(out, render(&text, &RenderOptions::new(40).with_answer_mark(true)));
     }
 }
 

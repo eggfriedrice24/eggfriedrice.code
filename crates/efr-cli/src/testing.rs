@@ -10,6 +10,7 @@ pub(crate) mod probe;
 pub(crate) mod screen;
 mod tm;
 
+use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::future::{pending, ready};
 use std::io::{self, Write};
@@ -962,6 +963,8 @@ pub(crate) const NAMED: &str = "\u{1f}named\n";
 /// [`check_tm`] leaves the [`NAMED`] rows out of a check: the tests of naming own them.
 /// The blank rows that Lanes writes under the prompt line and after the done row go
 /// too, so the rows count from the first row of the turn to its last, as on a TM board.
+/// The mark of an answer (`● `, r016 T8), which no TM board draws, goes from the start
+/// of its row, and a row of the mark alone goes; the lanes frames check the mark.
 pub(crate) fn tm_form(real: &str) -> String {
     let real = real.strip_prefix('\n').unwrap_or(real);
     let real = if real.ends_with("\n\n") { &real[..real.len() - 1] } else { real };
@@ -973,11 +976,48 @@ pub(crate) fn tm_form(real: &str) -> String {
             form.push_str(NAMED);
             index += 2;
         } else {
-            form.push_str(row);
+            match unmarked(row) {
+                Some(rest) if rest.trim().is_empty() => {}
+                Some(rest) => form.push_str(&rest),
+                None => form.push_str(row),
+            }
             index += 1;
         }
     }
     form
+}
+
+/// `real` without the mark of an answer (r016 T8) at the start of a row, for a test of
+/// a TM board, which draws none: a row of the mark alone stays as a blank row.
+pub(crate) fn without_answer_mark(real: &str) -> String {
+    real.split_inclusive('\n')
+        .map(|row| match unmarked(row) {
+            Some(rest) if rest.trim().is_empty() => Cow::Borrowed("\n"),
+            Some(rest) => rest,
+            None => Cow::Borrowed(row),
+        })
+        .collect()
+}
+
+/// `row` after the painted mark of an answer at its start and the space after it, which
+/// may stand inside the paint of the text after it, or `None` when it does not start
+/// with the mark.
+fn unmarked(row: &str) -> Option<Cow<'_, str>> {
+    let mark = efr_render::Glyphs::UNICODE.answer;
+    let at = row.find(mark)?;
+    if !bare(&row[..at]).is_empty() {
+        return None;
+    }
+    // NOTE: the paint after the mark may open before the space.
+    let mut rest = &row[at + mark.len()..];
+    let mut paint = String::new();
+    while let Some(sgr) = rest.strip_prefix("\x1b[") {
+        let (params, after) = sgr.split_once('m')?;
+        paint.push_str(&format!("\x1b[{params}m"));
+        rest = after;
+    }
+    let rest = rest.strip_prefix(' ').unwrap_or(rest);
+    Some(Cow::Owned(format!("{}{paint}{rest}", &row[..at])))
 }
 
 /// True when `row` is the command row of a long shell command: `$ ` after an indent of

@@ -4,6 +4,8 @@
 //!
 //! - [`rex`]: the turn of `rex-100` and `rex-60`. Two shell calls, the first a quiet
 //!   probe with exit 2, and a call that efr refused, then the answer. 41 s, `ctx 9%`.
+//! - [`talk`]: the turn of `talk-100` and `talk-60`: the rex turn with a text of the
+//!   model before each of its three calls.
 //! - [`probe`]: the calls of `fold-cmd-probe`, a quiet probe with no purpose and two
 //!   reads.
 //! - [`imv_first`]: the first turn of `imv-100` and `imv-60`. Three checks, the first a
@@ -114,6 +116,39 @@ pub fn rex() -> Vec<(i64, Event)> {
         (3_000, started(3, "shell", enable, false)),
         (3_010, refused(3, "session bus")),
         (40_000, answer(0, REX_ANSWER)),
+        (41_000, turn_completed(18_000, None, None)),
+    ]
+}
+
+/// The text of the model before the first call of the talk turn.
+pub const TALK_FIRST: &str = "I start with where rex could be started from: the units, the autostart files and your compositor's config.";
+
+/// The text of the model before the second call of the talk turn.
+pub const TALK_SECOND: &str =
+    "The units exist but both are disabled. Now I check the status and the log of rex.";
+
+/// The text of the model before the third call of the talk turn.
+pub const TALK_THIRD: &str =
+    "The log shows a start by hand at 09:12 and nothing at login. I try to enable the socket.";
+
+/// The talk turn (`talk-100`, `talk-60`): the rex turn with a text of the model before
+/// each call, which the client shows as a lane note.
+pub fn talk() -> Vec<(i64, Event)> {
+    let find = json!({ "purpose": REX_FIND_PURPOSE, "command": REX_FIND });
+    let read = json!({ "purpose": REX_READ_PURPOSE, "command": REX_READ });
+    let enable = json!({ "purpose": REX_ENABLE_PURPOSE, "command": REX_ENABLE });
+    vec![
+        (0, turn_started("p/app")),
+        (900, answer(0, TALK_FIRST)),
+        (1_000, started(1, "shell", find, true)),
+        (1_800, completed(1, 2, true)),
+        (1_900, answer(1, TALK_SECOND)),
+        (2_000, started(2, "shell", read, true)),
+        (2_200, completed(2, 0, false)),
+        (2_900, answer(2, TALK_THIRD)),
+        (3_000, started(3, "shell", enable, false)),
+        (3_010, refused(3, "session bus")),
+        (40_000, answer(3, REX_ANSWER)),
         (41_000, turn_completed(18_000, None, None)),
     ]
 }

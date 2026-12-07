@@ -500,7 +500,7 @@ fn a_failed_turn_commits_what_arrived_and_ends() {
     // message. In the Lanes build both stand in the lane, and one blank row follows.
     assert_eq!(
         readable(&step.out),
-        "\\e[?2026h\\r\\e[1A\\e[JHalf a line\n\n  \\e[1;31m\u{2717}\\e[0m \\e[1;31mfailed\\e[0m\n    \
+        "\\e[?2026h\\r\\e[2A\\e[J\n\\e[33m\u{25cf}\\e[0m Half a line\n\n  \\e[1;31m\u{2717}\\e[0m \\e[1;31mfailed\\e[0m\n    \
          the provider is down\n\n\\e[?2026l"
     );
 }
@@ -559,7 +559,12 @@ fn close_commits_the_live_text() {
     let mut view = terminal_view();
     framed(view.event(&updated(0, "partial"), SIZE, false), &mut view);
     let step = framed(view.close(), &mut view);
-    assert_eq!(readable(&step.out), "\\e[?2026h\\r\\e[1A\\e[Jpartial\n\\e[?2026l");
+    // NOTE: the end of the follow writes a held text as an answer.
+    // The blank row under the prompt line comes with it.
+    assert_eq!(
+        readable(&step.out),
+        "\\e[?2026h\\r\\e[2A\\e[J\n\\e[33m\u{25cf}\\e[0m partial\n\\e[?2026l"
+    );
     assert_eq!(framed(view.close(), &mut view), Step::default());
 }
 
@@ -604,14 +609,15 @@ fn a_tool_call_completes_the_message_before_it() {
 }
 
 #[test]
-fn on_a_terminal_the_message_is_committed_above_the_tool_call() {
+fn on_a_terminal_the_message_before_the_tool_call_is_its_lane_note() {
     let mut view = terminal_view();
     framed(view.event(&updated(0, "Let me check"), SIZE, false), &mut view);
     let out = readable(&framed(view.event(&tool_started("df -h"), SIZE, false), &mut view).out);
-    // The call's line shows live below a blank line, with the spinner, in the lane.
+    // The note is one dim italic row in the lane, under the blank row under the prompt
+    // line, and the call's line shows live right under it, with the spinner.
     assert_eq!(
         out,
-        "\\e[?2026h\\r\\e[1A\\e[JLet me check\n\n  \\e[33m\u{2022}\\e[0m \\e[2m$\\e[0m df -h\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[2A\\e[J\n  \\e[2;3mLet me check\\e[0m\n  \\e[33m\u{2022}\\e[0m \\e[2m$\\e[0m df -h\n\\e[?2026l"
     );
 }
 
@@ -2391,8 +2397,9 @@ fn a_dropped_draft_heals_at_the_next_persisted_update() {
     // The update shows whole in the next frame.
     let healed = view.frame(SIZE, at(200));
     assert!(
-        healed
-            .ends_with("one two three\n\x1b[33m\u{2022}\x1b[0m \x1b[2mwriting\x1b[0m\n\x1b[?2026l"),
+        healed.ends_with(
+            "one two three\n\n\x1b[33m\u{2022}\x1b[0m \x1b[2mwriting\x1b[0m\n\x1b[?2026l"
+        ),
         "{}",
         readable(&healed)
     );
@@ -2967,6 +2974,7 @@ mod attach;
 mod changes;
 mod context;
 mod full;
+mod held;
 mod input;
 mod jobs;
 mod layout;

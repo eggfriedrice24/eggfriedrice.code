@@ -106,7 +106,7 @@ fn the_chip_row_stands_after_the_line_of_a_switch_and_before_the_reply() {
         "\n  \u{21c4} claude-opus-5-5 high  was claude-sonnet-5 high\n  \
          @ image shot.png 1920x1080 2.1 MB\n\
          \n\
-         The height is fixed."
+         \u{25cf} The height is fixed."
     );
 }
 

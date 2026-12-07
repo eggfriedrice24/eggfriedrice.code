@@ -34,12 +34,17 @@
 //! of one call is the row of that call alone, with no command row.
 
 use std::collections::HashSet;
+use std::path::Path;
 use std::time::Duration;
 
 use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope};
 use efr_render::RenderOptions;
 
-use super::{Piece, Tone, cut_pieces, cut_pieces_at_words, lane_room, paint_pieces, pieces_width};
+use super::call::{MODEL_TEXT, plain_words};
+use super::{
+    Piece, Tone, cut_pieces, cut_pieces_at_words, cut_words, lane_room, paint, paint_pieces,
+    pieces_width,
+};
 
 /// The tool whose calls fold as reads.
 pub(crate) const READ_TOOL: &str = "read_file";
@@ -392,6 +397,102 @@ fn time(items: &[Item]) -> Option<String> {
         sum
     };
     Some(super::row_time(shown))
+}
+
+/// What a text of the model becomes (section 6 of the plan, "A text of the model").
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Form {
+    /// One dim row in the lane before the call that follows it.
+    Note,
+    /// The answer: the text at column 0, with the mark before its first block.
+    Answer,
+}
+
+/// The most rows that a held text has: past them it is an answer (D4).
+const TALK_ROWS: usize = 10;
+
+/// The form of a text that a work call follows (D2: the user's answer 1 is a lane
+/// note). A change of the answer is a change of this constant.
+const BEFORE_WORK: Form = Form::Note;
+
+/// The decision about a text of the model: it gets the rows of the text at the width
+/// and the room that a held text has ([`Talk::room`]), then the event that follows the
+/// text, and answers [`Form::Note`], [`Form::Answer`] or not yet (`None`). The follow
+/// view and `efr history` both use it. No IO and no view state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Talk {
+    rows: usize,
+    room: usize,
+}
+
+impl Talk {
+    /// A text of `rows` rows with `room` rows to be held in.
+    pub(crate) fn new(rows: usize, room: usize) -> Talk {
+        Talk { rows, room }
+    }
+
+    /// The room of a held text on a screen of `screen_rows` rows: 10 rows or a third of
+    /// the screen, whichever is less.
+    pub(crate) fn room(screen_rows: u16) -> usize {
+        TALK_ROWS.min(usize::from(screen_rows) / 3)
+    }
+
+    /// True when the text is taller than its room: it is an answer, whatever comes
+    /// after it (rule 3).
+    pub(crate) fn past_room(self) -> bool {
+        self.rows > self.room
+    }
+
+    /// The form of the text when `next` follows it, or `None` while nothing decides.
+    /// With no next event (the end of the stream or of a page of history) the text is
+    /// an answer.
+    ///
+    /// 1. A call of a tool other than `ask_user`, or a web call: [`BEFORE_WORK`].
+    /// 2. `ask_user`, a question of the model, the end of the turn, a steer that the
+    ///    model read, an interrupt: an answer.
+    /// 3. A text past its room: an answer.
+    /// 4. Anything else, such as a job row or a notice, decides nothing.
+    pub(crate) fn next(self, next: Option<&Event>) -> Option<Form> {
+        if self.past_room() {
+            return Some(Form::Answer);
+        }
+        let Some(event) = next else { return Some(Form::Answer) };
+        match event {
+            Event::ToolCallStarted { tool, .. } if tool != efr_protocol::ASK_USER => {
+                Some(BEFORE_WORK)
+            }
+            Event::WebCallStarted { .. } => Some(BEFORE_WORK),
+            Event::ToolCallStarted { .. }
+            | Event::UserQuestionRequested { .. }
+            | Event::SteeringDelivered { .. }
+            | Event::TurnInterruptRequested { .. }
+            | Event::TurnInterrupted { .. }
+            | Event::TurnCompleted { .. }
+            | Event::TurnFailed { .. }
+            | Event::TurnCancelled { .. } => Some(Form::Answer),
+            _ => None,
+        }
+    }
+}
+
+/// The row of a lane note, with its newline, for the options of the lane: `text`, a text
+/// of the model, as one plain line (no marks of Markdown, `format::markdown_words`; safe
+/// to print, `plain_words`; a path under `home` from `~`), in `DimItalic`, cut after a
+/// whole word at [`lane_room`]. Empty when the text has no words.
+pub(crate) fn note_row(text: &str, home: Option<&Path>, options: &RenderOptions) -> String {
+    let words = plain_words(&super::markdown_words(text, true, false), MODEL_TEXT);
+    let words = match home {
+        Some(home) => super::tilde_in(&words, home),
+        None => words,
+    };
+    if words.is_empty() {
+        return String::new();
+    }
+    let glyphs = options.glyphs();
+    let cut = cut_words(&words, lane_room(options), glyphs.more, options.width_method());
+    let mut row = paint(&cut, Tone::DimItalic, options);
+    row.push('\n');
+    row
 }
 
 #[cfg(test)]

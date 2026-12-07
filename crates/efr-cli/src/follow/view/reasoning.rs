@@ -171,47 +171,7 @@ impl Phase {
 /// Markdown. With `live`, a title that is still open on the last line is left out
 /// too, so it does not show until the status row takes it.
 fn plain(text: &str, live: bool) -> String {
-    let mut out = String::new();
-    let mut lines = text.lines().peekable();
-    while let Some(line) = lines.next() {
-        let line = line.trim();
-        let open = live && lines.peek().is_none() && line.starts_with("**");
-        if line.is_empty() || is_title(line) || (open && !line[2..].contains("**")) {
-            continue;
-        }
-        for word in unmarked(line).split_whitespace() {
-            let word = word.replace("__", "").replace(['*', '`'], "");
-            if word.is_empty() {
-                continue;
-            }
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str(&format::one_line(&word));
-        }
-    }
-    out
-}
-
-/// True for a line that is all bold, such as `**Reading the logs**`: a title.
-fn is_title(line: &str) -> bool {
-    line.len() > 4 && line.starts_with("**") && line.ends_with("**")
-}
-
-/// `line` without the mark of a heading, a quote or a list item at its start.
-fn unmarked(line: &str) -> &str {
-    let Some((mark, rest)) = line.split_once(char::is_whitespace) else {
-        return line;
-    };
-    let heading = !mark.is_empty() && mark.len() <= 6 && mark.chars().all(|c| c == '#');
-    let numbered = mark
-        .strip_suffix('.')
-        .is_some_and(|digits| !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit()));
-    if heading || numbered || matches!(mark, ">" | "-" | "+" | "*") {
-        rest.trim_start()
-    } else {
-        line
-    }
+    format::markdown_words(text, false, live)
 }
 
 /// `text` cut to `columns` with the mark of more text of `glyphs` at the cut, without a

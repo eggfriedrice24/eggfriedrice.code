@@ -8,7 +8,7 @@ expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::rex()))"
   \e[32m✓\e[0m \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[33mexit 2\e[0m\e[2m) (+1)\e[0m
   \e[33m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[33mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[33m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m \e[32mrex.service\e[0m and \e[32mrex.socket\e[0m are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in \e[32m~/.config/hypr\e[0m, \e[32m~/.config/autostart\e[0m or \e[32m~/.zprofile\e[0m
@@ -33,7 +33,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   ✓ \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[1mexit 2\e[0m\e[2m) (+1)\e[0m
   \e[1m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[1mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[1m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m `rex.service` and `rex.socket` are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in `~/.config/hypr`, `~/.config/autostart` or `~/.zprofile`
@@ -59,7 +59,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   \e[32m✓\e[0m \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[33mexit 2\e[0m\e[2m) · \e[0m\e[2;3mread the status and the log of rex\e[0m
   \e[33m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[33mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[33m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m \e[32mrex.service\e[0m and \e[32mrex.socket\e[0m are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in \e[32m~/.config/hypr\e[0m, \e[32m~/.config/autostart\e[0m or \e[32m~/.zprofile\e[0m
@@ -84,7 +84,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   ✓ \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[1mexit 2\e[0m\e[2m) · \e[0m\e[2;3mread the status and the log of rex\e[0m
   \e[1m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[1mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[1m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m `rex.service` and `rex.socket` are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in `~/.config/hypr`, `~/.config/autostart` or `~/.zprofile`
@@ -110,7 +110,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   \e[32m✓\e[0m \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[33mexit 2\e[0m\e[2m) · \e[0m\e[2;3mread the status and the log of rex\e[0m
   \e[33m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[33mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[33m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m \e[32mrex.service\e[0m and \e[32mrex.socket\e[0m are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in \e[32m~/.config/hypr\e[0m, \e[32m~/.config/autostart\e[0m or \e[32m~/.zprofile\e[0m
@@ -135,7 +135,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   ✓ \e[2m2 checks  \e[0m\e[2;3mfind where rex gets started\e[0m\e[2m (\e[0m\e[1mexit 2\e[0m\e[2m) · \e[0m\e[2;3mread the status and the log of rex\e[0m
   \e[1m!\e[0m \e[2;3menable rex and check that it runs\e[0m  \e[1mrefused\e[0m \e[2m· session bus\e[0m
 
-rex is installed and its units are fine, but nothing starts them at login:
+\e[1m●\e[0m rex is installed and its units are fine, but nothing starts them at login:
 
 \e[2m-\e[0m `rex.service` and `rex.socket` are disabled for your user (the preset says enabled, so the package never enabled them)
 \e[2m-\e[0m no autostart names rex: nothing in `~/.config/hypr`, `~/.config/autostart` or `~/.zprofile`

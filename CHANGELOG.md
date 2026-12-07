@@ -33,6 +33,8 @@ into the GitHub release notes, and it stops when the section is missing.
   `✓ allowed · write ~/.zshrc · reviewer`. `efr history -v` shows the reason. A call
   that you moved to a job names the output file of the job.
 - A question and your answer stay as two rows, `?` and `›`.
+- The answer starts with `●` at column 0. A text of the model before a call is one dim
+  row. The reasoning row shows only while the model thinks.
 
 ## [0.0.15] - 2026-12-07
 

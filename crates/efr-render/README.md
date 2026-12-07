@@ -36,6 +36,11 @@ renders: the event log keeps raw markdown and the phone app renders natively.
   bat's ANSI encoding for 16 colours, `with_code_theme_ansi`), OSC 8 hyperlinks on or
   off, the `WidthMethod`, the `Glyphs`, and whether the output is a terminal.
   `with_width` makes the same options for a new width after a resize.
+  `with_answer_mark` puts the mark of an answer (the `answer` glyph, `●` or `o`, in the
+  `Accent` role) before the first block of the reply: a paragraph, a heading or a list
+  starts with `● `, and a table or a fenced code block gets `●` alone on the row above
+  it. Off by default; the CLI turns it on for an answer on a terminal. What streams
+  with the mark commits byte for byte what `render` gives with the mark.
 - `Role` and `Palette`: every colour goes through a role. `RenderOptions::paint` and
   `RenderOptions::sgr` give the CLI the same roles for its own lines.
   `RenderOptions::paint_with` adds `Attrs` (bold, italic, underline, reverse, dim) to

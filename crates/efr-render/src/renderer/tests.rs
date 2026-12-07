@@ -384,6 +384,63 @@ fn a_long_block_that_holds_code_keeps_its_live_zone_until_a_line_is_complete() {
     assert!(renderer.push("> more").live().contains("more"));
 }
 
+/// The mark of an answer without colour: the accent role is bold.
+const MARK: &str = "\x1b[1m\u{25cf}\x1b[0m";
+
+fn marked() -> RenderOptions {
+    options().with_colour(ColourMode::None).with_answer_mark(true)
+}
+
+#[test]
+fn the_answer_mark_starts_the_first_row_of_a_paragraph_a_heading_or_a_list() {
+    let options = marked();
+    assert_eq!(render("one\ntwo\n\nthree\n", &options), format!("{MARK} one\ntwo\n\nthree\n"));
+    assert_eq!(
+        render("# Title\n", &options),
+        format!("{MARK} \x1b[2m#\x1b[0m \x1b[1;4mTitle\x1b[0m\n")
+    );
+    assert_eq!(
+        render("- a\n- b\n", &options),
+        format!("{MARK} \x1b[2m-\x1b[0m a\n\x1b[2m-\x1b[0m b\n")
+    );
+    // Only the first block of the text has it.
+    assert_eq!(render("a\n\n- b\n", &options).matches('\u{25cf}').count(), 1);
+}
+
+#[test]
+fn the_answer_mark_stands_alone_above_a_table_or_a_code_block() {
+    let options = marked();
+    let code = render("```\nfn a() {}\n```\n", &options);
+    assert_eq!(code, format!("{MARK}\n{}\nfn a() {{}}\n{}\n", fence(""), fence("")));
+    let table = render("| a | b |\n|---|---|\n| 1 | 2 |\n", &options);
+    assert!(table.starts_with(&format!("{MARK}\n")), "{table:?}");
+    // A code block in a list takes the mark on the row of its item.
+    let listed = render("- ```\n  x\n  ```\n", &options);
+    assert!(listed.starts_with(&format!("{MARK} ")), "{listed:?}");
+}
+
+#[test]
+fn the_answer_mark_streams_as_render_writes_it_and_shows_in_the_live_zone() {
+    let options = marked();
+    for markdown in ["one\n\ntwo\n", "```rust\nfn a() {}\n```\nafter\n", "| a |\n|---|\n| 1 |\n"] {
+        let cuts: Vec<usize> = (0..markdown.len()).collect();
+        assert_eq!(chunked(markdown, &cuts, &options), render(markdown, &options), "{markdown:?}");
+    }
+    let mut renderer = Renderer::new(options);
+    assert_eq!(renderer.push("one").live(), format!("{MARK} one\n"));
+}
+
+#[test]
+fn the_answer_mark_is_in_the_accent_role_and_has_no_place_off_a_terminal() {
+    let coloured = render("one\n", &options().with_answer_mark(true));
+    assert_eq!(coloured, "\x1b[33m\u{25cf}\x1b[0m one\n");
+    let ascii = render("one\n", &marked().with_glyphs(&crate::Glyphs::ASCII));
+    assert_eq!(ascii, "\x1b[1mo\x1b[0m one\n");
+    let piped = options().with_answer_mark(true).with_terminal(false);
+    assert_eq!(render("one\n", &piped), "one\n");
+    assert_eq!(Renderer::new(piped).push("```\nx\n").committed(), "```\nx\n");
+}
+
 #[test]
 fn render_equals_push_then_finish() {
     let markdown = element("bullet_list");
@@ -708,12 +765,15 @@ fn any_options() -> impl Strategy<Value = RenderOptions> {
     let colour =
         prop_oneof![Just(ColourMode::None), Just(ColourMode::Ansi16), Just(ColourMode::TrueColor)];
     let theme = prop::sample::select(vec!["ansi", "catppuccin-mocha"]);
-    (width, colour, theme, proptest::bool::ANY).prop_map(|(width, colour, theme, hyperlinks)| {
-        RenderOptions::new(width)
-            .with_colour(colour)
-            .with_theme(Theme::from_name(theme).unwrap_or_default())
-            .with_hyperlinks(hyperlinks)
-    })
+    (width, colour, theme, proptest::bool::ANY, proptest::bool::ANY).prop_map(
+        |(width, colour, theme, hyperlinks, mark)| {
+            RenderOptions::new(width)
+                .with_colour(colour)
+                .with_theme(Theme::from_name(theme).unwrap_or_default())
+                .with_hyperlinks(hyperlinks)
+                .with_answer_mark(mark)
+        },
+    )
 }
 
 /// A block that holds a fence, as its opening lines, and the lines that can follow:
@@ -869,7 +929,7 @@ proptest! {
     ) {
         let markdown = parts.join("\n");
         let ctx = Ctx::new(options.clone(), &ASSETS);
-        let (whole, _) = render_slice(&ctx, &mut Flow::default(), &markdown);
+        let (whole, _) = render_slice(&ctx, &mut Flow::new(&options), &markdown);
         assert_eq!(render(&markdown, &options), whole);
     }
 

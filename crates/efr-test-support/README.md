@@ -69,6 +69,7 @@ directories, a store and provider traffic from one place and never from the mach
   text of a row range only; `assert_rows` does the same for a plain frame.
   `design::turns` gives the turns of the frames as scripts of events, each with the
   time after the prompt at which efrd sends it: `rex()` for `rex-100` and `rex-60`,
+  `talk()` for `talk-100` and `talk-60` (the rex turn with a text before each call),
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
   (the second with the exit of its shell call and the allow of the reviewer, and
   `imv_desktop()` for the file that the exit writes),

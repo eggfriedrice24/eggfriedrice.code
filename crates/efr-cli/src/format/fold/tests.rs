@@ -456,3 +456,69 @@ fn the_tones_of_the_row_are_the_design() {
     let none = RenderOptions::new(100).with_colour(ColourMode::None);
     assert!(row(&rex, &none).contains("\u{1b}[1mexit 2"), "bold in NO_COLOR");
 }
+
+/// An event of the turn from its JSON fields.
+fn event(kind: &str, fields: serde_json::Value) -> Event {
+    let mut value = json!({ "kind": kind, "turn_id": turn().to_string() });
+    if let (Some(value), Some(fields)) = (value.as_object_mut(), fields.as_object()) {
+        value.extend(fields.clone());
+    }
+    serde_json::from_value(value).unwrap_or_else(|error| panic!("{kind}: {error}"))
+}
+
+#[test]
+fn talk_decides_each_rule_of_a_text_of_the_model() {
+    let held = Talk::new(3, 10);
+    let note = Some(Form::Note);
+    let answer = Some(Form::Answer);
+    // 1. A work call or a web call: a note.
+    assert_eq!(held.next(Some(&started("shell", true))), note);
+    assert_eq!(held.next(Some(&started(READ_TOOL, false))), note);
+    let web =
+        event("web_call_started", json!({ "call_id": id(2).to_string(), "action": "search" }));
+    assert_eq!(held.next(Some(&web)), note);
+    // 2. The model's question, the end of the turn, a steer the model read, an interrupt.
+    assert_eq!(held.next(Some(&started(efr_protocol::ASK_USER, false))), answer);
+    let ends = [
+        event("turn_completed", json!({})),
+        event("turn_failed", json!({ "error": { "code": "conflict", "message": "x" } })),
+        event("turn_cancelled", json!({})),
+        event("turn_interrupted", json!({})),
+        event("turn_interrupt_requested", json!({ "origin": "shell" })),
+        event("steering_delivered", json!({ "steers": [] })),
+    ];
+    for end in &ends {
+        assert_eq!(held.next(Some(end)), answer, "{end:?}");
+    }
+    // 3. A text past its room is an answer, also before a work call; at the room it waits.
+    let tall = Talk::new(11, 10);
+    assert!(tall.past_room());
+    assert_eq!(tall.next(Some(&started("shell", true))), answer);
+    assert_eq!(tall.next(Some(&completed())), answer);
+    assert!(!Talk::new(10, 10).past_room());
+    // 4. A job notice or any other event decides nothing.
+    let notice = event(
+        "job_notice",
+        json!({
+            "conversation_id": "019a9b1c-3d00-7a10-8b20-0000000000c1",
+            "job_id": "j4",
+            "notice_kind": "exited",
+            "woke": false,
+            "source_seq": 9,
+            "not_user_input": true,
+            "text": "job j4 ended",
+        }),
+    );
+    assert_eq!(held.next(Some(&notice)), None);
+    assert_eq!(held.next(Some(&completed())), None);
+    // No next event, as at the end of a page of history: an answer.
+    assert_eq!(held.next(None), answer);
+}
+
+#[test]
+fn the_room_of_a_held_text_is_10_rows_or_a_third_of_the_screen() {
+    assert_eq!(Talk::room(60), 10);
+    assert_eq!(Talk::room(30), 10);
+    assert_eq!(Talk::room(24), 8);
+    assert_eq!(Talk::room(2), 0);
+}

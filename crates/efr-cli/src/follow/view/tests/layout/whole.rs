@@ -615,8 +615,9 @@ fn the_mid_size_turn_is_the_board_from_its_first_line_to_its_end() {
         let frame = Frame::load(board, number).unwrap();
         // NOTE: the second edit of `turn.rs` shows its row only (the spec row "Diffs"):
         // the diff rows 22 to 24 of the board go. The answer to the approval of the push
-        // is two rows and a blank row (the spec row "Questions"), in place of row 29.
-        check_but(&frame, &[(22..25, 0), (29..30, 3)], &shown, depth);
+        // is two rows and a blank row (the spec row "Questions"), in place of row 29. The
+        // text before the edit is one lane note (r016 T8): rows 4 to 7 are one row.
+        check_but(&frame, &[(4..8, 1), (22..25, 0), (29..30, 3)], &shown, depth);
         let answer = "\n? allow network (github.com) for git push\n\u{203a} allow\n\n";
         assert!(plain(&shown).contains(answer), "{}", plain(&shown));
     }
@@ -856,9 +857,19 @@ fn the_long_turn_is_the_board_with_titles_and_without() {
     // frame 3 are one row), the diff of the new file shows 4 changed lines and its cut
     // row (rows 19 to 23 are one row), and the second edit of `sqlite.rs` shows its row
     // only (rows 39 to 41 go). An answer to a question is two rows between blank rows
-    // (`lanes::questions`): the lines of rows 51 and 59.
-    let three =
-        [(4..5, 0), (12..14, 1), (19..24, 1), (39..42, 0), (45..46, 0), (51..52, 3), (59..60, 4)];
+    // (`lanes::questions`): the lines of rows 51 and 59. A text that a call follows is
+    // one lane note (r016 T8, `lanes`): rows 8 to 11 and 47 to 49 are one row each.
+    let three = [
+        (4..5, 0),
+        (8..12, 1),
+        (12..14, 1),
+        (19..24, 1),
+        (39..42, 0),
+        (45..46, 0),
+        (47..50, 1),
+        (51..52, 3),
+        (59..60, 4),
+    ];
     let four = three.clone().map(|(range, stands)| (range.start - 1..range.end - 1, stands));
     for (number, titled, skipped, changes_row) in [(3, true, three, 75), (4, false, four, 74)] {
         let base = Frame::load("LongTurn", number).unwrap();
@@ -935,7 +946,8 @@ fn moment(play: &mut Play, number: u32, from: usize, depth: Depth) {
         all.len(),
         plain(&screen)
     );
-    let real = all[all.len() - wanted.len()..].concat();
+    // NOTE: the board draws no mark of an answer (r016 T8); the lanes frames check it.
+    let real = crate::testing::without_answer_mark(&all[all.len() - wanted.len()..].concat());
     let live = wanted.iter().position(|row| row.live).unwrap_or(wanted.len());
     // NOTE: the printed board starts with a row that stands for the prompt line.
     shown_if_asked(&Frame { rows: [&frame.rows[..1], wanted].concat(), ..frame.clone() }, &real);
@@ -998,7 +1010,11 @@ fn sequence_start(depth: Depth) -> Play {
     let open = "The steer goes into `pending` while `finish()` already runs, so nothing drains \
                 it. I drain the\nchannel before the end";
     play.draft(25_500, DraftPart::Text { index: 0, offset: 0, delta: open.to_owned() });
-    moment(&mut play, 4, 1, depth);
+    // NOTE: the Lanes build (r016 T8) holds a text in the live zone until its form is
+    // known, and a text that a call follows is one lane note: frame 4 and the rows of
+    // the text in frames 5 to 7 are the lanes frames `note-live-1` and `talk-*` now
+    // (`lanes::whole`). The moments check the rows after the text.
+    play.frame();
     play.event(25_600, message(0, prose));
     play.event(25_700, shell(3, "cargo test -p efr-daemon steer"));
     play.draft(25_800, DraftPart::Context(ContextUse { tokens: 38, limit: 100, window: 100 }));
@@ -1012,14 +1028,14 @@ fn sequence_start(depth: Depth) -> Play {
         },
     );
     play.tick(37_700);
-    moment(&mut play, 5, 1, depth);
+    moment(&mut play, 5, 4, depth);
     play.event(63_700, ended(3, Some(0), ""));
-    moment(&mut play, 6, 1, depth);
+    moment(&mut play, 6, 4, depth);
     let tail = "error: this `if` has identical blocks\n   --> crates/efr-daemon/src/turn.rs:97:9\nerror: could not compile `efr-daemon` (lib) due to 1 previous error\n";
     failed(&mut play, 4, "cargo clippy -p efr-daemon -- -D warnings", 63_800, 9_000, 101, tail);
     play.draft(72_900, DraftPart::Context(ContextUse { tokens: 41, limit: 100, window: 100 }));
     play.draft(73_000, DraftPart::Reasoning { offset: 0, delta: String::new(), title: None });
-    moment(&mut play, 7, 0, depth);
+    moment(&mut play, 7, 3, depth);
     let edit = "@@ -95,4 +95,2 @@ impl Turn {\n             self.state = State::Draining;\n-        } else {\n-            self.pending.clear();\n         }\n";
     edited(&mut play, 5, turn_rs, 0, 2, edit, 73_500);
     // The model starts its next text: `writing`, with no text yet.
@@ -1063,10 +1079,13 @@ fn the_turn_in_time_is_the_board_at_each_moment() {
         play.frame();
         let screen = play.shown();
         let all: Vec<&str> = screen.split_inclusive('\n').collect();
-        let real = all[all.len() - 8..].concat();
+        // NOTE: the text before the call is one lane note (r016 T8), in place of rows 1
+        // and 2 of the board.
+        let real = all[all.len() - 7..].concat();
         let frame = Frame::load("Sequence", 9).unwrap();
-        check(&frame, 0..3, &rows(&real, 0..3), depth);
-        let card = cells(&rows(&real, 3..8));
+        check(&frame, 0..1, &rows(&real, 0..1), depth);
+        assert_eq!(plain(&rows(&real, 1..2)), "  Pushing the branch so CI runs.\n");
+        let card = cells(&rows(&real, 2..7));
         let wanted = [3, 4, 5, 6, 8].map(|row| frame.rows[row].text.trim_end().to_owned());
         for (row, want) in card.iter().zip(&wanted) {
             let text = row.text();

@@ -170,6 +170,7 @@ pub struct RenderOptions {
     width_method: WidthMethod,
     terminal: bool,
     glyphs: &'static Glyphs,
+    answer_mark: bool,
 }
 
 impl RenderOptions {
@@ -188,6 +189,7 @@ impl RenderOptions {
             width_method: WidthMethod::default(),
             terminal: true,
             glyphs: &Glyphs::UNICODE,
+            answer_mark: false,
         }
     }
 
@@ -272,6 +274,16 @@ impl RenderOptions {
         self
     }
 
+    /// Puts the mark of an answer (`Glyphs::answer`, `●`, in the `accent` role) before
+    /// the first block of the text: on the first row of a paragraph, a heading or a
+    /// list, and alone on the row above a table or a code block. Off a terminal there is
+    /// no mark, as there is no other formatting.
+    #[must_use]
+    pub fn with_answer_mark(mut self, on: bool) -> Self {
+        self.answer_mark = on;
+        self
+    }
+
     /// The width in columns that rendering uses: the given width, or 80 when it was 0.
     pub fn width(&self) -> u16 {
         if self.width == 0 { FALLBACK_WIDTH } else { self.width }
@@ -321,6 +333,12 @@ impl RenderOptions {
     /// Whether the output is a terminal.
     pub fn is_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// Whether the text starts with the mark of an answer
+    /// ([`with_answer_mark`](Self::with_answer_mark)).
+    pub fn answer_mark(&self) -> bool {
+        self.answer_mark
     }
 
     /// `text` in the colour and attributes of `role`, followed by a reset, for the

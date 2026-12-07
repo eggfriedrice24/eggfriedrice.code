@@ -1991,13 +1991,14 @@ async fn a_resize_draws_the_live_zone_again_at_the_new_width() {
         conn.item(sub, &item(11, updated(&"word ".repeat(12)))).await;
         shows(&seen, "word word").await;
         let before = seen.stdout().len();
-        // 59 columns of text took one row at 80 columns and take two at 40, above the
+        // 61 columns of text with its mark took one row at 80 columns and take two at
+        // 40, under the blank row under the prompt line and above the blank row over the
         // status row.
         screen.set(Size { cols: 40, rows: 20 });
         resize.trigger();
         shows_on(&seen, Stream::Stdout, |text| text.len() > before).await;
         let redraw = seen.stdout()[before..].to_owned();
-        assert!(redraw.starts_with("\x1b[?2026h\r\x1b[3A\x1b[J"), "{}", readable(&redraw));
+        assert!(redraw.starts_with("\x1b[?2026h\r\x1b[5A\x1b[J"), "{}", readable(&redraw));
         conn.item(sub, &item(12, turn_completed())).await;
         conn.until_closed().await;
     })
@@ -2019,7 +2020,11 @@ async fn after_a_stop_the_live_zone_starts_again_below_the_shells_lines() {
         resume.trigger();
         shows_on(&seen, Stream::Stdout, |text| text.len() > before).await;
         let again = seen.stdout()[before..].to_owned();
-        assert!(again.starts_with("\x1b[?25l\x1b[?2026hPartial answer"), "{}", readable(&again));
+        assert!(
+            again.starts_with("\x1b[?25l\x1b[?2026h\x1b[33m\u{25cf}\x1b[0m Partial answer"),
+            "{}",
+            readable(&again)
+        );
         assert!(!again.contains("A\x1b["), "nothing above the cursor moves: {}", readable(&again));
         assert!(again.ends_with(progress::RUNNING), "{}", readable(&again));
         conn.item(sub, &item(12, turn_completed())).await;

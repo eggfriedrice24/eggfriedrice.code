@@ -168,8 +168,8 @@ struct Stream {
 }
 
 impl Stream {
-    fn new() -> Stream {
-        Stream { pending: String::new(), scanned: 0, flow: Flow::default(), holds_code: false }
+    fn new(options: &RenderOptions) -> Stream {
+        Stream { pending: String::new(), scanned: 0, flow: Flow::new(options), holds_code: false }
     }
 }
 
@@ -191,8 +191,8 @@ impl Renderer {
 
     pub(crate) fn with_assets(options: RenderOptions, assets: &'static Assets) -> Renderer {
         Renderer {
+            stream: Stream::new(&options),
             ctx: Ctx::new(options, assets),
-            stream: Stream::new(),
             lines: 0,
             fence: None,
             kept: None,
@@ -392,6 +392,7 @@ impl Stream {
             Continuation::Code { block, skip } => (block, skip),
             _ => {
                 self.flow.begin_block();
+                self.flow.mark_alone(ctx, out);
                 (CodeBlock::new(&code.info, &ctx.code), 0)
             }
         };

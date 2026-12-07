@@ -22,7 +22,7 @@ expression: "shots.join(\"\\n\\n\")"
 
 › use the release build
 
-The release build passes.
+● The release build passes.
 ↳ queued  then update the docs
 • waiting for the model
 › check the logs

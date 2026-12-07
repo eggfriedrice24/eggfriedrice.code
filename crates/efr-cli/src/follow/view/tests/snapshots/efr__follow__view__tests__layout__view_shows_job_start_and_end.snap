@@ -16,7 +16,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
     \e[2mjob j3 started · output $SCRATCH/j…\e[0m
   \e[2mjob j3 matched: error: port 3000 in u…\e[0m
 
-The dev server runs as job j3.
+\e[33m●\e[0m The dev server runs as job j3.
 
   \e[2mjob j3 stopped by you after 92 minutes; 1.2 MB output; 1 process of the job may still run\e[0m
   \e[2mjob j3: no wake turn (the conversation is not in auto); the notice waits for your next prompt\e[0m
@@ -39,7 +39,7 @@ The dev server runs as job j3.
     \e[2mjob j3 started · output $SCRATCH/j…\e[0m
   \e[2mjob j3 matched: error: port 3000 in u…\e[0m
 
-The dev server runs as job j3.
+\e[1m●\e[0m The dev server runs as job j3.
 
   \e[2mjob j3 stopped by you after 92 minutes; 1.2 MB output; 1 process of the job may still run\e[0m
   \e[2mjob j3: no wake turn (the conversation is not in auto); the notice waits for your next prompt\e[0m
@@ -62,7 +62,7 @@ The dev server runs as job j3.
     \e[2mjob j3 started · output $SCRATCH/jobs/j3.out · ends in 180 min\e[0m
   \e[2mjob j3 matched: error: port 3000 in use\e[0m
 
-The dev server runs as job j3.
+\e[33m●\e[0m The dev server runs as job j3.
 
   \e[2mjob j3 stopped by you after 92 minutes; 1.2 MB output; 1 process of the job may still run\e[0m
   \e[2mjob j3: no wake turn (the conversation is not in auto); the notice waits for your next prompt\e[0m
@@ -85,7 +85,7 @@ The dev server runs as job j3.
     \e[2mjob j3 started · output $SCRATCH/jobs/j3.out · ends in 180 min\e[0m
   \e[2mjob j3 matched: error: port 3000 in use\e[0m
 
-The dev server runs as job j3.
+\e[1m●\e[0m The dev server runs as job j3.
 
   \e[2mjob j3 stopped by you after 92 minutes; 1.2 MB output; 1 process of the job may still run\e[0m
   \e[2mjob j3: no wake turn (the conversation is not in auto); the notice waits for your next prompt\e[0m

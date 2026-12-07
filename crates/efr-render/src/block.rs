@@ -99,9 +99,26 @@ pub(crate) struct Flow {
     written: bool,
     separator: bool,
     pub(crate) continuation: Continuation,
+    /// The mark of an answer is still owed to the first row
+    /// (`RenderOptions::with_answer_mark`).
+    mark: bool,
 }
 
 impl Flow {
+    /// A flow before the first block of a text, which owes the mark of an answer when
+    /// `options` ask for it.
+    pub(crate) fn new(options: &RenderOptions) -> Flow {
+        Flow { mark: options.answer_mark(), ..Flow::default() }
+    }
+
+    /// The mark of an answer, alone on its row, when it is still owed: a table or a
+    /// code block takes it on the row above its first row.
+    pub(crate) fn mark_alone(&mut self, ctx: &Ctx, out: &mut String) {
+        if self.mark {
+            self.write(ctx, out, &[]);
+        }
+    }
+
     /// A new top-level block starts; it owes a blank line if anything came before it.
     pub(crate) fn begin_block(&mut self) {
         if self.written {
@@ -128,7 +145,18 @@ impl Flow {
         if mem::take(&mut self.separator) {
             out.push('\n');
         }
-        ctx.painter.paint_row(out, prefix, content, fill);
+        if mem::take(&mut self.mark) {
+            // NOTE: the mark stands before the prefix of the row, so a list item reads
+            // `● - item`; alone on its row it has no space after it.
+            let mut marked = vec![Span::new(ctx.options.glyphs().answer, ctx.role(Role::Accent))];
+            if !(prefix.is_empty() && content.is_empty()) {
+                marked.push(Span::plain(" "));
+            }
+            marked.extend_from_slice(prefix);
+            ctx.painter.paint_row(out, &marked, content, fill);
+        } else {
+            ctx.painter.paint_row(out, prefix, content, fill);
+        }
         self.written = true;
     }
 }
@@ -362,6 +390,9 @@ impl Writer<'_> {
             }
             Tag::CodeBlock(kind) => {
                 self.block_start(top);
+                if top {
+                    self.flow.mark_alone(self.ctx, &mut self.out);
+                }
                 if let Some(block) = self.take_nested(range.start) {
                     self.code = Some((block, String::new(), 0));
                     return;
@@ -406,6 +437,9 @@ impl Writer<'_> {
             Tag::Item => self.start_item(range),
             Tag::Table(aligns) => {
                 self.block_start(top);
+                if top {
+                    self.flow.mark_alone(self.ctx, &mut self.out);
+                }
                 let muted = self.ctx.role(Role::Muted);
                 self.table = Some(Table::new(aligns, muted, self.ctx.options.glyphs().rule));
             }

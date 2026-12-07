@@ -12,7 +12,9 @@
 //! the answer names each URL (decision 3 of the 0.1.0 plan, TM-Web). A mark that may
 //! still be open at the end of the text that arrived waits for the next text.
 
-use efr_render::{RenderOptions, Renderer};
+use std::borrow::Cow;
+
+use efr_render::{RenderOptions, Renderer, WidthMethod, display_rows};
 
 /// One assistant message while it streams.
 #[derive(Debug)]
@@ -27,16 +29,31 @@ pub(crate) struct Message {
     pushed: usize,
     /// The renderer's live zone after the last push.
     live: String,
+    /// On a terminal, while the text has no form yet (`format::fold::Talk`): what the
+    /// renderer committed, kept back from the scrollback. `None` off a terminal and
+    /// once the text is written as an answer ([`release`](Message::release)).
+    held: Option<String>,
+    /// The rows of the held text at a width, as (columns, bytes pushed, rows): they are
+    /// counted again only when the text or the width changed.
+    rows: Option<(usize, usize, usize)>,
+    /// The model ended the text: no more of it comes.
+    pub(crate) complete: bool,
 }
 
 impl Message {
+    /// A message at `index`. On a terminal it starts held, with the mark of an answer
+    /// before its first block.
     pub(crate) fn new(index: u32, options: RenderOptions) -> Message {
+        let terminal = options.is_terminal();
         Message {
             index,
-            renderer: Box::new(Renderer::new(options)),
+            renderer: Box::new(Renderer::new(options.with_answer_mark(terminal))),
             received: String::new(),
             pushed: 0,
             live: String::new(),
+            held: terminal.then(String::new),
+            rows: None,
+            complete: false,
         }
     }
 
@@ -45,9 +62,38 @@ impl Message {
         &self.received
     }
 
-    /// The renderer's live zone after the last push.
-    pub(crate) fn live(&self) -> &str {
-        &self.live
+    /// What the live zone shows of the message: the held text and the renderer's live
+    /// zone after the last push.
+    pub(crate) fn live(&self) -> Cow<'_, str> {
+        match &self.held {
+            Some(held) if !held.is_empty() => Cow::Owned(format!("{held}{}", self.live)),
+            _ => Cow::Borrowed(&self.live),
+        }
+    }
+
+    /// True while the text has no form yet.
+    pub(crate) fn held(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// The rows that the held text takes on a screen of `columns` columns, counted
+    /// again only when the text or the width changed.
+    pub(crate) fn held_rows(&mut self, columns: usize, method: WidthMethod) -> usize {
+        if let Some((width, pushed, rows)) = self.rows
+            && width == columns
+            && pushed == self.pushed
+        {
+            return rows;
+        }
+        let rows = self.live().lines().map(|line| display_rows(line, columns, method)).sum();
+        self.rows = Some((columns, self.pushed, rows));
+        rows
+    }
+
+    /// Ends the held state: the text is an answer. Returns what the renderer committed
+    /// so far, for the scrollback; the rest streams as it comes.
+    pub(crate) fn release(&mut self) -> String {
+        self.held.take().unwrap_or_default()
     }
 
     /// True while text that arrived waits to go into the renderer.
@@ -99,13 +145,22 @@ impl Message {
         let committed = update.committed().to_owned();
         update.live().clone_into(&mut self.live);
         self.pushed = self.received.len();
-        committed
+        match &mut self.held {
+            Some(held) => {
+                held.push_str(&committed);
+                String::new()
+            }
+            None => committed,
+        }
     }
 
-    /// Ends the message: everything that arrived goes into the renderer, and the rest
-    /// of its output comes back.
+    /// Ends the message as an answer: everything that arrived goes into the renderer,
+    /// and the rest of its output comes back, a held text included.
     pub(crate) fn finish(mut self) -> String {
         let mut rest = self.push(true);
+        if let Some(held) = self.held.take() {
+            rest.insert_str(0, &held);
+        }
         rest.push_str(&self.renderer.finish());
         rest
     }

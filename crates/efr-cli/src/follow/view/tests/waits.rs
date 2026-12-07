@@ -103,7 +103,7 @@ fn the_first_text_after_a_retry_ends_the_wait() {
     // NOTE: one blank row stands under the prompt line, above the first block.
     assert_eq!(
         frame(&mut view, &mut grid, size, 1_200),
-        ["", "It is zsh.", "\u{2022} writing   1s"]
+        ["", "\u{25cf} It is zsh.", "", "\u{2022} writing   1s"]
     );
 }
 
