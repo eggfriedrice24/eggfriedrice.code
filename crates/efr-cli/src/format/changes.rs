@@ -267,6 +267,65 @@ pub(crate) fn turn_line(changes: &FileChanges, options: &RenderOptions) -> Vec<P
     pieces
 }
 
+/// The changes row at the end of a completed turn (the Lanes build), as pieces: `3 files
+/// changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them`.
+/// It joins [`turn_line`] and the hint of [`undo_line`]: the count in `text`, the
+/// counts in colour, then muted the names and, with `undo_hint`, the hint. One file
+/// shows its path; more show their base names, in the order of `order` (the paths in
+/// the order of the calls that changed them; a path not in it comes last), at most
+/// [`LINE_FILES`] and then how many more. When the row is wider than `room`, the names
+/// go first. Empty when the turn changed no file.
+pub(crate) fn turn_row(
+    changes: &FileChanges,
+    order: &[String],
+    undo_hint: bool,
+    room: usize,
+    options: &RenderOptions,
+) -> Vec<Piece> {
+    let count = file_count(changes);
+    if count == 0 {
+        return Vec::new();
+    }
+    let glyphs = options.glyphs();
+    let counted = total_pieces(&files_changed(count), changes.added, changes.removed);
+    let hint = undo_hint.then(|| {
+        let them = if count == 1 { "it" } else { "them" };
+        (format!(" {} efr undo reverts {them}", glyphs.separator), Tone::Dim)
+    });
+    let named = match changes.files.as_slice() {
+        [one] if count == 1 => path(one, glyphs),
+        files => {
+            let mut files: Vec<&FileChange> = files.iter().collect();
+            files.sort_by_key(|file| {
+                order.iter().position(|seen| *seen == file.path).unwrap_or(usize::MAX)
+            });
+            let names: Vec<String> = files
+                .iter()
+                .take(LINE_FILES)
+                .map(|file| one_line(file.path.rsplit('/').next().unwrap_or(&file.path)))
+                .collect();
+            let mut text = names.join(", ");
+            let rest = count.saturating_sub(names.len());
+            if rest > 0 && !names.is_empty() {
+                let _ = write!(text, " (+{rest} more)");
+            }
+            text
+        }
+    };
+    let mut row = counted.clone();
+    if !named.is_empty() {
+        row.push(("  ".to_owned(), Tone::Plain));
+        row.push((named, Tone::Dim));
+    }
+    row.extend(hint.clone());
+    if super::pieces_width(&row, options.width_method()) <= room {
+        return row;
+    }
+    let mut row = counted;
+    row.extend(hint);
+    row
+}
+
 /// [`turn_line`] without the names of the files: `1 file changed  +5 -3`, for
 /// `efr history`, whose rows of the calls name the files above it (TM-Commands 4).
 pub(crate) fn count_line(changes: &FileChanges) -> Vec<Piece> {

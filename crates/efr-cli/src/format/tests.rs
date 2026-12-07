@@ -13,9 +13,9 @@ use serde_json::json;
 
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
-    approval_summary, call_text, code_block, cut, cut_middle, cut_words, elapsed, lane_rows, lines,
-    local_time, one_line, paint, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
-    until, usage_line, wrap_command, wrap_spans, wrap_words,
+    approval_summary, call_text, code_block, cut, cut_middle, cut_pieces, cut_pieces_at_words,
+    cut_words, elapsed, lane_rows, lines, local_time, one_line, paint, row_room, run_heading, size,
+    tilde_in, tokens, took, tool_result, until, usage_line, wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -755,6 +755,28 @@ fn a_cut_after_a_word_ends_the_command_row_and_the_purpose() {
     assert_eq!(words("supercalifragilistic is long", 8), "superca\u{2026}");
     assert_eq!(cut_words("supercalifragilistic", 8, ASCII, WidthMethod::CodePoint), "super...");
     assert_eq!(words("fits whole", 10), "fits whole");
+}
+
+#[test]
+fn cut_pieces_keep_the_mark_when_a_piece_fills_the_room_and_text_follows() {
+    let pieces = |texts: &[&str]| -> Vec<(String, Tone)> {
+        texts.iter().map(|text| ((*text).to_owned(), Tone::Dim)).collect()
+    };
+    let cut = |texts: &[&str], room| cut_pieces(&pieces(texts), room, MORE, WidthMethod::CodePoint);
+    // The first piece fills the room: the grants after it are lost, so the mark shows.
+    assert_eq!(cut(&["allowed: net", ": github.com"], 12), pieces(&["allowed: ne\u{2026}"]));
+    // Only spaces follow: nothing is lost and no mark shows.
+    assert_eq!(cut(&["allowed: net", "  "], 12), pieces(&["allowed: net"]));
+    assert_eq!(cut(&["a", "bcdef"], 4), pieces(&["a", "bc\u{2026}"]));
+    // The cut of a label ends after its last whole word (D23).
+    let words = |texts: &[&str], room| {
+        cut_pieces_at_words(&pieces(texts), room, MORE, WidthMethod::CodePoint)
+    };
+    assert_eq!(
+        words(&["enable rex and check that it runs"], 28),
+        pieces(&["enable rex and check that\u{2026}"])
+    );
+    assert_eq!(words(&["allowed: net", ": github.com"], 12), pieces(&["allowed:\u{2026}"]));
 }
 
 #[test]

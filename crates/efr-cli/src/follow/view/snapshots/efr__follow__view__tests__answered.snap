@@ -2,5 +2,6 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
-\e[?2026h\r\e[6A\e[J\e[31m✗\e[0m \e[2mdenied\e[0m
+\e[?2026h\r\e[7A\e[J
+\e[31m✗\e[0m \e[2mdenied\e[0m
 \e[?2026l

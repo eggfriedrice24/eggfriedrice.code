@@ -244,6 +244,15 @@ impl Block {
     fn designed(self) -> bool {
         matches!(self, Block::Row | Block::Steer | Block::End)
     }
+
+    /// True for a block of the work of a turn, which a terminal shows in the lane,
+    /// [`LANE`] columns in: a call and what stands under it, a note, the line of a
+    /// verdict and the end rows. The prompt, prose, a steer, a question and the line of
+    /// its answer stand at column 0 (the view writes that line with no lane, also when
+    /// it is a `Settled` block).
+    pub(crate) fn work(self) -> bool {
+        matches!(self, Block::Note | Block::Call | Block::Settled | Block::Row | Block::End)
+    }
 }
 
 /// Separates blocks by a blank line, except consecutive notes, which read as one
@@ -261,14 +270,23 @@ pub(crate) struct Spacing {
     last: Option<Block>,
     /// The last block was a row that sticks to the message or the call after it.
     stuck: bool,
+    /// The prompt line stands right above, on a terminal: the first block gets one
+    /// blank line under it (the Lanes build).
+    prompt: bool,
 }
 
 impl Spacing {
+    /// Under the prompt line on a terminal: one blank line stands before the first
+    /// block, whatever its kind.
+    pub(crate) fn under_prompt() -> Self {
+        Spacing { prompt: true, ..Spacing::default() }
+    }
+
     /// After a row that sticks to the message or the tool call that follows it, such as
     /// the row of a phase of reasoning: that block comes with no blank line, and any
     /// other block with one, as after a message.
     pub(crate) fn stuck() -> Self {
-        Spacing { last: Some(Block::Message), stuck: true }
+        Spacing { last: Some(Block::Message), stuck: true, prompt: false }
     }
 
     /// What to write before a block of `kind`.
@@ -290,9 +308,19 @@ impl Spacing {
             )
     }
 
+    /// True while no block stands under the prompt line: the next block gets the blank
+    /// line under it.
+    #[cfg(test)]
+    pub(crate) fn fresh(&self) -> bool {
+        self.prompt && self.last.is_none()
+    }
+
     /// What [`before`](Self::before) would write before a block of `kind`, for a block
     /// that shows in the live zone before it is written.
     pub(crate) fn peek(&self, kind: Block) -> &'static str {
+        if self.prompt && self.last.is_none() {
+            return "\n";
+        }
         if self.stuck && matches!(kind, Block::Message | Block::Call | Block::Row) {
             return "";
         }
@@ -605,7 +633,6 @@ fn start(text: &str, columns: usize, method: WidthMethod) -> String {
 /// The column of the rows of work of a turn (the Lanes build, r016): its mark.
 pub(crate) const LANE: usize = 2;
 /// The column of what a row of work shows under it: the lines of an error, a diff.
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) const DETAIL: usize = 4;
 /// The column of the command row under a row of work: `$ cmd`.
 pub(crate) const COMMAND: usize = 6;
@@ -616,6 +643,34 @@ pub(crate) const ROW_MAX: usize = 100;
 /// [`ROW_MAX`], less 1, so a row never ends in the last column (D22).
 pub(crate) fn row_room(options: &RenderOptions) -> usize {
     usize::from(options.width()).min(ROW_MAX).saturating_sub(1)
+}
+
+/// The columns that the text of a row of work can take from its mark on, for the
+/// options of the lane, whose width is the window's less [`LANE`]: the room of
+/// [`row_room`] after the lane. Off a terminal a row is never cut (D18): no limit.
+pub(crate) fn lane_room(options: &RenderOptions) -> usize {
+    if options.is_terminal() { row_room(options).min(ROW_MAX - LANE - 1) } else { usize::MAX }
+}
+
+/// The widest text of a row of work, from its mark on, that stays whole: a row that
+/// fits the window (at most [`ROW_MAX`] columns) is not cut, as the row of 60 columns
+/// `! enable rex and check that it runs  refused · session bus` of `rex-60`; a wider
+/// one is cut at [`lane_room`], so a cut row never ends in the last column (D22,
+/// finding 13). Off a terminal: no limit.
+pub(crate) fn lane_fit(options: &RenderOptions) -> usize {
+    lane_room(options).saturating_add(1)
+}
+
+/// The options of the rows of work at `width` columns: on a terminal the rows stand
+/// [`LANE`] columns in, so their text has the width less the lane. Off a terminal no
+/// lane stands (D18).
+pub(crate) fn lane_options(options: &RenderOptions) -> RenderOptions {
+    if options.is_terminal() {
+        let lane = u16::try_from(LANE).unwrap_or(u16::MAX);
+        options.clone().with_width(options.width().saturating_sub(lane).max(1))
+    } else {
+        options.clone()
+    }
 }
 
 /// `text` cut after the last whole word that fits in `room` columns with `more` after
@@ -803,19 +858,49 @@ pub(crate) fn cut_pieces(
     more: &str,
     method: WidthMethod,
 ) -> Vec<(String, Tone)> {
+    cut_pieces_by(pieces, columns, more, method, cut)
+}
+
+/// [`cut_pieces`] with the cut of [`cut_words`] (D23): the piece at the cut ends after
+/// its last whole word that fits, for a command row, a purpose or a programs label.
+pub(crate) fn cut_pieces_at_words(
+    pieces: &[(String, Tone)],
+    columns: usize,
+    more: &str,
+    method: WidthMethod,
+) -> Vec<(String, Tone)> {
+    cut_pieces_by(pieces, columns, more, method, cut_words)
+}
+
+/// [`cut_pieces`] with `cut_one` as the cut of the piece at the cut.
+fn cut_pieces_by(
+    pieces: &[(String, Tone)],
+    columns: usize,
+    more: &str,
+    method: WidthMethod,
+    cut_one: fn(&str, usize, &str, WidthMethod) -> String,
+) -> Vec<(String, Tone)> {
     if pieces_width(pieces, method) <= columns {
         return pieces.to_vec();
     }
     let mut out = Vec::new();
     let mut left = columns;
-    for (text, tone) in pieces {
+    for (at, (text, tone)) in pieces.iter().enumerate() {
         let width = text_width(text, method);
         if width < left {
             out.push((text.clone(), *tone));
             left -= width;
             continue;
         }
-        let cut = cut(text, left, more, method);
+        // NOTE: a piece that fills the room that is left keeps the mark when text follows
+        // it, so the row never hides that it lost words. With `more` after it the piece
+        // no longer fits, so `cut_one` cuts it and puts the mark at its end.
+        let lost = pieces[at + 1..].iter().any(|(text, _)| !text.trim().is_empty());
+        let cut = if width == left && lost {
+            cut_one(&format!("{text}{more}"), left, more, method)
+        } else {
+            cut_one(text, left, more, method)
+        };
         if !cut.trim().is_empty() {
             out.push((cut, *tone));
         }
@@ -864,7 +949,7 @@ impl<'a> Iterator for Pieces<'a> {
 /// True when `text` takes at most `columns` columns on a terminal that counts by
 /// `method`. The count stops at the first piece past them, so a long text costs only
 /// the start of it.
-fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
+pub(crate) fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
     let mut used = 0;
     for piece in pieces(text, method) {
         used += text_width(piece, method);

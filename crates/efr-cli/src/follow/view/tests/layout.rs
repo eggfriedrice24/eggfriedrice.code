@@ -10,8 +10,8 @@ use efr_protocol::{
     ApprovalDecision, CallId, ChainStep, ChangeKind, CompactionTrigger, ContextUse, Draft,
     DraftPart, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitSource, FileChange,
     FileChanges, Grant, JudgeKind, Launch, Origin, PathClassName, PauseReason, Presence,
-    PresenceSource, ProgramFact, Risk, RootFiles, Scope, Seq, TargetFact, TurnUndoInfo, Usage,
-    Verdict,
+    PresenceSource, ProgramFact, Risk, RootFiles, Scope, Seq, TargetFact, TurnId, TurnUndoInfo,
+    Usage, Verdict,
 };
 use efr_render::{ColourMode, RenderOptions, WidthMethod, display_width};
 use serde_json::{Value, json};
@@ -257,9 +257,39 @@ const LOOK: Look = Look {
 
 /// [`play`] with `look`.
 fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> String {
+    play_of(turn(), look, options, size, acts)
+}
+
+/// [`play_with`] of the turn `turn`, such as the turn of the scripts of
+/// `efr_test_support::design::turns`.
+fn play_of(turn: TurnId, look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> String {
+    let terminal = options.is_terminal();
+    let Played { screen, out, err, mut shots } = played(turn, look, options, size, acts);
+    if terminal {
+        shots.push(format!("[end]\n{}", screen.shown()));
+    } else {
+        shots.push(format!("[end]\nstdout:\n{out}stderr:\n{err}"));
+    }
+    shots.join("\n")
+}
+
+/// What a terminal and a pipe got of `acts`.
+struct Played {
+    /// The screen at the end.
+    screen: Screen,
+    /// What the view wrote to stdout and to stderr.
+    out: String,
+    err: String,
+    /// The screen, or what the pipe got, at each look of `acts`.
+    shots: Vec<String>,
+}
+
+/// Plays `acts` of the turn `turn` on a view with `look`, `options` and a screen of
+/// `size`.
+fn played(turn: TurnId, look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> Played {
     let terminal = options.is_terminal();
     let mut view =
-        TurnView::new(turn(), options).with_look(look).with_home(Some(PathBuf::from("/home/user")));
+        TurnView::new(turn, options).with_look(look).with_home(Some(PathBuf::from("/home/user")));
     view.start();
     let mut screen = Screen::new(size.cols);
     let (mut out, mut err) = (String::new(), String::new());
@@ -281,8 +311,7 @@ fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> St
             }
             Key(n, decision) => view.answered(id(*n), *decision, size),
             Drafted(part) => {
-                let draft =
-                    Draft { turn_id: turn(), after_seq: Seq::new(seq), draft: part.clone() };
+                let draft = Draft { turn_id: turn, after_seq: Seq::new(seq), draft: part.clone() };
                 view.draft(&draft, size)
             }
             Shot(name) => {
@@ -298,12 +327,7 @@ fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> St
         err.push_str(&step.err);
         screen.write(&view.frame(size, at(now)));
     }
-    if terminal {
-        shots.push(format!("[end]\n{}", screen.shown()));
-    } else {
-        shots.push(format!("[end]\nstdout:\n{out}stderr:\n{err}"));
-    }
-    shots.join("\n")
+    Played { screen, out, err, shots }
 }
 
 /// `acts` played every way: 40 and 80 columns, with colour and with `NO_COLOR`, and
@@ -314,19 +338,25 @@ fn every_way(acts: &[Act]) -> String {
 
 /// [`every_way`] with `look`.
 fn every_way_with(look: Look, acts: &[Act]) -> String {
+    every_way_in(turn(), look, &[40, 80], acts)
+}
+
+/// [`every_way_with`] of the turn `turn`, at each width of `widths`.
+fn every_way_in(turn: TurnId, look: Look, widths: &[u16], acts: &[Act]) -> String {
     let mut shown = Vec::new();
-    for cols in [40_u16, 80] {
+    for &cols in widths {
         let size = Size { cols, rows: 40 };
         for (name, colour) in [("colour", ColourMode::Ansi16), ("NO_COLOR", ColourMode::None)] {
             let options = RenderOptions::new(cols).with_colour(colour);
             shown.push(format!(
                 "=== {cols} columns, {name}\n{}",
-                play_with(look, options, size, acts)
+                play_of(turn, look, options, size, acts)
             ));
         }
     }
     let piped = RenderOptions::new(80).with_terminal(false);
-    shown.push(format!("=== not a terminal\n{}", play_with(look, piped, Size::default(), acts)));
+    shown
+        .push(format!("=== not a terminal\n{}", play_of(turn, look, piped, Size::default(), acts)));
     shown.join("\n")
 }
 
@@ -950,15 +980,18 @@ fn a_patch_of_one_file_shows_its_diff_as_a_write_does() {
             Sent(40, changed(1, changes, Some(diff))),
         ],
     );
-    let block: Vec<&str> = shown.lines().skip(1).take(3).collect();
+    // NOTE: the first row is the head of the play, the second the blank row under the
+    // prompt line.
+    let block: Vec<&str> = shown.lines().skip(2).take(3).collect();
     assert_eq!(
         block,
         [
             // A patch of one file is named by what it does to the file (TM-Diffs 1). Its
-            // first hunk has no function context, so no header row (TM-Diffs 1).
-            "✓ \\e[2medit\\e[0m src/lib.rs  +1",
-            "    pub mod parse;",
-            "  \\e[1m+\\e[0m pub mod greet;",
+            // first hunk has no function context, so no header row (TM-Diffs 1). The
+            // rows stand in the lane.
+            "  ✓ \\e[2medit\\e[0m src/lib.rs  +1",
+            "      pub mod parse;",
+            "    \\e[1m+\\e[0m pub mod greet;",
         ],
         "{shown}"
     );
@@ -1567,25 +1600,30 @@ fn floor_edit_turn_end_line_names_path() {
     ));
 }
 
+/// Replaces `turn_line_counts_home_files_and_names_undo`: the changes row of a completed
+/// turn takes the place of its undo line (the Lanes build). It names the base names of
+/// the files in the order of the calls that changed them, and the hint of `efr undo`
+/// when a shell call changed a file. The undo line stays for a turn with no changed file
+/// to count, and for a turn that did not complete (`interrupted_turn_shows_its_undo_line`).
 #[test]
-fn turn_line_counts_home_files_and_names_undo() {
+fn the_changes_row_takes_the_place_of_the_undo_line() {
     let undo = undo_info(&[("eggfriedrice.code", 3)], 2, &[], 0);
     let err = piped(&[
         Sent(0, turn_started()),
         Sent(900, message(0, "Done.")),
+        Sent(1_000, turn_undone(Some(three_files()), undo.clone())),
+    ]);
+    assert_eq!(err, "3 files changed  +24 -7  a.rs, notes.txt, old.rs\n");
+    let notes = file_changes(vec![file("notes.txt", ChangeKind::Added, 4, 0)], 0);
+    let err = piped(&[
+        Sent(0, turn_started()),
+        Sent(10, shell(1, "make notes")),
+        Sent(900, changed(1, notes, None)),
         Sent(1_000, turn_undone(Some(three_files()), undo)),
     ]);
-    assert_eq!(
-        err,
-        "changed 3 files  +24 -7  in eggfriedrice.code and 2 in ~ \u{b7} efr undo reverts \
-         this turn\n"
-    );
-    let undo = undo_info(&[("app", 2), ("$SCRATCH", 1), ("lib", 1)], 0, &[], 0);
-    let err =
-        piped(&[Sent(0, turn_started()), Sent(1_000, turn_undone(Some(three_files()), undo))]);
     assert!(
-        err.starts_with(
-            "changed 3 files  +24 -7  in app, $SCRATCH and lib \u{b7} efr undo reverts this turn\n"
+        err.ends_with(
+            "3 files changed  +24 -7  notes.txt, a.rs, old.rs \u{b7} efr undo reverts them\n"
         ),
         "{err}"
     );
@@ -1652,9 +1690,10 @@ fn turn_line_lists_not_covered_paths() {
     let undo = undo_info(&[("app", 3)], 0, &names, 4);
     let err =
         piped(&[Sent(0, turn_started()), Sent(1_000, turn_undone(Some(three_files()), undo))]);
+    // NOTE: the changes row stands for the undo line (the Lanes build).
     assert!(
         err.starts_with(
-            "changed 3 files  +24 -7  in app \u{b7} efr undo reverts this turn\nnot covered: \
+            "3 files changed  +24 -7  a.rs, notes.txt, old.rs\nnot covered: \
              target/ (ignored, large), .env.large (over 10 MiB), a, b, c and 6 more\n"
         ),
         "{err}"
@@ -1678,8 +1717,9 @@ fn turn_line_of_manual_turn_has_no_undo_hint() {
     let undo = TurnUndoInfo { undoable: false, ..undo_info(&[("app", 3)], 0, &["x (big)"], 0) };
     let err =
         piped(&[Sent(0, turn_started()), Sent(1_000, turn_undone(Some(three_files()), undo))]);
-    // The line of the turn as its pieces (TM-Legend 34), two spaces between its parts.
-    assert_eq!(err, "3 files changed  +24 -7  src/a.rs, notes.txt, old.rs\n");
+    // The changes row as its pieces, two spaces between its parts, with the base names
+    // of the files (the Lanes build).
+    assert_eq!(err, "3 files changed  +24 -7  a.rs, notes.txt, old.rs\n");
 }
 
 /// Files of every kind of group: code, tests, a group of `[diff.groups]` and a lock file.
@@ -1831,4 +1871,5 @@ fn a_moved_call_shows_its_job_in_place_of_a_result() {
 
 mod accounts;
 mod design;
+mod lanes;
 mod whole;

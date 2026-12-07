@@ -317,6 +317,8 @@ impl TurnView {
             }
             return Step { err, ..Step::default() };
         }
+        // NOTE: the line of an answer stands where the card stood, at column 0, as a
+        // question does (the Lanes build draws its two rows there, S9).
         let mut committed = self.spacing.before(block).to_owned();
         committed.push_str(&text);
         self.stage(&committed);
@@ -477,9 +479,17 @@ impl TurnView {
         pieces: &[(String, Tone)],
         size: Size,
     ) -> Step {
-        let options = self.options_at(size);
-        let text = piece_rows(pieces, &options);
         let block = if call.is_some() { Block::Settled } else { Block::Note };
+        let options = self.options_of(block, size);
+        // A verdict row is a row of work: on a terminal a row that does not fit the
+        // window is cut at the room of the lane (T3, D22); off a terminal it stays whole.
+        let room = format::lane_room(&options);
+        let method = options.width_method();
+        let text = if format::pieces_width(pieces, method) > format::lane_fit(&options) {
+            piece_rows(&format::cut_pieces(pieces, room, options.glyphs().more, method), &options)
+        } else {
+            piece_rows(pieces, &options)
+        };
         if !self.terminal() {
             let mut err = self.err_spacing.before(block).to_owned();
             err.push_str(&text);
@@ -490,7 +500,7 @@ impl TurnView {
             return Step { err, ..Step::default() };
         }
         let mut committed = self.spacing.before(block).to_owned();
-        committed.push_str(&text);
+        committed.push_str(&self.laned(block, &text));
         self.stage(&committed);
         Step::default()
     }
@@ -764,9 +774,8 @@ impl TurnView {
         // NOTE: a typed answer can be long; on a terminal its line is one row.
         if self.terminal() {
             let method = options.width_method();
-            let room = usize::from(effective_width(size))
-                .saturating_sub(text_width(mark, method) + 1)
-                .max(1);
+            let room =
+                usize::from(options.width()).saturating_sub(text_width(mark, method) + 1).max(1);
             words = format::cut(&words, room, glyphs.more, method);
         }
         let text = marked_text(mark, tone, &words, &options);

@@ -3,7 +3,7 @@ use efr_protocol::{ChangeKind, FileChange, FileChanges};
 use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 
-use super::{DiffParts, call_row, diff_parts, more_lines, short_path, stat, turn_line};
+use super::{DiffParts, call_row, diff_parts, more_lines, short_path, stat, turn_line, turn_row};
 use crate::format::Tone;
 use crate::testing::readable;
 
@@ -145,6 +145,43 @@ fn the_line_of_a_turn_counts_files_and_lines_and_names_three() {
         text(&turn_line(&four, &options())),
         "4 files changed  +147 -3  crates/efr-store/src/sqlite.rs, lib.rs, Cargo.toml (+1 more)"
     );
+}
+
+/// The changes row of `imv-100` and `imv-60`: base names in the order of the calls,
+/// the hint of `efr undo` when a shell call changed a file, and no names when the row
+/// does not fit.
+#[test]
+fn the_changes_row_names_base_names_in_the_order_of_the_calls() {
+    let files = changes(
+        vec![
+            file("config/mimeapps.list", ChangeKind::Modified, 4, 2),
+            file("packages/desktop.txt", ChangeKind::Modified, 1, 0),
+            file("~/.local/share/applications/imv.desktop", ChangeKind::Added, 6, 0),
+        ],
+        0,
+    );
+    let order = ["packages/desktop.txt".to_owned(), "config/mimeapps.list".to_owned()];
+    let row = |hint, room| text(&turn_row(&files, &order, hint, room, &options()));
+    assert_eq!(
+        row(true, 98),
+        "3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop \u{b7} efr undo \
+         reverts them"
+    );
+    assert_eq!(row(false, 98), "3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop");
+    // The row of 87 columns does not fit 58: the names go, the hint stays.
+    assert_eq!(row(true, 58), "3 files changed  +11 -2 \u{b7} efr undo reverts them");
+    // One file shows its path; the rest of a long list is counted.
+    let one = changes(vec![file("src/a.rs", ChangeKind::Modified, 5, 0)], 0);
+    assert_eq!(
+        text(&turn_row(&one, &[], true, 98, &options())),
+        "1 file changed  +5  src/a.rs \u{b7} efr undo reverts it"
+    );
+    let more = FileChanges { more: 4, ..changes(vec![file("a/x.rs", ChangeKind::Added, 1, 0)], 0) };
+    assert_eq!(
+        text(&turn_row(&more, &[], false, 98, &options())),
+        "5 files changed  +1  x.rs (+4 more)"
+    );
+    assert!(turn_row(&FileChanges::default(), &[], true, 98, &options()).is_empty());
 }
 
 #[test]

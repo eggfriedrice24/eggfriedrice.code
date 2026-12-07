@@ -16,7 +16,9 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ### Changed
 
-- A long command shows by its purpose or its programs, with the cut command under it.
+- The work of a turn stands 2 columns in, dim. A long command shows by its purpose or
+  its programs, with the cut command under it.
+- The done row shows the time and the context. `efr history -v` shows the tokens.
 
 ## [0.0.15] - 2026-12-07
 

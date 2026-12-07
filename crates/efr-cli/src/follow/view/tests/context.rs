@@ -13,14 +13,14 @@ use efr_protocol::{
     TurnStop, Usage,
 };
 use efr_render::{ColourMode, RenderOptions};
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use efr_test_support::design::{Depth, Frame};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::super::{Look, TurnView};
 use super::at;
 use crate::terminal::Size;
-use crate::testing::{Grid, bare, call, compaction, design_options, readable, turn};
+use crate::testing::{Grid, assert_tm, bare, call, compaction, design_options, readable, turn};
 
 const SIZE: Size = Size { cols: 80, rows: 20 };
 
@@ -120,7 +120,8 @@ fn a_compaction_says_so_in_the_status_row_until_its_event_and_leaves_one_line() 
     assert_eq!(
         grid.lines(),
         [
-            "context compacted (auto): 231k \u{2192} 24k tokens \u{b7} kept 3 turns \u{b7} summary 3.2k",
+            "",
+            "  context compacted (auto): 231k \u{2192} 24k tokens \u{b7} kept 3 turns \u{b7} summary 3.2k",
             "\u{2022} waiting for the model   6s   ctx 11%",
         ]
     );
@@ -166,11 +167,12 @@ fn the_running_call_carries_the_gauge_while_the_status_row_hides() {
         "{frame}"
     );
     assert!(!frame.contains("waiting for"), "the call's line replaces the row: {frame}");
-    // At 30 columns the gauge stays and the command is cut; at 20 the command keeps
-    // what room is left, and the gauge goes.
-    let frame = bare(&view.tick(Size { cols: 30, rows: 20 }, at(13_400)));
-    assert!(frame.contains("$ cargo test\u{2026}  13s   ctx 90%"), "{frame}");
-    let frame = bare(&view.tick(Size { cols: 20, rows: 20 }, at(14_400)));
+    // In a lane of 30 columns the gauge stays and the command is cut; in one of 20 the
+    // command keeps what room is left, and the gauge goes. The lane takes 2 columns of
+    // the window.
+    let frame = bare(&view.tick(Size { cols: 32, rows: 20 }, at(13_400)));
+    assert!(frame.contains("  \u{2022} $ cargo test\u{2026}  13s   ctx 90%"), "{frame}");
+    let frame = bare(&view.tick(Size { cols: 22, rows: 20 }, at(14_400)));
     assert!(frame.contains("$ cargo test\u{2026}  14s") && !frame.contains("ctx"), "{frame}");
 }
 
@@ -230,8 +232,10 @@ fn an_interrupted_turn_shows_the_gauge_and_one_without_a_count_keeps_its_line() 
         view.envelope(&sent(12, 42_000, end), SIZE, false);
         bare(&view.frame(SIZE, at(42_000)))
     };
-    // Without a count the line has no gauge, and never the input tokens.
-    assert!(done.contains("\u{2713} done  42s \u{b7} 1.1k out \u{b7} cache 91%\n"), "{done}");
+    // Without a count the line has no gauge. The done row has no tokens either: `efr
+    // history --verbose` shows them.
+    assert!(done.contains("\u{2713} done  42s\n"), "{done}");
+    assert!(!done.contains(" out"), "{done}");
 }
 
 #[test]
@@ -365,7 +369,7 @@ fn in_depths(
 ) {
     let frame = Frame::load(board, number).unwrap();
     for depth in depths {
-        assert_rows(&frame, rows.clone(), &scrollback(*depth, events), *depth);
+        assert_tm(&frame, rows.clone(), &scrollback(*depth, events), *depth);
     }
 }
 
@@ -387,7 +391,7 @@ fn a_completed_turn_ends_as_the_endings_board_draws_it() {
     let none = bare(&scrollback(Depth::NoColor, &sixteen));
     assert!(
         none.contains(
-            "Pushed. `finish()` drains the channel first.\n\n\u{2713} done  3s \u{b7} ctx 6% \u{b7} 212 out\n"
+            "Pushed. `finish()` drains the channel first.\n\n  \u{2713} done  3s \u{b7} ctx 6%\n"
         ),
         "{none}"
     );
@@ -506,7 +510,8 @@ fn a_switch_carries_the_compaction_that_came_first() {
     assert_eq!(
         grid.lines(),
         [
-            "\u{21c4} work/gpt-5.5 high  was work/claude-opus-5-5 high",
+            "",
+            "  \u{21c4} work/gpt-5.5 high  was work/claude-opus-5-5 high",
             // The status row names the model of the switch.
             "\u{2022} compacting context   work/gpt-5.5 high",
         ]

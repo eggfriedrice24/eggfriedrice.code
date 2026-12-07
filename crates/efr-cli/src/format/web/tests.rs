@@ -256,7 +256,7 @@ fn the_end_lines_with_searches_are_the_web_board() {
     };
     let line = |secs: u64, percent: u64, usage: efr_protocol::Usage, searches, stored| {
         let mut line =
-            done_line(Some(Duration::from_secs(secs)), Some(&usage), Some(&ctx(percent)), G);
+            done_line(Some(Duration::from_secs(secs)), Some(&usage), Some(&ctx(percent)), true, G);
         add_count(&mut line, &count(searches, stored).unwrap(), G);
         line
     };
@@ -299,7 +299,7 @@ fn the_count_says_nothing_without_a_search() {
     assert_eq!(count(1, false).as_deref(), Some("1 search"));
     assert_eq!(count(2, true).as_deref(), Some("2 searches, stored copy"));
     // A line without a cost gets the count after two spaces.
-    let mut line = done_line(None, None, None, G);
+    let mut line = done_line(None, None, None, true, G);
     add_count(&mut line, "1 search", G);
     assert_eq!(crate::format::ending::plain(&line), "\u{2713} done  1 search");
 }

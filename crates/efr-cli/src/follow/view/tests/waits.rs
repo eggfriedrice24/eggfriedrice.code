@@ -107,7 +107,11 @@ fn the_first_text_after_a_retry_ends_the_wait() {
     frame(&mut view, &mut grid, size, 10);
     let text = DraftPart::Text { index: 0, offset: 0, delta: "It is zsh.\n\n".to_owned() };
     view.draft(&draft(11, text), size);
-    assert_eq!(frame(&mut view, &mut grid, size, 1_200), ["It is zsh.", "\u{2022} writing   1s"]);
+    // NOTE: one blank row stands under the prompt line, above the first block.
+    assert_eq!(
+        frame(&mut view, &mut grid, size, 1_200),
+        ["", "It is zsh.", "\u{2022} writing   1s"]
+    );
 }
 
 #[test]

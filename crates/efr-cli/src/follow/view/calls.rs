@@ -134,7 +134,7 @@ impl TurnView {
             self.left = Some(Box::new(left));
         }
         // The job that the call started, first: it runs on after the call.
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Row, size);
         let mut notes: Vec<Vec<Piece>> =
             self.jobs.lines.remove(call_id).into_iter().map(call::note).collect();
         if let Some(summary) = summary {
@@ -202,7 +202,7 @@ impl TurnView {
         changed: Changed<'_>,
         size: Size,
     ) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Row, size);
         if self.terminal() && call.reads() && outcome == Outcome::Ran && notes.is_empty() {
             let subject = call.subject().unwrap_or_default().to_owned();
             if self.kept.fold.takes(call::READ) {
@@ -212,6 +212,16 @@ impl TurnView {
                 self.dirty = true;
                 return Step::default();
             }
+        }
+        // NOTE: the changes row at the end of the turn names the files in the order of
+        // the calls, and a shell call that changed one adds the hint of `efr undo`.
+        if let Some(changes) = changed.changes.filter(|changes| !changes.files.is_empty()) {
+            for file in &changes.files {
+                if !self.ending.changed.contains(&file.path) {
+                    self.ending.changed.push(file.path.clone());
+                }
+            }
+            self.ending.shell_changed |= call.shell();
         }
         // NOTE: the limit of a long turn counts this call too (`render.diff_lines_long`).
         let limit = if self.kept.calls > LONG_TURN {
@@ -251,7 +261,7 @@ impl TurnView {
     /// scrollback keeps what did not run. When stdout is not a terminal, the row goes to
     /// stderr after the answer line, as on a terminal.
     pub(super) fn denied_block(&mut self, call: &Call, notes: &[Vec<Piece>], size: Size) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Row, size);
         let mut block = call.row(self.event_at, Outcome::Denied, None, &options);
         block.push_str(&call::notes(notes, &options));
         self.placed(Block::Row, &block)
@@ -263,8 +273,9 @@ impl TurnView {
         if self.kept.fold.is_empty() {
             return;
         }
-        let options = self.options_now();
+        let options = self.options_of(Block::Row, self.size);
         let written = self.kept.fold.take(&options);
+        let written = self.laned(Block::Row, &written);
         self.pending.push_str(&written);
         self.dirty = true;
     }

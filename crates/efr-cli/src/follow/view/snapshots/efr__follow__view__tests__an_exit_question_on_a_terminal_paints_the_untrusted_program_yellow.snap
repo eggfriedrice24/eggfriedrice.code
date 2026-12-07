@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
-\e[?2026h\e[1;7;33m ? \e[0m \e[1;33mallow outside the sandbox\e[0m
+\e[?2026h
+\e[1;7;33m ? \e[0m \e[1;33mallow outside the sandbox\e[0m
     sudo ./scripts/setup.sh
     \e[33mruns with your full rights: files,\e[0m
       \e[33msecrets, network\e[0m

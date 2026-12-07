@@ -84,11 +84,16 @@ impl Play {
         self.screen.write(&frame);
     }
 
-    /// The live rows above the status row at `millis`, after a frame then.
+    /// The live rows above the status row at `millis`, after a frame then, without the
+    /// blank row of Lanes under the prompt line, as a TM board draws them.
     fn live(&mut self, millis: i64) -> String {
         self.now = millis;
         self.frame();
-        self.view.live_body(self.size, at(millis))
+        let live = self.view.live_body(self.size, at(millis));
+        match live.strip_prefix('\n') {
+            Some(rest) if self.view.spacing.fresh() => rest.to_owned(),
+            _ => live,
+        }
     }
 
     /// The glyphs of the view's options.
@@ -400,7 +405,7 @@ fn a_command_wider_than_the_screen_is_its_label_and_a_cut_command_row() {
             play.view.close();
             play.frame();
             let shown = crate::testing::bare(&play.screen.raw());
-            let want = format!("\u{2713} cargo  38s\n    $ {cut}\u{2026}\n");
+            let want = format!("\n  \u{2713} cargo  38s\n      $ {cut}\u{2026}\n");
             assert_eq!(shown, want, "{cols} columns in {depth:?}");
             let room = crate::format::row_room(&design_options(depth, cols));
             assert!(shown.lines().all(|row| row.chars().count() <= room), "{shown}");
@@ -462,7 +467,9 @@ fn a_denied_call_a_job_and_a_moved_call_are_muted_rows() {
         let shown = play.committed();
         let all_rows: Vec<String> =
             cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
-        let at = |start: &str| all_rows.iter().position(|row| row.starts_with(start)).unwrap();
+        let at = |start: &str| {
+            all_rows.iter().position(|row| row.trim_start().starts_with(start)).unwrap()
+        };
         let denied = at("\u{b7} $");
         check(
             &Frame::load("Calls", 12).unwrap(),
@@ -625,12 +632,12 @@ fn reads_that_follow_each_other_fold_into_one_growing_row() {
         assert_eq!(
             all_rows,
             [
-                "\u{2713} read crates/efr-daemon/src/turn.rs",
+                "  \u{2713} read crates/efr-daemon/src/turn.rs",
                 "",
                 "Next.",
                 "",
-                "\u{2713} read 6 files  crates/efr-store/src/lib.rs, session.rs, json.rs (+3)",
-                "\u{2713} $ cargo build",
+                "  \u{2713} read 6 files  crates/efr-store/src/lib.rs, session.rs, json.rs (+3)",
+                "  \u{2713} $ cargo build",
             ]
         );
         check(&Frame::load("Calls", 7).unwrap(), .., &rows(&shown, 4..5), depth, all);
@@ -653,7 +660,7 @@ fn a_failed_read_ends_the_fold_and_is_loud() {
         cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
     assert_eq!(
         texts,
-        ["\u{2713} read a.rs", "\u{2717} read b.rs  failed \u{b7} 0.1s", "    no such file"]
+        ["  \u{2713} read a.rs", "  \u{2717} read b.rs  failed \u{b7} 0.1s", "    no such file"]
     );
 }
 
@@ -749,7 +756,8 @@ fn a_watch_batch_is_one_muted_row_endings_27_28_29() {
         let shown = play.committed();
         let texts: Vec<String> =
             cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
-        let at = texts.iter().position(|row| row.starts_with("job j3 matched")).unwrap();
+        let at =
+            texts.iter().position(|row| row.trim_start().starts_with("job j3 matched")).unwrap();
         check(&frame, 0..1, &rows(&shown, at..at + 1), Depth::TrueColor, all);
     }
 }
@@ -899,11 +907,21 @@ fn a_row_of_a_diff_wider_than_the_screen_is_one_row_with_its_tint() {
     play.event(20, wrote(1, turn_rs, Some(diff)));
     let shown = play.committed();
     assert!(!shown.contains("\x1b[K"), "{shown:?}");
+    // NOTE: the Lanes build moves the rows of work 2 columns in, so the long row wraps 2
+    // columns later than the boards draw it: the rows above it are checked, and the long
+    // row stays one whole row that the terminal wraps (S9 cuts a diff row by its own
+    // rule).
     for number in [15, 16] {
         let frame = Frame::load("Narrow", number).unwrap();
         let real = soft_wrap(&shown, frame.cols);
-        check(&frame, .., &real, depth, code_cells(&real, 4, depth));
+        let long = frame.rows.iter().position(|row| row.text.contains("tracing::")).unwrap();
+        let above = rows(&real, 0..long);
+        check(&frame, ..long, &above, depth, code_cells(&above, 4, depth));
     }
+    let long = "tracing::debug!(\"turn {} drained a steer before the end, {} still pending\", \
+                self.id, self.pending.len());";
+    let bare = crate::testing::bare(&shown);
+    assert!(bare.lines().any(|row| row.trim_end().ends_with(long)), "{bare}");
 }
 
 /// Prints the finished rows of TM-Narrow on stdout, for a person to look at in a real
@@ -1503,7 +1521,7 @@ fn a_question_that_another_client_answers_ends_the_screen_questions_6() {
             EventEnvelope { seq: Seq::new(40), conversation_id: None, at: at(20), event: approval };
         play.view.envelope(&envelope, play.size, false);
         play.frame();
-        let screen = play.screen.raw();
+        let screen = tm_form(&play.screen.raw());
         let shown = cells(&screen);
         let frame = Frame::load("Questions", 6).unwrap();
         check(&frame, 2..5, &rows(&screen, 2..5), depth, all);
@@ -1544,7 +1562,7 @@ fn a_question_about_a_command_says_why_the_mode_asks_questions_6() {
             EventEnvelope { seq: Seq::new(40), conversation_id: None, at: at(20), event: approval };
         play.view.envelope(&envelope, play.size, false);
         play.frame();
-        let screen = play.screen.raw();
+        let screen = tm_form(&play.screen.raw());
         let frame = Frame::load("Questions", 6).unwrap();
         let fixes =
             [(3, "git push -u origin fix/steer-race", "sleep 3"), (4, "network (github.com)", why)];

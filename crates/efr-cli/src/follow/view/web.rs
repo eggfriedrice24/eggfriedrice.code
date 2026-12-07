@@ -179,7 +179,7 @@ impl TurnView {
     /// The rows of `ended`, written once as one block of rows: to the scrollback on a
     /// terminal, otherwise to stderr.
     fn web_rows(&mut self, ended: &[Ended], size: Size) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Row, size);
         let block: String = ended.iter().map(|ended| web::row(ended, Fit::Cut, &options)).collect();
         if block.is_empty() {
             return Step::default();

@@ -99,9 +99,11 @@ fn the_chip_row_stands_after_the_line_of_a_switch_and_before_the_reply() {
         &mut view,
         &[queued(vec![shot()]), started(Vec::new()), switched(), reply("The height is fixed.")],
     );
+    // NOTE: the rows of the start of the turn are work: they stand in the lane, under
+    // the blank row under the prompt line.
     assert_eq!(
         out,
-        "\u{21c4} claude-opus-5-5 high  was claude-sonnet-5 high\n\
+        "\n  \u{21c4} claude-opus-5-5 high  was claude-sonnet-5 high\n  \
          @ image shot.png 1920x1080 2.1 MB\n\
          \n\
          The height is fixed."
@@ -209,7 +211,7 @@ fn a_folded_run_of_reads_names_its_images_at_its_end() {
     let (out, _) = shown(&mut terminal(), &events);
     assert!(
         out.starts_with(
-            "\u{2713} read 2 files  src/ui/header.tsx, docs/shot.png  image 1920x1080\n"
+            "\n  \u{2713} read 2 files  src/ui/header.tsx, docs/shot.png  image 1920x1080\n"
         ),
         "{out}"
     );
@@ -218,5 +220,5 @@ fn a_folded_run_of_reads_names_its_images_at_its_end() {
     events.extend(read(2, "docs/b.png", true));
     events.push(reply("Two images."));
     let (out, _) = shown(&mut terminal(), &events);
-    assert!(out.starts_with("\u{2713} read 2 files  docs/a.png, b.png  2 images\n"), "{out}");
+    assert!(out.starts_with("\n  \u{2713} read 2 files  docs/a.png, b.png  2 images\n"), "{out}");
 }

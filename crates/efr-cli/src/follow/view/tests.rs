@@ -497,11 +497,11 @@ fn a_failed_turn_commits_what_arrived_and_ends() {
     );
     assert_eq!(step.end, Some(TurnEnd::Failed(error)));
     // TM-Endings 21: the failure, then its reason 2 columns in; the command adds no
-    // message.
+    // message. In the Lanes build both stand in the lane, and one blank row follows.
     assert_eq!(
         readable(&step.out),
-        "\\e[?2026h\\r\\e[1A\\e[JHalf a line\n\n\\e[1;31m\u{2717}\\e[0m \\e[1;31mfailed\\e[0m\n  the \
-         provider is down\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[1A\\e[JHalf a line\n\n  \\e[1;31m\u{2717}\\e[0m \\e[1;31mfailed\\e[0m\n    \
+         the provider is down\n\n\\e[?2026l"
     );
 }
 
@@ -608,10 +608,10 @@ fn on_a_terminal_the_message_is_committed_above_the_tool_call() {
     let mut view = terminal_view();
     framed(view.event(&updated(0, "Let me check"), SIZE, false), &mut view);
     let out = readable(&framed(view.event(&tool_started("df -h"), SIZE, false), &mut view).out);
-    // The call's line shows live below a blank line, with the spinner.
+    // The call's line shows live below a blank line, with the spinner, in the lane.
     assert_eq!(
         out,
-        "\\e[?2026h\\r\\e[1A\\e[JLet me check\n\n\\e[33m\u{2022}\\e[0m \\e[2m$\\e[0m df -h\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[1A\\e[JLet me check\n\n  \\e[33m\u{2022}\\e[0m \\e[2m$\\e[0m df -h\n\\e[?2026l"
     );
 }
 
@@ -722,7 +722,7 @@ fn a_failed_call_commits_its_block_with_the_last_lines_of_its_output() {
     let out = readable(&framed(view.event(&call_completed(2), SIZE, false), &mut view).out);
     assert_eq!(
         out,
-        "\\e[?2026h\\r\\e[3A\\e[J\\e[1;31m\u{2717}\\e[0m \\e[2m$\\e[0m make  \\e[31mexit 2\\e[0m\n    cc -c a.c\n    error: no rule\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[4A\\e[J\n  \\e[1;31m\u{2717}\\e[0m \\e[2m$\\e[0m make  \\e[31mexit 2\\e[0m\n    cc -c a.c\n    error: no rule\n\\e[?2026l"
     );
 }
 
@@ -736,7 +736,7 @@ fn a_call_that_went_well_commits_its_block_and_none_of_its_output() {
     );
     assert_eq!(
         out,
-        "\\e[?2026h\\r\\e[3A\\e[J\\e[32m\u{2713}\\e[0m \\e[2m$\\e[0m \\e[2mcargo build\\e[0m  \\e[2m6.2s\\e[0m\n\\e[?2026l"
+        "\\e[?2026h\\r\\e[4A\\e[J\n  \\e[32m\u{2713}\\e[0m \\e[2m$\\e[0m \\e[2mcargo build\\e[0m  \\e[2m6.2s\\e[0m\n\\e[?2026l"
     );
     // A call of a few milliseconds shows no time.
     let mut view = terminal_view();

@@ -6,11 +6,13 @@ expression: "shown.join(\"\\n===\\n\")"
 \e[?25l\e[?2026h\e[33m⠋\e[0m \e[2mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J\e[33m⠋\e[0m \e[2m$\e[0m make
+\e[?2026h\r\e[1A\e[J
+  \e[33m⠋\e[0m \e[2m$\e[0m make
     \e[2merror: no rule\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[2A\e[J\e[1;31m✗\e[0m \e[2m$\e[0m make  \e[31mexit 2\e[0m \e[2m· 2s\e[0m
+\e[?2026h\r\e[3A\e[J
+  \e[1;31m✗\e[0m \e[2m$\e[0m make  \e[31mexit 2\e[0m \e[2m· 2s\e[0m
     error: no rule
 
 \e[1;7;33m ? \e[0m \e[1;33mallow this command\e[0m
@@ -27,11 +29,13 @@ expression: "shown.join(\"\\n===\\n\")"
 \e[?25l\e[?2026h\e[33m⠋\e[0m \e[90mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J\e[33m⠋\e[0m \e[90m$\e[0m make
+\e[?2026h\r\e[1A\e[J
+  \e[33m⠋\e[0m \e[90m$\e[0m make
     \e[90merror: no rule\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[2A\e[J\e[1;31m✗\e[0m \e[90m$\e[0m make  \e[31mexit 2\e[0m \e[90m· 2s\e[0m
+\e[?2026h\r\e[3A\e[J
+  \e[1;31m✗\e[0m \e[90m$\e[0m make  \e[31mexit 2\e[0m \e[90m· 2s\e[0m
     error: no rule
 
 \e[1;7;35m ? \e[0m \e[1;35mallow this command\e[0m
@@ -48,11 +52,13 @@ truecolor, palette:
 \e[?25l\e[?2026h\e[38;2;242;193;78m⠋\e[0m \e[90mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J\e[38;2;242;193;78m⠋\e[0m \e[90m$\e[0m make
+\e[?2026h\r\e[1A\e[J
+  \e[38;2;242;193;78m⠋\e[0m \e[90m$\e[0m make
     \e[90merror: no rule\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[2A\e[J\e[1;38;2;224;108;117m✗\e[0m \e[90m$\e[0m make  \e[38;2;224;108;117mexit 2\e[0m \e[90m· 2s\e[0m
+\e[?2026h\r\e[3A\e[J
+  \e[1;38;2;224;108;117m✗\e[0m \e[90m$\e[0m make  \e[38;2;224;108;117mexit 2\e[0m \e[90m· 2s\e[0m
     error: no rule
 
 \e[1;7;35m ? \e[0m \e[1;35mallow this command\e[0m
@@ -69,11 +75,13 @@ NO_COLOR, palette:
 \e[?25l\e[?2026h\e[1m⠋\e[0m \e[2mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J\e[1m⠋\e[0m \e[2m$\e[0m make
+\e[?2026h\r\e[1A\e[J
+  \e[1m⠋\e[0m \e[2m$\e[0m make
     \e[2merror: no rule\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[2A\e[J\e[1m✗\e[0m \e[2m$\e[0m make  \e[1mexit 2\e[0m \e[2m· 2s\e[0m
+\e[?2026h\r\e[3A\e[J
+  \e[1m✗\e[0m \e[2m$\e[0m make  \e[1mexit 2\e[0m \e[2m· 2s\e[0m
     error: no rule
 
 \e[1m ? \e[0m \e[1mallow this command\e[0m

@@ -1,7 +1,7 @@
 ---
 source: crates/efr-cli/src/follow/view/call/tests.rs
-expression: "readable(&tail(&lines, false, &options))"
+expression: "readable(&tail(&lines, &options))"
 ---
-    \e[2mRunning tests\e[0m
-    \e[2mtest a ... ok\e[0m
-    \e[2mtest b ... FAIL…\e[0m
+  \e[2mRunning tests\e[0m
+  \e[2mtest a ... ok\e[0m
+  \e[2mtest b ... FAILED\e[0m

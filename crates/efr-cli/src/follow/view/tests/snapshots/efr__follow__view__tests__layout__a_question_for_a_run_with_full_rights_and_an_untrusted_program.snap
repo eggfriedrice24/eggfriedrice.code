@@ -4,6 +4,7 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
 ---
 === 40 columns, colour
 [asked]
+
 \e[1;7;33m ? \e[0m \e[1;33mallow outside the sandbox\e[0m
     sudo ./scripts/setup.sh
     \e[33mruns with your full rights: files,\e[0m
@@ -19,18 +20,21 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
     \e[1;33my\e[0m \e[2mallow\e[0m   \e[1;33mn\e[0m \e[2mdeny\e[0m
 
 [denied]
+
 \e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
 
 \e[33m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
+
 \e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
-\e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
+  \e[2m·\e[0m \e[2m$\e[0m \e[2msudo…\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
 
 === 40 columns, NO_COLOR
 [asked]
+
 \e[1m ? \e[0m \e[1mallow outside the sandbox\e[0m
     sudo ./scripts/setup.sh
     \e[1mruns with your full rights: files,\e[0m
@@ -46,18 +50,21 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
     \e[1my\e[0m \e[2mallow\e[0m   \e[1mn\e[0m \e[2mdeny\e[0m
 
 [denied]
+
 \e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
 
 \e[1m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
+
 \e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
-\e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
+  \e[2m·\e[0m \e[2m$\e[0m \e[2msudo…\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
 
 === 80 columns, colour
 [asked]
+
 \e[1;7;33m ? \e[0m \e[1;33mallow outside the sandbox\e[0m
     sudo ./scripts/setup.sh
     \e[33mruns with your full rights: files, secrets, network\e[0m
@@ -68,18 +75,21 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
     \e[1;33my\e[0m \e[2mallow\e[0m   \e[1;33mn\e[0m \e[2mdeny\e[0m
 
 [denied]
+
 \e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
 
 \e[33m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
+
 \e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
-\e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
+  \e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
 
 === 80 columns, NO_COLOR
 [asked]
+
 \e[1m ? \e[0m \e[1mallow outside the sandbox\e[0m
     sudo ./scripts/setup.sh
     \e[1mruns with your full rights: files, secrets, network\e[0m
@@ -90,13 +100,15 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
     \e[1my\e[0m \e[2mallow\e[0m   \e[1mn\e[0m \e[2mdeny\e[0m
 
 [denied]
+
 \e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
 
 \e[1m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
+
 \e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
-\e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
+  \e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
 

@@ -5,25 +5,29 @@ expression: "format!(\"### with a text\\n{}\\n### with none\\n{}\",\nevery_way(&
 ### with a text
 === 40 columns, colour
 [end]
-\e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
+
+  \e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a se…\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [end]
-\e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
+
+  \e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a se…\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [end]
-\e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
+
+  \e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [end]
-\e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
+
+  \e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config: a secret (floor)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
@@ -36,29 +40,33 @@ stderr:
 ### with none
 === 40 columns, colour
 [end]
-\e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
-\e[33m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[33mrefused\e[0m \e[2m· a secret (floor)\e[0m
+
+  \e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
+  \e[33m!\e[0m \e[2m$\e[0m echo…  \e[33mrefused\e[0m \e[2m· a secret (floor)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 40 columns, NO_COLOR
 [end]
-\e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
-\e[1m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[1mrefused\e[0m \e[2m· a secret (floor)\e[0m
+
+  \e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
+  \e[1m!\e[0m \e[2m$\e[0m echo…  \e[1mrefused\e[0m \e[2m· a secret (floor)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, colour
 [end]
-\e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
-\e[33m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[33mrefused\e[0m \e[2m· a secret (floor)\e[0m
+
+  \e[33m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
+  \e[33m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[33mrefused\e[0m \e[2m· a secret (floor)\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
 
 === 80 columns, NO_COLOR
 [end]
-\e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
-\e[1m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[1mrefused\e[0m \e[2m· a secret (floor)\e[0m
+
+  \e[1m!\e[0m \e[2mefr: echo x >> ~/.ssh/config\e[0m
+  \e[1m!\e[0m \e[2m$\e[0m echo x >> ~/.ssh/config  \e[1mrefused\e[0m \e[2m· a secret (floor)\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
 

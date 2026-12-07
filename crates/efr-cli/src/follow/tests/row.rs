@@ -1334,7 +1334,8 @@ async fn when_efrd_ends_the_subscription_for_good_what_the_view_sent_goes_back()
     })
     .await;
     assert!(matches!(result, Err(CliError::SubscriptionEnded)), "{result:?}");
-    assert!(out.contains("goes back to your shell"), "{out}");
+    // NOTE: the note is a row of work, cut at the room of the lane.
+    assert!(out.contains("goes back to your"), "{out}");
     assert_eq!(setup.handed_back().as_deref(), Some("then write the tests"));
 }
 

@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: "readable(&framed(view.event(&approval, WIDE, true), &mut view).out)"
 ---
-\e[?2026h\e[1;7;33m ? \e[0m \e[1;33mallow the system bus for this call\e[0m
+\e[?2026h
+\e[1;7;33m ? \e[0m \e[1;33mallow the system bus for this call\e[0m
     systemctl --failed --no-pager
     journalctl -b -n 20 --no-pager
     \e[2mwhy\e[0m  the system bus

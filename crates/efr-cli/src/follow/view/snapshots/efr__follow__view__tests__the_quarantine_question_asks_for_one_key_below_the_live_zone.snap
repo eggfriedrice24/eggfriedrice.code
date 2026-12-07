@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
-\e[?2026h\e[1;7;33m ? \e[0m \e[1;33mkeep the git settings that the last\e[0m
+\e[?2026h
+\e[1;7;33m ? \e[0m \e[1;33mkeep the git settings that the last\e[0m
     \e[1;33mcommand changed\e[0m
     ~/project/.git/commondir
       (core.fsmonitor)\e[2m; moved to\e[0m

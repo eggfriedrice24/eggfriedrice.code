@@ -30,17 +30,19 @@ fn a_call_that_went_well_is_one_muted_row_with_its_time() {
         readable(&call.row(Some(at(6_200)), Outcome::Ran, None, &options)),
         "\\e[32m✓\\e[0m \\e[2m$\\e[0m \\e[2mmake\\e[0m  \\e[2m6.2s\\e[0m\n"
     );
-    // A call of a few milliseconds says nothing of its time; from a tenth of a second
+    // A call of less than 2 s says nothing of its time (the spec row "Times"); from 2 s
     // on it does.
     assert_eq!(row(&call, Some(40), Outcome::Ran, 80), "✓ $ make\n");
-    assert_eq!(row(&call, Some(400), Outcome::Ran, 80), "✓ $ make  0.4s\n");
+    assert_eq!(row(&call, Some(1_900), Outcome::Ran, 80), "✓ $ make\n");
+    assert_eq!(row(&call, Some(2_000), Outcome::Ran, 80), "✓ $ make  2s\n");
     // Without the daemon's times, no time shows.
     assert_eq!(row(&call, None, Outcome::Ran, 80), "✓ $ make\n");
     // A call that starts a job says so after its time.
     let background = shell("npm run dev").in_background();
+    assert_eq!(row(&background, Some(400), Outcome::Ran, 80), "✓ $ npm run dev  (background)\n");
     assert_eq!(
-        row(&background, Some(400), Outcome::Ran, 80),
-        "✓ $ npm run dev  0.4s  (background)\n"
+        row(&background, Some(2_400), Outcome::Ran, 80),
+        "✓ $ npm run dev  2.4s  (background)\n"
     );
 }
 
@@ -72,9 +74,16 @@ fn a_refusal_says_why_after_its_word() {
     );
     assert!(!refused.failed());
     let not_started = Outcome::NotStarted("bwrap: no user namespaces");
+    let why = "refused · the sandbox could not start: bwrap: no user namespaces; efr checks it \
+               again";
+    assert_eq!(row(&call, Some(3_000), not_started, 140), format!("! $ curl\u{2026}  {why}\n"));
+    // NOTE: a row of work is cut at the room of the lane (D22), the command first and
+    // after its last whole word (D23), so the reason stays whole; off a terminal
+    // nothing is cut (D18).
+    let piped = RenderOptions::new(140).with_colour(ColourMode::None).with_terminal(false);
     assert_eq!(
-        row(&call, Some(3_000), not_started, 120),
-        "! $ curl -sI https://example.com  refused · the sandbox could not start: bwrap: no user namespaces; efr checks it again\n"
+        bare(&call.row(Some(at(3_000)), not_started, None, &piped)),
+        format!("! $ curl -sI https://example.com  {why}\n")
     );
 }
 
@@ -118,7 +127,7 @@ fn the_rows_take_the_ascii_glyphs_outside_a_utf8_locale() {
     assert_eq!(
         rows,
         [
-            "+ $ make  1.5s\n",
+            "+ $ make\n",
             "x $ make  exit 2 - 1.5s\n",
             "! $ make  refused - no\n",
             "- $ make  did not run\n"
@@ -231,11 +240,13 @@ fn the_end_of_a_row_follows_the_label_on_its_row() {
         row(&call, Some(4_100), Outcome::Ran, 60),
         "\u{2713} cargo  4.1s\n    $ cargo run -p efr-store --bin migrate -- --dry-run\u{2026}\n"
     );
-    // A long reason follows on the same row too.
+    // A long reason follows on the same row too, and the row is cut at the room of the
+    // lane (D22): the command first, then the end of the row.
     let refused = Outcome::Refused("a command that must run outside the sandbox must run alone");
     let shown = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 40);
-    assert_eq!(shown.lines().count(), 1, "{shown}");
-    assert!(shown.starts_with("! $ cd ~/proj && find . -type f | sort  refused"), "{shown}");
+    assert_eq!(shown, "! $ \u{2026}  refused \u{b7} a command that must r\u{2026}\n");
+    let room = format::lane_room(&RenderOptions::new(40));
+    assert!(shown.trim_end().chars().count() <= room, "{shown}");
     // A command of several lines shows by its programs and counts its commands.
     let several = row(&shell("cd src\nmake"), None, Outcome::Ran, 40);
     assert_eq!(several, "\u{2713} cd, make\n    $ cd src  (2 commands)\n");
@@ -297,9 +308,10 @@ fn the_tail_is_the_last_three_lines_with_text_four_columns_in() {
     let options = RenderOptions::new(20);
     insta::assert_snapshot!(readable(&tail(&lines, &options)));
     assert_eq!(tail(&lines, &options.clone().with_terminal(false)).lines().count(), 3);
-    // A failed call keeps the spaces at the start of its lines, in the text role.
+    // A failed call keeps the spaces at the start of its lines, in the text role. The
+    // lines stand 2 columns under the text of the row, in the lane.
     let failed = super::failed_tail(&["   --> src/a.rs:9:9".to_owned()], &options);
-    assert_eq!(readable(&failed), "       --> src/a.rs\u{2026}\n");
+    assert_eq!(readable(&failed), "     --> src/a.rs:\u{2026}\n");
 }
 
 #[test]
@@ -347,10 +359,14 @@ fn a_blocked_connection_names_its_host_in_the_warning_role() {
     );
 }
 
+/// Replaces `a_note_of_one_long_url_is_one_row`: a note under a call is a row of work,
+/// cut at the room of the lane (D22); off a terminal it stays whole (D18).
 #[test]
-fn a_note_of_one_long_url_is_one_row() {
+fn a_note_of_one_long_url_is_cut_at_the_room_of_the_lane() {
     let url = format!("https://registry.example.com/{}", "a".repeat(40));
     let options = RenderOptions::new(30).with_colour(ColourMode::None);
     let shown = notes(&[note(url.clone())], &options).replace("\x1b[2m", "").replace("\x1b[0m", "");
-    assert_eq!(shown, format!("  {url}\n"));
+    assert_eq!(shown, "  https://registry.example.c\u{2026}\n");
+    let piped = options.with_terminal(false);
+    assert_eq!(notes(&[note(url.clone())], &piped), format!("  {url}\n"));
 }

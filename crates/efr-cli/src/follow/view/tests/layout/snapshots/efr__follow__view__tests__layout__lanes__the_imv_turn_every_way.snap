@@ -1,0 +1,224 @@
+---
+source: crates/efr-cli/src/follow/view/tests/layout/lanes.rs
+expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::imv_follow_up()))"
+---
+=== 60 columns, colour
+[end]
+
+  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
+    \e[36m@@ 13 desktop\e[0m
+      swayimg
+    \e[1;32m+\e[0m \e[32mimv\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+    \e[36m@@ 9 [Default Applications]\e[0m
+    \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
+    \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/png=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m \e[32mpackages/desktop.txt\e[0m installs imv after swayimg
+\e[2m-\e[0m \e[32mconfig/mimeapps.list\e[0m opens png, jpeg, webp and gif with \e[32mimv.desktop\e[0m
+\e[2m-\e[0m on this machine, \e[32m~/.local/share/applications/imv.desktop\e[0m runs \e[32mimv-dir %F\e[0m, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  \e[32m+11\e[0m\e[2m \e[0m\e[31m-2\e[0m\e[2m · efr undo reverts them\e[0m
+  \e[32m✓\e[0m done  \e[2m19s · ctx 7%\e[0m
+
+
+=== 60 columns, NO_COLOR
+[end]
+
+  ✓ \e[2medit\e[0m packages/desktop.txt  +1
+    \e[2m@@ 13 desktop\e[0m
+      swayimg
+    \e[1m+\e[0m imv
+  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+    \e[2m@@ 9 [Default Applications]\e[0m
+    \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
+    \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
+    \e[1m+\e[0m image/png=imv.desktop
+    \e[1m+\e[0m image/jpeg=imv.desktop
+    \e[1m+\e[0m image/webp=imv.desktop
+    \e[1m+\e[0m image/gif=imv.desktop
+  ✓ \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  ✓ \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m `packages/desktop.txt` installs imv after swayimg
+\e[2m-\e[0m `config/mimeapps.list` opens png, jpeg, webp and gif with `imv.desktop`
+\e[2m-\e[0m on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  +11\e[2m \e[0m\e[1m-2\e[0m\e[2m · efr undo reverts them\e[0m
+  ✓ done  \e[2m19s · ctx 7%\e[0m
+
+
+=== 100 columns, colour
+[end]
+
+  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
+    \e[36m@@ 13 desktop\e[0m
+      swayimg
+    \e[1;32m+\e[0m \e[32mimv\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+    \e[36m@@ 9 [Default Applications]\e[0m
+    \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
+    \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/png=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m \e[32mpackages/desktop.txt\e[0m installs imv after swayimg
+\e[2m-\e[0m \e[32mconfig/mimeapps.list\e[0m opens png, jpeg, webp and gif with \e[32mimv.desktop\e[0m
+\e[2m-\e[0m on this machine, \e[32m~/.local/share/applications/imv.desktop\e[0m runs \e[32mimv-dir %F\e[0m, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  \e[32m+11\e[0m\e[2m \e[0m\e[31m-2\e[0m  \e[2mdesktop.txt, mimeapps.list, imv.desktop · efr undo reverts them\e[0m
+  \e[32m✓\e[0m done  \e[2m19s · ctx 7%\e[0m
+
+
+=== 100 columns, NO_COLOR
+[end]
+
+  ✓ \e[2medit\e[0m packages/desktop.txt  +1
+    \e[2m@@ 13 desktop\e[0m
+      swayimg
+    \e[1m+\e[0m imv
+  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+    \e[2m@@ 9 [Default Applications]\e[0m
+    \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
+    \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
+    \e[1m+\e[0m image/png=imv.desktop
+    \e[1m+\e[0m image/jpeg=imv.desktop
+    \e[1m+\e[0m image/webp=imv.desktop
+    \e[1m+\e[0m image/gif=imv.desktop
+  ✓ \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  ✓ \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m `packages/desktop.txt` installs imv after swayimg
+\e[2m-\e[0m `config/mimeapps.list` opens png, jpeg, webp and gif with `imv.desktop`
+\e[2m-\e[0m on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  +11\e[2m \e[0m\e[1m-2\e[0m  \e[2mdesktop.txt, mimeapps.list, imv.desktop · efr undo reverts them\e[0m
+  ✓ done  \e[2m19s · ctx 7%\e[0m
+
+
+=== 140 columns, colour
+[end]
+
+  \e[32m✓\e[0m \e[2medit\e[0m packages/desktop.txt  \e[32m+1\e[0m
+    \e[36m@@ 13 desktop\e[0m
+      swayimg
+    \e[1;32m+\e[0m \e[32mimv\e[0m
+  \e[32m✓\e[0m \e[2medit\e[0m config/mimeapps.list  \e[32m+4\e[0m\e[2m \e[0m\e[31m-2\e[0m
+    \e[36m@@ 9 [Default Applications]\e[0m
+    \e[1;31m-\e[0m \e[31mimage/png=swayimg.desktop\e[0m
+    \e[1;31m-\e[0m \e[31mimage/jpeg=swayimg.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/png=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/jpeg=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/webp=imv.desktop\e[0m
+    \e[1;32m+\e[0m \e[32mimage/gif=imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m \e[32mpackages/desktop.txt\e[0m installs imv after swayimg
+\e[2m-\e[0m \e[32mconfig/mimeapps.list\e[0m opens png, jpeg, webp and gif with \e[32mimv.desktop\e[0m
+\e[2m-\e[0m on this machine, \e[32m~/.local/share/applications/imv.desktop\e[0m runs \e[32mimv-dir %F\e[0m, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  \e[32m+11\e[0m\e[2m \e[0m\e[31m-2\e[0m  \e[2mdesktop.txt, mimeapps.list, imv.desktop · efr undo reverts them\e[0m
+  \e[32m✓\e[0m done  \e[2m19s · ctx 7%\e[0m
+
+
+=== 140 columns, NO_COLOR
+[end]
+
+  ✓ \e[2medit\e[0m packages/desktop.txt  +1
+    \e[2m@@ 13 desktop\e[0m
+      swayimg
+    \e[1m+\e[0m imv
+  ✓ \e[2medit\e[0m config/mimeapps.list  +4\e[2m \e[0m\e[1m-2\e[0m
+    \e[2m@@ 9 [Default Applications]\e[0m
+    \e[1m-\e[0m \e[2mimage/png=swayimg.desktop\e[0m
+    \e[1m-\e[0m \e[2mimage/jpeg=swayimg.desktop\e[0m
+    \e[1m+\e[0m image/png=imv.desktop
+    \e[1m+\e[0m image/jpeg=imv.desktop
+    \e[1m+\e[0m image/webp=imv.desktop
+    \e[1m+\e[0m image/gif=imv.desktop
+  ✓ \e[2;3mwrite the imv desktop file\e[0m
+      \e[2m$ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)\e[0m
+    \e[2mnew ~/.local/share/applications/imv.desktop\e[0m
+  ✓ \e[2m$\e[0m \e[2mxdg-mime query default image/png\e[0m
+
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+\e[2m-\e[0m `packages/desktop.txt` installs imv after swayimg
+\e[2m-\e[0m `config/mimeapps.list` opens png, jpeg, webp and gif with `imv.desktop`
+\e[2m-\e[0m on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
+
+  \e[2msandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
+
+  3 files changed  +11\e[2m \e[0m\e[1m-2\e[0m  \e[2mdesktop.txt, mimeapps.list, imv.desktop · efr undo reverts them\e[0m
+  ✓ done  \e[2m19s · ctx 7%\e[0m
+
+
+=== not a terminal
+[end]
+stdout:
+Done. imv is in the installer and opens your images; swayimg stays installed.
+
+- `packages/desktop.txt` installs imv after swayimg
+- `config/mimeapps.list` opens png, jpeg, webp and gif with `imv.desktop`
+- on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
+stderr:
+✓ edit packages/desktop.txt  +1
+  @@ 13 desktop
+    swayimg
+  + imv
+✓ edit config/mimeapps.list  +4 -2
+  @@ 9 [Default Applications]
+  - image/png=swayimg.desktop
+  - image/jpeg=swayimg.desktop
+  + image/png=imv.desktop
+  + image/jpeg=imv.desktop
+  + image/webp=imv.desktop
+  + image/gif=imv.desktop
+✓ write the imv desktop file
+    $ mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\nName=imv\nExec=imv-dir %F\nType=Application\n' > ~/.local/share/applications/imv.desktop && update-desktop-database ~/.local/share/applications  (3 commands)
+  new ~/.local/share/applications/imv.desktop
+✓ $ xdg-mime query default image/png
+sandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)
+
+3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them

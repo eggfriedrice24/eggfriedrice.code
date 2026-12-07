@@ -55,8 +55,9 @@ fn endings(number: u32, range: std::ops::RangeInclusive<usize>, lines: &[(usize,
 /// `done` in `text`, the cost muted after two spaces, the gauge muted too.
 #[test]
 fn a_done_turn_is_the_endings_board() {
-    let done =
-        |took, percent, usage| (0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), G));
+    let done = |took, percent, usage| {
+        (0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), true, G))
+    };
     endings(15, 4..=4, &[done(42, 43, usage(12_000, 10_920, 1_100))]);
     endings(16, 3..=3, &[done(3, 6, usage(1_900, 0, 212))]);
     endings(17, 5..=5, &[done(130, 51, usage(20_000, 18_000, 6_300))]);
@@ -71,7 +72,7 @@ fn a_done_turn_is_the_endings_board() {
 #[test]
 fn the_end_line_without_searches_is_the_web_board() {
     let frame = Frame::load("TM-Web", 13).unwrap();
-    let line = done_line(secs(42), Some(&usage(12_000, 10_920, 1_100)), Some(&ctx(43)), G);
+    let line = done_line(secs(42), Some(&usage(12_000, 10_920, 1_100)), Some(&ctx(43)), true, G);
     for depth in Depth::ALL {
         assert_rows(&frame, 0..=0, &written(&[(0, line.clone())], depth, frame.cols), depth);
     }
@@ -80,7 +81,7 @@ fn the_end_line_without_searches_is_the_web_board() {
 /// TM-Legend 35 at its 44 columns.
 #[test]
 fn the_outcome_line_is_the_legend() {
-    let line = done_line(secs(42), Some(&usage(1_500, 0, 1_100)), Some(&ctx(43)), G);
+    let line = done_line(secs(42), Some(&usage(1_500, 0, 1_100)), Some(&ctx(43)), true, G);
     let frame = Frame::load("TM-Legend", 35).unwrap();
     for depth in Depth::ALL {
         assert_rows(&frame, .., &written(&[(0, line.clone())], depth, frame.cols), depth);
@@ -97,7 +98,16 @@ fn a_stopped_answer_is_the_endings_board() {
         3..=4,
         &[
             (0, stop_line(&stop(StopReason::MaxTokens), G)),
-            (0, done_line(secs(242), Some(&usage(100_000, 93_000, 32_000)), Some(&ctx(88)), G)),
+            (
+                0,
+                done_line(
+                    secs(242),
+                    Some(&usage(100_000, 93_000, 32_000)),
+                    Some(&ctx(88)),
+                    true,
+                    G,
+                ),
+            ),
         ],
     );
     endings(
@@ -105,7 +115,7 @@ fn a_stopped_answer_is_the_endings_board() {
         1..=2,
         &[
             (0, stop_line(&stop(StopReason::Refusal), G)),
-            (0, done_line(secs(2), Some(&usage_19), Some(&ctx(4)), G)),
+            (0, done_line(secs(2), Some(&usage_19), Some(&ctx(4)), true, G)),
         ],
     );
 }
@@ -162,10 +172,10 @@ fn the_fix_is_the_legend() {
 
 #[test]
 fn the_cost_leaves_out_what_is_not_known() {
-    assert_eq!(plain(&done_line(None, None, None, G)), "✓ done");
-    assert_eq!(plain(&done_line(secs(64), None, None, G)), "✓ done  1m 04s");
+    assert_eq!(plain(&done_line(None, None, None, true, G)), "✓ done");
+    assert_eq!(plain(&done_line(secs(64), None, None, true, G)), "✓ done  1m 04s");
     assert_eq!(
-        plain(&done_line(None, Some(&usage(900, 0, 1_234)), None, &Glyphs::ASCII)),
+        plain(&done_line(None, Some(&usage(900, 0, 1_234)), None, true, &Glyphs::ASCII)),
         "+ done  1.2k out"
     );
     assert_eq!(plain(&interrupted_line(None, None, G)), "■ interrupted");
@@ -173,13 +183,27 @@ fn the_cost_leaves_out_what_is_not_known() {
     assert_eq!(plain(&failed_line(None, &Glyphs::ASCII)), "x failed");
     // The tenths of a count of tokens show unless they are 0.
     let big = usage(10_000, 0, 32_050);
-    assert_eq!(plain(&done_line(None, Some(&big), None, G)), "✓ done  32k out \u{b7} cache 0%");
+    assert_eq!(
+        plain(&done_line(None, Some(&big), None, true, G)),
+        "✓ done  32k out \u{b7} cache 0%"
+    );
+}
+
+/// The done row of the Lanes build: the time and the context, with no tokens; `efr
+/// history --verbose` shows them. The boards of TM-Endings draw the verbose form.
+#[test]
+fn the_done_row_shows_the_time_and_the_context_and_no_tokens() {
+    let tokens = usage(18_000, 16_000, 1_100);
+    let row = done_line(secs(41), Some(&tokens), Some(&ctx(9)), false, G);
+    assert_eq!(plain(&row), "✓ done  41s \u{b7} ctx 9%");
+    let verbose = done_line(secs(41), Some(&tokens), Some(&ctx(9)), true, G);
+    assert_eq!(plain(&verbose), "✓ done  41s \u{b7} ctx 9% \u{b7} 1.1k out \u{b7} cache 88%");
 }
 
 #[test]
 fn the_cache_share_shows_from_a_large_enough_input_and_is_rounded_down() {
     let share = |input, cached| {
-        let line = plain(&done_line(None, Some(&usage(input, cached, 1_100)), None, G));
+        let line = plain(&done_line(None, Some(&usage(input, cached, 1_100)), None, true, G));
         line.strip_prefix("✓ done  1.1k out").unwrap().to_owned()
     };
     assert_eq!(share(18_250, 16_700), " \u{b7} cache 91%");
@@ -195,7 +219,7 @@ fn the_cache_share_shows_from_a_large_enough_input_and_is_rounded_down() {
     let mut written = usage(18_250, 0, 1_100);
     written.cache_write_tokens = 18_000;
     assert_eq!(
-        plain(&done_line(None, Some(&written), None, G)),
+        plain(&done_line(None, Some(&written), None, true, G)),
         "✓ done  1.1k out \u{b7} cache 0%"
     );
 }
@@ -244,7 +268,7 @@ fn the_tokens_of_history_keep_their_form() {
 #[test]
 fn the_outcome_lines_of_the_other_boards() {
     let done = |took, percent, usage: Usage| {
-        vec![(0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), G))]
+        vec![(0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), true, G))]
     };
     let cases: [(&str, u32, usize, Lines); 8] = [
         ("TM-BeforeAfter", 3, 4, done(3, 6, usage(1_500, 0, 212))),

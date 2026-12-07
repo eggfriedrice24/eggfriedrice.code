@@ -1288,7 +1288,10 @@ impl<'a> Transcript<'a> {
                 }
                 self.undo_lines(changes.as_ref(), undo.as_ref());
                 let took = self.took();
-                self.outcome(ending::done_line(took, usage.as_ref(), context.as_ref(), glyphs));
+                let verbose = self.verbose;
+                let line =
+                    ending::done_line(took, usage.as_ref(), context.as_ref(), verbose, glyphs);
+                self.outcome(line);
                 self.usage(usage.as_ref());
             }
             Event::TurnInterrupted { changes, undo, usage, context, .. } => {

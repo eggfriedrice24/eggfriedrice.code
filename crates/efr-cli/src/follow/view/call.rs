@@ -89,16 +89,23 @@ pub(crate) const TAIL_LINES: usize = 3;
 /// seconds.
 const SHOW_TIME: Duration = Duration::from_secs(1);
 
-/// The time from which the row of a call that went well says how long it ran: a
-/// shorter one would read `0.0s` (TM-Calls 14 and 17 and TM-LongTurn 3 show `0.1s`,
-/// `0.4s`; a call of a few milliseconds shows none, as in TM-Sequence 4).
-const ROW_TIME: Duration = Duration::from_millis(100);
+/// The time from which the row of a call that went well says how long it ran, in the
+/// folded form (the spec row "Times"): a call of less than 2 s shows none. A real error
+/// always shows its time.
+const ROW_TIME: Duration = Duration::from_secs(2);
 
-/// What starts a line of a call's output: 4 columns in, under what the call does.
-pub(crate) const TAIL_INDENT: &str = "    ";
+/// What starts a line of a call's output: 2 columns further in than the row of the
+/// call, at column [`format::DETAIL`] of a lane.
+pub(crate) const TAIL_INDENT: &str = "  ";
 
-/// What starts the rows under a call: the files it changed, its notes, its diff.
+/// What starts the rows under a call: the files it changed, its notes, its diff, at
+/// column [`format::DETAIL`] of a lane.
 const INDENT: &str = "  ";
+
+// NOTE: the rows of a call are written in the options of the lane, so their columns
+// count from the mark of the call.
+const _: () = assert!(TAIL_INDENT.len() == format::DETAIL - format::LANE);
+const _: () = assert!(INDENT.len() == format::DETAIL - format::LANE);
 
 /// The lines after the first that a running call shows. With more, the last of these
 /// rows says how many lines follow.
@@ -328,6 +335,11 @@ impl Call {
     /// True for a call of the read tool, whose rows fold into one (`fold`).
     pub(crate) fn reads(&self) -> bool {
         self.text.name == READ
+    }
+
+    /// True for a call of the shell tool: only its text has the facts of a command.
+    pub(crate) fn shell(&self) -> bool {
+        self.text.facts.is_some()
     }
 
     /// True for a call of a file tool: its row shows no time.
@@ -615,7 +627,8 @@ impl Call {
         let tone = outcome.text_tone();
         if let Outcome::Moved(_) = outcome {
             let first = self.text.lines.first().map_or("", String::as_str);
-            let room = row_room(options).saturating_sub(4 + format::pieces_width(suffix, method));
+            let room =
+                format::lane_room(options).saturating_sub(4 + format::pieces_width(suffix, method));
             let command = format::cut_words(first, room, glyphs.more, method);
             let body = Body::Spans(vec![(command, tone)]);
             return Some(layout(mark, "$", body, suffix.to_vec(), options));
@@ -644,7 +657,7 @@ impl Call {
             Outcome::Ran | Outcome::Exited(_) | Outcome::Failed | Outcome::LeftRunning
         );
         if label.long() && ran {
-            let room = row_room(options).saturating_sub(format::COMMAND - format::LANE);
+            let room = format::lane_room(options).saturating_sub(format::COMMAND - format::LANE);
             if let Some(row) = self.text.command_row(room, glyphs, method) {
                 out.push_str(&" ".repeat(format::COMMAND - format::LANE));
                 format::paint_pieces(&mut out, &row, options);
@@ -702,22 +715,11 @@ enum Body<'a> {
     Spans(Vec<Piece>),
 }
 
-/// The columns that a row of a call can take after the lane on a terminal: the room of
-/// a row of a lane (`format::row_room`) less the lane. Off a terminal nothing is cut
-/// (D18).
-fn row_room(options: &RenderOptions) -> usize {
-    if options.is_terminal() {
-        format::row_room(options).saturating_sub(format::LANE)
-    } else {
-        usize::MAX
-    }
-}
-
-/// The rows of a call: `mark`, a space, `name` and a space when it has one, then `body`,
-/// and `suffix` after the last row, each row with its newline. Each line of the body is
-/// one row, never cut for the width (TM-Narrow): a row wider than the screen wraps where
-/// the terminal wraps it. The next lines of a command of several lines stand under the
-/// first, at the column of its text.
+/// The rows of a call in the options of the lane (`format::lane_options`): `mark`, a
+/// space, `name` and a space when it has one, then `body`, and `suffix` after the last
+/// row, each row with its newline. On a terminal each row is cut at the room of the lane
+/// (`format::lane_room`, D22); off a terminal nothing is cut (D18). The next lines of a
+/// command of several lines stand under the first, at the column of its text.
 fn layout(
     mark: Piece,
     name: &str,
@@ -749,12 +751,26 @@ fn layout(
         head.pop();
     }
     let last = rows.len() - 1;
+    let room = format::lane_room(options);
+    let fit = format::lane_fit(options);
+    let more = options.glyphs().more;
     let mut out = String::new();
-    for (at, body) in rows.iter_mut().enumerate() {
+    for (at, body) in rows.into_iter().enumerate() {
         let mut row = if at == 0 { head.clone() } else { vec![(" ".repeat(column), Tone::Plain)] };
-        row.append(body);
-        if at == last {
-            row.extend_from_slice(&suffix);
+        let end: &[Piece] = if at == last { &suffix } else { &[] };
+        // NOTE: a row of work that does not fit the window is cut at the room of the
+        // lane (D22): the body first, after its last whole word (D23), so the mark and
+        // what follows the body stay; then the whole row, when those alone do not fit.
+        let fixed = format::pieces_width(&row, method) + format::pieces_width(end, method);
+        if fixed + format::pieces_width(&body, method) > fit {
+            let left = room.saturating_sub(fixed);
+            row.extend(format::cut_pieces_at_words(&body, left, more, method));
+        } else {
+            row.extend(body);
+        }
+        row.extend_from_slice(end);
+        if format::pieces_width(&row, method) > fit {
+            row = format::cut_pieces(&row, room, more, method);
         }
         format::paint_pieces(&mut out, &row, options);
         out.push('\n');
@@ -922,39 +938,50 @@ fn file_pieces(file: &DiffFile, options: &RenderOptions) -> Vec<Piece> {
     }
 }
 
-/// Pieces of text with their tones after [`INDENT`], as one row with its newline.
-/// Nothing is cut, and efr adds no newline for the width (TM-Narrow): a text wider than
-/// the screen wraps where the terminal wraps it.
+/// Pieces of text with their tones after [`INDENT`], as one row with its newline, cut
+/// at the room of the lane on a terminal when it does not fit the window
+/// (`format::lane_fit`, D22).
 fn indented_pieces(pieces: &[Piece], options: &RenderOptions) -> String {
     let mut out = INDENT.to_owned();
-    format::paint_pieces(&mut out, pieces, options);
+    let room = format::lane_room(options).saturating_sub(INDENT.len());
+    let fit = format::lane_fit(options).saturating_sub(INDENT.len());
+    let method = options.width_method();
+    if format::pieces_width(pieces, method) > fit {
+        let cut = format::cut_pieces(pieces, room, options.glyphs().more, method);
+        format::paint_pieces(&mut out, &cut, options);
+    } else {
+        format::paint_pieces(&mut out, pieces, options);
+    }
     out.push('\n');
     out
 }
 
-/// The last lines of output of a running call, 4 columns in, muted, without the spaces
-/// at their start and cut to the width on a terminal. The prompt of a command that
-/// waits for input stays muted too: the answer line under it is the one row in the
-/// warning colour (TM-Live 21 to 23, "one warning colour at a time").
+/// The last lines of output of a running call, 2 columns under the text of its row,
+/// muted, without the spaces at their start and cut to the lane on a terminal. The
+/// prompt of a command that waits for input stays muted too: the answer line under it
+/// is the one row in the warning colour (TM-Live 21 to 23, "one warning colour at a
+/// time").
 pub(crate) fn tail(lines: &[String], options: &RenderOptions) -> String {
     let lines: Vec<String> = lines.iter().map(|line| line.trim_start().to_owned()).collect();
     tail_in(&lines, Tone::Dim, options)
 }
 
-/// The last lines of output of a failed call, 4 columns in, in `text`, with the spaces
-/// at their start, as the output wrote them (`   --> src/a.rs:9:9`).
+/// The last lines of output of a failed call, 2 columns under the text of its row, in
+/// `text`, with the spaces at their start, as the output wrote them (`   -->
+/// src/a.rs:9:9`).
 pub(crate) fn failed_tail(lines: &[String], options: &RenderOptions) -> String {
     tail_in(lines, Tone::Text, options)
 }
 
-/// [`tail`] in `tone`, the lines as they are.
+/// [`tail`] in `tone`, the lines as they are, cut at the room of the lane.
 fn tail_in(lines: &[String], tone: Tone, options: &RenderOptions) -> String {
     let method = options.width_method();
-    let room = usize::from(options.width()).saturating_sub(TAIL_INDENT.len());
+    let room = format::lane_room(options).saturating_sub(TAIL_INDENT.len());
+    let fit = format::lane_fit(options).saturating_sub(TAIL_INDENT.len());
     let mut out = String::new();
     for line in lines {
         // NOTE: elsewhere than on a terminal no screen sets a width, so nothing is cut.
-        let line = if options.is_terminal() {
+        let line = if options.is_terminal() && !format::fits(line, fit, method) {
             format::cut(line, room, options.glyphs().more, method)
         } else {
             line.clone()

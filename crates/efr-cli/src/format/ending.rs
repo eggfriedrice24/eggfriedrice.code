@@ -29,21 +29,23 @@ pub(crate) const UNDER: usize = 2;
 /// Claude, 1024 on OpenAI) no cache entry forms, so `cache 0%` there is only noise.
 pub(crate) const CACHE_SHOWN_FROM: u64 = 2_048;
 
-/// The outcome line of a completed turn (TM-Endings 15, TM-Legend 35): `✓ done  42s ·
-/// ctx 43% · 1.1k out · cache 91%`. Each part of the cost is left out when it is not
-/// known, the cache share when the input is below [`CACHE_SHOWN_FROM`]. The input
-/// tokens and the size of the context are not on the line: `ctx 43%` says how full it
-/// is, and `efr context` tells more.
+/// The outcome line of a completed turn: `✓ done  41s · ctx 9%` (the done row of the
+/// Lanes build). With `verbose` (`efr history --verbose`) the tokens follow, as
+/// TM-Endings 15 draws them: `✓ done  42s · ctx 43% · 1.1k out · cache 91%`. Each part
+/// of the cost is left out when it is not known, the cache share when the input is
+/// below [`CACHE_SHOWN_FROM`]. The input tokens and the size of the context are not on
+/// the line: `ctx 43%` says how full it is, and `efr context` tells more.
 pub(crate) fn done_line(
     took: Option<Duration>,
     usage: Option<&Usage>,
     context: Option<&ContextUse>,
+    verbose: bool,
     glyphs: &Glyphs,
 ) -> Pieces {
     let mut cost = Vec::new();
     cost.extend(shown_time(took));
     cost.extend(context.and_then(context::Gauge::of).map(context::Gauge::text));
-    if let Some(usage) = usage {
+    if let Some(usage) = usage.filter(|_| verbose) {
         cost.push(format!("{} out", short(usage.output_tokens)));
         cost.extend(cache_share(usage));
     }

@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
-\e[?2026h\e[1;7;33m ? \e[0m \e[1;33mallow this call\e[0m
+\e[?2026h
+\e[1;7;33m ? \e[0m \e[1;33mallow this call\e[0m
     shell: run "printf x; hostnamectl;
       uptime; systemctl --failed"
     \e[2masks for\e[0m  hostnamectl, systemctl

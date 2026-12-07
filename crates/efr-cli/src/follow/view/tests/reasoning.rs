@@ -101,12 +101,18 @@ fn a_titled_reasoning_shows_its_title_in_the_status_row_and_leaves_a_bold_row() 
     view.draft(&draft(11, repeated), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_100);
     assert_eq!(lines, ["\u{2022} thinking   3s   Planning the answer"]);
-    // The text ends the phase: its row stays at column 0, the text sticks to it.
+    // The text ends the phase: its row stays in the lane, under the blank row under the
+    // prompt line, and the text sticks to it.
     view.draft(&draft(11, text(0, "It takes 3.1 GiB.\n\n")), size);
     let (lines, written) = frame(&mut view, &mut grid, size, 3_200);
     assert_eq!(
         lines,
-        ["\u{25b8} Planning the answer  thought 3s", "It takes 3.1 GiB.", "\u{2022} writing   3s"]
+        [
+            "",
+            "  \u{25b8} Planning the answer  thought 3s",
+            "It takes 3.1 GiB.",
+            "\u{2022} writing   3s"
+        ]
     );
     assert!(
         written.contains(
@@ -135,7 +141,10 @@ fn a_reasoning_without_a_title_leaves_its_first_words_in_italic() {
     let (lines, written) = frame(&mut view, &mut grid, size, 4_700);
     assert_eq!(
         lines,
-        ["\u{25b8} The user wants the size of the journal. I should run journ\u{2026}  thought 4s"]
+        [
+            "",
+            "  \u{25b8} The user wants the size of the journal. I should run journ\u{2026}  thought 4s"
+        ]
     );
     assert!(
         written.contains("\x1b[3mThe user wants the size of the journal."),
@@ -153,7 +162,7 @@ fn an_empty_reasoning_leaves_only_the_time() {
     frame(&mut view, &mut grid, size, 3_400);
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_500);
-    assert_eq!(lines, ["\u{25b8} thought 3s", "Done.", "\u{2022} writing   3s"]);
+    assert_eq!(lines, ["", "  \u{25b8} thought 3s", "Done.", "\u{2022} writing   3s"]);
 }
 
 #[test]
@@ -166,7 +175,7 @@ fn a_phase_under_two_seconds_leaves_no_row() {
     assert_eq!(lines, ["\u{2022} thinking   1s   Checking"]);
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 2_050);
-    assert_eq!(lines, ["Done.", "\u{2022} writing   1s"]);
+    assert_eq!(lines, ["", "Done.", "\u{2022} writing   1s"]);
     assert!(!bare(&view.frame(size, at(2_100))).contains("thought"));
 }
 
@@ -182,7 +191,7 @@ fn a_phase_under_one_second_shows_no_words() {
     }
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 950);
-    assert_eq!(lines, ["Done.", "\u{2022} writing"]);
+    assert_eq!(lines, ["", "Done.", "\u{2022} writing"]);
 }
 
 /// The words of the reasoning in the status row `line`: its end, after the state and
@@ -245,7 +254,11 @@ fn a_narrow_screen_cuts_the_status_row_and_the_row_to_one_row() {
     assert_eq!(lines, ["\u{2022} thinking   2s"]);
     view.draft(&draft(11, text(0, "Yes.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_100);
-    assert_eq!(lines, ["\u{25b8} Planning\u{2026}  thought 2s", "Yes.", "\u{2022} writing   3s"]);
+    // NOTE: the row stands in the lane, so its title has 2 columns less.
+    assert_eq!(
+        lines,
+        ["", "  \u{25b8} Plannin\u{2026}  thought 2s", "Yes.", "\u{2022} writing   3s"]
+    );
     for line in &lines {
         assert!(line.chars().count() <= 24, "{line}");
     }
@@ -254,7 +267,7 @@ fn a_narrow_screen_cuts_the_status_row_and_the_row_to_one_row() {
     think(&mut view, &mut grid, size, &parts, 100, 2_900);
     view.draft(&draft(11, text(0, "Yes.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_100);
-    assert_eq!(lines[0], "\u{25b8} thought 2s");
+    assert_eq!(lines[1], "  \u{25b8} thought 2s");
 }
 
 #[test]
@@ -265,13 +278,13 @@ fn the_row_sticks_to_what_follows_it_and_the_blank_line_goes_above_it() {
     let parts = [reasoning(0, "**Next step**\n\nThen the docs", Some("Next step"))];
     think_after(12, &mut view, &mut grid, size, &parts, 100, 0);
     let (lines, _) = frame(&mut view, &mut grid, size, 1_200);
-    assert_eq!(lines, ["First.", "\u{2022} thinking   1s   Next step"]);
+    assert_eq!(lines, ["", "First.", "\u{2022} thinking   1s   Next step"]);
     frame(&mut view, &mut grid, size, 2_600);
     view.draft(&draft(12, text(1, "Second.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 2_700);
     assert_eq!(
         lines,
-        ["First.", "", "\u{25b8} Next step  thought 2s", "Second.", "\u{2022} writing   2s"]
+        ["", "First.", "", "  \u{25b8} Next step  thought 2s", "Second.", "\u{2022} writing   2s"]
     );
     // Before a tool call the row sticks to the call too.
     let (mut view, mut grid, size) = view_of(60, ColourMode::Ansi16);
@@ -308,8 +321,8 @@ fn the_row_sticks_to_what_follows_it_and_the_blank_line_goes_above_it() {
     };
     view.envelope(&sent(14, 2_800, done), size, false);
     let (lines, _) = frame(&mut view, &mut grid, size, 2_800);
-    assert_eq!(lines[..3], ["First.", "", "\u{25b8} Next step  thought 2s"]);
-    assert!(lines[3].contains("$ ls"), "{lines:?}");
+    assert_eq!(lines[..4], ["", "First.", "", "  \u{25b8} Next step  thought 2s"]);
+    assert!(lines[4].contains("$ ls"), "{lines:?}");
 }
 
 #[test]
@@ -320,7 +333,7 @@ fn no_color_keeps_the_bold_and_the_italic() {
     frame(&mut view, &mut grid, size, 2_550);
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, written) = frame(&mut view, &mut grid, size, 2_600);
-    assert_eq!(lines[0], "\u{25b8} Planning  thought 2s");
+    assert_eq!(lines[1], "  \u{25b8} Planning  thought 2s");
     assert!(written.contains("\x1b[1mPlanning\x1b[0m"), "{}", readable(&written));
     // Without a title, the first words of the row are in italic.
     let (mut view, mut grid, size) = view_of(60, ColourMode::None);
@@ -328,7 +341,7 @@ fn no_color_keeps_the_bold_and_the_italic() {
     frame(&mut view, &mut grid, size, 2_550);
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, written) = frame(&mut view, &mut grid, size, 2_600);
-    assert_eq!(lines[0], "\u{25b8} The user asks more  thought 2s");
+    assert_eq!(lines[1], "  \u{25b8} The user asks more  thought 2s");
     assert!(written.contains("\x1b[3mThe user asks more\x1b[0m"), "{}", readable(&written));
 }
 
@@ -362,5 +375,9 @@ fn the_end_line_after_the_row_keeps_its_blank_line() {
     grid.write(&step.out);
     grid.write(&step.err);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_500);
-    assert_eq!(lines[..3], ["\u{25b8} Plan it  thought 2s", "", "\u{2713} done  3s"], "{lines:?}");
+    assert_eq!(
+        lines[..4],
+        ["", "  \u{25b8} Plan it  thought 2s", "", "  \u{2713} done  3s"],
+        "{lines:?}"
+    );
 }

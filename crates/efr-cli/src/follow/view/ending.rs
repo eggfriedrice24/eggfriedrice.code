@@ -72,6 +72,7 @@ impl TurnView {
             let mut committed = self.spacing.before(Block::Prompt).to_owned();
             committed.push_str(&user_message(&prompt, &self.options_at(size)));
             self.stage(&committed);
+            self.spacing = format::Spacing::under_prompt();
         }
         self.in_project = matches!(scope, Scope::Project(_));
         // A call or a question of the turn ahead that is still shown or kept is
@@ -177,7 +178,7 @@ impl TurnView {
         render: impl FnOnce(&RenderOptions) -> String,
         size: Size,
     ) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(kind, size);
         let text = render(&options);
         self.placed(kind, &text)
     }
@@ -228,16 +229,18 @@ impl TurnView {
 
     /// The rows of the turn's start that wait in the live zone, the `⇄` line and then
     /// the chip row, each with its blank line; empty when none waits.
+    /// The rows are work: they stand in the lane, in the options of the lane.
     pub(super) fn start_live(&self, options: &RenderOptions) -> String {
+        let lane = format::lane_options(options);
         let mut live = match &self.ending.switch {
-            Some(switch) => switch.render(None, options),
+            Some(switch) => switch.render(None, &lane),
             None => String::new(),
         };
         if let Some(chips) = &self.ending.chips {
             live.push_str(chips.separator);
-            live.push_str(&chips.rows(self.ending.file_links, options));
+            live.push_str(&chips.rows(self.ending.file_links, &lane));
         }
-        live
+        self.laned(Block::Row, &live)
     }
 
     /// Commits the rows of the turn's start that wait, before any other block: they go
@@ -246,12 +249,14 @@ impl TurnView {
         if self.ending.switch.is_none() && self.ending.chips.is_none() {
             return;
         }
-        let options = self.options_now();
+        let options = self.options_of(Block::Row, self.size);
+        let mut rows = String::new();
         if let Some(switch) = self.ending.switch.take() {
-            self.pending.push_str(&switch.render(None, &options));
+            rows.push_str(&switch.render(None, &options));
         }
-        let chips = self.take_chips(&options);
-        self.pending.push_str(&chips);
+        rows.push_str(&self.take_chips(&options));
+        let rows = self.laned(Block::Row, &rows);
+        self.pending.push_str(&rows);
         self.dirty = true;
     }
 
@@ -319,20 +324,28 @@ impl TurnView {
         let mut before: Vec<Pieces> =
             stop.iter().map(|stop| end_lines::stop_line(stop, glyphs)).collect();
         // NOTE: the files that the turn changed stand right before its end, also
-        // without the outcome line: they say what the turn left behind. A turn that
-        // undo can take back says so in its own line instead.
+        // without the outcome line: they say what the turn left behind. The changes
+        // row says that undo can take them back when a shell call changed a file; it
+        // takes the place of the undo line of the turn.
         let undoable = self.ended_with(changes.as_ref(), undo.as_ref());
+        let order = std::mem::take(&mut self.ending.changed);
+        let hint = undoable && std::mem::take(&mut self.ending.shell_changed);
+        let lane = self.options_of(Block::End, size);
+        // NOTE: the names go when the row does not fit the window (D22).
+        let fit = format::lane_fit(&lane);
         let changed = changes
             .as_ref()
-            .filter(|_| !undoable)
-            .map(|changes| format::changes::turn_line(changes, &self.options_now()))
+            .map(|changes| format::changes::turn_row(changes, &order, hint, fit, &lane))
             .filter(|pieces| !pieces.is_empty());
-        // NOTE: the changes line comes as pieces (TM-Endings 15: the count in `text`,
-        // the counts in colour, the names muted).
+        self.ending.counted = changed.is_some();
+        // NOTE: the changes row comes as pieces: the count in `text`, the counts in
+        // colour, the names and the hint muted.
         before.extend(changed);
-        let outcome = self
-            .summary()
-            .then(|| end_lines::done_line(self.took(), usage.as_ref(), context.as_ref(), glyphs));
+        // NOTE: the tokens are `efr history --verbose`'s; the done row has the time and
+        // the context.
+        let outcome = self.summary().then(|| {
+            end_lines::done_line(self.took(), usage.as_ref(), context.as_ref(), false, glyphs)
+        });
         self.end(TurnEnd::Completed, before, outcome, Vec::new(), size)
     }
 
@@ -415,10 +428,11 @@ impl TurnView {
         let before = self.finish_message();
         if let Some(switch) = self.ending.switch.take() {
             let counts = Some((compaction.tokens_before, compaction.tokens_after));
-            let options = self.options_at(size);
+            let options = self.options_of(Block::Row, size);
+            let mut rows = switch.render(counts, &options);
+            rows.push_str(&self.take_chips(&options));
             let mut committed = before;
-            committed.push_str(&switch.render(counts, &options));
-            committed.push_str(&self.take_chips(&options));
+            committed.push_str(&self.laned(Block::Row, &rows));
             self.stage(&committed);
             return Step::default();
         }
@@ -496,6 +510,12 @@ impl TurnView {
             step.out.push_str(&noted.out);
             step.err.push_str(&noted.err);
         }
+        // NOTE: on a terminal one blank row stands after the done row of the last turn,
+        // above the next prompt of the shell; a block after it adds none.
+        if next.is_none() && self.terminal() {
+            self.stage("\n");
+            self.spacing = format::Spacing::default();
+        }
         if let Some(input) = &mut self.input {
             // A prompt that never ran because the daemon restarted comes back to the
             // row; one that was taken back is already where it went.
@@ -557,7 +577,8 @@ impl TurnView {
             .try_into()
             .unwrap_or(u32::MAX);
         let undoable = ended.map(|ended| *ended).filter(|(_, undo)| undo.undoable);
-        if let Some((changes, mut undo)) = undoable.clone() {
+        let counted = std::mem::take(&mut self.ending.counted);
+        if let Some((changes, mut undo)) = undoable.clone().filter(|_| !counted) {
             undo.home_files = undo.home_files.saturating_sub(own);
             let line = format::changes::undo_line(changes.as_ref(), &undo, &self.options_now());
             lines.extend(Some(line).filter(|line| !line.is_empty()));
@@ -634,6 +655,15 @@ pub(super) struct Ending {
     /// What full mode let through in this turn (`exit_judged` with the judge `full`),
     /// each action once.
     pub(super) full_exits: Vec<String>,
+    /// The paths that the calls of the turn changed, in the order of the calls: the
+    /// changes row names the files in this order.
+    pub(super) changed: Vec<String>,
+    /// A shell call of the turn changed a file: the changes row of a turn that `efr
+    /// undo` can take back says so.
+    pub(super) shell_changed: bool,
+    /// The changes row of the completed turn counted its files: the undo line of the
+    /// turn does not count them again.
+    counted: bool,
     /// The settings of the followed turn: from the `prompt.send` result, then from its
     /// `turn_started`.
     settings: Option<EffectiveSettings>,

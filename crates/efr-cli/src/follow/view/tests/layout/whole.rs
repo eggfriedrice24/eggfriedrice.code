@@ -934,6 +934,10 @@ fn moment(play: &mut Play, number: u32, from: usize, depth: Depth) {
             text = text.replace(glyph, "\u{283c}");
         }
         let mut want = want.text.clone();
+        // NOTE: a row of work stands in the lane, 2 columns in (the Lanes build).
+        if text.starts_with("  ") && !want.starts_with(' ') && !want.is_empty() {
+            want = format!("  {want}");
+        }
         if running {
             want = want.replace(
                 "\u{203a}   enter steer",

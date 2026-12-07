@@ -2,7 +2,7 @@
 source: crates/efr-cli/src/follow/view/tests/left.rs
 expression: bare(&step.out)
 ---
-the hidden shell: rsync -a -e 'ssh -o PreferredAuthentications=password' u@h:.config/Slack ./slack (you approved it)
-    u@h's password: 
-? password for rsync  enter answers · ctrl+c stops the command, not the turn
-›
+  the hidden shell: rsync -a -e 'ssh -o PreferredAuthentications=password' u@h:.config/Slack ./slack (you approved it)
+      u@h's password: 
+  ? password for rsync  enter answers · ctrl+c stops the command, not the turn
+  ›

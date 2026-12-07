@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: "writes.join(\"\\n---\\n\")"
 ---
-\e[?2026h\e[2m#\e[0m \e[1;4;33mPlan\e[0m
+\e[?2026h
+\e[2m#\e[0m \e[1;4;33mPlan\e[0m
 \e[?2026l
 ---
 \e[?2026h\r\e[1A\e[J\e[2m#\e[0m \e[1;4;33mPlan\e[0m
@@ -21,3 +22,5 @@ First we check the logs.
 \e[2m-\e[0m two
 \e[?2026l
 ---
+\e[?2026h
+\e[?2026l

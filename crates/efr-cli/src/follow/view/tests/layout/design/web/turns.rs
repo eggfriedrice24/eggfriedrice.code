@@ -22,7 +22,7 @@ use serde_json::Value;
 use super::super::Play;
 use super::{one_line, play_of, rows, status_cells};
 use crate::commands::history::{Head, Shown, transcript};
-use crate::testing::bare;
+use crate::testing::{bare, tm_form};
 use daemon::{Company, Ran, Timing, Wire, run};
 
 use super::super::check;
@@ -227,12 +227,12 @@ async fn a_claude_turn_of_five_searches_is_the_board_web_3_4_10_13() {
         play.now = 13_000;
         play.frame();
         // NOTE: row 0 of TM-Web 4 is a shell row of `main`, which this turn has not.
-        let shown = super::super::spun(&play.screen.raw(), "\u{283c}");
+        let shown = super::super::spun(&tm_form(&play.screen.raw()), "\u{283c}");
         check(&four, 1..=3, &rows(&shown, 0..3), depth, status_cells(2));
         for (at, event) in &events[fifth + 1..=third_ended] {
             play.event(*at, event.clone());
         }
-        let shown = super::super::spun(&play.screen.raw(), "\u{283c}");
+        let shown = super::super::spun(&tm_form(&play.screen.raw()), "\u{283c}");
         check(&four, 5..=9, &rows(&shown, 0..5), depth, status_cells(4));
         for (at, event) in &events[third_ended + 1..] {
             play.event(*at, event.clone());
@@ -260,7 +260,8 @@ async fn a_claude_turn_of_five_searches_is_the_board_web_3_4_10_13() {
         check(&twelve, 4..=8, &rows(&shown, sources - 1..sources + 4), depth, all);
         let done = bare(&rows(&shown, sources + 4..sources + 5));
         assert!(
-            done.starts_with("\u{2713} done  1m 48s") && done.ends_with(" \u{b7} 5 searches\n")
+            done.trim_start().starts_with("\u{2713} done  1m 48s")
+                && done.ends_with(" \u{b7} 5 searches\n")
         );
     }
     for (number, depth) in [(18, Depth::Ansi16), (19, Depth::NoColor)] {
@@ -423,7 +424,7 @@ async fn failed_searches_of_a_claude_turn_are_the_board_web_8() {
             check(&narrow, 2..=2, &rows(&shown, first..first + 1), depth, all);
         }
         let done = bare(&shown);
-        let done = done.lines().find(|row| row.starts_with("\u{2713} done")).unwrap();
+        let done = done.lines().find(|row| row.trim_start().starts_with("\u{2713} done")).unwrap();
         assert!(!done.contains("search"), "no search ran: {done}");
     }
 }

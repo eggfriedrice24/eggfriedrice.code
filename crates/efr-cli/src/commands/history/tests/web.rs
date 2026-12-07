@@ -7,12 +7,12 @@ use efr_protocol::{
     Mode, Origin, OverriddenSettings, Scope, TurnId, TurnSettings, Usage, WebAction, WebError,
     WebResult, WebSource,
 };
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use efr_test_support::design::{Depth, Frame};
 use pretty_assertions::assert_eq;
 
 use super::super::{Head, Shown, transcript};
 use super::shown_in;
-use crate::testing::{bare, design_options, envelope};
+use crate::testing::{assert_tm as assert_rows, bare, design_options, envelope};
 
 fn turn_id() -> TurnId {
     "019a7c02-3d00-7a10-8b20-000000000002".parse().unwrap()

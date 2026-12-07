@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
-\e[?2026h\e[1;7;33m ? \e[0m \e[1;33mallow this call\e[0m
+\e[?2026h
+\e[1;7;33m ? \e[0m \e[1;33mallow this call\e[0m
     write ~/.zshrc
     \e[32m+1\e[0m \e[31m-1\e[0m
     \e[1;31m-\e[0m \e[31ma\e[0m

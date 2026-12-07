@@ -4,5 +4,5 @@ expression: err
 ---
 → rsync  still runs in the hidden shell
     $ rsync -a -e 'ssh -o PreferredAuthentications=password' u@h:.config/Slack ./slack
-    receiving file list ...
-    u@h's password:
+  receiving file list ...
+  u@h's password:

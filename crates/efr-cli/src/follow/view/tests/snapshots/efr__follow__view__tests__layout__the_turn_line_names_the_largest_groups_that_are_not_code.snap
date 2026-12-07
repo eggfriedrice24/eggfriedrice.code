@@ -4,22 +4,26 @@ expression: "shown.join(\"\\n\")"
 ---
 === manual, 80 columns, colour
 [end]
-4 files changed  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2msrc/a.rs, tests/a.rs, evals/case.toml (+1 more)\e[0m
-\e[32m✓\e[0m done  \e[2m1s · 1.1k out · cache 0%\e[0m
+
+  4 files changed  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2ma.rs, a.rs, case.toml (+1 more)\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
 
 === manual, not a terminal
 [end]
 stdout:
 stderr:
-4 files changed  +635 -44  src/a.rs, tests/a.rs, evals/case.toml (+1 more)
+4 files changed  +635 -44  a.rs, a.rs, case.toml (+1 more)
 
 === auto, 80 columns, colour
 [end]
-changed 4 files  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2min app · efr undo reverts this turn\e[0m
-\e[32m✓\e[0m done  \e[2m1s · 1.1k out · cache 0%\e[0m
+
+  4 files changed  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2ma.rs, a.rs, case.toml (+1 more)\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
 
 === auto, not a terminal
 [end]
 stdout:
 stderr:
-changed 4 files  +635 -44  in app · efr undo reverts this turn
+4 files changed  +635 -44  a.rs, a.rs, case.toml (+1 more)

@@ -112,15 +112,33 @@ directory and the terminal on stdin, and the connection's origin is `cli` instea
 
 Replies:
 
-- The parts of the lanes (r016, `format.rs`), which the rows of a turn use from the
-  next steps on: the columns `LANE` (2), `DETAIL` (4) and `COMMAND` (6); `row_room`,
-  the width of the window up to 100, less 1; `cut` with the `more` glyph of the
-  locale, `cut_words` (after the last whole word), `cut_middle` (the start, the mark,
-  the last 18 columns) and `cut_pieces`; `wrap_words`, a greedy word wrap with a hang
-  and a row limit; `lane_rows`, the rows under a row at their column; `tilde_in`, a
-  path below home with `~`; and `Piece`, the table of the depths: the tone of each
+- The parts of the lanes (r016, `format.rs`), which the rows of a turn use: the
+  columns `LANE` (2), `DETAIL` (4) and `COMMAND` (6); `row_room`, the width of the
+  window up to 100, less 1; `lane_options`, the options of the rows of work (the width
+  less the lane); `lane_room`, the room of a cut row of work after the lane, and
+  `lane_fit`, the widest row of work that stays whole (a row that fits the window, at
+  most 100 columns); `cut` with the `more` glyph of the locale, `cut_words` (after the
+  last whole word), `cut_middle` (the start, the mark, the last 18 columns),
+  `cut_pieces` and `cut_pieces_at_words` (a cut piece always ends with the mark, also
+  when it fills the room and text follows it); `wrap_words`, a greedy word wrap with a
+  hang and a row limit; `lane_rows`, the rows under a row at their column; `tilde_in`,
+  a path below home with `~`; and `Piece`, the table of the depths: the tone of each
   piece of a row (`Tone::DimItalic` for a purpose, a lane note and the title of a
   thought).
+- The lane (T3 of r016, `follow/view.rs`: `options_of` and `laned`). On a terminal
+  the work of a turn stands 2 columns in, dim: the rows of the calls, the notes, the
+  verdicts, the `⇄` and `↪` start lines, the chips, the sandbox trace, the compaction
+  line, the wait rows, the job rows and the end rows. The view renders them in the
+  options of the lane and puts 2 spaces before each row. In a call block the diff rows
+  and the output lines stand at column 4 and the command row at column 6. The answer,
+  a steer, a question card and the answer line of a question stay at column 0. One
+  blank row stands under the prompt line (`Spacing::under_prompt`, also after a
+  queued prompt), and one after the done row. A row of work that does not fit the
+  window (at most 100 columns) is cut at `lane_room`, so a cut row ends 1 column
+  before the window or at column 99: a label or a command after its last whole word,
+  an output line, a verdict and a note at a character, with `…`. The body of a call
+  row goes first, so its mark and its end stay. Off a terminal (a pipe) no lane
+  stands and nothing is cut (D18).
 - The frame of a turn (`DECISIONS.md` of the terminal look, `follow/view/ending.rs`,
   `format/route.rs`, `format/ending.rs`). A reply has no first line: the prompt line
   shows the scope and the mode. A line comes only when something changed, as pieces
@@ -285,13 +303,15 @@ Replies:
   error, a panic (the hook in `output.rs`) and the default action of SIGQUIT. The zsh plugin's precmd
   shows it again after any line that ran `efr`, for a `kill -9`.
 - The end of a turn is one blank line, then its end lines with no blank line between
-  them (`Block::End`): the stop reason, the changes line or the line of `efr undo`, a
+  them (`Block::End`): the stop reason, the changes row or the line of `efr undo`, a
   muted line for each file at home that has one (`changed ~/.zshrc · efr undo reverts
   it`), what no snapshot covers and what full mode let through, then the outcome line.
-  A completed turn: `✓ done  42s · ctx 43% · 1.1k out · cache 91%`, the mark in
-  `success`, `done` in `text` and the cost muted after two spaces: the time from the
-  `at` of `turn_started` to the `at` of the end event (from 1 s), the gauge of the
-  event's `context` (muted here), the output tokens and `cache N%`, the part of the
+  A completed turn: `✓ done  42s · ctx 43%`, the mark in `success`, `done` in `text`
+  and the rest muted after two spaces: the time from the `at` of `turn_started` to the
+  `at` of the end event (from 1 s) and the gauge of the event's `context` (muted
+  here). `format::ending::done_line` takes `verbose`: only with it (`efr history
+  --verbose` and the boards of the terminal design) come the output tokens and `cache
+  N%`, the part of the
   turn's input that the provider's prompt cache served: `cached_input_tokens` times 100
   divided by `input_tokens`, rounded down, so a cache write counts as a miss. It shows
   only when the input is at least 2048 tokens (`CACHE_SHOWN_FROM`), because below 512
@@ -358,13 +378,18 @@ Replies:
   for its context (`internal` with `data.cause = "context_overflow"`) shows the
   daemon's message, which names `,compact`.
 - A turn whose `turn_completed` carries `changes` (its first snapshot against its
-  last) ends with one more line right before that one, also with
-  `render.turn_summary = false` and in a pipe (on stderr): `3 files changed  +24 -7
-  crates/app/src/turn.rs, tests/steer.rs, CHANGELOG.md (+1 more)`
-  (`format::changes::turn_line`, as pieces: the count in `text`, the counts in
-  colour, at most three names muted, each after the first without the directories
-  that it shares with the first). A turn that changed no file has no such line.
-  `efr history` shows the same line for a turn that undo cannot take back.
+  last) ends with the changes row right before that one, also with
+  `render.turn_summary = false` and in a pipe (on stderr): `3 files changed  +11 -2
+  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them`
+  (`format::changes::turn_row`, as pieces: the count in `text`, the counts in colour,
+  the rest muted). One file shows its path; more show at most three base names, in the
+  order of the calls that changed them (a file that no call names comes last), then
+  `(+N more)`. The hint ` · efr undo reverts them` (`it` for one file) comes when undo
+  can take the turn back and a shell call changed a file (`call_block` sets the flag).
+  When the row does not fit the window, the names go first. The changes row takes the
+  place of the line of `efr undo` of a completed turn. A turn that changed no file
+  has no such row. `efr diff` and `efr history` keep `format::changes::turn_line`,
+  with the paths.
 - Groups of changed files (`format/groups.rs`): the groups of `[diff.groups]` in
   `config.toml` match first, in the order of the file (`efr_config::DiffGroups`), then
   the built-in groups from the path: `generated` (lock files such as `Cargo.lock`,
@@ -413,9 +438,9 @@ Replies:
   → $ cargo test --workspace  moved to job j4 after 42s
   ```
 
-  A call that went well is muted but its mark, with its time after two spaces from a
-  tenth of a second on (`format::took` without `.0`: `0.4s`, `9s`, `2m 12s`); a file
-  tool shows no time. A failed call has what it ran in `text`, `exit 2` or `failed` in
+  A call that went well is muted but its mark, with its time after two spaces from 2 s
+  on (`ROW_TIME`; `format::took` without `.0`: `2.4s`, `9s`, `2m 12s`); a file tool
+  shows no time. A failed call has what it ran in `text`, `exit 2` or `failed` in
   `error`, then ` · ` and its time, which always shows, and keeps the last three lines
   of its output with text in them under it, 4 columns in, in `text`, with the spaces
   at their start (from the last `tool_call_output_updated`, else from the output that
@@ -801,7 +826,9 @@ Replies:
   (from v0.0.16 `changes` lists the home files too), so a home file counts once.
   Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Then `not covered: target/ (ignored, large), refs of app
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
-  failure or an interrupt. Another turn keeps the line of its files.
+  failure or an interrupt. Another turn keeps the line of its files. A completed turn
+  with a changes row shows the changes row in place of the first of these lines
+  (`Ending::counted`); the `not covered:` line stays.
 - `efr history` shows an undo (`undo_applied`) as one line, such as `undid turn <id>: 2
   files restored, 1 moved to the undo trash, 1 skipped (changed after the turn)`, and a
   redo as `redid the undo of turn <id>: ...`. `--verbose` adds each snapshot:
@@ -1530,7 +1557,7 @@ of the progress bar, drafts that merge with persisted updates without a line twi
 (and without a log line), a dropped draft that heals, and a proptest that pushing text in any
 pieces keeps what `render` makes of the whole text. The call tests cover the running rows with
 the spinner, time, the lines of a command and three lines of output at 40 and 80
-columns, the committed block of a call (with no time under 1 s, the exit code, the
+columns, the committed block of a call (with no time under 2 s, the exit code, the
 refusal and the failure's last lines), the label of a long command (its purpose, in
 italic in each depth, or its programs) with its command row, a moved call that names
 its command, a call whose approval waits, and no blank line between calls. The naming
@@ -1543,11 +1570,23 @@ design tests (`follow/view/tests/layout/design.rs`) play real events through a v
 and compare the screen, cell by cell, with the frames of the Calls, Diffs, Legend,
 LongTurn, BeforeAfter, Sequence, Depths, Endings, Commands and Narrow boards in
 truecolor, 16 colours and `NO_COLOR` (`efr_test_support::design`; TM-Narrow 15 and 16
-through `soft_wrap` at 100 and 60 columns). The label row and the command row of a
-long command are the naming tests': a design test reads the output in the form of a
-TM board (`testing::tm_form`), and its check (`testing::check_tm`) leaves the label
-row out. A long command at 100 and 60 columns, in place of TM-Narrow 19 and 20, is its
-label and its cut command row. The colours inside the rows of a
+through `soft_wrap` at 100 and 60 columns). The TM boards draw no lane, so a design
+test reads the output in the form of a TM board (`testing::tm_form`, without the blank
+row under the prompt line and after the done row), and its check (`testing::check_tm`
+and `testing::assert_tm`, with `testing/tm.rs`) takes each row of the board in its
+Lanes form: in the lane, with no time under 2 s, with no tokens, with base names, or
+cut with `…`. It leaves out the label row of a long command (the naming tests own it)
+and the undo line of the board (the changes row tests own it), and the blank rows that
+the Lanes build adds. A long command at 100 and 60 columns, in place of TM-Narrow 19
+and 20, is its label and its cut command row. The Lanes tests
+(`follow/view/tests/layout/lanes.rs`) play the rex and imv turns of
+`efr_test_support::design::turns`: every way at 60, 100 and 140 columns, in colour, in
+`NO_COLOR` and through a pipe; the blank row under the prompt line, the call rows, the
+done row and the blank row after it, and the column of each row of work against
+`rex-100` and `rex-60`; those rows cell by cell against LN6-Rex and LN6-Depths in
+each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a window of
+140 columns a command row, an output line and a note of the reviewer cut at 99
+columns, whole through a pipe. The colours inside the rows of a
 diff are the render slice's, and those cells compare by their text and fill. The
 whole-turn tests (`follow/view/tests/layout/whole.rs`) play the turns of
 TM-BeforeAfter 4, TM-Sequence and TM-LongTurn 3 and 4 from their first line to their
@@ -1615,7 +1654,8 @@ before it, a refused `a`, the saved and not-saved lines and the covered line; th
 `bus:` lines of a call and the `bus filter` row of `efr status` have their own tests.
 The view tests of the undo
 lines are in `follow/view/tests/layout.rs` (`floor_edit_turn_end_line_names_path`,
-`turn_line_*`, `interrupted_turn_shows_its_undo_line`, `old_backup_event_keeps_its_line`),
+`the_changes_row_takes_the_place_of_the_undo_line`, `turn_line_*`,
+`interrupted_turn_shows_its_undo_line`, `old_backup_event_keeps_its_line`),
 and a history test shows an undo and, with `--verbose`, the snapshots.
 `commands/jobs/tests.rs` runs `efr jobs` against a fake daemon (the rows of a list
 with the mark of a job whose processes may still run, `--all` with the titles, an

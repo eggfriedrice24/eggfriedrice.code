@@ -8,6 +8,7 @@
 
 pub(crate) mod probe;
 pub(crate) mod screen;
+mod tm;
 
 use std::collections::VecDeque;
 use std::future::{pending, ready};
@@ -959,7 +960,11 @@ pub(crate) const NAMED: &str = "\u{1f}named\n";
 /// board draws the whole command on the row of the call. Each label row becomes
 /// [`NAMED`] and its command row goes, so each other row stands where the board has it.
 /// [`check_tm`] leaves the [`NAMED`] rows out of a check: the tests of naming own them.
+/// The blank rows that Lanes writes under the prompt line and after the done row go
+/// too, so the rows count from the first row of the turn to its last, as on a TM board.
 pub(crate) fn tm_form(real: &str) -> String {
+    let real = real.strip_prefix('\n').unwrap_or(real);
+    let real = if real.ends_with("\n\n") { &real[..real.len() - 1] } else { real };
     let rows: Vec<&str> = real.split_inclusive('\n').collect();
     let mut form = String::with_capacity(real.len());
     let mut index = 0;
@@ -983,9 +988,10 @@ fn command_row(row: &str) -> bool {
     rest.starts_with("$ ") && text.len() - rest.len() >= 4
 }
 
-/// [`efr_test_support::design::check_rows_where`] for output in the form of
-/// [`tm_form`]: the runs of rows between its [`NAMED`] rows, each against its rows of
-/// `range`. `text_only` counts its rows from the first row of `real`, as for one check.
+/// [`efr_test_support::design::check_rows_where`] of a TM board for the output of the
+/// Lanes build, in the form of [`tm_form`]: each row of the board in its Lanes form
+/// ([`tm::lanes`]), the [`NAMED`] rows and the undo line left out. `text_only` counts
+/// its rows from the first row of `range`, as for one check.
 pub(crate) fn check_tm(
     frame: &efr_test_support::design::Frame,
     range: impl std::ops::RangeBounds<usize>,
@@ -993,43 +999,28 @@ pub(crate) fn check_tm(
     depth: Depth,
     text_only: impl Fn(usize, usize) -> bool,
 ) -> Result<(), String> {
-    use efr_test_support::design::check_rows_where;
-    use std::ops::Bound;
-    if !real.contains(NAMED) {
-        return check_rows_where(frame, range, real, depth, text_only);
+    let (start, end) = tm::bounds(frame, range);
+    let lanes = tm::lanes(frame, start, end, real, depth)?;
+    let count = lanes.frame.rows.len();
+    efr_test_support::design::check_rows_where(
+        &lanes.frame,
+        0..count,
+        &lanes.real,
+        depth,
+        |row, col| lanes.rows.get(row).is_some_and(|&row| text_only(row, col)),
+    )
+}
+
+/// [`check_tm`] as an assertion, with no cell compared by its text only.
+pub(crate) fn assert_tm(
+    frame: &efr_test_support::design::Frame,
+    range: impl std::ops::RangeBounds<usize>,
+    real: &str,
+    depth: Depth,
+) {
+    if let Err(problem) = check_tm(frame, range, &tm_form(real), depth, |_, _| false) {
+        panic!("the output differs from the design: {problem}");
     }
-    let start = match range.start_bound() {
-        Bound::Included(&n) => n,
-        Bound::Excluded(&n) => n + 1,
-        Bound::Unbounded => 0,
-    };
-    let end = match range.end_bound() {
-        Bound::Included(&n) => n + 1,
-        Bound::Excluded(&n) => n,
-        Bound::Unbounded => frame.rows.len(),
-    };
-    let rows: Vec<&str> = real.split_inclusive('\n').collect();
-    if end.saturating_sub(start) != rows.len() {
-        return Err(format!(
-            "{} rows expected, {} rows written:\n{}",
-            end.saturating_sub(start),
-            rows.len(),
-            bare(real)
-        ));
-    }
-    let mut from = 0;
-    for (index, row) in rows.iter().copied().chain([NAMED]).enumerate() {
-        if row != NAMED {
-            continue;
-        }
-        if from < index {
-            let part = rows[from..index].concat();
-            let board = start + from..start + index;
-            check_rows_where(frame, board, &part, depth, |row, col| text_only(from + row, col))?;
-        }
-        from = index + 1;
-    }
-    Ok(())
 }
 
 /// Facts for a terminal on all three streams, with 16 colours.

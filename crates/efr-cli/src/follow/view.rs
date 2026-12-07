@@ -843,7 +843,8 @@ impl TurnView {
             reasoning: Reasoning::default(),
             tool_input: None,
             tools: HashMap::new(),
-            spacing: Spacing::default(),
+            // NOTE: on a terminal one blank line stands under the prompt line.
+            spacing: Spacing::under_prompt(),
             err_spacing: Spacing::default(),
             question: None,
             size: Size::default(),
@@ -2190,7 +2191,7 @@ impl TurnView {
         if lines.is_empty() {
             return Step::default();
         }
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Row, size);
         let pieces: Vec<_> = lines.iter().cloned().map(call::note).collect();
         let text = call::notes(&pieces, &options);
         self.placed(Block::Row, &text)
@@ -2199,7 +2200,7 @@ impl TurnView {
     /// Dim lines that keep their indentation and their whole width, unlike a note, which
     /// is cut to the screen: a list of files must stay complete.
     fn dim_block(&mut self, lines: &[String], size: Size) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Note, size);
         let mut text = String::new();
         for line in lines {
             text.push_str(&format::paint(line, Tone::Dim, &options));
@@ -2275,7 +2276,7 @@ impl TurnView {
         render: impl FnOnce(&RenderOptions) -> String,
         size: Size,
     ) -> Step {
-        let options = self.options_at(size);
+        let options = self.options_of(Block::Note, size);
         if !self.terminal() {
             let text = format!("{}{}", self.err_spacing.before(Block::Note), render(&options));
             let err = self.raw_err(text);
@@ -2283,7 +2284,7 @@ impl TurnView {
         }
         let mut committed = before;
         committed.push_str(self.spacing.before(Block::Note));
-        committed.push_str(&render(&options));
+        committed.push_str(&self.laned(Block::Note, &render(&options)));
         self.stage(&committed);
         Step::default()
     }
@@ -2802,16 +2803,36 @@ impl TurnView {
         }
     }
 
-    /// `text` as a block of `kind`: on a terminal to the scrollback, otherwise to stderr.
+    /// `text` as a block of `kind`: on a terminal to the scrollback, a block of work in
+    /// the lane ([`laned`](Self::laned)), otherwise to stderr.
     fn placed(&mut self, kind: Block, text: &str) -> Step {
         if !self.terminal() {
             let text = format!("{}{text}", self.err_spacing.before(kind));
             return Step { err: self.raw_err(text), ..Step::default() };
         }
         let mut committed = self.spacing.before(kind).to_owned();
-        committed.push_str(text);
+        committed.push_str(&self.laned(kind, text));
         self.stage(&committed);
         Step::default()
+    }
+
+    /// The options of a block of `kind` at `size`: for a block of work, the options of
+    /// the lane (`format::lane_options`), whose width leaves the lane out; for the rest,
+    /// the window's.
+    fn options_of(&self, kind: Block, size: Size) -> RenderOptions {
+        let options = self.options_at(size);
+        if kind.work() { format::lane_options(&options) } else { options }
+    }
+
+    /// `text`, a block of `kind` that [`options_of`](Self::options_of) made, where the
+    /// terminal shows it: a block of work stands in the lane, [`format::LANE`] columns
+    /// in, and an empty row stays empty. Off a terminal nothing moves (D18).
+    fn laned(&self, kind: Block, text: &str) -> String {
+        if kind.work() && self.terminal() {
+            format::lane_rows(text, format::LANE)
+        } else {
+            text.to_owned()
+        }
     }
 
     /// Ends the phase of reasoning that runs: a phase that took long enough leaves its
@@ -2827,12 +2848,13 @@ impl TurnView {
             return;
         }
         self.dirty = true;
-        let options = self.options_now();
+        let options = self.options_of(Block::Row, self.size);
         let Some(row) = self.reasoning.end(&options).filter(|_| self.message.is_none()) else {
             return;
         };
         let mut committed = self.spacing.before(next).to_owned();
-        committed.push_str(&row);
+        // NOTE: the row of a thought is work, whatever block follows it.
+        committed.push_str(&self.laned(Block::Row, &row));
         self.spacing = Spacing::stuck();
         self.stage(&committed);
     }
@@ -2862,9 +2884,11 @@ impl TurnView {
     /// and the input it waits for, then the question when one is pending.
     fn live_body(&self, size: Size, now: Timestamp) -> String {
         let options = self.options_at(size);
+        // NOTE: the rows of work stand in the lane, rendered in its options (`laned`).
+        let lane = self.options_of(Block::Row, size);
         let mut live = self.start_live(&options);
         live.push_str(self.message.as_ref().map_or("", |message| message.live()));
-        live.push_str(&self.kept.fold.live(&options));
+        live.push_str(&self.laned(Block::Row, &self.kept.fold.live(&lane)));
         // NOTE: the unread steers and the queued prompts stand above the call row or the
         // status row, whichever the live zone shows (the rules of TM-Live).
         let pending = self
@@ -2877,10 +2901,11 @@ impl TurnView {
         if call_row {
             live.push_str(&pending);
         }
+        let mut work = String::new();
         if self.call_shown()
             && let Some(call) = &self.call
         {
-            live.push_str(self.spacing.peek(Block::Call));
+            work.push_str(self.spacing.peek(Block::Call));
             let spinner = match &self.status {
                 Some(status) => status.spinner(now, options.glyphs()),
                 None => spinner(self.look.motion, 0, options.glyphs()),
@@ -2894,29 +2919,30 @@ impl TurnView {
                 .is_some_and(|running| running.asking.is_some() || running.hinted);
             let context = self.status.as_ref().and_then(Status::context).filter(|_| !waits);
             let full = self.status.as_ref().is_some_and(Status::full);
-            live.push_str(&call.running(spinner, now, full, context, &options));
+            work.push_str(&call.running(spinner, now, full, context, &lane));
         }
         if let Some(running) = &self.running {
-            live.push_str(&call::tail(&running.lines, &options));
+            work.push_str(&call::tail(&running.lines, &lane));
             if let Some(kind) = running.asking {
                 let command = self.commands.get(&running.call_id).map(String::as_str);
-                let line = kind.line(command.and_then(program), options.glyphs());
-                live.push_str(&waits::piece_row(&line, &options));
-                live.push_str(&waits::echo_row(
+                let line = kind.line(command.and_then(program), lane.glyphs());
+                work.push_str(&waits::piece_row(&line, &lane));
+                work.push_str(&waits::echo_row(
                     kind.shown().then_some(running.typed.as_str()),
-                    &options,
+                    &lane,
                 ));
             } else if running.hinted && !self.question_pending() {
-                live.push_str(&waits::piece_row(
-                    &[(silence_hint(options.glyphs()), Tone::Dim)],
-                    &options,
+                work.push_str(&waits::piece_row(
+                    &[(silence_hint(lane.glyphs()), Tone::Dim)],
+                    &lane,
                 ));
             }
         }
         // NOTE: also after the end of the turn, while `efr` stays open for it.
         if let Some(left) = &self.left {
-            live.push_str(&left.live(&options));
+            work.push_str(&left.live(&lane));
         }
+        live.push_str(&self.laned(Block::Row, &work));
         if let Some(shown) = &self.question {
             // NOTE: an open answer line is the tail of the live zone, with the cursor.
             if shown.committed {
