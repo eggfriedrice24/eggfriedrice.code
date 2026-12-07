@@ -34,7 +34,10 @@ expression: shown
     echo step 10
     echo step 11
     echo step 12
-✓ \e[2mallowed\e[0m
+
+\e[1m?\e[0m allow this command
+\e[1m›\e[0m \e[1mallow\e[0m
+
   \e[1m•\e[0m \e[2m$\e[0m echo step 1
       echo step 2
       echo step 3

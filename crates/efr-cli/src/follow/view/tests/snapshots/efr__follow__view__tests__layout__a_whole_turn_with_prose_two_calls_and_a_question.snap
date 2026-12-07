@@ -25,7 +25,9 @@ I will look for the \e[1mlibghostty\e[0m build first.
 
 It is there. Now I copy it out of the sandbox.
 
-\e[32m✓\e[0m \e[2mallowed · write ~/lib (user data)\e[0m
+\e[33m?\e[0m allow write ~/lib (user data) for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2mcp\e[0m
       \e[2m$ cp…\e[0m
 
@@ -59,7 +61,9 @@ I will look for the \e[1mlibghostty\e[0m build first.
 
 It is there. Now I copy it out of the sandbox.
 
-✓ \e[2mallowed · write ~/lib (user data)\e[0m
+\e[1m?\e[0m allow write ~/lib (user data) for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2mcp\e[0m
       \e[2m$ cp…\e[0m
 
@@ -92,7 +96,9 @@ I will look for the \e[1mlibghostty\e[0m build first.
 
 It is there. Now I copy it out of the sandbox.
 
-\e[32m✓\e[0m \e[2mallowed · write ~/lib (user data)\e[0m
+\e[33m?\e[0m allow write ~/lib (user data) for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2mcp\e[0m
       \e[2m$ cp target/debug/build/libghostty-vt-1a2b3c/out/libghostty.so ~/lib/\e[0m
 
@@ -125,7 +131,9 @@ I will look for the \e[1mlibghostty\e[0m build first.
 
 It is there. Now I copy it out of the sandbox.
 
-✓ \e[2mallowed · write ~/lib (user data)\e[0m
+\e[1m?\e[0m allow write ~/lib (user data) for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2mcp\e[0m
       \e[2m$ cp target/debug/build/libghostty-vt-1a2b3c/out/libghostty.so ~/lib/\e[0m
 
@@ -164,7 +172,8 @@ stderr:
     cp target/debug/build/libghostty-vt-1a2b3c/out/libghostty.so ~/lib/
     why  write ~/lib (user data)
     y allow   n deny
-✓ allowed · write ~/lib (user data)
+› allow
+
 ✓ cp
     $ cp target/debug/build/libghostty-vt-1a2b3c/out/libghostty.so ~/lib/
 sandbox: writes in the project, $SCRATCH, private /tmp; no network

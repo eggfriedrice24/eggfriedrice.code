@@ -96,7 +96,7 @@ fn the_card_is_the_call_and_a_digit_answers_it_in_place() {
     let reply = QuestionReply::Option { index: 0 };
     let line = framed(view.user_replied(question_id(), &reply, WIDE), &mut view);
     assert!(
-        bare(&line.out).contains("\u{2713} answered \u{b7} Postgres 16\n"),
+        bare(&line.out).contains("? Which database should the tests use?\n\u{203a} Postgres 16\n"),
         "{}",
         bare(&line.out)
     );
@@ -118,7 +118,7 @@ fn the_answer_of_another_client_that_came_first_gets_its_line() {
     let phone = UserAnswer::Replied { reply: QuestionReply::Option { index: 1 } };
     let step = framed(view.event(&answered(phone, Some(Origin::Phone)), WIDE, true), &mut view);
     let shown = bare(&step.out);
-    assert!(shown.contains("\u{2713} answered on the phone \u{b7} SQLite\n"), "{shown}");
+    assert!(shown.contains("? Which database?\n\u{203a} SQLite \u{b7} phone\n"), "{shown}");
 }
 
 #[test]
@@ -207,9 +207,9 @@ fn a_typed_answer_is_cut_to_one_row() {
     let reply = QuestionReply::Text { text };
     let line = framed(view.user_replied(question_id(), &reply, WIDE), &mut view);
     let shown = bare(&line.out);
-    let start = shown.find('\u{2713}').unwrap();
+    let start = shown.find('\u{203a}').unwrap();
     let row = shown[start..].lines().next().unwrap();
-    assert!(row.starts_with("\u{2713} answered \u{b7} \"Postgres 16, but on port 5433"), "{row}");
+    assert!(row.starts_with("\u{203a} Postgres 16, but on port 5433"), "{row}");
     assert!(row.ends_with('\u{2026}'), "{row}");
     assert!(row.chars().count() <= usize::from(WIDE.cols), "{row}");
 }
@@ -220,20 +220,15 @@ fn an_answer_from_the_phone_or_no_answer_settles_the_keys_with_its_line() {
         (
             UserAnswer::Replied { reply: QuestionReply::Option { index: 1 } },
             Some(Origin::Phone),
-            "\u{2713} answered on the phone \u{b7} SQLite\n",
+            "\u{203a} SQLite \u{b7} phone\n\n",
         ),
         (
             UserAnswer::Replied { reply: QuestionReply::Skipped },
             Some(Origin::Shell),
-            "\u{b7} skipped \u{b7} the model goes on with a choice that is safe and easy to undo\n",
+            "\u{203a} skipped\n\n",
         ),
-        (
-            UserAnswer::Unanswered { away: true },
-            None,
-            "\u{2717} nobody answered while you were away \u{b7} the model goes on with a safe \
-             choice\n",
-        ),
-        (UserAnswer::Interrupted, None, "\u{25a0} not answered \u{b7} you interrupted the turn\n"),
+        (UserAnswer::Unanswered { away: true }, None, "\u{203a} no answer\n\n"),
+        (UserAnswer::Interrupted, None, "\u{203a} no answer\n\n"),
     ];
     for (answer, origin, line) in cases {
         let mut view = raw_view();
@@ -258,7 +253,7 @@ fn without_keys_another_client_answers_and_nothing_settles() {
     );
     let step = view.event(&event, WIDE, false);
     assert!(!step.settled);
-    assert_eq!(step.err, "\u{2713} answered on the phone \u{b7} Postgres 16\n");
+    assert_eq!(step.err, "\u{203a} Postgres 16 \u{b7} phone\n\n");
     assert!(!view.event(&turn_completed(), WIDE, false).settled);
 }
 

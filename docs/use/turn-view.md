@@ -267,10 +267,16 @@ once more:
     y save the rule and allow   n back
 ```
 
-When you answer, the card gives its place to one line with what it asked about, such
-as `✓ allowed · network (github.com)` or `✗ denied · outside the sandbox`. The mark is
-green or red, and the rest is dim. An `a` answer and the rule that it saved make one
-line: `✓ allowed always · saved as sandbox.allow[2]: …`. A question takes the keys
+When you answer, the card gives its place to two rows: the question and your answer.
+
+```text
+? allow network (github.com) for git push
+› allow
+```
+
+The other answers are `› deny`, `› allow always`, `› allow · phone` (an answer from
+the phone) and `› no answer` (the question expired). An `a` answer and the rule that
+it saved make one row: `› allow always · saved as sandbox.allow[2]: …`. A question takes the keys
 first: the input row hides and keeps its text, and comes back after the question.
 With `render.bell = true`, efr rings the bell once when a card shows, so the terminal
 can mark the tab.
@@ -301,18 +307,17 @@ option:
 - When another client must answer, the card says `waiting for another client to
   answer`, and the digits are muted.
 
-The question has no row of its own as a call. When it ends, one line takes the place
-of the card:
+The question has no row of its own as a call. When it ends, the question and your
+answer take the place of the card:
 
 ```text
-✓ answered · Postgres 16
-✓ answered · "use the port 5433"
-✓ answered on the phone · SQLite
-· skipped · the model goes on with a choice that is safe and easy to undo
-✗ nobody answered · the model goes on with a choice that is safe and easy to undo
-✗ nobody answered while you were away · the model goes on with a safe choice
-■ not answered · you interrupted the turn
+? Which database should the app use?
+› Postgres 16
 ```
+
+Your answer can also be the text that you typed, `› SQLite · phone` (an answer from
+the phone), `› skipped` or `› no answer`. When you skip a question or nobody answers
+it, the model goes on with a choice that is safe and easy to undo.
 
 An answer is information for the model. It allows no command and changes no mode. When
 efr refuses an action that your answer asked for, the model tells you, and you ask for

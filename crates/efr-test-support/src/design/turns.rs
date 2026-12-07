@@ -19,16 +19,16 @@
 //!
 //! Each turn runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
-//! those rows, such as the verdict of the reviewer in the imv turn, or the question,
-//! the job and the push of the long turn.
+//! those rows.
 
 use std::path::PathBuf;
 
 use efr_protocol::{
-    ActionFacts, CallId, CallProof, ChainStep, ChangeKind, ContextUse, EffectiveSettings, Event,
-    ExitFacts, ExitKind, ExitRecord, ExitSource, FileChange, FileChanges, Grant, JobId, JobInfo,
-    JobState, JudgeKind, Launch, Mode, MovedCall, OverriddenSettings, Risk, RootFiles, Scope,
-    TurnId, TurnUndoInfo, Usage, Verdict,
+    ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
+    EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource, FileChange,
+    FileChanges, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall, Origin,
+    OverriddenSettings, QuestionId, QuestionOption, QuestionReply, Risk, RootFiles, Scope, TurnId,
+    TurnUndoInfo, Usage, UserAnswer, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -252,6 +252,13 @@ pub const LONG_LINT_PURPOSE: &str = "lint the daemon";
 /// The tests of the workspace, which the user moves to job j4 with Ctrl+B after 42 s.
 pub const LONG_WORKSPACE: &str = "cargo test --workspace";
 
+/// The model's question in the long turn, after the steer.
+pub const LONG_QUESTION: &str =
+    "A steer that comes after the last call: start a new turn with it, or drop it with a notice?";
+
+/// The push at the end of the long turn, which the user allows.
+pub const LONG_PUSH: &str = "git push -u origin fix/steer-race";
+
 /// The text of the model before the first edit of the long turn: a lane note (D2).
 pub const LONG_NOTE: &str = "The steer goes into `pending` while `finish()` already runs, so nothing drains it. I drain the channel before the turn ends.";
 
@@ -267,9 +274,9 @@ pub const LONG_ANSWER: &str = "Pushed. A steer that lands during the last call n
 ";
 
 /// The long turn (`long-100-*`, `long-60-*`), in the project `~/p/app`: the calls that
-/// its fold rows draw, with the calls and the steer that break its runs, and the call
-/// that the user moves to job j4. The questions and the push of the frames are not in
-/// the script yet.
+/// its fold rows draw, with the calls and the steer that break its runs, the model's
+/// question and its answer, the call that the user moves to job j4, and the push with
+/// its approval, which the user allows here.
 pub fn long() -> Vec<(i64, Event)> {
     let read = |path: &str| json!({ "path": format!("{HOME}/p/app/{path}") });
     let shell = |command: &str| json!({ "command": command });
@@ -317,6 +324,10 @@ pub fn long() -> Vec<(i64, Event)> {
         (110_010, ended(11, End::default())),
         (120_000, started(12, "edit", edit_input(LONG_TURN_RS), false)),
         (120_010, edit(12, 2, 3, LONG_THIRD_DIFF)),
+        (121_000, started(20, efr_protocol::ASK_USER, json!({}), false)),
+        (121_010, asked(20)),
+        (140_000, answered(20)),
+        (140_010, ended(20, End::default())),
         (150_000, started(13, "edit", edit_input(LONG_TURN_RS), false)),
         (150_010, edit(13, 6, 0, LONG_FOURTH_DIFF)),
         (151_000, started(14, "shell", shell(LONG_TESTS), true)),
@@ -326,9 +337,83 @@ pub fn long() -> Vec<(i64, Event)> {
         (210_100, started(16, "shell", shell(LONG_WORKSPACE), true)),
         (252_100, moved(16, 4, LONG_WORKSPACE, 42)),
         (252_100, ended(16, End::default())),
-        (256_000, answer(1, LONG_ANSWER)),
-        (257_000, turn_completed(92_000, Some(all), None)),
+        (252_200, started(17, "shell", shell(LONG_PUSH), false)),
+        (252_210, push_asked(17)),
+        (254_000, push_allowed(17)),
+        (257_100, completed(17, 0, false)),
+        (258_000, answer(1, LONG_ANSWER)),
+        (259_000, turn_completed(92_000, Some(all), None)),
     ]
+}
+
+/// The model's question of call `n` in the long turn (`ask_user`), with two options.
+fn asked(n: u8) -> Event {
+    let option = |label: &str, description: &str| QuestionOption {
+        label: label.to_owned(),
+        description: Some(description.to_owned()),
+    };
+    Event::UserQuestionRequested {
+        turn_id: turn(),
+        call_id: call(n),
+        question_id: question(n),
+        question: LONG_QUESTION.to_owned(),
+        options: vec![
+            option("start a new turn", "the steer is never lost"),
+            option("drop it with a notice", "as today, but you see that it came"),
+        ],
+    }
+}
+
+/// The user answers the model's question of call `n` with its first option, here.
+fn answered(n: u8) -> Event {
+    Event::UserQuestionAnswered {
+        turn_id: turn(),
+        question_id: question(n),
+        answer: UserAnswer::Replied { reply: QuestionReply::Option { index: 0 } },
+        origin: Some(Origin::Shell),
+    }
+}
+
+/// The id of the model's question of call `n`.
+fn question(n: u8) -> QuestionId {
+    parse(&format!("019a9b1c-3d00-7a10-8b20-0000000e{n:04}"))
+}
+
+/// The approval of call `n`, the push of the long turn, which leaves the sandbox for
+/// github.com.
+fn push_asked(n: u8) -> Event {
+    let grant = Grant::Host { host: "github.com".to_owned(), port: 443 };
+    let exit = ExitInfo {
+        kinds: vec![ExitKind::Host],
+        launch: Launch::Contained { grants: vec![grant.clone()] },
+        grants: vec![grant],
+        facts: Vec::new(),
+        model_reason: None,
+        judged: None,
+        user_only: false,
+        always: None,
+    };
+    Event::ApprovalRequested {
+        turn_id: turn(),
+        call_id: call(n),
+        summary: LONG_PUSH.to_owned(),
+        diff_preview: None,
+        interactive: false,
+        exit: Some(exit),
+        expires_in_secs: None,
+        local_only: false,
+        reason: None,
+    }
+}
+
+/// The user allows call `n` here.
+fn push_allowed(n: u8) -> Event {
+    Event::ApprovalResolved {
+        turn_id: turn(),
+        call_id: call(n),
+        decision: ApprovalDecision::Allow,
+        origin: Origin::Shell,
+    }
 }
 
 /// The file that the shell call of the second imv turn writes outside the sandbox.

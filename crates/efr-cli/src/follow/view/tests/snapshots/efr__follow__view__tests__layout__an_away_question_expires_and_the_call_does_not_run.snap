@@ -14,7 +14,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
 [end]
 
-\e[31m✗\e[0m \e[2mexpired while you were away · the call did not run\e[0m
+\e[33m?\e[0m allow this command
+\e[33m›\e[0m \e[1mno answer\e[0m\e[2m · you were away\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
@@ -31,7 +33,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
 [end]
 
-\e[1m✗\e[0m \e[2mexpired while you were away · the call did not run\e[0m
+\e[1m?\e[0m allow this command
+\e[1m›\e[0m \e[1mno answer\e[0m\e[2m · you were away\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
@@ -47,7 +51,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
 [end]
 
-\e[31m✗\e[0m \e[2mexpired while you were away · the call did not run\e[0m
+\e[33m?\e[0m allow this command
+\e[33m›\e[0m \e[1mno answer\e[0m\e[2m · you were away\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m
@@ -63,7 +69,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(5, away(Presence::Away, 
 
 [end]
 
-\e[1m✗\e[0m \e[2mexpired while you were away · the call did not run\e[0m
+\e[1m?\e[0m allow this command
+\e[1m›\e[0m \e[1mno answer\e[0m\e[2m · you were away\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2mgit push\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m
@@ -84,5 +92,6 @@ stderr:
     git push
     efr counts you away: this question waits only a short time, then the call does not run
     y allow   n deny
-✗ expired while you were away · the call did not run
+› no answer · you were away
+
 · $ git push  did not run

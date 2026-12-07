@@ -198,8 +198,11 @@ fn only_the_first_edit_of_a_file_in_a_turn_shows_its_lines() {
             .filter(|&at| rows[at].trim_start().starts_with("\u{2713} edit"))
             .collect();
         assert_eq!(edits.len(), 4, "{rows:#?}");
+        // NOTE: a diff row stands 4 columns in; after a later edit comes a row of work, or
+        // the blank row above a question.
         for &later in &edits[1..] {
-            assert_eq!(column(&rows[later + 1]), 2, "{cols}: no diff rows: {rows:#?}");
+            let next = &rows[later + 1];
+            assert!(next.is_empty() || column(next) == 2, "{cols}: no diff rows: {rows:#?}");
         }
         for counts in ["+1 -1", "+2 -3", "+6"] {
             let row = format!("\u{2713} edit crates/efr-daemon/src/turn.rs  {counts}");

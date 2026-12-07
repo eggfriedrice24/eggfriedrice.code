@@ -137,7 +137,7 @@ async fn an_always_answer_the_daemon_refuses_asks_the_question_again() {
     assert!(
         err.contains(
             "\nthe answer was not taken: only your own terminal saves a rule\n    \
-                 y allow   n deny\n\n\u{2713} allowed \u{b7} write /home/user/notes\n"
+                 y allow   n deny\n\n\u{203a} allow\n\n"
         ),
         "{err:?}"
     );
@@ -164,10 +164,7 @@ async fn a_key_ignored_without_offer() {
     result.unwrap();
     assert!(!err.contains("always"), "{err}");
     assert!(!err.contains("always saves the rule"), "{err}");
-    assert!(
-        err.ends_with("    y allow   n deny\n\u{2713} allowed \u{b7} write /home/user/notes\n"),
-        "{err}"
-    );
+    assert!(err.ends_with("    y allow   n deny\n\u{203a} allow\n\n"), "{err}");
 }
 
 #[tokio::test]
@@ -208,7 +205,7 @@ async fn a_key_ignored_at_quarantine_question() {
     result.unwrap();
     assert!(!err.contains("always saves the rule"), "{err}");
     assert!(
-        err.ends_with("    y keep   n leave in quarantine\n\u{2717} left in quarantine\n"),
+        err.ends_with("    y keep   n leave in quarantine\n\u{203a} leave in quarantine\n\n"),
         "{err}"
     );
 }

@@ -614,8 +614,11 @@ fn the_mid_size_turn_is_the_board_from_its_first_line_to_its_end() {
         let shown = mid_size(depth);
         let frame = Frame::load(board, number).unwrap();
         // NOTE: the second edit of `turn.rs` shows its row only (the spec row "Diffs"):
-        // the diff rows 22 to 24 of the board go.
-        check_but(&frame, &[(22..25, 0)], &shown, depth);
+        // the diff rows 22 to 24 of the board go. The answer to the approval of the push
+        // is two rows and a blank row (the spec row "Questions"), in place of row 29.
+        check_but(&frame, &[(22..25, 0), (29..30, 3)], &shown, depth);
+        let answer = "\n? allow network (github.com) for git push\n\u{203a} allow\n\n";
+        assert!(plain(&shown).contains(answer), "{}", plain(&shown));
     }
 }
 
@@ -852,8 +855,10 @@ fn the_long_turn_is_the_board_with_titles_and_without() {
     // `lanes::changes`): the files of `cargo add` stand on its row (rows 12 and 13 of
     // frame 3 are one row), the diff of the new file shows 4 changed lines and its cut
     // row (rows 19 to 23 are one row), and the second edit of `sqlite.rs` shows its row
-    // only (rows 39 to 41 go).
-    let three = [(4..5, 0), (12..14, 1), (19..24, 1), (39..42, 0), (45..46, 0)];
+    // only (rows 39 to 41 go). An answer to a question is two rows between blank rows
+    // (`lanes::questions`): the lines of rows 51 and 59.
+    let three =
+        [(4..5, 0), (12..14, 1), (19..24, 1), (39..42, 0), (45..46, 0), (51..52, 3), (59..60, 4)];
     let four = three.clone().map(|(range, stands)| (range.start - 1..range.end - 1, stands));
     for (number, titled, skipped, changes_row) in [(3, true, three, 75), (4, false, four, 74)] {
         let base = Frame::load("LongTurn", number).unwrap();
@@ -868,6 +873,13 @@ fn the_long_turn_is_the_board_with_titles_and_without() {
             let frame = design_fixed(&base, depth, &[(changes_row, "3 files", "4 files")]);
             let shown = long_turn(depth, titled);
             check_but(&frame, &skipped, &shown, depth);
+            let text = plain(&shown);
+            for answer in [
+                "\n\n? allow read outside the project for cargo run\n\u{203a} allow\n\n",
+                "\n\n? allow network (index.crates.io) for cargo update\n\u{203a} deny\n\n",
+            ] {
+                assert!(text.contains(answer), "{answer:?}: {text}");
+            }
         }
     }
 }
@@ -1076,7 +1088,12 @@ fn the_turn_in_time_is_the_board_at_each_moment() {
             },
         );
         play.tick(84_000);
-        moment(&mut play, 10, 0, depth);
+        // NOTE: the answer is two rows between blank rows (the spec row "Questions"), in
+        // place of row 4 of the board: the rows above the live zone are checked by text.
+        moment(&mut play, 10, 5, depth);
+        let answer = "Pushing the branch so CI runs.\n\n? allow network (github.com) for git push\n\
+                      \u{203a} allow\n\n";
+        assert!(plain(&play.shown()).contains(answer), "{}", plain(&play.shown()));
         play.event(85_100, ended(7, Some(0), ""));
         play.event(
             86_000,
@@ -1101,7 +1118,8 @@ fn the_turn_in_time_is_the_board_at_each_moment() {
         let frame = Frame::load("Sequence", 13).unwrap();
         let last = frame.rows.len() - 1;
         let all: Vec<&str> = shown.split_inclusive('\n').collect();
-        check(&frame, 0..last, &all[all.len() - last..].concat(), depth);
+        // NOTE: row 0, the line of the answer, is two rows above (frame 10).
+        check(&frame, 1..last, &all[all.len() - (last - 1)..].concat(), depth);
 
         // 11 and 12: a steer while the model writes, then read at its next call.
         let mut play = sequence_start(depth);

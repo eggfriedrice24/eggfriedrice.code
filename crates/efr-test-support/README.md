@@ -72,8 +72,10 @@ directories, a store and provider traffic from one place and never from the mach
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
   (the second with the exit of its shell call and the allow of the reviewer, and
   `imv_desktop()` for the file that the exit writes),
-  `long()` for the calls, the edits with their diffs, the steer and the call that the
-  user moves to job j4 (`LONG_WORKSPACE`) of `long-100-*` and `long-60-*`,
+  `long()` for the calls, the edits with their diffs, the steer, the model's question
+  and its answer (`LONG_QUESTION`), the call that the user moves to job j4
+  (`LONG_WORKSPACE`) and the push that the user allows (`LONG_PUSH`) of `long-100-*`
+  and `long-60-*`,
   `probe()` for `fold-cmd-probe`, and the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn runs in
   `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that

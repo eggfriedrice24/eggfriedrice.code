@@ -15,12 +15,16 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-\e[32m✓\e[0m \e[2mallowed · write ~/Documents\e[0m
+\e[33m?\e[0m allow write ~/Documents for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[33m•\e[0m \e[2m$\e[0m cp report.pdf ~/Documents/
 
 [end]
 
-\e[32m✓\e[0m \e[2mallowed · write ~/Documents\e[0m
+\e[33m?\e[0m allow write ~/Documents for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mcp report.pdf ~/Documents/\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m3s\e[0m
@@ -38,12 +42,16 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-✓ \e[2mallowed · write ~/Documents\e[0m
+\e[1m?\e[0m allow write ~/Documents for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   \e[1m•\e[0m \e[2m$\e[0m cp report.pdf ~/Documents/
 
 [end]
 
-✓ \e[2mallowed · write ~/Documents\e[0m
+\e[1m?\e[0m allow write ~/Documents for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2m$\e[0m \e[2mcp report.pdf ~/Documents/\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m3s\e[0m
@@ -59,12 +67,16 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-\e[32m✓\e[0m \e[2mallowed · write ~/Documents\e[0m
+\e[33m?\e[0m allow write ~/Documents for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[33m•\e[0m \e[2m$\e[0m cp report.pdf ~/Documents/
 
 [end]
 
-\e[32m✓\e[0m \e[2mallowed · write ~/Documents\e[0m
+\e[33m?\e[0m allow write ~/Documents for cp
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mcp report.pdf ~/Documents/\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m3s\e[0m
@@ -80,12 +92,16 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-✓ \e[2mallowed · write ~/Documents\e[0m
+\e[1m?\e[0m allow write ~/Documents for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   \e[1m•\e[0m \e[2m$\e[0m cp report.pdf ~/Documents/
 
 [end]
 
-✓ \e[2mallowed · write ~/Documents\e[0m
+\e[1m?\e[0m allow write ~/Documents for cp
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2m$\e[0m \e[2mcp report.pdf ~/Documents/\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m3s\e[0m
@@ -108,7 +124,8 @@ stderr:
     why  write ~/Documents
     the model says  "you asked for the report in Documents"
     y allow   n deny
-✓ allowed · write ~/Documents
+› allow
+
 
 [end]
 stdout:
@@ -118,5 +135,6 @@ stderr:
     why  write ~/Documents
     the model says  "you asked for the report in Documents"
     y allow   n deny
-✓ allowed · write ~/Documents
+› allow
+
 ✓ $ cp report.pdf ~/Documents/

@@ -15,7 +15,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [end]
 
-\e[32m✓\e[0m \e[2mallowed · network\e[0m
+\e[33m?\e[0m allow network for curl
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mcurl -LO…\e[0m  \e[2m3.9s\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m4s\e[0m
@@ -33,7 +35,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [end]
 
-✓ \e[2mallowed · network\e[0m
+\e[1m?\e[0m allow network for curl
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2m$\e[0m \e[2mcurl -LO…\e[0m  \e[2m3.9s\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m4s\e[0m
@@ -49,7 +53,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [end]
 
-\e[32m✓\e[0m \e[2mallowed · network\e[0m
+\e[33m?\e[0m allow network for curl
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mcurl -LO https://example.com/tool.tar.gz\e[0m  \e[2m3.9s\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m4s\e[0m
@@ -65,7 +71,9 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [end]
 
-✓ \e[2mallowed · network\e[0m
+\e[1m?\e[0m allow network for curl
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2m$\e[0m \e[2mcurl -LO https://example.com/tool.tar.gz\e[0m  \e[2m3.9s\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m4s\e[0m
@@ -88,5 +96,6 @@ stderr:
     why  network
     reviewer: unsure; no message of yours names this host
     y allow   n deny
-✓ allowed · network
+› allow
+
 ✓ $ curl -LO https://example.com/tool.tar.gz  3.9s

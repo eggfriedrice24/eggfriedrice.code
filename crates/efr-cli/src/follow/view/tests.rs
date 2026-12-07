@@ -256,8 +256,8 @@ fn a_denied_call_is_not_reported_as_failed_too() {
         origin: Origin::Phone,
     };
     assert!(
-        readable(&framed(view.event(&denied, SIZE, false), &mut view).out)
-            .contains("denied \u{b7} from the phone")
+        crate::testing::bare(&framed(view.event(&denied, SIZE, false), &mut view).out)
+            .contains("\u{203a} deny \u{b7} phone")
     );
     only_the_command(framed(view.event(&refused_call_completed(), SIZE, false), &mut view));
 
@@ -332,7 +332,7 @@ fn without_keys_an_approval_waits_for_another_client() {
     assert!(readable(&step.out).contains("waiting for another client to answer"));
     let step = framed(view.event(&resolved(Origin::Phone), SIZE, false), &mut view);
     assert!(!step.settled);
-    assert!(readable(&step.out).contains("allowed \u{b7} from the phone"));
+    assert!(crate::testing::bare(&step.out).contains("\u{203a} allow \u{b7} phone"));
 }
 
 #[test]
@@ -343,7 +343,7 @@ fn an_answer_from_elsewhere_settles_the_question() {
     assert!(step.settled);
     let out = readable(&step.out);
     assert!(
-        crate::testing::bare(&step.out).contains("\u{2713} allowed \u{b7} from the phone"),
+        crate::testing::bare(&step.out).contains("? allow this call\n\u{203a} allow \u{b7} phone"),
         "{out}"
     );
     assert!(!out.contains(" deny"), "the question is gone: {out}");
@@ -362,7 +362,7 @@ fn an_expired_approval_settles_the_question() {
         &mut view,
     );
     assert!(step.settled);
-    assert!(readable(&step.out).contains("the approval expired"));
+    assert!(crate::testing::bare(&step.out).contains("\u{203a} no answer"));
 }
 
 #[test]
@@ -806,7 +806,7 @@ fn a_raw_question_comes_before_the_rows_of_its_call_as_on_a_terminal() {
     assert_eq!(
         err,
         " ?  allow this command\n    write ~/.zshrc\n    y allow   n deny\n\
-         \u{2713} allowed\n\u{2713} $ touch note.txt\n"
+         \u{203a} allow\n\n\u{2713} $ touch note.txt\n"
     );
 
     // Denied elsewhere: the call shows once under the answer, with no result.
@@ -825,7 +825,7 @@ fn a_raw_question_comes_before_the_rows_of_its_call_as_on_a_terminal() {
     assert_eq!(
         err,
         " ?  allow this command\n    write ~/.zshrc\n    waiting for another client to \
-         answer\n\u{2717} denied \u{b7} from the phone\n\u{b7} $ touch note.txt  did not run\n"
+         answer\n\u{203a} deny \u{b7} phone\n\n\u{b7} $ touch note.txt  did not run\n"
     );
 }
 
@@ -2118,13 +2118,13 @@ fn a_quarantine_question_answered_elsewhere_or_expired_settles_with_a_note() {
     let step =
         framed(view.event(&surface_answered(true, Some(Origin::Phone)), WIDE, true), &mut view);
     assert!(step.settled);
-    assert_eq!(step.err, "\u{2713} the git change was kept, from the phone\n");
+    assert_eq!(step.err, "\u{203a} keep \u{b7} phone\n\n");
 
     let mut view = sandbox_view(false);
     framed(view.event(&surface_requested(), WIDE, true), &mut view);
     let step = framed(view.event(&surface_answered(false, None), WIDE, true), &mut view);
     assert!(step.settled);
-    assert_eq!(step.err, "\u{2717} no answer; the git change stays in quarantine\n");
+    assert_eq!(step.err, "\u{203a} no answer\n\n");
 
     // Without keys nobody here answers, and the end of the turn needs no keys stopped.
     let mut view = sandbox_view(false);
@@ -2280,7 +2280,8 @@ fn a_question_writes_without_the_status_row_shows_the_cursor_and_stops_the_time(
     assert!(back.contains("for the model\\e[0m   \\e[2m5s\\e[0m\n"), "{back}");
     let tick = readable(&view.tick(SIZE, at(66_000)));
     assert!(tick.ends_with("model\\e[0m   \\e[2m6s\\e[0m\n\\e[?2026l\\e]9;4;3\\e\\"), "{tick}");
-    assert!(!back.contains("1m") && !tick.contains("1m"), "{back} {tick}");
+    // NOTE: a time stands muted, `\e[2m1m 0s`; the answer row is bold, `\e[1m`.
+    assert!(!back.contains("[2m1m") && !tick.contains("[2m1m"), "{back} {tick}");
 }
 
 #[test]

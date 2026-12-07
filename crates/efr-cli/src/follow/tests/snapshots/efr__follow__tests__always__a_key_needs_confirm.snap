@@ -11,6 +11,6 @@ expression: err
     y allow   n deny   a always…
     always saves the rule  write under ~/notes
     y save the rule and allow   n back
-✓ allowed always · write /home/user/notes
+› allow always
 
 saved as sandbox.allow[0]: write under ~/notes

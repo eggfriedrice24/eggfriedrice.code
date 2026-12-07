@@ -740,6 +740,68 @@ pub(crate) fn question_end(
     }
 }
 
+/// The answer row of the model's question with the option `labels` that ended as
+/// `answer` from `origin` (the spec row "Questions"): the bold words, such as the label
+/// of the option, the typed text, `skipped` or `no answer`, and the muted words after
+/// them, `phone` for an answer from the phone.
+pub(crate) fn question_answer(
+    answer: &UserAnswer,
+    origin: Option<Origin>,
+    labels: &[String],
+) -> (String, Option<&'static str>) {
+    let rest = (origin == Some(Origin::Phone)).then_some("phone");
+    let words = match answer {
+        UserAnswer::Replied { reply: QuestionReply::Option { index } } => labels
+            .get(usize::from(*index))
+            .map_or_else(|| format!("option {}", u16::from(*index) + 1), |label| label.clone()),
+        UserAnswer::Replied { reply: QuestionReply::Text { text } } => text.clone(),
+        UserAnswer::Replied { reply: QuestionReply::Skipped } => "skipped".to_owned(),
+        UserAnswer::Replied { .. } => "answered".to_owned(),
+        _ => "no answer".to_owned(),
+    };
+    (words, rest)
+}
+
+/// The `?` row of an approval (the spec row "Questions"): `allow <subject> for <short
+/// name>`, such as `allow network (github.com) for git push`. The short name is the
+/// program of `command` and its next word when that word is plain; for a command of
+/// several, the first program. With no subject the row is the `title` of the card.
+pub(crate) fn approval_question(
+    subject: Option<&str>,
+    command: Option<&str>,
+    title: &str,
+) -> String {
+    let Some(subject) = subject else {
+        return super::one_line(title);
+    };
+    match command.and_then(short_name) {
+        Some(name) => format!("allow {subject} for {name}"),
+        None => format!("allow {subject}"),
+    }
+}
+
+/// The short name of `command`: its program by its base name, and the next word when
+/// that word is plain (`git push`, `cargo test`) and the command is one alone.
+fn short_name(command: &str) -> Option<String> {
+    let line = efr_stdx::shell_words::split(command);
+    let first = line.commands.iter().find(|command| !command.program_and_args().is_empty())?;
+    let words = first.program_and_args();
+    let program = words[0].text.rsplit('/').next().unwrap_or_default();
+    if program.is_empty() {
+        return None;
+    }
+    let alone = line.commands.len() == 1;
+    let plain = |word: &str| {
+        word.chars().next().is_some_and(|c| c.is_ascii_lowercase())
+            && word.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+    };
+    let program = super::one_line(program);
+    match words.get(1).filter(|word| alone && plain(&word.text)) {
+        Some(word) => Some(format!("{program} {}", word.text)),
+        None => Some(program),
+    }
+}
+
 /// What the line after a summary that names the parts that ask starts with.
 const ASKS: &str = "asks for: ";
 

@@ -33,6 +33,16 @@ pub(super) struct UserQuestion {
     typing: Option<String>,
 }
 
+/// The question that the view showed last, for the rows that take its place.
+#[derive(Debug)]
+pub(crate) struct Asked {
+    about: About,
+    /// The text of its `?` row, such as `allow network (github.com) for git push`.
+    question: String,
+    /// When it showed, on the daemon's clock.
+    at: Option<Timestamp>,
+}
+
 /// The answer that this client sent to the model's question: its line showed at once,
 /// so the end of the question needs no second line when efrd took this answer.
 #[derive(Debug)]
@@ -198,7 +208,17 @@ impl TurnView {
         if about != About::Move {
             self.jobs.moving = None;
         }
-        self.kept.asked = Some((about, card.subject(), self.event_at));
+        // NOTE: the `?` row of an approval names what it asks for and the call by its
+        // short name (the spec row "Questions"); another question is its title.
+        let question = match about {
+            About::Approval(call_id) => card::approval_question(
+                card.subject().as_deref(),
+                self.commands.get(&call_id).map(String::as_str),
+                card.title.strip_prefix(BLOCKING).unwrap_or(&card.title),
+            ),
+            _ => card.title.clone(),
+        };
+        self.kept.asked = Some(Asked { about, question, at: self.event_at });
         if self.terminal() {
             let before = std::mem::take(&mut step.out);
             self.stage(&before);
@@ -247,11 +267,12 @@ impl TurnView {
         self.stage(&committed);
     }
 
-    /// An `a` answer to the question about `about`: on a terminal the card goes, and its
-    /// line `line` waits for the line of what the rule became, so the two make one line,
-    /// such as `✓ allowed always · saved as sandbox.allow[2]: network index.crates.io for
-    /// cargo` (TM-Questions 7). `None` elsewhere, where the line goes at once.
-    pub(super) fn hold_answer(&mut self, about: About, line: &str) -> Option<Step> {
+    /// An `a` answer to the approval about `about`, with the muted words `rest` of its
+    /// answer row: on a terminal the card goes, and the answer waits for the line of
+    /// what the rule became, so the two make one row, such as `› allow always · saved as
+    /// sandbox.allow[2]: network index.crates.io for cargo`. `None` elsewhere, where the
+    /// rows go at once.
+    pub(super) fn hold_answer(&mut self, about: About, rest: Option<String>) -> Option<Step> {
         let About::Approval(call) = about else {
             return None;
         };
@@ -262,41 +283,83 @@ impl TurnView {
             self.question = None;
             self.dirty = true;
         }
-        self.kept.held = Some((call, line.to_owned()));
+        self.kept.held = Some((call, rest));
         Some(Step::default())
     }
 
-    /// The held line of an `a` answer, with `saved` after it when the line of what the
-    /// rule became came, as one line; `None` when no line waits.
+    /// The rows of a held `a` answer, with `saved` after it when the line of what the
+    /// rule became came; `None` when no answer waits.
     pub(super) fn release_answer(&mut self, saved: Option<&str>, size: Size) -> Option<Step> {
-        let (call, line) = self.kept.held.take()?;
-        let line = match saved {
-            Some(saved) => format!("{line}{}{saved}", options_separator(self)),
-            None => line,
+        let (call, rest) = self.kept.held.take()?;
+        let rest = match (rest, saved) {
+            (Some(rest), Some(saved)) => Some(format!("{rest}{}{saved}", options_separator(self))),
+            (rest, saved) => rest.or_else(|| saved.map(str::to_owned)),
         };
-        Some(self.answer_line(About::Approval(call), true, &line, size))
-    }
-
-    /// What the question about `about` on the screen asked about, such as `network
-    /// (github.com)`, for the line that takes its place.
-    pub(super) fn asked_about(&self, about: About) -> Option<String> {
-        let (asked, subject, _) = self.kept.asked.as_ref()?;
-        if *asked == about { subject.clone() } else { None }
+        Some(self.answer_rows(About::Approval(call), ALLOW_ALWAYS, rest.as_deref(), size))
     }
 
     /// The question about `about` is settled: on a terminal its card gives its place to
-    /// one line, such as `✓ allowed · network (github.com)` (`good`) or `✗ denied ·
-    /// network (github.com)`: the mark in the `success` or the `error` role, the rest
-    /// muted (TM-Questions 7). A call of this turn follows the line at once; anything
-    /// else comes after a blank line.
+    /// one line, such as `✓ stopping job j3` (`good`) or `✗ the command runs on here`:
+    /// the mark in the `success` or the `error` role, the rest muted. The questions of
+    /// the stop key and of the background key end so; every other question ends with
+    /// [`answer_rows`](Self::answer_rows).
     pub(super) fn answer_line(&mut self, about: About, good: bool, line: &str, size: Size) -> Step {
         let text = answer_text(good, line, &self.options_at(size));
-        self.settled_line(about, text, size)
+        self.settled_line(about, text, false, size)
     }
 
-    /// The question about `about` gives its place to `text`, the rows of its line with
-    /// their newline, as [`answer_line`](Self::answer_line) says.
-    fn settled_line(&mut self, about: About, text: String, size: Size) -> Step {
+    /// The question about `about` is settled with `answer` (the spec row "Questions"):
+    /// its card gives its place to two rows at column 0, `? <question>` in the text role
+    /// and `› <answer>` bold, with `rest` muted after ` · `, such as `› allow · phone`,
+    /// between blank rows. Off a terminal the card stays above, so only the `›` row
+    /// comes. On a terminal a long question goes on in the next row, and the answer row
+    /// is cut to one row.
+    pub(super) fn answer_rows(
+        &mut self,
+        about: About,
+        answer: &str,
+        rest: Option<&str>,
+        size: Size,
+    ) -> Step {
+        let options = self.options_at(size);
+        let glyphs = options.glyphs();
+        let method = options.width_method();
+        let mut text = String::new();
+        let question = self.kept.asked.as_ref().filter(|asked| asked.about == about);
+        if let Some(asked) = question.filter(|_| self.terminal()) {
+            let pieces = [
+                (glyphs.question.to_owned(), Tone::Accent),
+                (" ".to_owned(), Tone::Plain),
+                (format::one_line(&asked.question), Tone::Text),
+            ];
+            text.push_str(&piece_rows(&pieces, &options));
+        }
+        let rest = rest.map(|rest| format!(" {} {}", glyphs.separator, format::one_line(rest)));
+        let mut answer = format::one_line(answer);
+        if self.terminal() {
+            let used = text_width(glyphs.prompt, method)
+                + 1
+                + rest.as_deref().map_or(0, |rest| text_width(rest, method));
+            let room = usize::from(options.width()).saturating_sub(used).max(1);
+            answer = format::cut(&answer, room, glyphs.more, method);
+        }
+        let mut pieces = vec![
+            (glyphs.prompt.to_owned(), Tone::Accent),
+            (" ".to_owned(), Tone::Plain),
+            (answer, Tone::TextBold),
+        ];
+        if let Some(rest) = rest {
+            pieces.push((rest, Tone::Dim));
+        }
+        text.push_str(&piece_rows(&pieces, &options));
+        self.settled_line(about, text, true, size)
+    }
+
+    /// The question about `about` gives its place to `text`, the rows of its answer
+    /// with their newline: the `?` and `›` rows of [`answer_rows`](Self::answer_rows)
+    /// (`rows`), between blank rows, or the line of
+    /// [`answer_line`](Self::answer_line), which a call of this turn follows at once.
+    fn settled_line(&mut self, about: About, text: String, rows: bool, size: Size) -> Step {
         if self.question.as_ref().is_some_and(|shown| shown.about == about) {
             self.question = None;
             self.dirty = true;
@@ -304,9 +367,15 @@ impl TurnView {
         let ours = matches!(about, About::Approval(call) if !self.blocking.contains(&call));
         let block = if ours { Block::Settled } else { Block::Answer };
         if !self.terminal() {
-            // NOTE: the call's first rows wait for its answer and follow it at once.
+            // NOTE: the call's first rows wait for its answer and follow it at once. The
+            // `›` row stands right under the card.
             let mut err = self.err_spacing.before(block).to_owned();
             err.push_str(&text);
+            if rows {
+                // NOTE: the blank row under the answer goes with it, as under a steer.
+                err.push('\n');
+                self.err_spacing = format::Spacing::default();
+            }
             let mut err = self.raw_err(err);
             // NOTE: after an `a` answer, the line of what it saved comes first.
             if let About::Approval(call) = about
@@ -317,10 +386,15 @@ impl TurnView {
             }
             return Step { err, ..Step::default() };
         }
-        // NOTE: the line of an answer stands where the card stood, at column 0, as a
-        // question does (the Lanes build draws its two rows there, S9).
+        // NOTE: the rows of an answer stand where the card stood, at column 0, as a
+        // question does.
+        let block = if rows { Block::Steer } else { block };
         let mut committed = self.spacing.before(block).to_owned();
         committed.push_str(&text);
+        if rows {
+            committed.push('\n');
+            self.spacing = format::Spacing::default();
+        }
         self.stage(&committed);
         Step::default()
     }
@@ -339,17 +413,20 @@ impl TurnView {
             return Step::default();
         }
         let settled = self.settle(call_id);
-        let separator = options_separator(self);
-        let line =
-            format!("{}{separator}from {}", format::decision(decision), format::origin(origin));
-        let good = format::allows(decision);
+        // NOTE: an answer from another terminal of the user reads as one from here; one
+        // from the phone says so.
+        let rest = (origin == Origin::Phone).then(|| PHONE.to_owned());
         if decision == ApprovalDecision::AllowAlways {
             self.saving = Some(call_id);
-            if let Some(step) = self.hold_answer(About::Approval(call_id), &line) {
+            if let Some(step) = self.hold_answer(About::Approval(call_id), rest.clone()) {
                 return Step { settled, ..step };
             }
         }
-        Step { settled, ..self.answer_line(About::Approval(call_id), good, &line, size) }
+        let answer = decision_answer(decision);
+        Step {
+            settled,
+            ..self.answer_rows(About::Approval(call_id), answer, rest.as_deref(), size)
+        }
     }
 
     /// The reviewer judged the exit of call `call_id`. An allow is one row, `✓ allowed ·
@@ -533,25 +610,23 @@ impl TurnView {
     pub(super) fn expired(&mut self, call_id: CallId, away: bool, size: Size) -> Step {
         self.refused.insert(call_id);
         let settled = self.settle(call_id);
-        let separator = options_separator(self);
         // NOTE: the event names no time; the card knows when it showed, on the daemon's
         // clock.
         let waited = self
             .kept
             .asked
             .as_ref()
-            .filter(|(asked, _, _)| *asked == About::Approval(call_id))
-            .and_then(|(_, _, at)| *at)
+            .filter(|asked| asked.about == About::Approval(call_id))
+            .and_then(|asked| asked.at)
             .zip(self.event_at)
             .and_then(|(asked, now)| std::time::Duration::try_from(now.duration_since(asked)).ok());
-        let line = match (away, waited) {
-            (true, _) => format!("{EXPIRED_AWAY}{separator}{NOT_RUN}"),
-            (false, Some(waited)) => {
-                format!("{EXPIRED}{separator}nobody answered in {}; {NOT_RUN}", minutes(waited))
-            }
-            (false, None) => format!("{EXPIRED}{separator}nobody answered; {NOT_RUN}"),
+        // NOTE: the row of the call that follows says that it did not run.
+        let rest = match (away, waited) {
+            (true, _) => Some(EXPIRED_AWAY.to_owned()),
+            (false, Some(waited)) => Some(format!("after {}", minutes(waited))),
+            (false, None) => None,
         };
-        let step = self.answer_line(About::Approval(call_id), false, &line, size);
+        let step = self.answer_rows(About::Approval(call_id), NO_ANSWER, rest.as_deref(), size);
         Step { settled, ..step }
     }
 
@@ -592,8 +667,7 @@ impl TurnView {
             self.surface = None;
         }
         self.surface_answered = Some(question_id);
-        let line = if keep { "kept" } else { "left in quarantine" };
-        self.answer_line(About::Surface(question_id), keep, line, size)
+        self.answer_rows(About::Surface(question_id), surface_answer(keep), None, size)
     }
 
     /// The quarantine question `question_id` was answered, expired or ended with an
@@ -612,8 +686,10 @@ impl TurnView {
         if settled {
             self.surface = None;
         }
-        let line = sandbox::surface_answered(keep, origin.map(format::origin));
-        Step { settled, ..self.answer_line(About::Surface(question_id), keep, &line, size) }
+        // NOTE: with no origin nobody answered, and the change stays in quarantine.
+        let answer = if keep || origin.is_some() { surface_answer(keep) } else { NO_ANSWER };
+        let rest = (origin == Some(Origin::Phone)).then_some(PHONE);
+        Step { settled, ..self.answer_rows(About::Surface(question_id), answer, rest, size) }
     }
 
     /// One question at a time: the key reader of a question replaces the one of an
@@ -768,8 +844,8 @@ impl TurnView {
         Step { settled, ..self.user_question_line(question_id, answer, origin, size) }
     }
 
-    /// The line of the end of the model's question `question_id`, cut to one row, in the
-    /// place of its card (TM-Questions 0.0.12, frame 5).
+    /// The rows of the end of the model's question `question_id` in the place of its
+    /// card: `? <question>` and `› <answer>`, `› skipped` or `› no answer`.
     fn user_question_line(
         &mut self,
         question_id: QuestionId,
@@ -790,19 +866,8 @@ impl TurnView {
         if self.status.as_ref().is_some_and(|status| *status.state() == State::Answer) {
             self.state(State::Model);
         }
-        let options = self.options_at(size);
-        let glyphs = options.glyphs();
-        let (end, mut words) = card::question_end(answer, origin, &labels, glyphs.separator);
-        let (mark, tone) = end.mark(glyphs);
-        // NOTE: a typed answer can be long; on a terminal its line is one row.
-        if self.terminal() {
-            let method = options.width_method();
-            let room =
-                usize::from(options.width()).saturating_sub(text_width(mark, method) + 1).max(1);
-            words = format::cut(&words, room, glyphs.more, method);
-        }
-        let text = marked_text(mark, tone, &words, &options);
-        self.settled_line(About::User(question_id), text, size)
+        let (words, rest) = card::question_answer(answer, origin, &labels);
+        self.answer_rows(About::User(question_id), &words, rest, size)
     }
 
     /// The question of the stop key about `job`, the newest running job of the
@@ -907,19 +972,17 @@ impl TurnView {
             call.approved(None);
         }
         let good = format::allows(decision);
-        let mut line = format::decision(decision).to_owned();
         if decision == ApprovalDecision::AllowAlways {
             self.saving = Some(call_id);
         }
         let held = (decision == ApprovalDecision::AllowAlways)
-            .then(|| self.hold_answer(About::Approval(call_id), &line))
+            .then(|| self.hold_answer(About::Approval(call_id), None))
             .flatten();
-        if let Some(subject) = self.asked_about(About::Approval(call_id)) {
-            line = format!("{line}{}{subject}", options_separator(self));
-        }
         let step = match held {
             Some(step) => step,
-            None => self.answer_line(About::Approval(call_id), good, &line, size),
+            None => {
+                self.answer_rows(About::Approval(call_id), decision_answer(decision), None, size)
+            }
         };
         if good && self.interactive.contains(&call_id) {
             self.retained = Some(call_id);
@@ -979,14 +1042,33 @@ impl TurnView {
     }
 }
 
-/// What the line of an approval that expired starts with.
-const EXPIRED: &str = "the approval expired";
+/// The answer row of a question that nobody answered: `› no answer`.
+const NO_ANSWER: &str = "no answer";
 
-/// What the line of an approval that expired while the user was away starts with.
-const EXPIRED_AWAY: &str = "expired while you were away";
+/// The muted words of the answer row of an approval that expired while the user was
+/// away.
+const EXPIRED_AWAY: &str = "you were away";
 
-/// What the line of an approval that expired ends with.
-const NOT_RUN: &str = "the call did not run";
+/// The muted words of the answer row of an answer from the phone: `› allow · phone`.
+const PHONE: &str = "phone";
+
+/// The answer row of an `a` answer: `› allow always`.
+const ALLOW_ALWAYS: &str = "allow always";
+
+/// The answer row of an approval that was answered with `decision`.
+fn decision_answer(decision: ApprovalDecision) -> &'static str {
+    match decision {
+        ApprovalDecision::Allow => "allow",
+        ApprovalDecision::AllowAlways => ALLOW_ALWAYS,
+        ApprovalDecision::Deny => "deny",
+        _ => "answered",
+    }
+}
+
+/// The answer row of the quarantine question: `keep` or not.
+fn surface_answer(keep: bool) -> &'static str {
+    if keep { "keep" } else { "leave in quarantine" }
+}
 
 /// ` · `, between the parts of an answer line.
 fn options_separator(view: &TurnView) -> String {
@@ -1007,12 +1089,6 @@ pub(super) fn answer_text(good: bool, line: &str, options: &efr_render::RenderOp
     let glyphs = options.glyphs();
     let (mark, tone) =
         if good { (glyphs.ok, Tone::Success) } else { (glyphs.failed, Tone::Failure) };
-    marked_text(mark, tone, line, options)
-}
-
-/// A line that takes the place of a question: `mark` in `tone`, a space, and `line`
-/// muted, with its newline; a row wider than the screen goes on in the next one.
-fn marked_text(mark: &str, tone: Tone, line: &str, options: &efr_render::RenderOptions) -> String {
     let pieces = [
         (mark.to_owned(), tone),
         (" ".to_owned(), Tone::Plain),

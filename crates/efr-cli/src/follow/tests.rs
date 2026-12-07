@@ -367,7 +367,7 @@ async fn a_key_answers_the_approval() {
     assert_eq!(keys.starts(), 1);
     assert_eq!(
         err,
-        " ?  allow this call\n    run rm -rf build\n    y allow   n deny\n\u{2717} denied\n"
+        " ?  allow this call\n    run rm -rf build\n    y allow   n deny\n\u{203a} deny\n\n"
     );
 }
 
@@ -460,7 +460,8 @@ async fn a_key_answers_the_quarantine_question_with_its_own_id() {
         " ?  keep the git settings that the last command changed
     /p/app/.git/commondir (core.fsmonitor); moved to quarantine
     y keep   n leave in quarantine
-\u{2713} kept
+\u{203a} keep
+
 "
     );
 }
@@ -491,7 +492,7 @@ async fn a_quarantine_answer_the_daemon_refuses_is_a_note() {
     result.unwrap();
     assert!(
         err.ends_with(
-            "\u{2717} left in quarantine\n\nthe answer was not taken: the question is not pending\n"
+            "\u{203a} leave in quarantine\n\nthe answer was not taken: the question is not pending\n"
         ),
         "{err}"
     );
@@ -594,7 +595,7 @@ async fn a_queued_prompt_shows_and_answers_the_approval_the_running_turn_waits_f
     assert_eq!(
         err,
         " ?  the running turn asks: allow this call\n    write ~/.zshrc\n    \
-             y allow   n deny\n\u{2713} allowed\n"
+             y allow   n deny\n\u{203a} allow\n\n"
     );
 }
 
@@ -626,7 +627,7 @@ async fn an_answer_the_daemon_no_longer_takes_is_a_note() {
     .await;
     result.unwrap();
     assert!(
-        err.ends_with("\u{2713} allowed\n\nthe answer was not taken: no pending approval\n"),
+        err.ends_with("\u{203a} allow\n\nthe answer was not taken: no pending approval\n"),
         "{err}"
     );
 }
@@ -1528,7 +1529,7 @@ async fn ctrl_backslash_during_an_approval_is_taken_and_does_nothing() {
     .await;
     result.unwrap();
     assert_eq!(keys.starts(), 1);
-    assert!(err.ends_with("allowed\n"), "{err}");
+    assert!(err.ends_with("\u{203a} allow\n\n"), "{err}");
     assert_eq!(quit.armed(), 0, "the key is let go when the keys stop");
 }
 

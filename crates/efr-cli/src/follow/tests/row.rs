@@ -835,7 +835,8 @@ async fn a_question_takes_the_keys_and_the_row_keeps_its_text() {
     result.unwrap();
     // While the question waited, the row was not shown.
     let asked = after(&out, "y allow");
-    assert!(!asked[..asked.find("allowed").unwrap_or(asked.len())].contains("\u{203a}"));
+    let answer = asked.find("\u{203a} allow\n").unwrap_or(asked.len());
+    assert!(!asked[..answer].contains("\u{203a}"), "{asked}");
     assert_eq!(setup.handed_back().as_deref(), Some("draft!"));
 }
 

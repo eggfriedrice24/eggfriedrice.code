@@ -99,7 +99,10 @@ expression: shown
     \e[1;31m-\e[0m \e[31m    let a = 1;\e[0m
     \e[1;32m+\e[0m \e[32m    let a = 2;\e[0m
       }
-\e[32m✓\e[0m \e[2mallowed\e[0m
+
+\e[33m?\e[0m allow this patch
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2mpatch\e[0m \e[2m5 files\e[0m  \e[32m+26\e[0m\e[2m \e[0m\e[31m-3\e[0m
     src/main.rs  \e[32m+22\e[0m\e[2m \e[0m\e[31m-1\e[0m
         fn main() {
@@ -221,7 +224,10 @@ expression: shown
     \e[1m-\e[0m \e[2m    let a = 1;\e[0m
     \e[1m+\e[0m     let a = 2;
       }
-✓ \e[2mallowed\e[0m
+
+\e[1m?\e[0m allow this patch
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2mpatch\e[0m \e[2m5 files\e[0m  +26\e[2m \e[0m\e[1m-3\e[0m
     src/main.rs  +22\e[2m \e[0m\e[1m-1\e[0m
         fn main() {
@@ -343,7 +349,10 @@ expression: shown
     \e[1;31m-\e[0m \e[31m    let a = 1;\e[0m
     \e[1;32m+\e[0m \e[32m    let a = 2;\e[0m
       }
-\e[32m✓\e[0m \e[2mallowed\e[0m
+
+\e[33m?\e[0m allow this patch
+\e[33m›\e[0m \e[1mallow\e[0m
+
   \e[32m✓\e[0m \e[2mpatch\e[0m \e[2m5 files\e[0m  \e[32m+26\e[0m\e[2m \e[0m\e[31m-3\e[0m
     src/main.rs  \e[32m+22\e[0m\e[2m \e[0m\e[31m-1\e[0m
         fn main() {
@@ -465,7 +474,10 @@ expression: shown
     \e[1m-\e[0m \e[2m    let a = 1;\e[0m
     \e[1m+\e[0m     let a = 2;
       }
-✓ \e[2mallowed\e[0m
+
+\e[1m?\e[0m allow this patch
+\e[1m›\e[0m \e[1mallow\e[0m
+
   ✓ \e[2mpatch\e[0m \e[2m5 files\e[0m  +26\e[2m \e[0m\e[1m-3\e[0m
     src/main.rs  +22\e[2m \e[0m\e[1m-1\e[0m
         fn main() {
@@ -590,7 +602,8 @@ stderr:
     +    let a = 2;
      }
     y allow   n deny
-✓ allowed
+› allow
+
 ✓ patch 5 files  +26 -3
   src/main.rs  +22 -1
       fn main() {

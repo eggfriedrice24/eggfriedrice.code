@@ -724,11 +724,13 @@ fn asked_the_user(n: u8) -> Event {
     }
 }
 
-/// The line of each end of the model's question in the place of its card, as TM-Questions
-/// 0.0.12 frame 5 draws them: fixture 22 in truecolor, 25 in 16 colours, 26 without
-/// colour. A typed answer is cut to one row.
+/// The rows of each end of the model's question in the place of its card (the spec row
+/// "Questions", in place of the one line of TM-Questions 0.0.12 frame 5, fixtures 22, 25
+/// and 26): `? <question>`, then `› <answer>` with ` · phone` for an answer from the
+/// phone, `› skipped` or `› no answer`. A typed answer is cut to one row. The colours of
+/// the rows are the Lanes boards' (`lanes::questions`).
 #[test]
-fn each_end_of_the_model_s_question_is_its_line_questions_22_25_26() {
+fn each_end_of_the_model_s_question_is_its_two_rows() {
     use efr_protocol::{Origin, QuestionReply, UserAnswer};
     let typed = "Postgres 16, but on port 5433, so it does not clash with my dev server, and \
                  keep SQLite for the unit tests";
@@ -742,29 +744,31 @@ fn each_end_of_the_model_s_question_is_its_line_questions_22_25_26() {
         (UserAnswer::Unanswered { away: true }, None),
         (UserAnswer::Interrupted, None),
     ];
-    let frame = Frame::load("Questions", 22).unwrap();
-    for depth in Depth::ALL {
-        let mut lines = String::new();
-        for (answer, origin) in &ends {
-            let mut play = Play::new(depth, frame.cols);
-            play.event(10, asked_the_user(1));
-            let ended = Event::UserQuestionAnswered {
-                turn_id: turn(),
-                question_id: question_of(1),
-                answer: answer.clone(),
-                origin: *origin,
-            };
-            play.event(20, ended);
-            let shown = play.committed();
-            let texts: Vec<String> =
-                cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
-            let at = texts
-                .iter()
-                .position(|row| row.contains("answered") || row.contains("skipped"))
-                .unwrap_or_else(|| panic!("no line of the end: {texts:#?}"));
-            lines.push_str(&rows(&shown, at..at + 1));
-        }
-        check(&frame, 0..7, &lines, depth, all);
+    let answers = [
+        "\u{203a} Postgres 16",
+        "\u{203a} Postgres 16, but on port 5433, so it does not clash with my dev server, and keep SQLite for the u\u{2026}",
+        "\u{203a} SQLite \u{b7} phone",
+        "\u{203a} skipped",
+        "\u{203a} no answer",
+        "\u{203a} no answer",
+        "\u{203a} no answer",
+    ];
+    for ((answer, origin), want) in ends.iter().zip(answers) {
+        let mut play = Play::new(Depth::NoColor, 100);
+        play.event(10, asked_the_user(1));
+        let ended = Event::UserQuestionAnswered {
+            turn_id: turn(),
+            question_id: question_of(1),
+            answer: answer.clone(),
+            origin: *origin,
+        };
+        play.event(20, ended);
+        let shown = play.committed();
+        let texts: Vec<String> =
+            cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
+        let at = texts.iter().position(|row| row == "? Which database?").expect("the ? row");
+        assert_eq!(texts[at + 1], want, "{texts:#?}");
+        assert!(texts.get(at + 2).is_none_or(String::is_empty), "{texts:#?}");
     }
 }
 
@@ -1214,8 +1218,8 @@ fn long_turn(depth: Depth) -> (String, Vec<Pair>) {
         (38..39, 46..47),
         (39..46, 52..57),
         (46..47, 58..59),
-        (48..49, 60..61),
-        (49..53, 64..68),
+        (51..52, 60..61),
+        (52..56, 64..68),
     ];
     (shown, pairs)
 }
@@ -1228,6 +1232,9 @@ fn the_long_turn_is_one_row_for_each_call() {
     assert_eq!(bare(12..13), crate::testing::NAMED, "the label row of `cargo add`");
     assert_eq!(bare(18..19), "    \u{2026} 138 more lines\n");
     assert_eq!(bare(32..33), "  \u{2713} edit crates/efr-store/src/sqlite.rs  +1 -1\n");
+    // NOTE: the answer to the question of `cargo update` is two rows between blank rows
+    // (the spec row "Questions"), in place of the one line of board row 59.
+    assert_eq!(bare(47..51), "\n? allow this command\n\u{203a} deny\n\n");
     for (number, shift) in [(3, 0), (4, 1)] {
         let frame = Frame::load("LongTurn", number).unwrap();
         for (real, board) in &pairs {
@@ -1498,8 +1505,9 @@ fn network_question(depth: Depth) -> Play {
 
 /// TM-Questions 3 and 4 from real events: a question about network alone is `allow
 /// network` with one row for its host and whether the allow list has it; after `a` the
-/// rule it saves and the keys of the confirm. TM-Questions 7: its answer line names the
-/// host.
+/// rule it saves and the keys of the confirm. Its answer (the spec row "Questions", in
+/// place of the line of TM-Questions 7): `? allow` with the host and the short name of
+/// the call, then `› deny`.
 #[test]
 fn a_question_about_a_host_is_the_network_card_questions_3_4() {
     for depth in Depth::ALL {
@@ -1516,8 +1524,10 @@ fn a_question_about_a_host_is_the_network_card_questions_3_4() {
         .iter()
         .map(efr_test_support::design::CellRow::text)
         .collect::<Vec<_>>();
-    assert!(
-        shown.iter().any(|row| row == "\u{2717} denied \u{b7} network (index.crates.io)"),
+    let at = shown.iter().position(|row| row.starts_with("? ")).expect("the question row");
+    assert_eq!(
+        shown[at..at + 2],
+        ["? allow network (index.crates.io) for cargo update", "\u{203a} deny"],
         "{shown:?}"
     );
 }

@@ -504,12 +504,12 @@ struct Kept {
     edited: HashSet<String>,
     /// The model of the turn, for the status row.
     model: Option<Model>,
-    /// What the question shown last asked about, with what it asked about and when it
-    /// showed on the daemon's clock, for the line that takes its place.
-    asked: Option<(About, Option<String>, Option<Timestamp>)>,
-    /// The line of an `a` answer to the approval of a call, on a terminal, while it waits
-    /// for the line of what the rule became: the two make one line.
-    held: Option<(CallId, String)>,
+    /// The question shown last, for the rows that take its place.
+    asked: Option<asking::Asked>,
+    /// An `a` answer to the approval of a call, on a terminal, while it waits for the
+    /// line of what the rule became: the two make one answer row. It holds the muted
+    /// words of the answer row, such as `phone`.
+    held: Option<(CallId, Option<String>)>,
     /// The user's directory of the turn, from its start: the path of a file tool's call
     /// below it shows relative to it.
     cwd: Option<PathBuf>,

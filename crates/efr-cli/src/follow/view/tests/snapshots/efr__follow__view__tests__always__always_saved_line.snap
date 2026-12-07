@@ -2,6 +2,7 @@
 source: crates/efr-cli/src/follow/view/tests/always.rs
 expression: "format!(\"{}{err}\", answered.err)"
 ---
-✓ allowed always · write ~/notes
+› allow always
+
 saved as sandbox.allow[2]: write under ~/notes
 ✓ $ echo hi > ~/notes/x

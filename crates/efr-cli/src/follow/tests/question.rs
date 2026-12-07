@@ -95,7 +95,7 @@ async fn answer_with(presses: &'static [Press]) -> (QuestionReply, String) {
 async fn a_digit_answers_with_its_option() {
     let (reply, err) = answer_with(&[Press::Bytes(b"2")]).await;
     assert_eq!(reply, QuestionReply::Option { index: 1 });
-    assert!(err.ends_with("\u{2713} answered \u{b7} SQLite\n"), "{err}");
+    assert!(err.ends_with("\u{203a} SQLite\n\n"), "{err}");
 }
 
 #[tokio::test]
@@ -112,19 +112,14 @@ async fn t_opens_the_answer_line_and_enter_sends_what_it_holds() {
     // The digits typed into the line are text, and an empty Enter sends nothing.
     assert_eq!(reply, QuestionReply::Text { text: "12 on port 5433".to_owned() });
     assert!(err.contains("Do not type a password or a token here."), "{err}");
-    assert!(err.ends_with("\u{2713} answered \u{b7} \"12 on port 5433\"\n"), "{err}");
+    assert!(err.ends_with("\n\u{203a} 12 on port 5433\n\n"), "{err}");
 }
 
 #[tokio::test]
 async fn esc_skips_and_at_the_answer_line_goes_back_to_the_options() {
     let (reply, err) = answer_with(&[Press::Esc]).await;
     assert_eq!(reply, QuestionReply::Skipped);
-    assert!(
-        err.ends_with(
-            "skipped \u{b7} the model goes on with a choice that is safe and easy to undo\n"
-        ),
-        "{err}"
-    );
+    assert!(err.ends_with("\u{203a} skipped\n\n"), "{err}");
     let presses = &[Press::Bytes(b"tpg"), Press::Esc, Press::Bytes(b"1")];
     let (reply, _) = answer_with(presses).await;
     assert_eq!(reply, QuestionReply::Option { index: 0 });
@@ -170,7 +165,7 @@ async fn without_keys_nobody_here_answers_the_question() {
     .await;
     result.unwrap();
     assert!(err.contains("waiting for another client to answer\n"), "{err}");
-    assert!(err.contains("\u{2717} nobody answered"), "{err}");
+    assert!(err.contains("\u{203a} no answer\n"), "{err}");
 }
 
 #[tokio::test]
@@ -213,7 +208,7 @@ async fn a_queued_prompt_shows_and_answers_the_question_that_the_running_turn_wa
     .await;
     assert!(result.is_err(), "the followed turn was cancelled");
     assert_eq!(err.matches(" ?  Which database should the tests use?").count(), 1, "{err}");
-    assert!(err.contains("\u{2713} answered \u{b7} both\n"), "{err}");
+    assert!(err.contains("\u{203a} both\n"), "{err}");
 }
 
 #[test]

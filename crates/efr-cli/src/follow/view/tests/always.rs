@@ -149,7 +149,7 @@ fn a_refused_always_answer_asks_again_without_the_a() {
     assert!(!view.offers_always(call()));
     // The question is open still: `y` answers it.
     let step = view.answered(call(), ApprovalDecision::Allow, WIDE);
-    assert!(step.err.contains("\u{2713} allowed \u{b7} write ~/notes\n"), "{:?}", step.err);
+    assert!(step.err.contains("\u{203a} allow\n"), "{:?}", step.err);
 }
 
 #[test]
@@ -195,7 +195,7 @@ fn an_always_answer_from_another_client_shows_as_one() {
     let mut view = sandbox_view(false);
     feed(&mut view, &write_events(Some(RULE)), false);
     let (_, err, _) = feed(&mut view, &[resolved(ApprovalDecision::AllowAlways)], false);
-    assert!(err.contains("\u{2713} allowed always \u{b7} from efr\n"), "{err}");
+    assert!(err.contains("\u{203a} allow always\n"), "{err}");
 }
 
 #[test]
@@ -232,8 +232,9 @@ fn a_view_without_a_question_offers_no_always() {
 
 mod design {
     //! The line that takes the place of a question against the frames of the design
-    //! (TM-Questions 7, 8, TM-Legend 26, TM-Sequence 10), and the words of each of its
-    //! forms from the events that settle a question.
+    //! (TM-Questions 7, 8, TM-Legend 26, TM-Sequence 10): since the Lanes build only the
+    //! questions of the stop key and of the background key end with it. The rows that
+    //! take the place of an approval, from the events that settle it.
 
     use efr_protocol::{AlwaysSaved, ApprovalDecision, Event, Origin};
     use efr_test_support::design::{Depth, Frame, assert_rows};
@@ -282,12 +283,15 @@ mod design {
         bare(&answer(&mut view))
     }
 
+    /// The rows that take the place of an approval (the spec row "Questions", in place
+    /// of the one line of TM-Questions 7): `? allow <what>` and `› <answer>`, with the
+    /// muted words of the other ends of section 11, question 6 of the plan.
     #[test]
     fn each_form_names_what_was_asked() {
-        // A key here: the `why` of the card follows the answer.
+        // A key here: the `why` of the card is what the `?` row asks for.
         let shown =
             settled(|view| framed(view.answered(call(), ApprovalDecision::Deny, WIDE), view).out);
-        assert!(shown.contains("\u{2717} denied \u{b7} write ~/notes\n"), "{shown}");
+        assert!(shown.contains("\n? allow write ~/notes\n\u{203a} deny\n\n"), "{shown}");
         // An answer from elsewhere names where it came from.
         let shown = settled(|view| {
             let resolved = Event::ApprovalResolved {
@@ -298,32 +302,28 @@ mod design {
             };
             framed(view.envelope(&sent(13, 0, resolved), WIDE, true), view).out
         });
-        assert!(shown.contains("\u{2713} allowed \u{b7} from the phone\n"), "{shown}");
-        // An `a` answer and what it saved make one line.
+        assert!(shown.contains("\u{203a} allow \u{b7} phone\n"), "{shown}");
+        // An `a` answer and what it saved make one row.
         let shown = settled(|view| {
             let held = framed(view.answered(call(), ApprovalDecision::AllowAlways, WIDE), view);
             let saved = saved(AlwaysSaved::Saved { index: 2, rule: RULE.to_owned() });
             let line = framed(view.envelope(&sent(13, 0, saved), WIDE, true), view);
             format!("{}{}", held.out, line.out)
         });
-        let line =
-            "\u{2713} allowed always \u{b7} saved as sandbox.allow[2]: write under ~/notes\n";
+        let line = "\u{203a} allow always \u{b7} saved as sandbox.allow[2]: write under ~/notes\n";
         assert!(shown.contains(line), "{shown}");
-        assert_eq!(shown.matches("allowed always").count(), 1, "{shown}");
+        assert_eq!(shown.matches("allow always").count(), 1, "{shown}");
         // An expiry says how long the question waited, on the daemon's clock.
         let shown = settled(|view| {
             let expired = Event::ApprovalExpired { turn_id: turn(), call_id: call(), away: false };
             framed(view.envelope(&sent(13, 600_000, expired), WIDE, true), view).out
         });
-        let line = "\u{2717} the approval expired \u{b7} nobody answered in 10 min; the call did \
-                    not run\n";
-        assert!(shown.contains(line), "{shown}");
+        assert!(shown.contains("\u{203a} no answer \u{b7} after 10 min\n"), "{shown}");
         let shown = settled(|view| {
             let expired = Event::ApprovalExpired { turn_id: turn(), call_id: call(), away: true };
             framed(view.envelope(&sent(13, 60_000, expired), WIDE, true), view).out
         });
-        let line = "\u{2717} expired while you were away \u{b7} the call did not run\n";
-        assert!(shown.contains(line), "{shown}");
+        assert!(shown.contains("\u{203a} no answer \u{b7} you were away\n"), "{shown}");
     }
 }
 

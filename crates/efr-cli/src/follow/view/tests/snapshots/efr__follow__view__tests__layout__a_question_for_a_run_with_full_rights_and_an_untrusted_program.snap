@@ -21,13 +21,16 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
 
 [denied]
 
-\e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[33m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[33m›\e[0m \e[1mdeny\e[0m
 
 \e[33m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
 
-\e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[33m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[33m›\e[0m \e[1mdeny\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2msudo…\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
@@ -51,13 +54,16 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
 
 [denied]
 
-\e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[1m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[1m›\e[0m \e[1mdeny\e[0m
 
 \e[1m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
 
-\e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[1m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[1m›\e[0m \e[1mdeny\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2msudo…\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
@@ -76,13 +82,16 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
 
 [denied]
 
-\e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[33m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[33m›\e[0m \e[1mdeny\e[0m
 
 \e[33m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
 
-\e[31m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[33m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[33m›\e[0m \e[1mdeny\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
 
 \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
@@ -101,13 +110,16 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, line)),\nSen
 
 [denied]
 
-\e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[1m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[1m›\e[0m \e[1mdeny\e[0m
 
 \e[1m•\e[0m \e[2mrunning shell\e[0m
 
 [end]
 
-\e[1m✗\e[0m \e[2mdenied · sudo (you may need to type your password)\e[0m
+\e[1m?\e[0m allow sudo (you may need to type your password) for sudo
+\e[1m›\e[0m \e[1mdeny\e[0m
+
   \e[2m·\e[0m \e[2m$\e[0m \e[2msudo ./scripts/setup.sh\e[0m  \e[2mdid not run\e[0m
 
 \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m5s\e[0m
@@ -134,7 +146,8 @@ stderr:
     programs  sudo, ./scripts/setup.sh ~/project/scripts/setup.sh (untrusted: written in the sandbox; in a write root, changed this turn)
     efr  only you can allow this
     y allow   n deny
-✗ denied · sudo (you may need to type your password)
+› deny
+
 
 [end]
 stdout:
@@ -146,5 +159,6 @@ stderr:
     programs  sudo, ./scripts/setup.sh ~/project/scripts/setup.sh (untrusted: written in the sandbox; in a write root, changed this turn)
     efr  only you can allow this
     y allow   n deny
-✗ denied · sudo (you may need to type your password)
+› deny
+
 · $ sudo ./scripts/setup.sh  did not run

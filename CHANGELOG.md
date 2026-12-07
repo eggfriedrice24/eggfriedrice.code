@@ -32,6 +32,7 @@ into the GitHub release notes, and it stops when the section is missing.
   row of its call, such as `refused · network`. An allow of the reviewer is one row,
   `✓ allowed · write ~/.zshrc · reviewer`. `efr history -v` shows the reason. A call
   that you moved to a job names the output file of the job.
+- A question and your answer stay as two rows, `?` and `›`.
 
 ## [0.0.15] - 2026-12-07
 

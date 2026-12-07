@@ -3,5 +3,7 @@ source: crates/efr-cli/src/follow/view/tests.rs
 expression: readable(&step.out)
 ---
 \e[?2026h\r\e[7A\e[J
-\e[31m✗\e[0m \e[2mleft in quarantine\e[0m
+\e[33m?\e[0m keep the git settings that the last command changed
+\e[33m›\e[0m \e[1mleave in quarantine\e[0m
+
 \e[?2026l

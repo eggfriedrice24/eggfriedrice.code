@@ -664,27 +664,36 @@ Replies:
   (`efr_protocol::WAKE_QUESTION`): the card puts it at the end of the title, such as
   `? allow this command (job notice turn)`, and reads the rest as any summary, so the
   command keeps its rows.
-- When the question is answered, its card gives its place to one line (TM-Questions
-  7): the mark in the `success` or the `error` role, the rest muted, with what was
-  asked after ` · ` (the value of the `why` row, else the title after `allow ` when that
-  is not `this …`): `✓ allowed · network (github.com)`, `✗ denied · outside the
-  sandbox`, `✓ allowed · from the phone` for an answer from another client, `✗ the
-  approval expired · nobody answered in 10 min; the call did not run` (the time from
-  the daemon's clock of the request and of the expiry), and for a question that nobody
-  answered while the user was away (`approval_expired` with `away`) `✗ expired while
-  you were away · the call did not run`. On a terminal the line of an `a` answer waits
-  for `always_rule_saved`, and the two make one line: `✓ allowed always · saved as
-  sandbox.allow[2]: …`; any other event of the turn writes it alone. While efr counts
+- When the question is answered, its card gives its place to two rows at column 0
+  between blank rows (the spec row "Questions", LN5-Long 2, `answer_rows` in
+  `follow/view/asking.rs`, the one writer of the approvals, the quarantine question and
+  the model's question): `? <question>` (`?` in `accent`, bold in NO_COLOR, the question
+  in `text`), then `› <answer>` (`›` in `accent`, the answer bold), with muted words
+  after ` · `. The question of an approval is `allow <what> for <short name>`
+  (`format::card::approval_question`): what it asks for (the value of the `why` row,
+  else the hosts, else the title after `allow `), and the program of the command with
+  its next word when that word is plain (`git push`, `cargo update`), the first program
+  of a command of several; with nothing to name, the title of the card. The answers:
+  `› allow`, `› deny`, `› allow always`, `› allow · phone` for an answer from the phone
+  (an answer from another terminal reads as one from here), `› no answer · after 10 min`
+  for an approval that expired (the time from the daemon's clock of the request and of
+  the expiry) and `› no answer · you were away` (`approval_expired` with `away`); the
+  row of the call that follows says that it did not run. On a terminal the answer of
+  an `a` answer waits for `always_rule_saved`, and the two make one row: `› allow
+  always · saved as sandbox.allow[2]: …`; any other event of the turn writes it alone.
+  The quarantine question ends with `› keep`, `› leave in quarantine` or `› no answer`.
+  The questions of the stop key and of the background key keep one line
+  (`answer_text`, TM-Questions 7): `✓ stopping job j3`, `✗ the command runs on here`. While efr counts
   the user away, the card of a question has the muted row `efr counts you away: this
   question waits only a short time, then the call does not run`. A line of efr's own
   wider than the screen is one row, which the terminal wraps. The command is written
   once, in the block of the call that follows, also when the call did not run. A card taller than the screen (the live
   zone must stay smaller than the screen, or rows that scroll off the top could never
   be erased) is written to the scrollback whole instead, with its keys left in the
-  live zone; the line of the answer then follows it. In the scrollback the card is a
+  live zone; the rows of the answer then follow it. In the scrollback the card is a
   finished row: efr cuts none of its lines for the width (TM-Narrow). When stdout is not a terminal,
-  the card goes to stderr whole, then the line of the answer, then the rows of the
-  call.
+  the card goes to stderr whole, then the `›` row of the answer right under it and a
+  blank row, then the rows of the call.
 - The model's question (`ask_user`, v0.0.12, TM-Questions 0.0.12,
   `format::card::user_question`): the badge and the question as the title (with
   `(job notice turn)` after it in a wake turn), one row per option, `1 <label>
@@ -698,12 +707,12 @@ Replies:
   key typed before the card showed never answers it, and a byte of an escape sequence
   (an arrow, F5) never counts as a key: `answer::Sequences` drops the sequences in one
   place for every card. The view hides the row of the `ask_user` call, in the view and
-  in `efr history`. When the question ends, one line takes the card's place, cut to one
-  row on a terminal (`format::card::question_end`): `✓ answered · <label>`, `✓ answered
-  · "<text>"`, `✓ answered on the phone · <label>`, `· skipped · the model goes on with
-  a choice that is safe and easy to undo`, `✗ nobody answered · the model goes on with a
-  choice that is safe and easy to undo`, `✗ nobody answered while you were away · the
-  model goes on with a safe choice` and `■ not answered · you interrupted the turn`.
+  in `efr history`. When the question ends, its two rows take the card's place
+  (`format::card::question_answer`): `? <question>`, then `› <label>`, `› <typed text>`
+  (cut to one row on a terminal), `› <label> · phone`, `› skipped` or `› no answer`
+  (nobody answered, also while the user was away, or the user interrupted the turn).
+  `efr history` keeps one line (`format::card::question_end`): `✓ answered · <label>`,
+  `· skipped · …`, `✗ nobody answered · …`, `■ not answered · you interrupted the turn`.
   When another client must answer, the card has the row `waiting for another client to
   answer` and muted digits. A refused answer (`not_found`, `conflict`, `forbidden`,
   `invalid`) is the note `the answer was not taken: <message>`; the quarantine question
@@ -1641,7 +1650,13 @@ each depth, a probe with exit 1 that efrd does not call quiet, the allow of the
 reviewer with `imv-100`, `imv-60` and LN5-Imv 2 and 4, and the moved call of the long
 turn and the row of its job with `long-*-note`, LN5-Long 2 and 4 and LN5-Depths 1 and
 2. The refusal of the rex turn is the row of its call (`rex-*`, LN6-Rex); in a window
-of 140 columns the refusal names its need and no reason, also through a pipe. `format/patch/tests.rs` holds the
+of 140 columns the refusal names its need and no reason, also through a pipe. The
+question tests (`lanes/questions.rs`) compare the model's question and the approval of
+the push of the long turn, two rows between blank rows, with `long-100-note` and
+`long-60-note` (where the question wraps), cell by cell with LN5-Long 2 and 4 and
+LN5-Depths 1 and 2, and the live card with `live-question`. The TM tests of a whole turn
+(`whole.rs`, `design.rs`) leave the one line of an answer out, and check the text of
+its two rows. `format/patch/tests.rs` holds the
 cut rule for 5, 6, 7 and 12 changed lines, and `format/changes/tests.rs` the fact.
 `format/fold/tests.rs` holds the proof fact by fact and mode by mode, and the row;
 `commands/history/tests/fold.rs` gives the same rows through `efr history`. A TM board
