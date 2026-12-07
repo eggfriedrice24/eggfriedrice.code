@@ -1656,6 +1656,41 @@ async fn an_approved_interactive_run_ends_soon_after_nobody_can_answer() {
     assert_eq!(harness.clock.now().duration_since(START_OF_TEST).as_secs(), 13);
 }
 
+/// A sudo password that nobody can type any more stops the command at the deadline as
+/// at a look, so the shell is free for the next call (r015 run, D12 and H06: the
+/// deadline came first and left the command in the shell, and the call without sudo
+/// that came next failed at once).
+#[tokio::test]
+async fn a_password_wait_stops_at_the_deadline_after_nobody_can_answer() {
+    let harness = Harness::new(ZSH);
+    let (mut terminal, run, heard) = approved_interactive(
+        &harness,
+        Some(Duration::from_secs(60)),
+        true,
+        b"[sudo] password for u: ",
+    )
+    .await;
+    harness.modes.set(Some(HIDDEN));
+    seconds(&harness, 12).await;
+    harness.clock.wait_for_sleeps(2).await;
+    assert!(!run.is_finished());
+    heard.can_answer.store(false, Ordering::SeqCst);
+    seconds(&harness, 1).await;
+    let result = run.await.unwrap().unwrap();
+    assert_eq!(result.completion, Completion::Unanswered);
+    assert_eq!(
+        harness.holder.signals(),
+        [(terminal.pty_id, Signal::Interrupt, SignalTarget::ForegroundGroup)]
+    );
+    // The interrupted sudo ends, and the next call runs.
+    let next = spawn_run(&harness.sessions, request("true"));
+    terminal.print(b"^C\r\nsudo: a password is required\r\n\x1b]133;D;1\x07").await;
+    terminal.prompt().await;
+    assert_eq!(terminal.typed_line().await, b"\x1b[efr-clear~\x1b[200~true\x1b[201~\r");
+    terminal.run(b"", 0).await;
+    assert_eq!(next.await.unwrap().unwrap().exit_code, Some(0));
+}
+
 #[tokio::test]
 async fn an_approved_interactive_run_ends_at_its_limit() {
     let harness = Harness::new(ZSH);

@@ -172,7 +172,8 @@ and `D`, or the two sentinels):
   input typed then reaches the shell. Modes that cannot be read never count as
   waiting.
 - While the command waits for hidden input, the run asks
-  `RunProgress::can_answer_hidden` at the change and at every look. `false` (the daemon
+  `RunProgress::can_answer_hidden` at the change, at every look and at a deadline that
+  would leave the command running. `false` (the daemon
   says it when no client that can type answers follows the conversation) detaches the
   run, sends `SIGINT` to the foreground process group, as `interrupt` does, and returns
   `Completion::Unanswered` with the output so far at once; the next run waits for the

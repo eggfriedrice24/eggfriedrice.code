@@ -144,6 +144,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - In `auto`, a `sudo` line that writes into `$SCRATCH` now goes to the reviewer, as
   every other `sudo` line does. Before, efr asked you, and the turn waited when you
   were away.
+- When the last view of a turn closes while a `sudo` command waits for a password, efr
+  stops the command, so the agent's next command runs. Before, the command could stay
+  in the hidden shell, and the agent's next command failed at once.
 
 ### Security
 

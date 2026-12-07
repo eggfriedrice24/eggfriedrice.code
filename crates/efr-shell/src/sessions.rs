@@ -1078,6 +1078,17 @@ impl ShellSessions {
                     let waits = watch.current() != InputWait::None;
                     match self.extension(limits, waits, started, look.is_some(), progress) {
                         Some(wait) => deadline = deps.clock.sleep(wait),
+                        // NOTE: a wait for a secret that nobody can answer stops here as
+                        // at a look. Left running, it would hold the shell, and the next
+                        // call would fail at once (r015 run, D12 and H06).
+                        None if unanswerable(&watch, contained, progress) => {
+                            let waiting = watch.waiting().map(|waiting| waiting.group);
+                            let result = self
+                                .stop_unanswered(session, id, waiting, &mut guard, &mut answer)
+                                .await;
+                            end_watch(&mut watch, progress);
+                            return result;
+                        }
                         None => break Leave::Timeout,
                     }
                 }
@@ -1336,12 +1347,7 @@ impl ShellSessions {
                 told?;
             }
         }
-        // NOTE: a visible wait that looks secret is a hidden one for a command in the
-        // sandbox: sandboxed code can put the terminal in raw mode and print a password
-        // prompt, and no answer that may be a secret reaches it (efr's auto spec, 3.12).
-        let secret = watch.current() == InputWait::Visible && watch.looks_secret();
-        Ok((watch.current() == InputWait::Hidden || (contained && secret))
-            && (contained || !progress.can_answer_hidden()))
+        Ok(unanswerable(watch, contained, progress))
     }
 
     /// The quiet times of a look, from the config.
@@ -1587,6 +1593,18 @@ impl Drop for DetachOnDrop {
             let _ = inbox.try_send(Msg::Detach { id: self.id, left: false, reply });
         }
     }
+}
+
+/// True when the command of a run waits for a secret that no answer may reach: hidden
+/// input that no client can answer, or, in the sandbox, any wait for a secret.
+///
+/// NOTE: a visible wait that looks secret is a hidden one for a command in the
+/// sandbox: sandboxed code can put the terminal in raw mode and print a password
+/// prompt, and no answer that may be a secret reaches it (efr's auto spec, 3.12).
+fn unanswerable(watch: &InputWatch, contained: bool, progress: &mut dyn RunProgress) -> bool {
+    let secret = watch.current() == InputWait::Visible && watch.looks_secret();
+    (watch.current() == InputWait::Hidden || (contained && secret))
+        && (contained || !progress.can_answer_hidden())
 }
 
 /// Tells `progress` that a run that waited for input no longer does, because it ended
