@@ -105,6 +105,8 @@ directories, a store and provider traffic from one place and never from the mach
   list is empty by default. `with_web_search(support)` makes `web_search(effort)` answer
   `support`, so a turn in a mode that allows web search sends the hosted web tool and
   the expected request names it in `hosted`; a provider has no web tool by default.
+  `with_web_fetch_limited()` makes `web_fetch_limited()` true, as for a Claude model,
+  so a turn outside `full` gets the preamble's line of URLs.
   The canonical events of a web step (`hosted_call_start`, `hosted_call_end`,
   `citation`) replay as any other event. The transcript is validated
   when the provider is built, so a broken fixture fails before the test runs. A

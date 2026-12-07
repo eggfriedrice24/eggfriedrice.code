@@ -744,6 +744,9 @@ the API has no stored copy of the web:
   there as one of the user. So a URL that the user types is not a source either; the
   model searches for the page first. `url_sources` is left out in `full` mode
   (`urls_from_conversation`), where every command runs with no question already.
+  `AnthropicProvider::web_fetch_limited` is true for this reason, so outside `full`
+  the preamble tells the model to send a URL of the user to `curl`; the OpenAI
+  provider keeps the default false, because `open_page` opens any URL.
 - The cache marker S stays on the system block, or on the last client tool when there
   is no system prompt: the docs do not show a marker on a server tool.
 
