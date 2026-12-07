@@ -26,7 +26,9 @@ use super::super::at;
 use super::{Screen, asked, id, message, shell, started, turn_started};
 use crate::format::route;
 use crate::terminal::Size;
-use crate::testing::{check_tm, compaction, design_fixed, design_options, tm_form, turn};
+use crate::testing::{
+    check_tm, compaction, design_fixed, design_options, tm_form, turn, written_rows,
+};
 
 /// The look of the frames: no motion, the end line, 20 lines of a diff, 8 in a long
 /// turn.
@@ -827,16 +829,18 @@ fn long_turn(depth: Depth, titled: bool) -> String {
 }
 
 /// Checks the rows of `frame` from row 1 to the row before its last (the prompt lines)
-/// against `real`, but the rows of `skipped`, which `real` does not hold.
+/// against `real`, but the rows of `skipped`, which `real` does not hold. A fold row of
+/// reads of the board stands for the row of each read (`written_rows`).
 fn check_but(frame: &Frame, skipped: &[usize], real: &str, depth: Depth) {
     shown_if_asked(frame, real);
     let last = frame.rows.len() - 1;
     let mut from = 1;
     let mut written = 0;
     for end in skipped.iter().copied().chain([last]) {
-        let part = rows(real, written..written + (end - from));
+        let count: usize = frame.rows[from..end].iter().map(|row| written_rows(&row.text)).sum();
+        let part = rows(real, written..written + count);
         check(frame, from..end, &part, depth);
-        written += end - from;
+        written += count;
         from = end + 1;
     }
     assert_eq!(written, cells(real).len(), "rows after the frame:\n{}", plain(real));

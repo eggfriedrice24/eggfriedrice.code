@@ -63,6 +63,7 @@ use crate::error::CliError;
 use crate::follow::{Call, Outcome, plain_marks};
 use crate::format::changes::HomeChange;
 use crate::format::ending::UNDER;
+use crate::format::fold::{self, Proof, Verdict};
 use crate::format::route::Pieces;
 use crate::format::web::{self, End, Ended, Fit};
 use crate::format::{
@@ -325,7 +326,7 @@ pub(crate) fn transcript(
         for envelope in group {
             transcript.event(envelope);
         }
-        transcript.flush();
+        transcript.end_group();
     }
     let turns = transcript.turns;
     let mut out = transcript.finish();
@@ -528,6 +529,12 @@ struct Transcript<'a> {
     known: attach::Known,
     /// A `file://` link opens a file at this terminal ([`Shown::file_links`]).
     file_links: bool,
+    /// The facts of the turn that decide which of its calls fold, as in the view
+    /// (`format::fold`).
+    proof: Proof,
+    /// The run of folded calls that waits for what is written next, with what the
+    /// spacing put before it when its first call joined.
+    fold: (&'static str, Vec<fold::Item>),
 }
 
 /// What a transcript keeps of the steps of web search of one turn (`format::web`).
@@ -593,6 +600,9 @@ impl<'a> Transcript<'a> {
             chips: HashMap::new(),
             known: attach::Known::default(),
             file_links: shown.file_links,
+            // NOTE: `--verbose` shows each call in full (D13), so nothing folds there.
+            proof: Proof::new(shown.options.is_terminal(), !shown.verbose),
+            fold: ("", Vec::new()),
         }
     }
 
@@ -703,7 +713,19 @@ impl<'a> Transcript<'a> {
         }
     }
 
+    /// Takes one event. The run of folded calls before it, when it holds any, stands
+    /// before what the event writes.
     fn event(&mut self, envelope: &EventEnvelope) {
+        let mark = self.out.len();
+        self.proof.event(&envelope.event);
+        self.take_event(envelope);
+        if self.out.len() > mark {
+            let run = self.fold_row();
+            self.out.insert_str(mark, &run);
+        }
+    }
+
+    fn take_event(&mut self, envelope: &EventEnvelope) {
         if !matches!(envelope.event, Event::ConversationCompacted(_)) {
             self.release_switch(None);
         }
@@ -935,6 +957,7 @@ impl<'a> Transcript<'a> {
                 refusal,
                 changes,
                 diff,
+                quiet,
                 left_running,
                 attachments,
                 ..
@@ -965,8 +988,21 @@ impl<'a> Transcript<'a> {
                             moved.as_ref(),
                             *left_running,
                             *is_error,
+                            *quiet,
                         )
                     };
+                    // NOTE: the same proof as the view's decides the fold; the lines of a
+                    // job and the needs of `--verbose` are notes under the call.
+                    let noted = job.as_ref().is_some_and(|lines| !lines.is_empty())
+                        || self.needs.contains_key(call_id);
+                    if let Verdict::Joins(kind) = self.proof.verdict(event, noted) {
+                        let item = call.fold_item(self.at, outcome, kind, &self.inner);
+                        if self.fold.1.is_empty() {
+                            self.fold.0 = self.spacing.before(Block::Row);
+                        }
+                        self.fold.1.push(item);
+                        return;
+                    }
                     let edit = call.edit(changes.as_ref(), diff.as_deref());
                     let row = call.row(self.at, outcome, edit.as_ref(), &self.inner);
                     self.out.push_str(self.spacing.before(Block::Row));
@@ -1578,6 +1614,16 @@ impl<'a> Transcript<'a> {
         }
     }
 
+    /// The end of the events of a group: the run of folded calls, then the partial
+    /// message.
+    fn end_group(&mut self) {
+        let run = self.fold_row();
+        self.out.push_str(&run);
+        self.flush();
+    }
+
+    /// Writes the partial message, if any. The run of folded calls before it stands
+    /// before it ([`event`](Self::event)).
     fn flush(&mut self) {
         if let Some((turn, index, text)) = self.partial.take() {
             self.message(&text);
@@ -1586,10 +1632,25 @@ impl<'a> Transcript<'a> {
     }
 
     fn finish(mut self) -> String {
+        let mark = self.out.len();
         self.release_switch(None);
         self.flush_calls();
+        let run = self.fold_row();
+        self.out.insert_str(mark, &run);
         self.flush();
         self.out
+    }
+
+    /// The row of the run of folded calls with the separator that it took when its
+    /// first call joined, at 2 columns under its prompt, and an empty run in its place;
+    /// nothing while it holds no call.
+    fn fold_row(&mut self) -> String {
+        let (separator, items) = std::mem::take(&mut self.fold);
+        if items.is_empty() {
+            return String::new();
+        }
+        let row = fold::row(&items, &self.inner);
+        format!("{separator}{}", format::lane_rows(&row, format::LANE))
     }
 }
 

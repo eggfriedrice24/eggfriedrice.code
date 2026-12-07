@@ -1,6 +1,6 @@
 //! The events of a tool call in the view: its start, its output and its end, and the
 //! rows that a call leaves in the scrollback (`call`): one row for each call, the rows
-//! under it, and the fold of reads that follow each other (`fold`). The calls slice of
+//! under it, and the run of folded calls that follow each other (`fold`). The calls slice of
 //! the terminal look owns this file: an `impl TurnView` block next to `view.rs`.
 
 use efr_protocol::{CallId, Event, FileChanges, Grant, Launch, looks_secret};
@@ -12,6 +12,7 @@ use super::{
     About, Ask, Changed, MOVE_ENDED, NO, Running, Step, TurnView, call, last_line, open_line,
 };
 use crate::format::changes::Piece;
+use crate::format::fold::Verdict;
 use crate::format::{self, Block, sandbox};
 use crate::terminal::Size;
 
@@ -73,6 +74,7 @@ impl TurnView {
             refusal,
             changes,
             diff,
+            quiet,
             left_running,
             attachments,
             ..
@@ -146,6 +148,7 @@ impl TurnView {
             notes.extend(lines.map(call::note));
         }
         let lined = self.kept.lined.remove(call_id);
+        let verdict = self.kept.proof.verdict(event, !notes.is_empty());
         let step = match self.call.take().filter(|call| call.call_id == *call_id) {
             // NOTE: the `!` row named the line, and the floor's text that a refusal of
             // the floor holds: a refusal is one row (TM-Calls 24, 25, 26).
@@ -160,9 +163,11 @@ impl TurnView {
                     moved.as_ref(),
                     *left_running,
                     *is_error,
+                    *quiet,
                 );
                 let changed = Changed { changes: changes.as_ref(), diff: diff.as_deref() };
-                self.call_block(&call, outcome, &lines, &notes, changed, size)
+                let ended = Ended { outcome, verdict };
+                self.call_block(&call, ended, &lines, &notes, changed, size)
             }
             None => {
                 // The start of the call was not seen: its end is a note. A
@@ -188,30 +193,29 @@ impl TurnView {
         Step { settled, err, ..step }
     }
 
-    /// The rows of call `call`, which ended as `outcome` at the time of the event being
-    /// taken, written once: its row, then the last lines of its output for a failed
-    /// call, the diff of a file write or the row of the files that it changed, then
-    /// `notes`. A read that went well on a terminal joins the fold of reads instead
-    /// (`fold`). When stdout is not a terminal, the rows go to stderr.
+    /// The rows of call `call`, which ended as `ended` says at the time of the event
+    /// being taken, written once: its row, then the last lines of its output for a
+    /// failed call, the diff of a file write or the row of the files that it changed,
+    /// then `notes`. A call that `format::fold::Proof` lets join goes into the run of
+    /// folded calls instead (`fold`). When stdout is not a terminal, the rows go to
+    /// stderr.
     pub(super) fn call_block(
         &mut self,
         call: &Call,
-        outcome: Outcome<'_>,
+        ended: Ended<'_>,
         lines: &[String],
         notes: &[Vec<Piece>],
         changed: Changed<'_>,
         size: Size,
     ) -> Step {
+        let Ended { outcome, verdict } = ended;
         let options = self.options_of(Block::Row, size);
-        if self.terminal() && call.reads() && outcome == Outcome::Ran && notes.is_empty() {
-            let subject = call.subject().unwrap_or_default().to_owned();
-            if self.kept.fold.takes(call::READ) {
-                let spacing = &mut self.spacing;
-                let image = call.image().map(str::to_owned);
-                self.kept.fold.push(call::READ, subject, image, || spacing.before(Block::Row));
-                self.dirty = true;
-                return Step::default();
-            }
+        if let Verdict::Joins(kind) = verdict {
+            let item = call.fold_item(self.event_at, outcome, kind, &options);
+            let spacing = &mut self.spacing;
+            self.kept.fold.push(item, || spacing.before(Block::Row));
+            self.dirty = true;
+            return Step::default();
         }
         // NOTE: the changes row at the end of the turn names the files in the order of
         // the calls, and a shell call that changed one adds the hint of `efr undo`.
@@ -267,8 +271,8 @@ impl TurnView {
         self.placed(Block::Row, &block)
     }
 
-    /// Writes the fold of reads, when it holds any, ahead of what is written next: its
-    /// place in the spacing is taken already.
+    /// Writes the run of folded calls, when it holds any, ahead of what is written next:
+    /// its place in the spacing is taken already.
     pub(super) fn flush_fold(&mut self) {
         if self.kept.fold.is_empty() {
             return;
@@ -348,6 +352,13 @@ impl TurnView {
 /// The calls of a turn up to which a file write shows `render.diff_lines` lines of its
 /// diff; from the next one on, `render.diff_lines_long`.
 const LONG_TURN: usize = 5;
+
+/// How a call ended: its outcome, and whether it joins the run of folded calls.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Ended<'a> {
+    pub(super) outcome: Outcome<'a>,
+    pub(super) verdict: Verdict,
+}
 
 /// The row of the files that a call changed as one plain note, for a call whose row is
 /// not shown; `None` when it changed none.

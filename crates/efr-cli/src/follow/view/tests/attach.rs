@@ -202,23 +202,29 @@ fn a_read_of_an_image_names_its_pixels_after_its_path() {
     assert_eq!(err, "\u{2713} read docs/shot.png  image 1920x1080\n");
 }
 
+/// [`started`] in `auto`, where reads fold (`format::fold`).
+fn started_auto() -> Event {
+    let mut event = started(Vec::new());
+    if let Event::TurnStarted { settings, .. } = &mut event {
+        *settings = Some(efr_test_support::design::turns::auto());
+    }
+    event
+}
+
 #[test]
 fn a_folded_run_of_reads_names_its_images_at_its_end() {
-    let mut events = vec![started(Vec::new())];
+    let mut events = vec![started_auto()];
     events.extend(read(1, "src/ui/header.tsx", false));
     events.extend(read(2, "docs/shot.png", true));
     events.push(reply("Two lines."));
     let (out, _) = shown(&mut terminal(), &events);
-    assert!(
-        out.starts_with(
-            "\n  \u{2713} read 2 files  src/ui/header.tsx, docs/shot.png  image 1920x1080\n"
-        ),
-        "{out}"
-    );
-    let mut events = vec![started(Vec::new())];
+    let row = "\n  \u{2713} 2 checks  read src/ui/header.tsx \u{b7} read docs/shot.png  image 1920x1080\n";
+    assert!(out.starts_with(row), "{out}");
+    let mut events = vec![started_auto()];
     events.extend(read(1, "docs/a.png", true));
     events.extend(read(2, "docs/b.png", true));
     events.push(reply("Two images."));
     let (out, _) = shown(&mut terminal(), &events);
-    assert!(out.starts_with("\n  \u{2713} read 2 files  docs/a.png, b.png  2 images\n"), "{out}");
+    let row = "\n  \u{2713} 2 checks  read docs/a.png \u{b7} read docs/b.png  2 images\n";
+    assert!(out.starts_with(row), "{out}");
 }

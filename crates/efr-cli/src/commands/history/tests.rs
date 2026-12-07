@@ -2582,4 +2582,5 @@ fn history_verbose_names_the_declared_needs_and_the_refusal_of_invalid_ones() {
 }
 
 mod attach;
+mod fold;
 mod web;

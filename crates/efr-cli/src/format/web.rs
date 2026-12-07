@@ -282,7 +282,7 @@ pub(crate) fn row(ended: &Ended, fit: Fit, options: &RenderOptions) -> String {
 /// What follows the subject of a row: two spaces, then the count of results and the
 /// time, muted, or the reason of a failure in `warning` and its time.
 fn suffix(ended: &Ended, glyphs: &Glyphs) -> Vec<(String, Tone)> {
-    let time = ended.took.filter(|took| *took >= ROW_TIME).map(took_text);
+    let time = ended.took.filter(|took| *took >= ROW_TIME).map(super::row_time);
     let separator = glyphs.separator;
     match &ended.end {
         End::Done { results } => {
@@ -313,16 +313,6 @@ fn suffix(ended: &Ended, glyphs: &Glyphs) -> Vec<(String, Tone)> {
             }
             pieces
         }
-    }
-}
-
-/// How long a step ran, as the row of a call says it: tenths of a second under 10 s,
-/// without `.0` from 1 s on (`0.4s`, `6s`), else as the status row counts.
-fn took_text(took: Duration) -> String {
-    let text = super::took(took);
-    match text.strip_suffix(".0s") {
-        Some(whole) if whole != "0" => format!("{whole}s"),
-        _ => text,
     }
 }
 

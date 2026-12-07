@@ -28,6 +28,7 @@ pub(crate) mod context;
 pub(crate) mod context_report;
 pub(crate) mod delete;
 pub(crate) mod ending;
+pub(crate) mod fold;
 pub(crate) mod groups;
 pub(crate) mod hidden_shell;
 pub(crate) mod jobs;
@@ -183,7 +184,6 @@ pub(crate) enum Piece {
     Reply,
 }
 
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 impl Piece {
     /// The tone of the piece.
     pub(crate) const fn tone(self) -> Tone {
@@ -1021,6 +1021,16 @@ pub(crate) fn took(time: Duration) -> String {
         return format!("{}.{}s", tenths / 10, tenths % 10);
     }
     elapsed(time)
+}
+
+/// How long a call or a step ran, as its row of work says it: [`took`] without `.0`
+/// from 1 s on (`0.4s`, `7.8s`, `9s`, `38s`, `2m 12s`).
+pub(crate) fn row_time(time: Duration) -> String {
+    let text = took(time);
+    match text.strip_suffix(".0s") {
+        Some(whole) if whole != "0" => format!("{whole}s"),
+        _ => text,
+    }
 }
 
 /// A count of tokens: as it is under 1000, then `1.2k`, `18.2k`, `120k`, `1.2M`. The

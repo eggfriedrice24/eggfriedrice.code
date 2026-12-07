@@ -25,8 +25,9 @@
 //! live zone with the spinner and its time, in place of the status row, and the last
 //! three lines of its output with text in them follow, muted and cut to the width. When
 //! the call ends, one row is written once in its place that says how it ended, and a
-//! failed call keeps its last lines of output. Reads that follow each other fold into
-//! one row (`fold`). When the call's command waits for input and
+//! failed call keeps its last lines of output. Calls that follow each other and that
+//! changed nothing fold into one row (`fold`), as `format::fold::Proof` decides. When
+//! the call's command waits for input and
 //! keys can be read, the view
 //! asks for an answer line below it: a hidden answer (a password) never reaches the
 //! view at all, and a visible one is echoed here as the user types it, unless its
@@ -187,6 +188,7 @@ use unicode_width::UnicodeWidthChar as _;
 
 use crate::format::card::{self, Card, Footer};
 use crate::format::changes::HomeChange;
+use crate::format::fold::Proof;
 use crate::format::{self, Block, Spacing, Tone, jobs, sandbox};
 use crate::keys::Key;
 use crate::live::{Cursor, LiveZone, Tail, effective_width};
@@ -491,8 +493,10 @@ impl Shown {
 /// box, so a view that follows a turn keeps the future of `efr send` small.
 #[derive(Debug, Default)]
 struct Kept {
-    /// The reads that fold into one row (`fold`).
+    /// The calls that fold into one row (`fold`).
     fold: Fold,
+    /// The facts of the turn that decide which of its calls fold (`format::fold`).
+    proof: Proof,
     /// The tool calls of the turn so far: from the 6th on, a diff shows
     /// `render.diff_lines_long` lines.
     calls: usize,
@@ -834,6 +838,8 @@ pub(crate) struct TurnView {
 impl TurnView {
     /// A view of turn `turn` rendered with `options`.
     pub(crate) fn new(turn: TurnId, options: RenderOptions) -> TurnView {
+        // NOTE: the calls show folded until `render.calls` comes (S11).
+        let proof = Proof::new(options.is_terminal(), true);
         TurnView {
             turn,
             live: live_zone(options.width_method()),
@@ -853,7 +859,7 @@ impl TurnView {
             offered: None,
             saving: None,
             answered: None,
-            kept: Box::default(),
+            kept: Box::new(Kept { proof, ..Kept::default() }),
             queued: false,
             blocking: HashSet::new(),
             refused: HashSet::new(),
@@ -1790,6 +1796,7 @@ impl TurnView {
 
     /// One event of this turn.
     fn turn_event(&mut self, event: &Event, size: Size, can_ask: bool) -> Step {
+        self.kept.proof.event(event);
         match event {
             Event::TurnStarted { .. } => self.turn_started(event, size),
             Event::ModelSwitched { .. } => self.model_switched(event, size),
@@ -2714,7 +2721,8 @@ impl TurnView {
             return Step { out: committed, ..Step::default() };
         }
         // NOTE: not `stage`, which would push the waiting text of this message before
-        // the output that comes ahead of it. The fold of reads stands before the message.
+        // the output that comes ahead of it. The run of folded calls stands before the
+        // message.
         self.flush_fold();
         self.pending.push_str(&committed);
         self.dirty = true;
@@ -2865,7 +2873,7 @@ impl TurnView {
         // NOTE: the `⇄` line and the chip row that wait in the live zone stand before any
         // other block.
         self.release_start();
-        // NOTE: the fold of reads ends with anything that is written after it.
+        // NOTE: the run of folded calls ends with anything that is written after it.
         if !committed.is_empty() {
             self.flush_fold();
         }

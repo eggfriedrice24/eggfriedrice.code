@@ -988,10 +988,12 @@ fn command_row(row: &str) -> bool {
     rest.starts_with("$ ") && text.len() - rest.len() >= 4
 }
 
+pub(crate) use tm::written_rows;
+
 /// [`efr_test_support::design::check_rows_where`] of a TM board for the output of the
 /// Lanes build, in the form of [`tm_form`]: each row of the board in its Lanes form
-/// ([`tm::lanes`]), the [`NAMED`] rows and the undo line left out. `text_only` counts
-/// its rows from the first row of `range`, as for one check.
+/// ([`tm::lanes`]), the [`NAMED`] rows, the undo line and the fold rows of reads left
+/// out. `text_only` counts its rows in `real`, the rows that the caller wrote.
 pub(crate) fn check_tm(
     frame: &efr_test_support::design::Frame,
     range: impl std::ops::RangeBounds<usize>,

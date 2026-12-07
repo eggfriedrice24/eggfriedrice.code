@@ -19,6 +19,11 @@ into the GitHub release notes, and it stops when the section is missing.
 - The work of a turn stands 2 columns in, dim. A long command shows by its purpose or
   its programs, with the cut command under it.
 - The done row shows the time and the context. `efr history -v` shows the tokens.
+- Calls that changed nothing fold into one row, such as `✓ 3 checks  ...`. efr folds a
+  call only when its sandbox, its snapshot and the state of the git dir prove that
+  nothing changed.
+- A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
+  exit code shows in the fold.
 
 ## [0.0.15] - 2026-12-07
 

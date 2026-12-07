@@ -482,14 +482,30 @@ Replies:
   compaction line, the chip row): one logical row, never cut for the width. Only the
   live rows (the status row, the running call, the input row, a card that waits) fit
   the width, because efr draws them again.
-- Reads that follow each other with nothing between them fold into one row
-  (`view/fold.rs`): `✓ read crates/app/src/lib.rs` for one, `✓ read 6 files
-  crates/app/src/lib.rs, session.rs, json.rs (+3)` for more, each name after the
-  first without the directories that it shares with the first. The row grows in the
-  live zone while the reads come and is written once when anything else is written: a
-  message, another call, an answer, a failed read, the end of the turn. When stdout is
-  not a terminal nothing folds. Only `read_file` folds; there is no code search tool,
-  and a web search never folds.
+- Calls that changed nothing and follow each other with nothing between them fold
+  into one row (`format/fold.rs`, `view/fold.rs`): `✓ 3 checks  look for imv in the
+  installer (exit 1) · find which image viewer it installs (+1)`. `format::fold::Proof`
+  decides which call folds, from the events of the turn. The view and `efr history`
+  use the same proof and the same row (`format::fold::row`). A call folds only when
+  each fact of the proof is true (section 4 of the r016 plan): stdout is a terminal;
+  the mode of the turn is known and is not `full`; the mode is `auto` or the turn has
+  a project; no call of the turn had `proof: off` or `too_large`. A read folds when it
+  went well. A shell call folds when it ran contained, no exit, job or question names
+  it, it ended with an exit code, its `proof` is `unchanged` with no `changes`, its
+  exit code is 0 or efrd marked it `quiet`, and efr has no note for it (no blocked
+  host, bus refusal, stopped background process, survivor, surface change or setup
+  error). The row names the items in the order of the calls, each quiet probe that
+  failed first with `(exit N)` in the warning role, whole items while the row fits,
+  `(+n)` for the rest, the images that the reads took, and the sum of the times from
+  2 s (whole seconds from 10 s). A run of one call is the row of that call alone, with
+  no command row. The row grows in the live zone and is written once when anything
+  else is written: a message, another call, an answer, a steer, a question, the end of
+  the turn. A short thought, a status and a draft break nothing. A thought row of 2 s
+  or more still does, until the thought rows leave the scrollback (S10). Off a
+  terminal and with `efr history --verbose` nothing folds (D13).
+- A quiet probe (`quiet: true`: a nonzero exit with a silent stderr, such as `rg` that
+  finds nothing) that does not fold is no error row: `Outcome::Quiet` gives the dim
+  `✗ label  exit N`, with its time from 2 s, and keeps its command row.
 - Web search (`follow/view/web.rs`, `format/web.rs`, TM-Web): the provider runs it
   inside the model call, and efrd records each step (`web_call_started`,
   `web_call_completed`). A step adds no row to the live zone: the status row says
@@ -1372,7 +1388,8 @@ the output and the end of a tool call and the block it leaves), `asking.rs` (the
 questions, their answer lines, the reviewer's verdicts and the always rules),
 `ending.rs` (the start and the end of a turn and a compaction) and `waits.rs` (a
 command that waits for input and the texts of each wait). `follow/view/fold.rs` holds
-the fold of reads (`Fold`), a seam that adds no row yet. `format.rs` keeps the tones,
+the run of folded calls (`Fold`); `format/fold.rs` holds the proof (`Proof`) and the
+row of a run (`row`), which `efr history` uses too. `format.rs` keeps the tones,
 the spacing and the small text helpers, and re-exports `format/call.rs` (the text of
 a call), `format/ending.rs` (the lines of the end of a turn) and `format/status.rs`
 (`efr status` and the other listings). `format/route.rs` has `model_line`, the seam of
@@ -1586,7 +1603,16 @@ done row and the blank row after it, and the column of each row of work against
 `rex-100` and `rex-60`; those rows cell by cell against LN6-Rex and LN6-Depths in
 each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a window of
 140 columns a command row, an output line and a note of the reviewer cut at 99
-columns, whole through a pipe. The colours inside the rows of a
+columns, whole through a pipe. The fold tests (`lanes/fold.rs`) compare the fold rows
+with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
+`snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
+cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and
+play one case for each event that ends a run and for each that does not.
+`format/fold/tests.rs` holds the proof fact by fact and mode by mode, and the row;
+`commands/history/tests/fold.rs` gives the same rows through `efr history`. A TM board
+draws the fold of reads before the Lanes build (`read 4 files ...`): the TM tests
+play turns with no mode, so no call folds, and the board's row stands for the row of
+each read (`testing/tm.rs`). The colours inside the rows of a
 diff are the render slice's, and those cells compare by their text and fill. The
 whole-turn tests (`follow/view/tests/layout/whole.rs`) play the turns of
 TM-BeforeAfter 4, TM-Sequence and TM-LongTurn 3 and 4 from their first line to their

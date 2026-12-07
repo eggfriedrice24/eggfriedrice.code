@@ -48,14 +48,28 @@ struct Play {
 }
 
 impl Play {
+    /// A turn with no mode: no call folds (`format::fold`), as on the TM boards.
     fn new(depth: Depth, cols: u16) -> Play {
+        Play::started(depth, cols, turn_started())
+    }
+
+    /// A turn in `auto`, whose calls that changed nothing fold.
+    fn auto(depth: Depth, cols: u16) -> Play {
+        let mut started = turn_started();
+        if let Event::TurnStarted { settings, .. } = &mut started {
+            *settings = Some(efr_test_support::design::turns::auto());
+        }
+        Play::started(depth, cols, started)
+    }
+
+    fn started(depth: Depth, cols: u16, started: Event) -> Play {
         let mut view = TurnView::new(turn(), design_options(depth, cols))
             .with_look(LOOK)
             .with_home(Some(PathBuf::from("/home/user")));
         view.start();
         let size = Size { cols, rows: 60 };
         let mut play = Play { view, screen: Screen::new(cols), size, seq: 10, now: 0 };
-        play.event(0, turn_started());
+        play.event(0, started);
         play
     }
 
@@ -598,6 +612,18 @@ fn the_waiting_rows_stand_above_a_running_call() {
 // --- the fold of reads ------------------------------------------------------------
 
 #[test]
+fn a_read_is_one_row() {
+    // TM-Calls 6: one read. TM-Calls 7, the fold of six reads as `read 6 files`, is the
+    // form before the Lanes build: the fold of `format::fold` replaces it.
+    for depth in Depth::ALL {
+        let mut play = Play::new(depth, 100);
+        play.event(10, read(1, "crates/efr-daemon/src/turn.rs"));
+        play.event(20, ended(1, None, ""));
+        check(&Frame::load("Calls", 6).unwrap(), .., &play.committed(), depth, all);
+    }
+}
+
+#[test]
 fn reads_that_follow_each_other_fold_into_one_growing_row() {
     let paths = [
         "crates/efr-store/src/lib.rs",
@@ -607,41 +633,49 @@ fn reads_that_follow_each_other_fold_into_one_growing_row() {
         "crates/efr-store/src/open.rs",
         "crates/efr-store/src/migrate.rs",
     ];
-    for depth in Depth::ALL {
-        let mut play = Play::new(depth, 100);
-        // TM-Calls 6: one read.
-        play.event(10, read(1, "crates/efr-daemon/src/turn.rs"));
-        play.event(20, ended(1, None, ""));
-        check(&Frame::load("Calls", 6).unwrap(), .., &play.live(30), depth, all);
-        // A message ends the fold; six more reads fold again (TM-Calls 7).
-        play.event(40, message(0, "Next.\n"));
-        for (n, path) in (2..).zip(paths) {
-            let millis = i64::from(n) * 100;
-            play.event(millis, read(n, path));
-            play.event(millis + 50, ended(n, None, ""));
-        }
-        // NOTE: the blank row above the fold is the one between prose and a row.
-        let live = play.live(1_000);
-        check(&Frame::load("Calls", 7).unwrap(), .., &rows(&live, 1..2), depth, all);
-        // Another call writes the fold once, as one row.
-        play.event(1_010, shell(9, "cargo build"));
-        play.event(1_020, ended(9, Some(0), ""));
-        let shown = play.committed();
-        let all_rows: Vec<String> =
-            cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
-        assert_eq!(
-            all_rows,
-            [
-                "  \u{2713} read crates/efr-daemon/src/turn.rs",
-                "",
-                "Next.",
-                "",
-                "  \u{2713} read 6 files  crates/efr-store/src/lib.rs, session.rs, json.rs (+3)",
-                "  \u{2713} $ cargo build",
-            ]
-        );
-        check(&Frame::load("Calls", 7).unwrap(), .., &rows(&shown, 4..5), depth, all);
+    let mut play = Play::auto(Depth::NoColor, 100);
+    play.event(10, read(1, "crates/efr-daemon/src/turn.rs"));
+    play.event(20, ended(1, None, ""));
+    let one = "  \u{2713} read crates/efr-daemon/src/turn.rs\n";
+    assert_eq!(plain_rows(&play.live(30)), one);
+    // A message ends the run; six more reads fold again, in one row that grows.
+    play.event(40, message(0, "Next.\n"));
+    let mut grown = Vec::new();
+    for (n, path) in (2..).zip(paths) {
+        let millis = i64::from(n) * 100;
+        play.event(millis, read(n, path));
+        play.event(millis + 50, ended(n, None, ""));
+        grown.push(plain_rows(&play.live(millis + 60)));
     }
+    assert!(grown[0].ends_with("  \u{2713} read crates/efr-store/src/lib.rs\n"), "{grown:?}");
+    assert!(grown[1].contains("\u{2713} 2 checks  read crates/efr-store/src/lib.rs"), "{grown:?}");
+    // Another call writes the run once, as one row.
+    play.event(1_010, shell(9, "cargo build"));
+    play.event(1_020, ended(9, Some(0), ""));
+    let shown = play.committed();
+    let all_rows: Vec<String> =
+        cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
+    assert_eq!(
+        all_rows,
+        [
+            "  \u{2713} read crates/efr-daemon/src/turn.rs",
+            "",
+            "Next.",
+            "",
+            "  \u{2713} 6 checks  read crates/efr-store/src/lib.rs \u{b7} read crates/efr-store/src/session.rs (+4)",
+            "  \u{2713} $ cargo build",
+        ]
+    );
+}
+
+/// `text` without its paint and without blank rows at its start.
+fn plain_rows(text: &str) -> String {
+    cells(text)
+        .iter()
+        .map(efr_test_support::design::CellRow::text)
+        .skip_while(String::is_empty)
+        .map(|row| format!("{row}\n"))
+        .collect()
 }
 
 #[test]
@@ -1045,8 +1079,10 @@ fn twelve_calls_in_a_row_in_three_depths() {
         play.event(61_800, ended(13, None, ""));
         let shown = play.committed();
         let frame = Frame::load("Calls", 17).unwrap();
-        check(&frame, 0..1, &rows(&shown, 0..1), depth, all);
-        let rest = rows(&shown, 1..16);
+        // NOTE: the turn has no mode, so its reads do not fold (`format::fold`): the
+        // fold row of the board stands for the rows of the 4 reads (`testing::tm`).
+        check(&frame, 0..1, &rows(&shown, 0..4), depth, all);
+        let rest = rows(&shown, 4..19);
         check(&frame, 2..17, &rest, depth, code_cells(&rest, 4, depth));
     }
 }
@@ -1141,19 +1177,21 @@ fn long_turn(depth: Depth) -> (String, Vec<Pair>) {
     );
     let shown = play.committed();
     // NOTE: the frame's rows of a thought, of prose, of `search` and of the answer to
-    // the question are other slices' (or wait for a search tool).
+    // the question are other slices' (or wait for a search tool). The turn has no mode,
+    // so its reads do not fold (`format::fold`): each fold row of the board stands for
+    // the rows of its reads (`testing::tm`).
     let pairs = vec![
-        (0..1, 3..4),
-        (1..2, 5..6),
-        (2..21, 12..31),
-        (21..22, 31..32),
-        (22..32, 33..43),
-        (32..33, 44..45),
-        (33..34, 46..47),
-        (34..39, 52..57),
-        (39..40, 58..59),
-        (41..42, 60..61),
-        (42..46, 64..68),
+        (0..11, 3..4),
+        (11..12, 5..6),
+        (12..31, 12..31),
+        (31..32, 31..32),
+        (32..42, 33..43),
+        (42..46, 44..45),
+        (46..47, 46..47),
+        (47..54, 52..57),
+        (54..55, 58..59),
+        (56..57, 60..61),
+        (57..61, 64..68),
     ];
     (shown, pairs)
 }

@@ -4,19 +4,28 @@
 //!
 //! - [`rex`]: the turn of `rex-100` and `rex-60`. Two shell calls, the first a quiet
 //!   probe with exit 2, and a call that efr refused, then the answer. 41 s, `ctx 9%`.
+//! - [`probe`]: the calls of `fold-cmd-probe`, a quiet probe with no purpose and two
+//!   reads.
+//! - [`imv_first`]: the first turn of `imv-100` and `imv-60`. Three checks, the first a
+//!   quiet probe with exit 1, then the answer. 12 s, `ctx 5%`.
 //! - [`imv_follow_up`]: the second turn of `imv-100` and `imv-60`. Two edits, a shell
 //!   call that writes a file at home, a short shell call, then the answer. 19 s, `ctx
 //!   7%`, 3 files changed.
+//! - [`long`]: the long turn of `long-100-*` and `long-60-*`. Its first run of 4 calls
+//!   (D44), the text before the first edit, the edits, the failed test, two runs of 2
+//!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, then the
+//!   answer. 4m 12s, `ctx 46%`.
 //!
-//! The scripts hold the events that the build has a use for so far. A step that tests
-//! more rows of a frame adds the events of those rows, such as the verdict of the
-//! reviewer in the imv turn.
+//! Each turn runs in `auto`, in a project. The scripts hold the events that the build
+//! has a use for so far. A step that tests more rows of a frame adds the events of
+//! those rows, such as the verdict of the reviewer in the imv turn, or the question,
+//! the job and the push of the long turn.
 
 use std::path::PathBuf;
 
 use efr_protocol::{
-    CallId, CallProof, ChangeKind, ContextUse, Event, FileChange, FileChanges, Grant, Launch,
-    RootFiles, Scope, TurnId, TurnUndoInfo, Usage,
+    CallId, CallProof, ChangeKind, ContextUse, EffectiveSettings, Event, FileChange, FileChanges,
+    Grant, Launch, Mode, OverriddenSettings, RootFiles, Scope, TurnId, TurnUndoInfo, Usage,
 };
 use serde_json::{Value, json};
 
@@ -106,6 +115,52 @@ pub fn rex() -> Vec<(i64, Event)> {
     ]
 }
 
+/// The command of the first call of the first imv turn, a quiet probe: `rg` finds
+/// nothing and hides its stderr.
+pub const IMV_LOOK: &str = "rg -n --hidden imv packages install.sh config scripts 2>/dev/null";
+
+/// The purpose of [`IMV_LOOK`].
+pub const IMV_LOOK_PURPOSE: &str = "look for imv in the installer";
+
+/// The command of the second call of the first imv turn.
+pub const IMV_VIEWER: &str = "rg -n 'swayimg|feh|imv|eog|loupe' packages config/mimeapps.list";
+
+/// The purpose of [`IMV_VIEWER`].
+pub const IMV_VIEWER_PURPOSE: &str = "find which image viewer it installs";
+
+/// The file that the first imv turn reads last.
+pub const IMV_MIMEAPPS: &str = "config/mimeapps.list";
+
+/// The answer of the first imv turn, as Markdown.
+pub const IMV_FIRST_ANSWER: &str =
+    "No, imv is not in your installer. It installs swayimg and makes it the viewer for images:
+
+- `packages/desktop.txt` line 14: swayimg
+- `config/mimeapps.list`: png and jpeg open with `swayimg.desktop`
+- `install.sh` installs each list with `paru -S --needed` and names no viewer itself
+
+Should I add imv and make it the default for images?
+";
+
+/// The first turn of the imv frames (`imv-100`, `imv-60`), in the project `~/p/dots`:
+/// a quiet probe, a check and a read that fold into one row, then the answer.
+pub fn imv_first() -> Vec<(i64, Event)> {
+    let look = json!({ "purpose": IMV_LOOK_PURPOSE, "command": IMV_LOOK });
+    let viewer = json!({ "purpose": IMV_VIEWER_PURPOSE, "command": IMV_VIEWER });
+    let read = json!({ "path": format!("{HOME}/p/dots/{IMV_MIMEAPPS}") });
+    vec![
+        (0, turn_started("p/dots")),
+        (1_000, started(1, "shell", look, true)),
+        (1_300, completed(1, 1, true)),
+        (1_500, started(2, "shell", viewer, true)),
+        (1_800, completed(2, 0, false)),
+        (2_000, started(3, "read_file", read, false)),
+        (2_010, ended(3, End::default())),
+        (11_000, answer(0, IMV_FIRST_ANSWER)),
+        (12_000, turn_completed(10_000, None, None)),
+    ]
+}
+
 /// The second turn of the imv frames (`imv-100`, `imv-60`), in the project `~/p/dots`:
 /// two edits, the shell call that writes `~/.local/share/applications/imv.desktop`, a
 /// short shell call, the answer, and the end with 3 changed files.
@@ -143,6 +198,129 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
     ]
 }
 
+/// The command of the quiet probe of `fold-cmd-probe`: `rg` finds nothing.
+pub const PROBE: &str = "rg -n \"refresh_expired\" tests/api";
+
+/// The calls of `fold-cmd-probe` (`probe-alone-cmd` is its first call alone), in the
+/// project `~/p/app`: a quiet probe with exit 1 and no purpose, then two reads, then
+/// the answer.
+pub fn probe() -> Vec<(i64, Event)> {
+    let read = |path: &str| json!({ "path": format!("{HOME}/p/app/{path}") });
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "shell", json!({ "command": PROBE }), true)),
+        (1_100, completed(1, 1, true)),
+        (1_200, started(2, "read_file", read("tests/api/test_auth.py"), false)),
+        (1_210, ended(2, End::default())),
+        (1_300, started(3, "read_file", read("tests/api/conftest.py"), false)),
+        (1_310, ended(3, End::default())),
+        (5_000, answer(0, "`refresh_expired` has no test yet.")),
+        (6_000, turn_completed(8_000, None, None)),
+    ]
+}
+
+/// The file of the long turn that its edits change.
+pub const LONG_TURN_RS: &str = "crates/efr-daemon/src/turn.rs";
+
+/// The purpose of the `rg` call of the first run of the long turn.
+pub const LONG_FIND_PURPOSE: &str = "find where a steer meets the end";
+
+/// The command of the `rg` call of the first run of the long turn.
+pub const LONG_FIND: &str =
+    "rg -n 'fn finish|pending|try_recv' crates/efr-daemon/src/turn.rs crates/efr-daemon/src";
+
+/// The test of the steer, which fails first and then passes.
+pub const LONG_TEST: &str = "cargo test -p efr-daemon steer";
+
+/// The tests of the daemon after the steer.
+pub const LONG_TESTS: &str = "cargo test -p efr-daemon";
+
+/// The lint of the daemon.
+pub const LONG_LINT: &str = "cargo clippy -p efr-daemon --all-targets -- -D warnings";
+
+/// The purpose of [`LONG_LINT`].
+pub const LONG_LINT_PURPOSE: &str = "lint the daemon";
+
+/// The text of the model before the first edit of the long turn: a lane note (D2).
+pub const LONG_NOTE: &str = "The steer goes into `pending` while `finish()` already runs, so nothing drains it. I drain the channel before the turn ends.";
+
+/// The steer of the long turn.
+pub const LONG_STEER: &str = "use TurnState, not a new enum";
+
+/// The answer of the long turn, as Markdown.
+pub const LONG_ANSWER: &str = "Pushed. A steer that lands during the last call now starts the next turn instead of getting lost:
+
+- `finish()` drains the channel before it ends the turn
+- `TurnState::Done` replaces the extra enum, as you asked
+- `steer_during_last_call` covers it; the workspace tests run on as job j4
+";
+
+/// The long turn (`long-100-*`, `long-60-*`), in the project `~/p/app`: the calls that
+/// its fold rows draw, with the calls and the steer that break its runs. The question,
+/// the job and the push of the frames are not in the script yet.
+pub fn long() -> Vec<(i64, Event)> {
+    let read = |path: &str| json!({ "path": format!("{HOME}/p/app/{path}") });
+    let shell = |command: &str| json!({ "command": command });
+    let find = json!({ "purpose": LONG_FIND_PURPOSE, "command": LONG_FIND });
+    let lint = json!({ "purpose": LONG_LINT_PURPOSE, "command": LONG_LINT });
+    let edit = |n: u8, added: u32, removed: u32| {
+        let file = file(LONG_TURN_RS, ChangeKind::Modified, added, removed);
+        ended(n, End { changes: Some(FileChanges::from_files(vec![file])), ..End::default() })
+    };
+    let failed = ended(
+        7,
+        End {
+            exit_code: Some(101),
+            proof: Some(CallProof::Unchanged),
+            output: LONG_FAILED_OUTPUT,
+            ..End::default()
+        },
+    );
+    let steer = Event::TurnSteered { turn_id: turn(), text: LONG_STEER.to_owned() };
+    let all = FileChanges::from_files(vec![file(LONG_TURN_RS, ChangeKind::Modified, 13, 5)]);
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "read_file", read(LONG_TURN_RS), false)),
+        (1_010, ended(1, End::default())),
+        (1_100, started(2, "shell", find, true)),
+        (1_300, completed(2, 0, false)),
+        (1_400, started(3, "read_file", read("crates/efr-daemon/src/turn/tests.rs"), false)),
+        (1_410, ended(3, End::default())),
+        (1_500, started(4, "read_file", read("crates/efr-daemon/src/channel.rs"), false)),
+        (1_510, ended(4, End::default())),
+        (9_000, answer(0, LONG_NOTE)),
+        (10_000, started(5, "edit", edit_input(LONG_TURN_RS), false)),
+        (10_010, edit(5, 4, 1)),
+        (11_000, started(7, "shell", shell(LONG_TEST), true)),
+        (52_000, failed),
+        (60_000, started(8, "edit", edit_input(LONG_TURN_RS), false)),
+        (60_010, edit(8, 1, 1)),
+        (61_000, started(9, "shell", shell(LONG_TEST), true)),
+        (99_000, completed(9, 0, false)),
+        (99_100, started(10, "shell", lint.clone(), true)),
+        (106_900, completed(10, 0, false)),
+        (107_000, steer),
+        (110_000, started(11, "read_file", read("crates/efr-daemon/src/state.rs"), false)),
+        (110_010, ended(11, End::default())),
+        (120_000, started(12, "edit", edit_input(LONG_TURN_RS), false)),
+        (120_010, edit(12, 2, 3)),
+        (150_000, started(13, "edit", edit_input(LONG_TURN_RS), false)),
+        (150_010, edit(13, 6, 0)),
+        (151_000, started(14, "shell", shell(LONG_TESTS), true)),
+        (203_000, completed(14, 0, false)),
+        (203_100, started(15, "shell", lint, true)),
+        (210_000, completed(15, 0, false)),
+        (251_000, answer(1, LONG_ANSWER)),
+        (252_000, turn_completed(92_000, Some(all), None)),
+    ]
+}
+
+/// The output of the test of the steer when it fails: its last 3 lines.
+const LONG_FAILED_OUTPUT: &str = "thread 'turn::tests::steer_during_last_call' panicked at crates/efr-daemon/src/turn/tests.rs:212:9:
+assertion `left == right` failed: the steer was lost
+test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
+";
+
 /// The diff of the edit of `packages/desktop.txt`.
 const DESKTOP_DIFF: &str = "--- a/packages/desktop.txt\n+++ b/packages/desktop.txt\n@@ -13,2 +13,3 @@ desktop\n swayimg\n+imv\n";
 
@@ -164,8 +342,22 @@ fn turn_started(project: &str) -> Event {
         turn_id: turn(),
         cwd: PathBuf::from(format!("{HOME}/{project}")),
         scope: Scope::Project(parse("019a9b1c-3d00-7a10-8b20-0000000000e1")),
-        settings: None,
+        settings: Some(auto()),
         unread_attachments: Vec::new(),
+    }
+}
+
+/// The settings of every turn of the scripts: `auto`, with the model of the frames.
+pub fn auto() -> EffectiveSettings {
+    EffectiveSettings {
+        mode: Mode::Auto,
+        model: "claude-opus-5-5".to_owned(),
+        effort: None,
+        default_effort: None,
+        provider: None,
+        many_accounts: false,
+        overridden: OverriddenSettings::default(),
+        fallback: None,
     }
 }
 
@@ -190,13 +382,14 @@ struct End {
     diff: Option<&'static str>,
     proof: Option<CallProof>,
     quiet: bool,
+    output: &'static str,
 }
 
 fn ended(n: u8, end: End) -> Event {
     Event::ToolCallCompleted {
         turn_id: turn(),
         call_id: call(n),
-        output: String::new(),
+        output: end.output.to_owned(),
         truncated: false,
         is_error: end.refusal.is_some() || end.exit_code.is_some_and(|code| code != 0),
         exit_code: end.exit_code,

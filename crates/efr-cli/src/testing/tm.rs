@@ -10,8 +10,11 @@
 //!
 //! The undo line of a TM board (`changed 4 files ... · efr undo reverts this turn`)
 //! becomes the changes row, whose text the board cannot give: the tests of the changes
-//! row own it, and this check leaves the pair out. Any other row compares as the board
-//! draws it.
+//! row own it, and this check leaves the pair out. The fold of reads of a TM board
+//! (`✓ read 4 files  a.rs, b.rs, c.rs (+1)`) is the run of folded calls of the Lanes
+//! build (`format::fold`), whose tests own it: the TM tests play turns with no mode, so
+//! nothing folds, and this check leaves out the board's row with the row of each read
+//! that it stands for. Any other row compares as the board draws it.
 
 use efr_render::Glyphs;
 use efr_test_support::design::{Depth, Frame, Look, Row, Segment, expect};
@@ -22,7 +25,7 @@ use super::bare;
 const MORE: &str = Glyphs::UNICODE.more;
 
 /// What [`lanes`] gives: the rows of the board in the Lanes form, the rows of `real`
-/// that stand for them, and for each the number of its row in the range of the board.
+/// that stand for them, and for each the number of its row in `real`.
 pub(crate) struct Lanes {
     pub(crate) frame: Frame,
     pub(crate) real: String,
@@ -43,12 +46,15 @@ pub(crate) fn lanes(
     let drawn: Vec<&Row> =
         board.rows.get(start..end).ok_or("the range is not in the frame")?.iter().collect();
     let written: Vec<&str> = real.split_inclusive('\n').collect();
-    let mut extra = written.len().saturating_sub(drawn.len());
+    let stands: usize = drawn.iter().map(|row| written_rows(&row.text)).sum();
+    let mut extra = written.len().saturating_sub(stands);
     let mut rows = Vec::new();
     let mut kept = String::new();
     let mut numbers = Vec::new();
     let mut at = 0;
-    for row in written {
+    // The rows of reads that a fold row of the board stands for, still to leave out.
+    let mut reads = 0;
+    for (number, row) in written.into_iter().enumerate() {
         // NOTE: the label of a long command stands for the row of the board that draws
         // the whole command: the tests of naming own it.
         if row == super::NAMED {
@@ -57,6 +63,17 @@ pub(crate) fn lanes(
         }
         let text = bare(row);
         let text = text.trim_end_matches('\n').trim_end();
+        if reads > 0 && read_row(text) {
+            reads -= 1;
+            continue;
+        }
+        if let Some(count) = drawn.get(at).and_then(|next| folded_reads(&next.text))
+            && read_row(text)
+        {
+            at += 1;
+            reads = count - 1;
+            continue;
+        }
         let next = drawn.get(at);
         // NOTE: a blank row of Lanes where the board draws a row: under the prompt
         // line, after the done row.
@@ -74,17 +91,37 @@ pub(crate) fn lanes(
         }
         rows.push(lanes_row(next, text));
         kept.push_str(row);
-        numbers.push(at - 1);
+        numbers.push(number);
     }
     // NOTE: the rows of the board that no row of `real` stands for stay, so the check
-    // says that they are missing.
-    for (number, row) in drawn.iter().enumerate().skip(at) {
+    // says that they are missing. No row of `real` stands for them.
+    for row in drawn.iter().skip(at) {
         rows.push((*row).clone());
-        numbers.push(number);
+        numbers.push(usize::MAX);
     }
     let mut frame = board;
     frame.rows = rows;
     Ok(Lanes { frame, real: kept, rows: numbers })
+}
+
+/// The count of the reads of the fold row of a TM board, such as 4 for `✓ read 4 files
+/// a.rs, b.rs, c.rs (+1)`; `None` for another row.
+fn folded_reads(text: &str) -> Option<usize> {
+    let mut words = text.split_whitespace();
+    let (_mark, read, count, files) = (words.next()?, words.next()?, words.next()?, words.next()?);
+    let count: usize = count.parse().ok()?;
+    (read == "read" && files == "files" && count > 1).then_some(count)
+}
+
+/// The rows that efr writes for the row of a TM board whose text is `text`, in a turn
+/// with no mode: one for each read of a fold row of reads, else one.
+pub(crate) fn written_rows(text: &str) -> usize {
+    folded_reads(text).unwrap_or(1)
+}
+
+/// True for the row of one read that efr wrote: `✓ read <path>`.
+fn read_row(text: &str) -> bool {
+    text.split_whitespace().nth(1) == Some("read")
 }
 
 /// True for the undo line of a TM board, which the changes row replaces.

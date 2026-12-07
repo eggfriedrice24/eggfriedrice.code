@@ -32,6 +32,9 @@
 //! - A failed call: a bold `✗` in `error`, the name `muted`, what it ran in `text`, then
 //!   `exit 2` or `failed` in `error` and ` · ` and the time, which always shows. The last
 //!   lines of its output follow, 4 columns in, in `text`.
+//! - A quiet probe that said "no" (`quiet` of its end, the Lanes build): the `✗` and the
+//!   whole row `muted`, `exit 1`, the time from 2 s, no output lines. When it cannot fold
+//!   (`format::fold`), its long label keeps its command row.
 //! - A call that efr refused before it ran: `!` and `refused` in `warning`, ` · ` and why
 //!   in `muted`. A sandbox that could not start says so in the same shape.
 //! - A call whose approval was denied: `·` and the whole row in `muted`, `did not run`.
@@ -79,6 +82,7 @@ use jiff::Timestamp;
 use super::status::{FULL, gauge_room};
 use crate::follow::since_then;
 use crate::format::changes::Piece;
+use crate::format::fold::{self, ROW_TIME};
 use crate::format::patch::{self, DiffFile, Op};
 use crate::format::{self, CallText, Tone};
 
@@ -88,11 +92,6 @@ pub(crate) const TAIL_LINES: usize = 3;
 /// The time from which a running call says how long it has run: its time counts whole
 /// seconds.
 const SHOW_TIME: Duration = Duration::from_secs(1);
-
-/// The time from which the row of a call that went well says how long it ran, in the
-/// folded form (the spec row "Times"): a call of less than 2 s shows none. A real error
-/// always shows its time.
-const ROW_TIME: Duration = Duration::from_secs(2);
 
 /// What starts a line of a call's output: 2 columns further in than the row of the
 /// call, at column [`format::DETAIL`] of a lane.
@@ -131,12 +130,9 @@ const DID_NOT_RUN: &str = "did not run";
 /// The row under a file that a patch deleted: its diff would only be its old lines.
 pub(crate) const DELETED: &str = "deleted; its lines are in efr diff";
 
-/// The name of the read tool's call, whose calls fold into one row (`fold`).
-pub(crate) const READ: &str = "read";
-
 /// The words of a file tool's call that the row names a file with, and that shows the
 /// counts of its lines in place of a time.
-const FILE_WORDS: &[&str] = &[READ, "write", "edit", "delete", "move", "patch", "apply_patch"];
+const FILE_WORDS: &[&str] = &["read", "write", "edit", "delete", "move", "patch", "apply_patch"];
 
 /// How a call ended, for its row.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -145,6 +141,9 @@ pub(crate) enum Outcome<'a> {
     Ran,
     /// Its command exited with this code.
     Exited(i32),
+    /// It is a quiet probe that said "no" with this exit code (`quiet` of its end): a
+    /// check, not an error.
+    Quiet(i32),
     /// The tool failed without an exit code.
     Failed,
     /// efr refused it before it ran, for this reason.
@@ -163,7 +162,8 @@ pub(crate) enum Outcome<'a> {
 impl<'a> Outcome<'a> {
     /// How a call that ran ended, from its `tool_call_completed`: a refusal first, then
     /// a sandbox that could not start, a command left running, a move to a job, an exit
-    /// code that is not 0 and a failure without one.
+    /// code that is not 0 (of a quiet probe when efrd says `quiet`, D8) and a failure
+    /// without one.
     pub(crate) fn of_end(
         refusal: Option<&'a str>,
         setup: Option<&'a str>,
@@ -171,12 +171,14 @@ impl<'a> Outcome<'a> {
         moved: Option<&'a JobId>,
         left_running: bool,
         is_error: bool,
+        quiet: bool,
     ) -> Outcome<'a> {
         match (refusal, setup, exit_code, moved) {
             (Some(reason), ..) => Outcome::Refused(reason),
             (None, Some(reason), ..) => Outcome::NotStarted(reason),
             (None, None, ..) if left_running => Outcome::LeftRunning,
             (None, None, _, Some(job)) => Outcome::Moved(job),
+            (None, None, Some(code), None) if code != 0 && quiet => Outcome::Quiet(code),
             (None, None, Some(code), None) if code != 0 => Outcome::Exited(code),
             (None, None, None, None) if is_error => Outcome::Failed,
             _ => Outcome::Ran,
@@ -200,6 +202,8 @@ impl<'a> Outcome<'a> {
         match self {
             Outcome::Ran => (glyphs.ok.to_owned(), Tone::Success),
             Outcome::Exited(_) | Outcome::Failed => (glyphs.failed.to_owned(), Tone::FailureBold),
+            // NOTE: a quiet probe keeps the mark of a "no", dim: it is no error.
+            Outcome::Quiet(_) => (glyphs.failed.to_owned(), format::Piece::Probe.tone()),
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
                 (glyphs.refused.to_owned(), Tone::Attention)
             }
@@ -291,11 +295,6 @@ impl Call {
         });
     }
 
-    /// The size of the image that the call read, such as `image 1920x1080`.
-    pub(crate) fn image(&self) -> Option<&str> {
-        self.image.as_deref()
-    }
-
     /// The same call, which starts a background job.
     pub(crate) fn in_background(mut self) -> Call {
         self.background = true;
@@ -332,9 +331,32 @@ impl Call {
         self.text.lines.first().map(String::as_str)
     }
 
-    /// True for a call of the read tool, whose rows fold into one (`fold`).
-    pub(crate) fn reads(&self) -> bool {
-        self.text.name == READ
+    /// The call as an item of a fold (`format::fold`): a call of `kind` that ended at
+    /// `end` on the daemon's clock as `outcome` says. A read is `read` and its path, a
+    /// check its label (`$ cmd`, the purpose in italic, the programs).
+    pub(crate) fn fold_item(
+        &self,
+        end: Option<Timestamp>,
+        outcome: Outcome<'_>,
+        kind: fold::Kind,
+        options: &RenderOptions,
+    ) -> fold::Item {
+        let work = format::Piece::Work.tone();
+        let label = match self.text.label(options.glyphs(), options.width_method()) {
+            Some(format::Label::Command(command)) => vec![(format!("$ {command}"), work)],
+            Some(format::Label::Purpose(text)) => vec![(text, format::Piece::Purpose.tone())],
+            Some(format::Label::Programs(text) | format::Label::Start(text)) => vec![(text, work)],
+            None => {
+                let (name, lines) = self.named();
+                let what = lines.first().map_or("", String::as_str);
+                vec![(format!("{name} {what}").trim_end().to_owned(), work)]
+            }
+        };
+        let code = match outcome {
+            Outcome::Quiet(code) => Some(code),
+            _ => None,
+        };
+        fold::Item { kind, label, code, took: self.took(end), image: self.image.clone() }
     }
 
     /// True for a call of the shell tool: only its text has the facts of a command.
@@ -534,7 +556,7 @@ impl Call {
                 }
                 if let Some(took) = took.filter(|took| *took >= ROW_TIME && !self.file_tool()) {
                     suffix.push((GAP.to_owned(), Tone::Plain));
-                    suffix.push((took_text(took), Tone::Dim));
+                    suffix.push((format::row_time(took), Tone::Dim));
                 }
                 if self.background {
                     suffix.push((GAP.to_owned(), Tone::Plain));
@@ -550,8 +572,18 @@ impl Call {
                 suffix.push((what, Tone::Failure));
                 if let Some(took) = took {
                     suffix.push((" ".to_owned(), Tone::Plain));
-                    suffix.push((format!("{separator} {}", took_text(took)), Tone::Dim));
+                    suffix.push((format!("{separator} {}", format::row_time(took)), Tone::Dim));
                 }
+            }
+            // NOTE: a quiet probe is a check: all of its row is muted, and its time shows
+            // from 2 s, as the time of a check does (LN6-Fail 11).
+            Outcome::Quiet(code) => {
+                let mut words = format!("exit {code}");
+                if let Some(took) = took.filter(|took| *took >= ROW_TIME) {
+                    words.push_str(&format!(" {separator} {}", format::row_time(took)));
+                }
+                suffix.push((GAP.to_owned(), Tone::Plain));
+                suffix.push((words, format::Piece::Probe.tone()));
             }
             Outcome::Refused(reason) | Outcome::NotStarted(reason) => {
                 suffix.push((GAP.to_owned(), Tone::Plain));
@@ -575,7 +607,7 @@ impl Call {
             Outcome::Moved(job) => {
                 let mut words = format!("moved to job {}", format::one_line(job.as_str()));
                 if let Some(took) = took.filter(|took| *took >= ROW_TIME) {
-                    words.push_str(&format!(" after {}", took_text(took)));
+                    words.push_str(&format!(" after {}", format::row_time(took)));
                 }
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((words, Tone::Dim));
@@ -654,7 +686,11 @@ impl Call {
         };
         let ran = matches!(
             outcome,
-            Outcome::Ran | Outcome::Exited(_) | Outcome::Failed | Outcome::LeftRunning
+            Outcome::Ran
+                | Outcome::Exited(_)
+                | Outcome::Quiet(_)
+                | Outcome::Failed
+                | Outcome::LeftRunning
         );
         if label.long() && ran {
             let room = format::lane_room(options).saturating_sub(format::COMMAND - format::LANE);
@@ -665,17 +701,6 @@ impl Call {
             }
         }
         Some(out)
-    }
-}
-
-/// How long a call ran, as its row says it: tenths of a second under 10 s, without
-/// `.0` from 1 s on (`0.4s`, `7.8s`, `9s`), else as the status row counts (`38s`, `2m
-/// 12s`).
-fn took_text(took: Duration) -> String {
-    let text = format::took(took);
-    match text.strip_suffix(".0s") {
-        Some(whole) if whole != "0" => format!("{whole}s"),
-        _ => text,
     }
 }
 
@@ -781,23 +806,6 @@ fn layout(
 /// The row under a file that the call deleted, in place of its diff.
 pub(crate) fn deleted(options: &RenderOptions) -> String {
     format!("{INDENT}{}\n", format::paint(DELETED, Tone::Dim, options))
-}
-
-/// The row of calls of `word` that went well and fold into one (`fold`), such as `✓
-/// read 6 files  lib.rs, session.rs, json.rs (+3)`, with `detail` after two spaces: the
-/// mark in `success`, the rest muted.
-pub(crate) fn folded(
-    word: &str,
-    text: &str,
-    detail: Option<&str>,
-    options: &RenderOptions,
-) -> String {
-    let mark = Outcome::Ran.mark(options);
-    let suffix = match detail {
-        Some(detail) => vec![(GAP.to_owned(), Tone::Plain), (detail.to_owned(), Tone::Dim)],
-        None => Vec::new(),
-    };
-    layout(mark, word, Body::Spans(vec![(text.to_owned(), Tone::Dim)]), suffix, options)
 }
 
 /// The result of a call whose command still runs in the hidden shell.
