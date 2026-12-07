@@ -1691,6 +1691,34 @@ async fn a_password_wait_stops_at_the_deadline_after_nobody_can_answer() {
     assert_eq!(next.await.unwrap().unwrap().exit_code, Some(0));
 }
 
+/// The stop at the deadline takes a fresh look first: a password typed after the last
+/// look, with the last view closed in the same second, leaves the root command that
+/// runs now as at any timeout and sends it no signal (r015 review 2, S1).
+#[tokio::test]
+async fn a_password_typed_since_the_last_look_is_not_stopped_at_the_deadline() {
+    let harness = Harness::new(ZSH);
+    let (mut terminal, run, heard) = approved_interactive(
+        &harness,
+        Some(Duration::from_secs(60)),
+        true,
+        b"[sudo] password for u: ",
+    )
+    .await;
+    harness.modes.set(Some(HIDDEN));
+    seconds(&harness, 12).await;
+    harness.clock.wait_for_sleeps(2).await;
+    assert!(!run.is_finished());
+    // The password is in, sudo runs pacman, and the view closes before the next look.
+    harness.modes.set(Some(InputModes::new(true, true)));
+    terminal.print(b"\r\n:: Synchronizing package databases...\r\n").await;
+    screen_shows(&harness.sessions, conversation(1), "Synchronizing").await;
+    heard.can_answer.store(false, Ordering::SeqCst);
+    seconds(&harness, 1).await;
+    let result = run.await.unwrap().unwrap();
+    assert_eq!(result.completion, Completion::StillRunning);
+    assert_eq!(harness.holder.signals(), []);
+}
+
 #[tokio::test]
 async fn an_approved_interactive_run_ends_at_its_limit() {
     let harness = Harness::new(ZSH);

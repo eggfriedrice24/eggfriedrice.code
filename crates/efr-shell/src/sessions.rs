@@ -1080,14 +1080,29 @@ impl ShellSessions {
                         Some(wait) => deadline = deps.clock.sleep(wait),
                         // NOTE: a wait for a secret that nobody can answer stops here as
                         // at a look. Left running, it would hold the shell, and the next
-                        // call would fail at once (r015 run, D12 and H06).
+                        // call would fail at once (r015 run, D12 and H06). The watch holds
+                        // the wait of the last look, up to a quiet period old, so a fresh
+                        // look decides: a password typed since then, or a client that
+                        // follows again, leaves the command as at any timeout.
                         None if unanswerable(&watch, contained, progress) => {
-                            let waiting = watch.waiting().map(|waiting| waiting.group);
-                            let result = self
-                                .stop_unanswered(session, id, waiting, &mut guard, &mut answer)
+                            let looked = self
+                                .look_for_input(session, id, offer, contained, &mut watch, progress)
                                 .await;
-                            end_watch(&mut watch, progress);
-                            return result;
+                            match looked {
+                                Ok(true) => {
+                                    let waiting = watch.waiting().map(|waiting| waiting.group);
+                                    let result = self
+                                        .stop_unanswered(session, id, waiting, &mut guard, &mut answer)
+                                        .await;
+                                    end_watch(&mut watch, progress);
+                                    return result;
+                                }
+                                Ok(false) => break Leave::Timeout,
+                                Err(error) => {
+                                    end_watch(&mut watch, progress);
+                                    return Err(error);
+                                }
+                            }
                         }
                         None => break Leave::Timeout,
                     }

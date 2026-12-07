@@ -173,7 +173,8 @@ and `D`, or the two sentinels):
   waiting.
 - While the command waits for hidden input, the run asks
   `RunProgress::can_answer_hidden` at the change, at every look and at a deadline that
-  would leave the command running. `false` (the daemon
+  would leave the command running. At such a deadline it takes a fresh look first, so a
+  wait that ended since the last look is left as at any timeout. `false` (the daemon
   says it when no client that can type answers follows the conversation) detaches the
   run, sends `SIGINT` to the foreground process group, as `interrupt` does, and returns
   `Completion::Unanswered` with the output so far at once; the next run waits for the
