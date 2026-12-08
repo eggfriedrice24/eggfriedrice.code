@@ -248,16 +248,24 @@ async fn a_commit_in_a_linked_work_tree_changes_its_stamp() {
     assert_eq!(state, CallState::GitChanged);
 }
 
-/// A project in the reftable format, with one commit, as [`project`].
-async fn reftable_project(world: &World) -> PathBuf {
+/// A project in the reftable format, with one commit, as [`project`]; `None` when the
+/// git of this machine has no reftable format (before git 2.45, as on Ubuntu 24.04).
+async fn reftable_project(world: &World) -> Option<PathBuf> {
     let home = world.home();
     let dir = world.dir("reftable");
     write(&dir.join("a.txt"), "a\n");
-    git(&dir, &home, &[], &["init", "-q", "--ref-format=reftable"]).await;
+    let mut init = efr_stdx::process::command("git", &dir);
+    init.args(["init", "-q", "--ref-format=reftable"])
+        .env("HOME", &home)
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null");
+    if !init.output().await.unwrap().status.success() {
+        return None;
+    }
     git(&dir, &home, &[], &["add", "a.txt"]).await;
     git(&dir, &home, &[], &["commit", "-q", "-m", "one"]).await;
     assert!(dir.join(".git/reftable/tables.list").is_file(), "no reftable");
-    dir
+    Some(dir)
 }
 
 /// A repository in the reftable format keeps its refs in `reftable/`, and `HEAD` is a
@@ -266,7 +274,7 @@ async fn reftable_project(world: &World) -> PathBuf {
 #[tokio::test]
 async fn each_ref_change_of_a_reftable_repository_changes_the_stamp() {
     let world = World::new();
-    let dir = reftable_project(&world).await;
+    let Some(dir) = reftable_project(&world).await else { return };
     assert_eq!(git_state(&world, &dir, &[&["log", "-q", "-1"]]).await, CallState::Complete);
     let calls: &[&[&str]] = &[
         &["commit", "-q", "--allow-empty", "-m", "x"],
