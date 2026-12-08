@@ -1,7 +1,8 @@
-//! The full form of the Lanes build (T10 of r016): Ctrl+O prints the newest run of
-//! folded calls in full, once (`ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100`,
+//! The full form of the Lanes build (T10 of r016): Ctrl+O shows the newest run of
+//! folded calls in full in the live zone (`ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100`,
 //! `ctrl-o-one-60`, LN6-Full 6, 3, 7 and 4), by text and cell by cell; the key on a
-//! view with the input row, pressed again, with no fold and on a newer fold; and
+//! view with the input row: with no fold, pressed again, on a newer fold, on a short
+//! screen and at the end of the turn, with nothing in the scrollback; and
 //! `render.calls = "full"`, which folds nothing.
 
 use efr_protocol::Event;
@@ -54,11 +55,12 @@ fn row_of(rows: &[String], start: &str) -> usize {
 
 /// The rows of each Ctrl+O frame, from the fold row to the last row of the block:
 /// by text against the plain frame, and cell by cell against its board in truecolor
-/// (D11, D12). In `ctrl-o-*` the user presses the key while the run of the two checks
-/// still grows; in `ctrl-o-one-*` while the run of one read grows over the edit that
-/// runs after it.
+/// (D12). In `ctrl-o-*` the user presses the key while the run of the two checks still
+/// grows; in `ctrl-o-one-*` while the run of one read grows over the edit that runs
+/// after it. The block stands in the live zone, under the row of the run that grows,
+/// as the frames draw it.
 #[test]
-fn ctrl_o_prints_the_newest_fold_as_its_frames_draw_it() {
+fn ctrl_o_shows_the_newest_fold_as_its_frames_draw_it() {
     let frames = [
         ("ctrl-o-100", 100, 6, 106_900, "\u{2713} 2 checks"),
         ("ctrl-o-60", 60, 3, 106_900, "\u{2713} 2 checks"),
@@ -81,29 +83,37 @@ fn ctrl_o_prints_the_newest_fold_as_its_frames_draw_it() {
     }
 }
 
+/// The head rows of the view of Ctrl+O on the whole screen, the scrollback too.
+fn heads(live: &Live) -> usize {
+    let rows = live.screen.lines();
+    rows.iter().filter(|row| row.trim_start().starts_with("ctrl+o \u{b7}")).count()
+}
+
 /// The key on a view with the input row: nothing before the first fold; the first
-/// press writes the run that still grows and prints it; a second press with no newer
-/// run prints nothing; the calls after the block fold into a new run, and the next
-/// press prints that one (D11, D12).
+/// press shows the run that still grows in full under its row, and the hint says
+/// `ctrl+o less`; a second press hides it again; an open view follows the newest run.
+/// The screen never holds more than one head row, so nothing of the view goes to the
+/// scrollback.
 #[test]
-fn ctrl_o_prints_each_run_once_and_the_calls_after_it_fold_again() {
+fn ctrl_o_opens_and_closes_the_newest_fold_in_the_live_zone() {
     for cols in [100, 60] {
-        let heads = |live: &Live| {
-            let rows = live.screen.lines();
-            rows.iter().filter(|row| row.trim_start().starts_with("ctrl+o \u{b7}")).count()
-        };
         let mut live = Live::with_look(cols, LOOK);
         live.script(turns::long(), 500).key(600, CTRL_O);
         assert_eq!(heads(&live), 0, "{cols}: no run yet");
+        assert!(live.last(1)[0].ends_with("ctrl+o all"), "{cols}: {:?}", live.last(1));
         live.between(turns::long(), 501, 106_900).key(106_950, CTRL_O);
         assert_eq!(heads(&live), 1, "{cols}");
         let rows = live.screen.lines();
         let head = rows.iter().position(|row| row.contains("the 2 checks in full")).unwrap();
         assert!(rows[head - 1].trim_start().starts_with("\u{2713} 2 checks"), "{rows:#?}");
-        live.key(106_960, CTRL_O).key(106_970, CTRL_O);
-        assert_eq!(heads(&live), 1, "{cols}: a second press prints nothing");
-        live.between(turns::long(), 107_000, 110_010).key(110_020, CTRL_O);
-        assert_eq!(heads(&live), 2, "{cols}");
+        assert!(live.last(1)[0].ends_with("ctrl+o less"), "{cols}: {:?}", live.last(1));
+        live.key(106_960, CTRL_O);
+        assert_eq!(heads(&live), 0, "{cols}: the second press hides the view");
+        assert!(live.last(1)[0].ends_with("ctrl+o all"), "{cols}: {:?}", live.last(1));
+        // NOTE: the view follows the newest run: the run of one read that grows over
+        // the edit after it.
+        live.key(106_970, CTRL_O).between(turns::long(), 107_000, 120_000);
+        assert_eq!(heads(&live), 1, "{cols}");
         let rows = live.screen.lines();
         let head = rows.iter().position(|row| row.contains("the check in full")).unwrap();
         let read = "\u{2713} read crates/efr-daemon/src/state.rs";
@@ -111,13 +121,43 @@ fn ctrl_o_prints_each_run_once_and_the_calls_after_it_fold_again() {
         assert!(rows[head + 1].trim_start().starts_with(read), "{rows:#?}");
         let folds = rows.iter().filter(|row| row.trim_start().starts_with("\u{2713} 2 checks"));
         assert_eq!(folds.count(), 1, "{cols}: the run of the 2 checks is written once");
+        // NOTE: the end of the turn closes the view.
+        live.between(turns::long(), 120_001, i64::MAX);
+        assert_eq!(heads(&live), 0, "{cols}: {:#?}", live.screen.lines());
     }
 }
 
-/// The long turn played whole with Ctrl+O pressed once while the run of the two checks
-/// grows: the rows after the block are the rows of the turn without the key.
+/// A screen too short for the view of Ctrl+O: the view shows its last rows under one
+/// row that counts the rest, and the fold row, the status row and the input row keep
+/// their place. A taller screen after a resize shows the whole view again.
 #[test]
-fn the_rows_after_the_block_are_the_rows_without_the_key() {
+fn a_view_taller_than_its_room_shows_its_last_rows() {
+    let mut live = Live::with_look(100, LOOK);
+    live.script(turns::long(), 106_900).rows(10).key(106_950, CTRL_O);
+    // NOTE: 9 rows of live zone: the fold row, 3 rows of the view, a blank row, the
+    // unread steer, the status row, a blank row and the input row. The view has its head
+    // and 6 rows, so 5 of them do not show.
+    let rows = live.last(9);
+    assert!(rows[0].starts_with("  \u{2713} 2 checks"), "{rows:#?}");
+    assert_eq!(rows[1], "  \u{2026} 5 more rows \u{b7} ,last shows all", "{rows:#?}");
+    assert!(rows[2].starts_with("      $ cargo clippy"), "{rows:#?}");
+    assert!(rows[3].trim_start().starts_with("Finished"), "{rows:#?}");
+    assert_eq!(rows[4], "", "{rows:#?}");
+    assert!(rows[5].starts_with("\u{21b3} steer"), "{rows:#?}");
+    assert!(rows[6].trim_start().starts_with("\u{2022} waiting"), "{rows:#?}");
+    assert!(rows[8].ends_with("ctrl+o less"), "{rows:#?}");
+    live.rows(60).tick(106_960);
+    let rows = live.last(13);
+    assert!(rows[0].starts_with("  \u{2713} 2 checks"), "{rows:#?}");
+    assert!(rows[1].starts_with("  ctrl+o \u{b7} the 2 checks in full"), "{rows:#?}");
+    assert!(!rows.iter().any(|row| row.contains("more rows")), "{rows:#?}");
+}
+
+/// The long turn played whole with Ctrl+O pressed while the run of the two checks
+/// grows: the view closes at the end of the turn, and the rows of the turn are the
+/// rows without the key. The scrollback keeps the folded form.
+#[test]
+fn the_view_leaves_nothing_in_the_scrollback() {
     let cols = 100;
     let options = RenderOptions::new(cols).with_colour(ColourMode::None);
     let size = Size { cols, rows: 60 };
@@ -139,13 +179,9 @@ fn the_rows_after_the_block_are_the_rows_without_the_key() {
         played.screen.rows.iter().map(|row| bare(row)).collect::<Vec<String>>()
     };
     let (without, with) = (play(false), play(true));
-    let fold = row_of(&without, "\u{2713} 2 checks");
-    assert_eq!(with[..=fold], without[..=fold]);
-    let head = fold + 1;
-    assert!(with[head].trim_start().starts_with("ctrl+o \u{b7} the 2 checks in full"));
-    let after = &without[fold + 1..];
-    assert_eq!(with.len(), without.len() + 7, "the block is the head and 6 rows: {with:#?}");
-    assert_eq!(with[with.len() - after.len()..], *after);
+    assert_eq!(with, without);
+    row_of(&with, "\u{2713} 2 checks");
+    assert!(!with.iter().any(|row| row.contains("ctrl+o")), "{with:#?}");
 }
 
 /// `render.calls = "full"` (section 8): the rex turn and the long turn at 60 and 100

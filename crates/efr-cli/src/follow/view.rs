@@ -177,6 +177,7 @@ mod web;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -1495,7 +1496,8 @@ impl TurnView {
         if let Some(call) = &mut self.call {
             call.fit(&lane);
         }
-        let mut body = self.live_body(size, now);
+        self.fit_fold_view(size);
+        let (mut body, fold_view) = self.live_body(size, now);
         // NOTE: a card is the last thing on the screen: the status row and the input row
         // hide while it shows, also when another client answers it (TM-Questions note,
         // frame 6).
@@ -1553,13 +1555,28 @@ impl TurnView {
             }
         }
         let tail = match input {
-            Some(input) => input.row(&options, effective_width(size), self.look.full),
+            Some(input) => input.row(&options, effective_width(size), self.fold_hint()),
             None => self
                 .question
                 .as_ref()
                 .and_then(|shown| shown.typing_tail(&options))
                 .unwrap_or_default(),
         };
+        // NOTE: the open view of Ctrl+O takes the room that the rest of the live zone
+        // leaves, so the status row, the running call and the input row keep their
+        // place.
+        if let Some(shown) = fold_view {
+            let width = effective_width(size);
+            let method = options.width_method();
+            let rows = |text: &str| crate::live::rows_of(text, width, method);
+            let others = rows(&body[..shown.start])
+                + rows(&body[shown.end..])
+                + rows(&row)
+                + rows(&tail.text);
+            if let Some(fitted) = self.fold_view_fit(&body[shown.clone()], others, size) {
+                body.replace_range(shown, &fitted);
+            }
+        }
         let hide = self.ticks() && !asking && input.is_none();
         let paste = self.input.is_some() && !self.ended;
         let mut out = String::new();
@@ -2725,6 +2742,9 @@ impl TurnView {
         let mut err = header;
         err.push_str(&self.raw_err(String::new()));
         self.flush_fold();
+        // NOTE: the open view of Ctrl+O closes with the turn, and its rows in the
+        // scrollback stay folded: `,last` shows them in full.
+        self.kept.fold.close();
         let mut step = Step { err, ..self.commit(committed) };
         // The rows of web steps that still wait for a step that never ended.
         let web = self.web_flush(self.size);
@@ -3109,9 +3129,11 @@ impl TurnView {
     }
 
     /// The live zone above the status row at `now`: the current message's live text,
-    /// the running call's line, the last lines of its output
-    /// and the input it waits for, then the question when one is pending.
-    fn live_body(&self, size: Size, now: Timestamp) -> String {
+    /// the row of the run of folded calls and the open view of Ctrl+O, the running
+    /// call's line, the last lines of its output and the input it waits for, then the
+    /// question when one is pending. With it the bytes of the open view of Ctrl+O in
+    /// it, which [`draw`](Self::draw) fits to the room that the rest leaves.
+    fn live_body(&self, size: Size, now: Timestamp) -> (String, Option<Range<usize>>) {
         let options = self.options_at(size);
         // NOTE: the rows of work stand in the lane, rendered in its options (`laned`).
         let lane = self.options_of(Block::Row, size);
@@ -3153,6 +3175,25 @@ impl TurnView {
             live.push_str(&fold);
             last_row = true;
         }
+        // NOTE: the open view of Ctrl+O stands under the row of the run that it opens,
+        // and hides while a card shows: the card is the last thing on the screen.
+        let card = self.question.as_ref().is_some_and(|shown| !shown.committed);
+        let opened = self.kept.fold.rows(effective_width(size)).filter(|_| !self.ended && !card);
+        let fold_view = opened.map(|rows| {
+            if prose_end == Some(live.len()) {
+                live.push('\n');
+            } else if !last_row {
+                live.push_str(self.spacing.peek(Block::Row));
+            }
+            let start = live.len();
+            live.push_str(rows);
+            let shown = start..live.len();
+            // NOTE: a blank row under the view sets it apart from the running call and
+            // the status row (frames `ctrl-o-*`).
+            live.push('\n');
+            last_row = true;
+            shown
+        });
         // NOTE: the unread steers and the queued prompts stand above the call row or the
         // status row, whichever the live zone shows (the rules of TM-Live).
         let pending = self
@@ -3229,7 +3270,7 @@ impl TurnView {
         if prose_end == Some(live.len()) && self.status.is_some() && !self.ended {
             live.push('\n');
         }
-        live
+        (live, fold_view)
     }
 }
 

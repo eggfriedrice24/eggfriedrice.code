@@ -13,7 +13,9 @@ into the GitHub release notes, and it stops when the section is missing.
 ### Added
 
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
-- Ctrl+O while a turn runs prints the newest folded row in full, once.
+- Ctrl+O while a turn runs shows the newest folded row in full in the live zone. A
+  second Ctrl+O folds it again. Nothing of it goes to the scrollback. When the calls
+  do not fit the screen, their last rows show under `… n more rows · ,last shows all`.
 - `render.calls = "full"` shows each call in full, with no fold.
 - `,last` and `efr history --last` show the last turn. `,last` shows its work in full.
   It leaves out the rows that only record a call: the snapshots, the needs of a call
@@ -65,7 +67,7 @@ into the GitHub release notes, and it stops when the section is missing.
 - The hint of the input row ends with `ctrl+o all`. When the row is too narrow for all
   the keys, the hint removes `tab queue`, then `enter steer`, then `esc interrupt`,
   then `ctrl+b background`, so `ctrl+o all` stays. Before, a narrow row cut the end of
-  the hint.
+  the hint. While Ctrl+O shows the calls in full, the hint ends with `ctrl+o less`.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
 - `efr history` shows a turn as the turn showed it, without the diffs and the output
   lines: folded calls, lane notes and the answer with `●`.

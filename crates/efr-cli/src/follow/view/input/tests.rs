@@ -7,7 +7,7 @@ use pretty_assertions::assert_eq;
 
 use efr_render::Glyphs;
 
-use super::{Input, MAX_ROWS, first_line, hint, user_message};
+use super::{FOLD_HINT, FOLD_OPEN_HINT, Input, MAX_ROWS, first_line, hint, user_message};
 use crate::keys::Key;
 use crate::live::Cursor;
 use crate::testing::readable;
@@ -28,52 +28,73 @@ fn typed(text: &str) -> Input {
     input
 }
 
+/// The key of Ctrl+O while the calls fold and the view is closed.
+const ALL: Option<&str> = Some(FOLD_HINT);
+
 /// The whole hint, with room for every key.
-fn whole(background: bool, full: bool) -> String {
-    hint(background, full, usize::MAX, &plain())
+fn whole(background: bool, fold: Option<&str>) -> String {
+    hint(background, fold, usize::MAX, &plain())
 }
 
 #[test]
 fn the_hint_names_ctrl_b_only_while_a_call_can_move_and_the_row_is_empty() {
     let mut input = Input { background: true, ..Input::default() };
-    let tail = input.row(&plain(), 80, false);
-    assert_eq!(tail.text, format!("\u{203a}   {}\n", whole(true, false)));
+    let tail = input.row(&plain(), 80, ALL);
+    assert_eq!(tail.text, format!("\u{203a}   {}\n", whole(true, ALL)));
     assert!(tail.text.starts_with("\u{203a}   ctrl+b background \u{b7} enter"), "{}", tail.text);
     input.background = false;
-    assert_eq!(
-        input.row(&plain(), 60, false).text,
-        format!("\u{203a}   {}\n", whole(false, false))
-    );
+    assert_eq!(input.row(&plain(), 60, ALL).text, format!("\u{203a}   {}\n", whole(false, ALL)));
     // With text in the row, no hint shows, but Ctrl+B still moves the call.
     let mut typed = typed("a");
     typed.background = true;
-    assert_eq!(typed.row(&plain(), 60, false).text, "\u{203a} a\n");
+    assert_eq!(typed.row(&plain(), 60, ALL).text, "\u{203a} a\n");
 }
 
 #[test]
 fn an_empty_row_shows_the_hint_and_waits_after_the_mark() {
-    let tail = Input::default().row(&plain(), 60, false);
+    let tail = Input::default().row(&plain(), 60, ALL);
     // The cursor waits on a blank cell and the hint starts one column after it, so a
     // block cursor covers no letter of the hint. Typed text starts at the cursor.
-    assert_eq!(tail.text, format!("\u{203a}   {}\n", whole(false, false)));
+    assert_eq!(tail.text, format!("\u{203a}   {}\n", whole(false, ALL)));
     assert_eq!(tail.cursor, Some(Cursor { line: 0, column: 2 }));
     assert_eq!(tail.text.chars().nth(2), Some(' '), "the cell under the cursor is blank");
-    assert_eq!(typed("a").row(&plain(), 60, false).text, "\u{203a} a\n");
+    assert_eq!(typed("a").row(&plain(), 60, ALL).text, "\u{203a} a\n");
     // In colour, the mark is in the accent role and the hint muted.
-    let painted = Input::default().row(&RenderOptions::new(60), 60, false);
-    let hint = whole(false, false);
+    let painted = Input::default().row(&RenderOptions::new(60), 60, ALL);
+    let hint = whole(false, ALL);
     assert_eq!(readable(&painted.text), format!("\\e[33m\u{203a}\\e[0m   \\e[2m{hint}\\e[0m\n"));
 }
 
 #[test]
 fn the_hint_names_ctrl_o_only_while_the_calls_fold() {
     let folded = "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o all";
-    assert_eq!(whole(false, false), folded);
-    // NOTE: `render.calls = "full"` folds nothing, so Ctrl+O has nothing to print.
+    assert_eq!(whole(false, ALL), folded);
+    // NOTE: `render.calls = "full"` folds nothing, so Ctrl+O has nothing to show.
     let full = "enter steer \u{b7} tab queue \u{b7} esc interrupt";
-    assert_eq!(whole(false, true), full);
-    assert_eq!(whole(true, true), format!("ctrl+b background \u{b7} {full}"));
-    assert_eq!(Input::default().row(&plain(), 80, true).text, format!("\u{203a}   {full}\n"));
+    assert_eq!(whole(false, None), full);
+    assert_eq!(whole(true, None), format!("ctrl+b background \u{b7} {full}"));
+    assert_eq!(Input::default().row(&plain(), 80, None).text, format!("\u{203a}   {full}\n"));
+}
+
+/// While Ctrl+O shows the calls in full, the key says `ctrl+o less`, in the same place
+/// and with the same drop order as `ctrl+o all`.
+#[test]
+fn the_hint_says_less_while_the_calls_show_in_full() {
+    let open = Some(FOLD_OPEN_HINT);
+    assert_eq!(
+        whole(false, open),
+        "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o less"
+    );
+    let row = |cols: u16| {
+        let input = Input { background: true, ..Input::default() };
+        input.row(&plain(), cols, open).text
+    };
+    assert_eq!(row(60), "\u{203a}   ctrl+b background \u{b7} esc interrupt \u{b7} ctrl+o less\n");
+    assert_eq!(row(50), "\u{203a}   ctrl+b background \u{b7} ctrl+o less\n");
+    assert_eq!(row(30), "\u{203a}   ctrl+o less\n");
+    let ascii = plain().with_glyphs(&Glyphs::ASCII);
+    assert_eq!(hint(false, open, 41, &ascii), "enter steer - esc interrupt - ctrl+o less");
+    assert_eq!(hint(false, open, 40, &ascii), "esc interrupt - ctrl+o less");
 }
 
 /// r016 D43: a row too narrow for the whole hint drops Tab, then Enter, then Esc, then
@@ -82,7 +103,7 @@ fn the_hint_names_ctrl_o_only_while_the_calls_fold() {
 fn a_narrow_row_drops_the_keys_of_less_value_and_keeps_ctrl_o() {
     let row = |background: bool, cols: u16| {
         let input = Input { background, ..Input::default() };
-        input.row(&plain(), cols, false).text.trim_end().to_owned()
+        input.row(&plain(), cols, ALL).text.trim_end().to_owned()
     };
     let rows = [
         (
@@ -114,22 +135,21 @@ fn a_narrow_row_drops_the_keys_of_less_value_and_keeps_ctrl_o() {
     // In the full form, Ctrl+B stays longest.
     let full = Input { background: true, ..Input::default() };
     assert_eq!(
-        full.row(&plain(), 40, true).text,
+        full.row(&plain(), 40, None).text,
         "\u{203a}   ctrl+b background \u{b7} esc interrupt\n"
     );
-    assert_eq!(full.row(&plain(), 30, true).text, "\u{203a}   ctrl+b background\n");
+    assert_eq!(full.row(&plain(), 30, None).text, "\u{203a}   ctrl+b background\n");
 }
 
 #[test]
 fn the_hint_fits_a_narrow_screen() {
-    let tail = Input::default().row(&plain(), 20, false);
+    let tail = Input::default().row(&plain(), 20, ALL);
     assert_eq!(tail.text, "\u{203a}   ctrl+o all\n");
 }
 
 #[test]
 fn a_long_text_goes_on_in_the_next_rows_under_the_mark() {
-    let tail =
-        typed("a prompt that is too long for one row of this screen").row(&plain(), 20, false);
+    let tail = typed("a prompt that is too long for one row of this screen").row(&plain(), 20, ALL);
     assert_eq!(
         tail.text,
         "\u{203a} a prompt that is \n  too long for one \n  row of this scree\n  n\n"
@@ -141,7 +161,7 @@ fn a_long_text_goes_on_in_the_next_rows_under_the_mark() {
 fn at_most_five_rows_show_and_the_cursor_row_is_one_of_them() {
     let text = (1..=8).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
     let mut input = typed(&text);
-    let tail = input.row(&plain(), 40, false);
+    let tail = input.row(&plain(), 40, ALL);
     assert_eq!(tail.text.lines().count(), MAX_ROWS);
     assert_eq!(tail.text.lines().next(), Some("  line 4"), "the rows up to the cursor show");
     assert_eq!(tail.cursor, Some(Cursor { line: 4, column: 8 }));
@@ -153,7 +173,7 @@ fn at_most_five_rows_show_and_the_cursor_row_is_one_of_them() {
         }
     }
     input.line.key(Key::Byte(0x01));
-    let tail = input.row(&plain(), 40, false);
+    let tail = input.row(&plain(), 40, ALL);
     assert_eq!(tail.text.lines().next(), Some("\u{203a} line 1"));
     assert_eq!(tail.cursor, Some(Cursor { line: 0, column: 2 }));
 }
@@ -258,7 +278,7 @@ fn bench_perf_input_row() {
         let start = Instant::now();
         for _ in 0..DRAWS {
             let draw = Instant::now();
-            let tail = input.row(&options, 80, false);
+            let tail = input.row(&options, 80, ALL);
             draws.push(draw.elapsed());
             assert_eq!(tail.text.lines().count(), MAX_ROWS);
             if start.elapsed() > limit {

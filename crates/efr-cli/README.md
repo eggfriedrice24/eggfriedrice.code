@@ -536,14 +536,27 @@ Replies:
   the turn. A thought, a status and a draft break nothing: a thought shows only in
   the live zone (T9 of r016). Off a
   terminal and with `efr history --verbose` nothing folds (D13).
-- Ctrl+O in the input row (byte 0x0f, `Action::Full`) prints the calls of the newest
-  run in full, once (D11, D12, T10 of r016): a run that still grows is written first
-  and ends, then a muted head row `ctrl+o · the 2 checks in full` (`the check in full`
-  for one call), then each call in the full form. A second press with no newer run
-  prints nothing; so does a press before the first run, while a card or an answer line
-  holds the keys, and with `render.calls = "full"`. The calls after the block fold
-  into a new run. `TurnView::print_fold` keeps the newest written run (`Fold::take`);
-  a new turn forgets it.
+- Ctrl+O in the input row (byte 0x0f, `Action::Full`) opens and closes a view of the
+  newest run in full in the live zone (`TurnView::toggle_fold`, the user decision of
+  2026-12-08 that replaced the print of D11): a muted head row
+  `ctrl+o · the 2 checks in full` (`the check in full` for one call), then each call
+  in the full form (`full::fold_block`), with no link and no file, and a blank row
+  under it. It stands under the row of the run when the run still grows. The newest
+  run is the run that grows, else the newest run that was written (`Fold::calls`); a
+  new turn forgets it. Nothing of the view goes to the scrollback, and the run goes on
+  as it was. An open view follows the newest run: a call that joins or a new run shows
+  at once, with no frame without the view, so it never flickers. While the view is
+  open, the hint says `ctrl+o less`. A press before the first run does nothing, and
+  so does a press while a card or an answer line holds the keys and with
+  `render.calls = "full"`. The view hides while a card shows and closes at the end of
+  the turn: the rows in the scrollback stay folded, and `,last` shows them in full.
+  `Fold` keeps the rows of the view for one width, so a frame builds them only after
+  a change or a resize. The room: the live zone takes at most the rows of the screen
+  less one (`live::max_rows`), and the view takes what the other rows of the zone
+  leave (`TurnView::fold_view_fit`). A view taller than that shows its last rows under
+  `… n more rows · ,last shows all` at column 2, muted (`full::more_rows`), so the
+  status row, a running call and the input row keep their place; with no room it
+  shows nothing. A resize measures the room again.
 - The full form (`format/full.rs`, section 7 of the r016 plan) is one pure builder,
   `full_call`: the mark, then what names the call with nothing cut (a shell call names
   its whole purpose, `CallText::full_label`), then how it ended, with the time from
@@ -1099,7 +1112,8 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   background`, until the rest fit, and the rest keep their order (`input::DROP_ORDER`),
   so `ctrl+o all` stays longest; a row too narrow for the last key cuts it. At 60
   columns with a running shell call the hint is `ctrl+b background · esc interrupt ·
-  ctrl+o all`. The hint starts one column after the cursor, so the cursor stays on a
+  ctrl+o all`. While Ctrl+O shows the calls in full, the last key is `ctrl+o less`
+  (`input::FOLD_OPEN_HINT`), with the same drop order. The hint starts one column after the cursor, so the cursor stays on a
   blank cell and does not cover a letter of the hint; efr never
   changes the cursor shape. Typed text starts at the cursor. A long text goes on in
   the next row, at a grapheme cluster, by the width that the terminal counts; at most
@@ -1739,16 +1753,19 @@ row against
 `note-live-2`; the frames `live-command` and `live-fold` show the hint without `ctrl+b
 background`, which the rule of the hint puts first after 2 s, so the tests check the
 hint on its own. The tests of the full form (`lanes/full.rs`) press Ctrl+O in the long
-turn and compare the block with `ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100` and
-`ctrl-o-one-60`, cell by cell with LN6-Full 6, 3, 7 and 4; they press it again, before
-the first run and on a newer run, check that the rows after the block are the rows
-without the key, and play the rex turn and the long turn with `render.calls = "full"`
-at 60 and 100 columns (a snapshot), where the key prints nothing and the hint does not
-name it. `format/full/tests.rs` holds the builder alone: the wrap, the rows off a
-terminal, and the link (on, off, and none for a command of one row);
+turn and compare the view in the live zone with `ctrl-o-100`, `ctrl-o-60`,
+`ctrl-o-one-100` and `ctrl-o-one-60`, cell by cell with LN6-Full 6, 3, 7 and 4; they
+press it before the first run, again to close the view, and while a newer run grows;
+check the hint, the last rows of a view on a screen of 10 rows and the whole view after
+a resize; check that the turn played with the key leaves the same rows as without it;
+and play the rex turn and the long turn with `render.calls = "full"` at 60 and 100
+columns (a snapshot), where the key shows nothing and the hint does not name it.
+`format/full/tests.rs` holds the builder alone: the wrap, the rows off a terminal, the
+link (on, off, and none for a command of one row) and the row of the hidden rows;
 `follow/call_files/tests.rs` holds the writer (the modes, one write for each call,
 the sweep once for each process); `follow/tests/row.rs` drives byte 0x0f through the
-follow loop, also while a card holds the keys. The fold tests (`lanes/fold.rs`)
+follow loop, also while a card holds the keys, and plays the whole output on a screen
+to check that no row of the view stays. The fold tests (`lanes/fold.rs`)
 compare the fold rows with the plain frames `fold-*`, `fold-cmd-probe`,
 `probe-alone`, `probe-alone-cmd` and `snapshots-off` and with the fold rows of
 `rex-*`, `imv-*` and `long-*`, then cell by cell with LN6-Fail, LN5-Fail, LN6-Rex,

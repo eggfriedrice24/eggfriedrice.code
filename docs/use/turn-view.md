@@ -1,6 +1,6 @@
 # The turn view and its keys
 
-<!-- sources: README.md "Use" (the bullets on the status row, the input row, `ctx`, approvals, commands that wait for input, the diff line, the notice line, `,!`, the hand-back of the row); docs/config.md [render]; crates/efr-cli/README.md (Replies: the status row, the end of a turn, Context, the question card, the input row, Ctrl+X, Ctrl+B, Esc, Ctrl+C, the answer line, Ctrl+\, the progress bar, exit codes); crates/efr-cli/src/row.rs, keys.rs, follow.rs, answer.rs, live.rs, quit.rs, progress.rs, draft.rs, notify.rs, format/card.rs (user_question, question_end), follow/view/reasoning.rs, follow/view/web.rs, format/web.rs, format/attach.rs, follow/view/ending.rs (the chip row); crates/efr-daemon/src/notices.rs (desktop_what, place); shell/zsh/efr.plugin.zsh ("the wake of a waiting prompt"); docs/config.md [notify]; the Lanes build (r016): crates/efr-cli/src/format.rs (LANE, DETAIL, COMMAND, ROW_MAX, lane_fit), format/call.rs (the label, the purpose, the command row), format/fold.rs (Proof, Talk, row, note_row), format/full.rs, format/changes.rs (call_fact, turn_row), format/ending.rs (done_line), follow/view/call.rs (Outcome, ERROR_END, the running call), follow/view/calls.rs (print_fold), follow/view/input.rs (HINT, FOLD_HINT, BACKGROUND_HINT), follow/view/reasoning.rs, follow/call_files.rs; crates/efr-tools/src/shell_tool/quiet.rs; crates/efr-stdx/src/shell_words/facts.rs (is_probe); crates/efr-snapshot/src/proof.rs, proof/git.rs; crates/efr-protocol/src/changes.rs (CallProof); the frames in crates/efr-test-support/fixtures/design/lanes; docs/adr/0030-what-efr-proves-before-it-folds-a-call.md -->
+<!-- sources: README.md "Use" (the bullets on the status row, the input row, `ctx`, approvals, commands that wait for input, the diff line, the notice line, `,!`, the hand-back of the row); docs/config.md [render]; crates/efr-cli/README.md (Replies: the status row, the end of a turn, Context, the question card, the input row, Ctrl+X, Ctrl+B, Esc, Ctrl+C, the answer line, Ctrl+\, the progress bar, exit codes); crates/efr-cli/src/row.rs, keys.rs, follow.rs, answer.rs, live.rs, quit.rs, progress.rs, draft.rs, notify.rs, format/card.rs (user_question, question_end), follow/view/reasoning.rs, follow/view/web.rs, format/web.rs, format/attach.rs, follow/view/ending.rs (the chip row); crates/efr-daemon/src/notices.rs (desktop_what, place); shell/zsh/efr.plugin.zsh ("the wake of a waiting prompt"); docs/config.md [notify]; the Lanes build (r016): crates/efr-cli/src/format.rs (LANE, DETAIL, COMMAND, ROW_MAX, lane_fit), format/call.rs (the label, the purpose, the command row), format/fold.rs (Proof, Talk, row, note_row), format/full.rs, format/changes.rs (call_fact, turn_row), format/ending.rs (done_line), follow/view/call.rs (Outcome, ERROR_END, the running call), follow/view/calls.rs (toggle_fold, fold_view_fit), follow/view/fold.rs, follow/view/input.rs (HINT, FOLD_HINT, FOLD_OPEN_HINT, BACKGROUND_HINT), follow/view/reasoning.rs, follow/call_files.rs; crates/efr-tools/src/shell_tool/quiet.rs; crates/efr-stdx/src/shell_words/facts.rs (is_probe); crates/efr-snapshot/src/proof.rs, proof/git.rs; crates/efr-protocol/src/changes.rs (CallProof); the frames in crates/efr-test-support/fixtures/design/lanes; docs/adr/0030-what-efr-proves-before-it-folds-a-call.md -->
 
 The turn view is what efr shows while a turn runs. It is not a full-screen program.
 The reply goes into your scrollback like the output of any command, and your prompt
@@ -277,7 +277,7 @@ The row grows in the live zone while the calls come. efr writes it to the scroll
 when something else comes, and that ends the run: a call that changed a file, an exit
 from the sandbox, a real error, a refusal, an allow of the reviewer, a question, a
 job, a steer, a lane note or an answer. The thought row and the status row end no run.
-Ctrl+O prints the newest row of folded calls in full (see
+Ctrl+O shows the newest row of folded calls in full in the live zone (see
 [Ctrl+O and the full form](#ctrlo-and-the-full-form)).
 
 These calls fold:
@@ -643,7 +643,8 @@ while a shell call runs:
 ›   ctrl+b background · esc interrupt · ctrl+o all
 ```
 
-If the row is too narrow for the last key, efr cuts it.
+If the row is too narrow for the last key, efr cuts it. While Ctrl+O shows the calls
+in full, the last key is `ctrl+o less`.
 
 | Key | What it does |
 |---|---|
@@ -654,7 +655,7 @@ If the row is too narrow for the last key, efr cuts it.
 | Ctrl+C | Clear the row. On an empty row, interrupt the turn and end efr. |
 | Ctrl+X | Stop the newest running background job, after a question. |
 | Ctrl+B | Move the running shell call to a background job. In tmux, press it twice. |
-| Ctrl+O | Print the newest row of folded calls in full, once (see [Ctrl+O and the full form](#ctrlo-and-the-full-form)). The text in the row stays. |
+| Ctrl+O | Show the newest row of folded calls in full in the live zone, or fold it again (see [Ctrl+O and the full form](#ctrlo-and-the-full-form)). The text in the row stays. |
 | Ctrl+J or Alt+Enter | Add a new line. |
 
 The row edits like a shell line: the arrows, Home, End, Ctrl+A, Ctrl+E, Ctrl+U,
@@ -692,9 +693,10 @@ of that terminal's last prompt.
 
 ## Ctrl+O and the full form
 
-Ctrl+O prints the newest row of folded calls in full, once. efr first writes a row of
-folded calls that still grows, and that run ends. Then a dim head row stands in the
-lane, and each call of the run follows in the full form. The turn goes on folded:
+While a turn runs, Ctrl+O shows the newest row of folded calls in full in the live
+zone. Press Ctrl+O again to fold the calls again. A dim head row stands in the lane,
+and each call of the row follows in the full form. The hint of the input row says
+`ctrl+o less` while the calls show:
 
 ```text
   ✓ 2 checks  $ cargo test -p efr-daemon steer · lint the daemon  46s
@@ -705,13 +707,26 @@ lane, and each call of the run follows in the full form. The turn goes on folded
   ✓ lint the daemon  7.8s
       $ cargo clippy -p efr-daemon --all-targets -- -D warnings
         Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s
+
+  ⠼ thinking   2s   ctx 41%   work/claude-opus-5-5 high
+
+›   enter steer · tab queue · esc interrupt · ctrl+o less
 ```
 
+- efr writes nothing of it to the scrollback. The row of folded calls stays as it
+  was, and the next calls join it.
+- The newest row is the row that grows now, else the newest row that efr wrote. When
+  a call joins the row or a new row starts, the calls in full show it at once.
 - A fold of one call gets the head `ctrl+o · the check in full`, then that call.
-- A second Ctrl+O with no newer row of folded calls prints nothing. So does a Ctrl+O
-  before the first row of folded calls, while a question holds the keys, and with
-  `render.calls = "full"`.
-- The calls after the block fold into a new row.
+- The calls in full take the rows of the screen that the rest of the live zone does
+  not use: the status row, a running call, the input row and the other rows keep
+  their place. When the calls do not fit, their last rows show under one dim row,
+  such as `… 12 more rows · ,last shows all`. After a resize efr measures again.
+- The calls in full hide while a question shows. At the end of the turn they go, and
+  the rows in the scrollback stay folded. `,last` shows them in full.
+- Ctrl+O does nothing before the first row of folded calls, while a question holds
+  the keys, and with `render.calls = "full"`.
+- On an empty line of the shell, between turns, Ctrl+O runs `,last`.
 
 The full form is one form for Ctrl+O, `,last`, `efr history -v` and
 `render.calls = "full"`:
@@ -990,7 +1005,7 @@ runs.
 | `turn_input` | `true` | The input row. `false`: keys that you type during a turn stay for your shell. |
 | `motion` | `true` | The spinner and the band in the status row. `false` shows a still dot. |
 | `turn_summary` | `true` | The last line of a turn. |
-| `calls` | `"folded"` | How a turn shows its calls. `folded` folds the calls that changed nothing into one row, and Ctrl+O prints the newest of these rows in full. `full` folds nothing: each call shows in the full form when it ends, and a lane note shows whole. This is not the permission mode `full`. |
+| `calls` | `"folded"` | How a turn shows its calls. `folded` folds the calls that changed nothing into one row, and Ctrl+O shows the newest of these rows in full. `full` folds nothing: each call shows in the full form when it ends, and a lane note shows whole. This is not the permission mode `full`. |
 | `bell` | `false` | One bell when a question appears, so the terminal can mark the tab. |
 | `progress` | `"auto"` | The progress bar of the tab: `auto`, `on` or `off`. |
 

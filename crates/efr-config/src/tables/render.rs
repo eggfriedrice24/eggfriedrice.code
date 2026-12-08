@@ -113,8 +113,8 @@ const NAMES: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", 
 #[serde(rename_all = "lowercase")]
 #[non_exhaustive]
 pub enum CallsView {
-    /// Calls that changed nothing fold into one row, and Ctrl+O prints the newest of
-    /// these rows in full.
+    /// Calls that changed nothing fold into one row, and Ctrl+O shows the newest of
+    /// these rows in full while the turn runs.
     #[default]
     Folded,
     /// Nothing folds: each call shows in full when it ends.
@@ -187,7 +187,7 @@ pub struct RenderSettings {
     /// mark the tab or the window.
     pub bell: bool,
     /// How a running turn shows its calls. `folded` puts the calls that changed
-    /// nothing into one row, and Ctrl+O prints the newest of these rows in full.
+    /// nothing into one row, and Ctrl+O shows the newest of these rows in full.
     /// `full` folds nothing: each call shows in full when it ends, with its whole
     /// command and the last lines of its output. This key is not the permission mode
     /// `full`.

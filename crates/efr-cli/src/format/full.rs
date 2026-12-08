@@ -26,7 +26,8 @@
 //! wrapped or split into more than one row gets an OSC 8 link to a file that holds the
 //! whole command as one line (D15), when the caller gives the directory of those files;
 //! the builder names each such call and its command in [`Written::files`], and the
-//! command layer writes the files.
+//! command layer writes the files. Ctrl+O gives no directory: its block stands in the
+//! live zone only ([`fold_block`]).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -231,29 +232,41 @@ fn command_rows(
     written
 }
 
-/// The head of the block that Ctrl+O prints, with its newline, muted: `ctrl+o · the 2
+/// The head of the block that Ctrl+O shows, with its newline, muted: `ctrl+o · the 2
 /// checks in full`, or `ctrl+o · the check in full` for a fold of one call (D12).
 pub(crate) fn header(count: usize, options: &RenderOptions) -> String {
     let what = if count == 1 { "the check".to_owned() } else { format!("the {count} checks") };
     let text = format!("ctrl+o {} {what} in full", options.glyphs().separator);
-    let mut row = paint(&text, Tone::Dim, options);
-    row.push('\n');
-    row
+    dim_row(&text, options)
 }
 
-/// The block that Ctrl+O prints for the calls of one fold, in the options of the lane:
-/// the [`header`], then each call in the full form (D11, D12).
-pub(crate) fn fold_block(
-    calls: &[Full],
-    home: Option<&Path>,
-    links: Option<&Path>,
-    options: &RenderOptions,
-) -> Written {
-    let mut written = Written { rows: header(calls.len(), options), files: Vec::new() };
+/// The block that Ctrl+O shows in the live zone for the calls of one fold, in the
+/// options of the lane: the [`header`], then each call in the full form (D12). The live
+/// zone draws it again at each change, so a long command gets no link and no file.
+pub(crate) fn fold_block(calls: &[Full], home: Option<&Path>, options: &RenderOptions) -> String {
+    let mut rows = header(calls.len(), options);
     for call in calls {
-        written.push(full_call(call, home, links, options));
+        rows.push_str(&full_call(call, home, None, options).rows);
     }
-    written
+    rows
+}
+
+/// The row that stands for the first `hidden` rows of a [`fold_block`] that does not
+/// fit the live zone, with its newline, muted and cut to the lane: `… 12 more rows ·
+/// ,last shows all`.
+pub(crate) fn more_rows(hidden: usize, options: &RenderOptions) -> String {
+    let glyphs = options.glyphs();
+    let rows = if hidden == 1 { "row" } else { "rows" };
+    let text = format!("{} {hidden} more {rows} {} ,last shows all", glyphs.more, glyphs.separator);
+    let text = super::cut(&text, super::lane_fit(options), glyphs.more, options.width_method());
+    dim_row(&text, options)
+}
+
+/// `text` muted, with its newline.
+fn dim_row(text: &str, options: &RenderOptions) -> String {
+    let mut row = paint(text, Tone::Dim, options);
+    row.push('\n');
+    row
 }
 
 #[cfg(test)]

@@ -6,12 +6,14 @@
 use efr_protocol::{CallId, Event, FileChanges, Grant, Launch, looks_secret};
 
 use super::call::{Call, Outcome};
+use super::input;
 use super::left::Left;
 use super::status::State;
 use super::{About, Ask, Changed, MOVE_ENDED, Running, Step, TurnView, call, last_line, open_line};
 use crate::format::Painted;
 use crate::format::fold::Verdict;
 use crate::format::{self, Block, full, sandbox};
+use crate::live::{self, effective_width};
 use crate::terminal::Size;
 
 impl TurnView {
@@ -288,37 +290,74 @@ impl TurnView {
         self.dirty = true;
     }
 
-    /// Ctrl+O (D11, D12): prints the calls of the newest run of folded calls in full,
-    /// once, under a muted head row, as a block of rows: `ctrl+o · the 2 checks in
-    /// full`, then each call with its whole command and its last lines. A run that
-    /// still grows is written first, and its run ends. Nothing happens when no run was
-    /// written since the last print, in the full form (`render.calls = "full"`), or
-    /// when stdout is not a terminal.
-    pub(crate) fn print_fold(&mut self, size: Size) -> Step {
+    /// Ctrl+O (the user decision of 2026-12-08 after the Lanes build): opens or closes
+    /// the calls of the newest run of folded calls in full in the live zone, under a
+    /// muted head row, `ctrl+o · the 2 checks in full`. Nothing of it goes to the
+    /// scrollback, and the run goes on as it was. Nothing happens before the first run
+    /// of the turn, in the full form (`render.calls = "full"`), after the end of the
+    /// turn, or when stdout is not a terminal.
+    pub(crate) fn toggle_fold(&mut self) {
         if !self.terminal() || self.look.full || self.ended {
-            return Step::default();
+            return;
         }
-        self.flush_fold();
-        let calls = self.kept.fold.take_newest();
-        if calls.is_empty() {
-            return self.commit(String::new());
+        if self.kept.fold.toggle() {
+            self.dirty = true;
+        }
+    }
+
+    /// The key of Ctrl+O in the hint of the input row: `ctrl+o all`, or `ctrl+o less`
+    /// while the view is open; none in the full form, where nothing folds.
+    pub(super) fn fold_hint(&self) -> Option<&'static str> {
+        let open = self.kept.fold.is_open();
+        (!self.look.full).then_some(if open { input::FOLD_OPEN_HINT } else { input::FOLD_HINT })
+    }
+
+    /// Makes the rows of the open view of Ctrl+O at `size` when the calls or the width
+    /// changed since they were made, so a frame that changes neither builds nothing.
+    pub(super) fn fit_fold_view(&mut self, size: Size) {
+        let width = effective_width(size);
+        if !self.kept.fold.is_open() || self.kept.fold.rows(width).is_some() {
+            return;
         }
         let options = self.options_of(Block::Row, size);
-        let links = self.kept.links.as_deref();
-        let written = full::fold_block(&calls, self.home.as_deref(), links, &options);
-        self.kept.files.extend(written.files);
-        let block = self.laned(Block::Row, &written.rows);
-        // NOTE: the key asks for the rows now: while the text of the model is held,
-        // they stand after the run, as the run does, and the text gets its form later.
-        if self.message.as_ref().is_some_and(super::Message::held) {
-            let before = self.spacing.before(Block::Row);
-            self.pending.push_str(before);
-            self.pending.push_str(&block);
-            self.dirty = true;
-        } else {
-            self.spaced(Block::Row, block);
+        let rows = full::fold_block(self.kept.fold.calls(), self.home.as_deref(), &options);
+        let rows = self.laned(Block::Row, &rows);
+        self.kept.fold.keep_rows(width, rows);
+    }
+
+    /// The rows of the open view of Ctrl+O, `shown`, in the live zone of `size` when
+    /// the other rows of the zone take `others` rows; `None` when the whole view fits.
+    /// The zone is one row smaller than the screen (`live::max_rows`), and the rows
+    /// that it needs anyway keep their place: the view takes the rest. A view that does
+    /// not fit shows its last rows under one row that counts the rows above them
+    /// (`full::more_rows`); with no room it shows nothing.
+    pub(super) fn fold_view_fit(&self, shown: &str, others: usize, size: Size) -> Option<String> {
+        let max = live::max_rows(size)?;
+        let width = effective_width(size);
+        let method = self.options.width_method();
+        let total = live::rows_of(shown, width, method);
+        let room = max.saturating_sub(others);
+        if total <= room {
+            return None;
         }
-        Step::default()
+        if room == 0 {
+            return Some(String::new());
+        }
+        // NOTE: the last rows that fit under the row that counts the rest.
+        let mut kept = 0;
+        let mut start = shown.len();
+        for row in shown.split_inclusive('\n').rev() {
+            let rows = live::rows_of(row, width, method);
+            if kept + rows > room - 1 {
+                break;
+            }
+            kept += rows;
+            start -= row.len();
+        }
+        let options = self.options_of(Block::Row, size);
+        let mut fitted = self.laned(Block::Row, &full::more_rows(total - kept, &options));
+        fitted.push_str(&shown[start..]);
+        Some(fitted)
     }
 
     /// The commands that the full form put behind a link since the last call, each with

@@ -9,9 +9,12 @@
 //! a row: what follows it is spaced as after a row, whether the run is written yet or
 //! not. When stdout is not a terminal nothing folds: each call is a row of its own.
 //!
-//! The calls of the newest run that was written stay until Ctrl+O prints them in full
-//! (T10, D11): a newer run takes their place, and a print takes them away, so a second
-//! Ctrl+O with no newer run prints nothing.
+//! Ctrl+O opens and closes the calls of the newest run in full in the live zone (the
+//! user decision of 2026-12-08 after the Lanes build): the run that grows, else the
+//! newest run that was written. While the view is open it follows the newest run, so a
+//! call that joins or a new run shows at once, and nothing of it goes to the
+//! scrollback. The rows of the open view are kept for one width, so a frame does not
+//! build them again.
 
 use efr_render::RenderOptions;
 
@@ -23,12 +26,15 @@ use crate::format::full::Full;
 pub(super) struct Fold {
     /// The calls of the run and the separator before its row.
     run: Run,
-    /// The calls of the run in the full form, in order, which Ctrl+O prints after the
-    /// run is written.
+    /// The calls of the run in the full form, in order.
     full: Vec<Full>,
-    /// The calls of the newest run that was written and that Ctrl+O did not print yet,
-    /// in the full form.
+    /// The calls of the newest run that was written, in the full form.
     newest: Vec<Full>,
+    /// Ctrl+O shows the calls of the newest run in full in the live zone.
+    open: bool,
+    /// The rows of the open view and the width they were made for; `None` when the
+    /// calls changed since.
+    rows: Option<(u16, String)>,
 }
 
 impl Fold {
@@ -47,6 +53,7 @@ impl Fold {
     ) {
         self.run.push(item, separator);
         self.full.push(full);
+        self.rows = None;
     }
 
     /// The live row of the run, with its separator and its newline, at the width of
@@ -57,21 +64,58 @@ impl Fold {
     }
 
     /// The run as it is written once, and an empty run in its place. Its calls become
-    /// the newest run, which Ctrl+O prints.
+    /// the newest run that was written; the open view shows the same calls.
     pub(super) fn take(&mut self, options: &RenderOptions) -> String {
         let written = self.run.take(options);
         self.newest = std::mem::take(&mut self.full);
         written
     }
 
-    /// The calls of the newest run that was written, in the full form, which Ctrl+O
-    /// prints once: empty when none was written since the last print.
-    pub(super) fn take_newest(&mut self) -> Vec<Full> {
-        std::mem::take(&mut self.newest)
+    /// The calls of the newest run in the full form: the run that grows, else the
+    /// newest run that was written; empty before the first run of the turn.
+    pub(super) fn calls(&self) -> &[Full] {
+        if self.full.is_empty() { &self.newest } else { &self.full }
+    }
+
+    /// Ctrl+O: opens the view when a run exists, and closes an open view. True when the
+    /// view changed.
+    pub(super) fn toggle(&mut self) -> bool {
+        if self.open {
+            self.close();
+            return true;
+        }
+        self.open = !self.calls().is_empty();
+        self.open
+    }
+
+    /// True while the view is open.
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
+
+    /// Closes the view, such as at the end of the turn.
+    pub(super) fn close(&mut self) {
+        self.open = false;
+        self.rows = None;
+    }
+
+    /// The rows of the open view made for `width`; `None` while the view is closed or
+    /// when they must be made again ([`keep_rows`](Self::keep_rows)).
+    pub(super) fn rows(&self, width: u16) -> Option<&str> {
+        match &self.rows {
+            Some((at, rows)) if self.open && *at == width => Some(rows),
+            _ => None,
+        }
+    }
+
+    /// Keeps `rows` as the rows of the open view at `width`.
+    pub(super) fn keep_rows(&mut self, width: u16, rows: String) {
+        self.rows = Some((width, rows));
     }
 
     /// A new turn starts: no run of the turn before it is the newest any more.
     pub(super) fn forget(&mut self) {
         self.newest.clear();
+        self.rows = None;
     }
 }

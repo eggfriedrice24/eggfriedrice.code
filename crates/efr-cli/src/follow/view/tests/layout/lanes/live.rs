@@ -74,6 +74,12 @@ impl Live {
         }
     }
 
+    /// The screen is `rows` rows high from the next frame on, as after a resize.
+    pub(super) fn rows(&mut self, rows: u16) -> &mut Live {
+        self.size.rows = rows;
+        self
+    }
+
     /// Writes `text` on both screens.
     fn write(&mut self, text: &str) {
         self.screen.write(text);
@@ -84,8 +90,7 @@ impl Live {
     /// follow loop acts on what the row says, as `Follower::row_key` does for Ctrl+O.
     pub(super) fn key(&mut self, millis: i64, byte: u8) -> &mut Live {
         if self.view.row_key(crate::keys::Key::Byte(byte)) == crate::row::Action::Full {
-            let step = self.view.print_fold(self.size);
-            self.write(&step.out);
+            self.view.toggle_fold();
         }
         self.tick(millis)
     }

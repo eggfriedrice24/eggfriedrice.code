@@ -97,7 +97,7 @@ impl Play {
     fn live(&mut self, millis: i64) -> String {
         self.now = millis;
         self.frame();
-        let live = self.view.live_body(self.size, at(millis));
+        let (live, _) = self.view.live_body(self.size, at(millis));
         match live.strip_prefix('\n') {
             Some(rest) if self.view.spacing.fresh() => rest.to_owned(),
             _ => live,

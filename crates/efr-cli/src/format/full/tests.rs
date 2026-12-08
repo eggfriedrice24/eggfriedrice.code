@@ -59,6 +59,17 @@ fn the_head_counts_the_calls_of_the_fold() {
     assert_eq!(bare(&header(3, &ascii)), "ctrl+o - the 3 checks in full\n");
 }
 
+/// The row over a block of Ctrl+O that does not fit the live zone counts the rows that
+/// it hides, in each set of glyphs, and a narrow lane cuts it.
+#[test]
+fn the_more_row_counts_the_hidden_rows() {
+    let options = lane(100);
+    assert_eq!(bare(&more_rows(12, &options)), "\u{2026} 12 more rows \u{b7} ,last shows all\n");
+    let ascii = options.with_glyphs(&efr_render::Glyphs::ASCII);
+    assert_eq!(bare(&more_rows(1, &ascii)), "... 1 more row - ,last shows all\n");
+    assert_eq!(bare(&more_rows(12, &lane(20))), "\u{2026} 12 more rows \u{b7} \u{2026}\n");
+}
+
 #[test]
 fn a_call_with_a_purpose_has_its_command_and_its_output_under_it() {
     let written = full_call(&lint(), Some(Path::new(HOME)), None, &lane(100));
@@ -192,9 +203,9 @@ fn the_block_of_a_fold_is_its_head_and_each_call() {
     ]];
     read.command = None;
     read.lines = Vec::new();
-    let written = fold_block(&[read, lint()], None, None, &lane(100));
+    let rows = fold_block(&[read, lint()], None, &lane(100));
     assert_eq!(
-        shown(&written),
+        shown(&Written { rows, files: Vec::new() }),
         [
             "  ctrl+o \u{b7} the 2 checks in full",
             "  \u{2713} read crates/efr-daemon/src/state.rs",

@@ -100,9 +100,10 @@
 //! [`MOVE_WAIT`]. With no such call, a note says so. The key also acts while efr holds
 //! the keys for the call, and after the question they go back to the call.
 //!
-//! Ctrl+O in the input row prints the newest run of folded calls in full, once
-//! (`TurnView::print_fold`). The full form puts a long command behind an OSC 8 link to
-//! a file of its own; the loop writes those files ([`call_files`]).
+//! Ctrl+O in the input row opens and closes the newest run of folded calls in full in
+//! the live zone (`TurnView::toggle_fold`); nothing of it goes to the scrollback. With
+//! `render.calls = "full"` the full form puts a long command behind an OSC 8 link to a
+//! file of its own; the loop writes those files ([`call_files`]).
 
 pub(crate) mod call_files;
 mod view;
@@ -1671,8 +1672,8 @@ impl Follower<'_> {
             Action::StopJob => Box::pin(self.stop_key(out, view)).await,
             Action::Background => Box::pin(self.background_key(out, view)).await,
             Action::Full => {
-                let step = view.print_fold(self.ctx.screen.size());
-                self.apply(step, out, view, false).await.map(drop)
+                view.toggle_fold();
+                self.paint(out, view, false)
             }
         }
     }

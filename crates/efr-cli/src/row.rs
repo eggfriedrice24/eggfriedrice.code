@@ -17,9 +17,9 @@
 //! - Enter steers, Tab queues, Esc interrupts, Alt+Up takes back the newest prompt
 //!   queued from here, Ctrl+X asks to stop the newest running job of the conversation,
 //!   Ctrl+B moves the running shell call of the turn to the background, and Ctrl+O
-//!   prints the newest run of folded calls in full, whatever the line holds. Those keys
-//!   only say so ([`Action`]); the follow loop acts. Ctrl+B does not move the cursor:
-//!   the Left arrow does.
+//!   shows or hides the newest run of folded calls in full, whatever the line holds.
+//!   Those keys only say so ([`Action`]); the follow loop acts. Ctrl+B does not move
+//!   the cursor: the Left arrow does.
 //!
 //! Other control characters and escape sequences change nothing. The bytes of an OSC,
 //! DCS or APC string (`ESC ]`, `ESC P`, `ESC _` to BEL or `ESC \`), such as a late
@@ -62,7 +62,7 @@ pub(crate) enum Action {
     StopJob,
     /// Ctrl+B: move the running shell call of the turn to the background.
     Background,
-    /// Ctrl+O: print the calls of the newest run of folded calls in full, once.
+    /// Ctrl+O: show or hide the calls of the newest run of folded calls in full.
     Full,
 }
 
@@ -283,7 +283,7 @@ impl RowLine {
             0x17 => self.remove(self.blank_word_start(), self.cursor),
             // Ctrl+X: no terminal driver and no common terminal binds it.
             0x18 => Action::StopJob,
-            // Ctrl+O: print the newest run of folded calls in full (D11).
+            // Ctrl+O: show or hide the newest run of folded calls in full.
             0x0f => Action::Full,
             0x00..=0x1f => Action::None,
             _ => self.insert(char::from(byte).encode_utf8(&mut [0; 4])),

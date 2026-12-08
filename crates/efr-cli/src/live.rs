@@ -631,7 +631,7 @@ pub(crate) fn effective_width(size: Size) -> u16 {
 
 /// The most rows the live zone may take: one less than the screen, so it never fills
 /// it. `None` when the height is unknown.
-fn max_rows(size: Size) -> Option<usize> {
+pub(crate) fn max_rows(size: Size) -> Option<usize> {
     (size.rows > 0).then(|| usize::from(size.rows) - 1)
 }
 

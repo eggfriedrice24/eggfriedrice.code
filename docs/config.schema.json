@@ -325,7 +325,7 @@
       "oneOf": [
         {
           "const": "folded",
-          "description": "Calls that changed nothing fold into one row, and Ctrl+O prints the newest of\nthese rows in full.",
+          "description": "Calls that changed nothing fold into one row, and Ctrl+O shows the newest of\nthese rows in full while the turn runs.",
           "type": "string"
         },
         {
@@ -1335,7 +1335,7 @@
         "calls": {
           "$ref": "#/$defs/CallsView",
           "default": "folded",
-          "description": "How a running turn shows its calls. `folded` puts the calls that changed\nnothing into one row, and Ctrl+O prints the newest of these rows in full.\n`full` folds nothing: each call shows in full when it ends, with its whole\ncommand and the last lines of its output. This key is not the permission mode\n`full`."
+          "description": "How a running turn shows its calls. `folded` puts the calls that changed\nnothing into one row, and Ctrl+O shows the newest of these rows in full.\n`full` folds nothing: each call shows in full when it ends, with its whole\ncommand and the last lines of its output. This key is not the permission mode\n`full`."
         },
         "colors": {
           "$ref": "#/$defs/RenderColors",

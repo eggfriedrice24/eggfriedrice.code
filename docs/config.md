@@ -328,7 +328,7 @@ How `efr` shows replies.
 | `progress` | `"auto"` | client | The progress bar of the terminal's tab (OSC 9;4) while a turn runs: `auto` (only in Ghostty 1.2 or later, kitty 0.47 or later and Windows Terminal, never inside tmux, GNU screen or zellij), `on` or `off`. |
 | `turn_input` | `true` | client | An input row below the status row while a turn runs, when the terminal is interactive. Enter steers the turn, Tab queues a prompt behind it and Esc interrupts it. `false` shows no input row: keys typed during a turn go to the shell's next prompt. |
 | `bell` | `false` | client | One bell (BEL) when a question appears while a turn runs, so a terminal can mark the tab or the window. |
-| `calls` | `"folded"` | client | How a running turn shows its calls. `folded` puts the calls that changed nothing into one row, and Ctrl+O prints the newest of these rows in full. `full` folds nothing: each call shows in full when it ends, with its whole command and the last lines of its output. This key is not the permission mode `full`. |
+| `calls` | `"folded"` | client | How a running turn shows its calls. `folded` puts the calls that changed nothing into one row, and Ctrl+O shows the newest of these rows in full. `full` folds nothing: each call shows in full when it ends, with its whole command and the last lines of its output. This key is not the permission mode `full`. |
 | `colors.text` | unset | client | Prose and plain lines. Unset: the terminal's foreground. |
 | `colors.muted` | unset | client | Notes, tool call lines, labels, rules and the end-of-turn line. Unset: dim. |
 | `colors.accent` | unset | client | The spinner and the colour of headings. Unset: slot 3 (yellow). |

@@ -34,7 +34,7 @@ Modules:
   `on` or `off`, for the progress bar of the terminal's tab), `turn_input` (the input
   row of a running turn: Enter steers, Tab queues, Esc interrupts), `bell` (one BEL
   when a question appears, default `false`), `calls` (`CallsView`: `folded`, the
-  default, puts the calls that changed nothing into one row, and Ctrl+O prints the
+  default, puts the calls that changed nothing into one row, and Ctrl+O shows the
   newest of these rows in full; `full` folds nothing and shows each call in full; it is
   not the permission mode `full`) and `[render.colors]` (`RenderColors`, with `DiffColors` for the
   `diff.*` roles), one key per colour role of `efr` (`COLOR_ROLES`). The three

@@ -5,9 +5,10 @@
 //! or, while it is empty, a blank cell for the cursor and then a muted hint. The mark is
 //! in the `accent` role. While a shell call of the turn has run for a moment, the hint
 //! also names Ctrl+B ([`BACKGROUND_HINT`]). A row too narrow for the whole hint drops
-//! keys by [`DROP_ORDER`], so `ctrl+o all` stays (r016 D43). A long text goes on in the
-//! next row, at most [`MAX_ROWS`] rows show, and the rows around the cursor are the
-//! ones that show (TM-Live 15-18, 29).
+//! keys by [`DROP_ORDER`], so `ctrl+o all` stays (r016 D43); while Ctrl+O shows the
+//! calls in full, that key is `ctrl+o less` ([`FOLD_OPEN_HINT`]). A long text goes on
+//! in the next row, at most [`MAX_ROWS`] rows show, and the rows around the cursor are
+//! the ones that show (TM-Live 15-18, 29).
 //!
 //! Above the status row, each unread steer shows as `↳ steer  <first line> · not read
 //! yet` and each queued prompt as `↳ queued  <first line>`, muted, at most
@@ -37,19 +38,24 @@ const INTERRUPT_HINT: &str = "esc interrupt";
 /// The keys of the hint in an empty input row, with what they do.
 pub(crate) const HINT: &[&str] = &[STEER_HINT, QUEUE_HINT, INTERRUPT_HINT];
 
-/// What the hint ends with while the calls fold: Ctrl+O prints the newest run of folded
-/// calls in full (D11). In the full form (`render.calls = "full"`) nothing folds, and
-/// the hint does not name the key.
+/// What the hint ends with while the calls fold: Ctrl+O shows the newest run of folded
+/// calls in full in the live zone. In the full form (`render.calls = "full"`) nothing
+/// folds, and the hint does not name the key.
 pub(crate) const FOLD_HINT: &str = "ctrl+o all";
+
+/// What the hint ends with while Ctrl+O shows the calls in full: the key folds them
+/// again.
+pub(crate) const FOLD_OPEN_HINT: &str = "ctrl+o less";
 
 /// What the hint starts with while a shell call of the turn runs that Ctrl+B can move.
 pub(crate) const BACKGROUND_HINT: &str = "ctrl+b background";
 
 /// The keys of the hint from the first that a row too narrow for all of them drops to
 /// the last (r016 D43). Tab and Enter go first: the row is where the user types, so
-/// these keys are easy to find. Esc goes next. Ctrl+B and Ctrl+O stay longest, because
-/// no other place on the screen names them.
-const DROP_ORDER: &[&str] = &[QUEUE_HINT, STEER_HINT, INTERRUPT_HINT, BACKGROUND_HINT, FOLD_HINT];
+/// these keys are easy to find. Esc goes next, then Ctrl+B. The key of Ctrl+O, the last
+/// key of the hint, stays longest, because no other place on the screen names it: the
+/// hint never drops its last key.
+const DROP_ORDER: &[&str] = &[QUEUE_HINT, STEER_HINT, INTERRUPT_HINT, BACKGROUND_HINT];
 
 /// The most rows of unread steers and queued prompts; more make one row that counts
 /// them.
@@ -212,9 +218,10 @@ impl Input {
     }
 
     /// The input row at `width`: `› ` and the text, or the hint one column after the
-    /// cursor while it is empty, and the cursor in it. With `full` (`render.calls =
-    /// "full"`, `Look::full`) the hint does not name Ctrl+O.
-    pub(crate) fn row(&self, options: &RenderOptions, width: u16, full: bool) -> Tail {
+    /// cursor while it is empty, and the cursor in it. The hint ends with `fold`, the
+    /// key of Ctrl+O ([`FOLD_HINT`] or [`FOLD_OPEN_HINT`]); with `None` (`render.calls =
+    /// "full"`, `Look::full`) it does not name Ctrl+O.
+    pub(crate) fn row(&self, options: &RenderOptions, width: u16, fold: Option<&str>) -> Tail {
         // The mark and its blank, and one column for the cursor after the last
         // character of a full row.
         let columns = usize::from(width).saturating_sub(3).max(1);
@@ -225,7 +232,7 @@ impl Input {
             // NOTE: one blank column stands between the cursor and the hint (TM-Live
             // 15). A block cursor next to the first letter of the hint looks like it
             // covers that letter, and the user keeps the cursor shape that they chose.
-            let hint = hint(self.background, full, columns.saturating_sub(2).max(1), options);
+            let hint = hint(self.background, fold, columns.saturating_sub(2).max(1), options);
             let text = format!("{mark}  {}\n", format::paint(&hint, Tone::Dim, options));
             return Tail { text, cursor: Some(Cursor { line: 0, column: 2 }) };
         }
@@ -243,11 +250,16 @@ impl Input {
 }
 
 /// The hint of an empty input row in `room` columns, with Ctrl+B first when
-/// `background` and without Ctrl+O when `full`: the keys apart by the separator of the
-/// glyphs of `options`. When the keys do not all fit, the row drops them in the order
-/// of [`DROP_ORDER`] until the rest fit, and the rest keep their order. A row too
+/// `background` and the key of Ctrl+O, `fold`, last: the keys apart by the separator of
+/// the glyphs of `options`. When the keys do not all fit, the row drops them in the
+/// order of [`DROP_ORDER`] until the rest fit, and the rest keep their order. A row too
 /// narrow for the last key cuts it, with the glyph of more text at the cut.
-pub(crate) fn hint(background: bool, full: bool, room: usize, options: &RenderOptions) -> String {
+pub(crate) fn hint(
+    background: bool,
+    fold: Option<&str>,
+    room: usize,
+    options: &RenderOptions,
+) -> String {
     let glyphs = options.glyphs();
     let method = options.width_method();
     let separator = format!(" {} ", glyphs.separator);
@@ -255,7 +267,7 @@ pub(crate) fn hint(background: bool, full: bool, room: usize, options: &RenderOp
         .then_some(BACKGROUND_HINT)
         .into_iter()
         .chain(HINT.iter().copied())
-        .chain((!full).then_some(FOLD_HINT))
+        .chain(fold)
         .collect();
     let mut text = keys.join(&separator);
     for key in DROP_ORDER {

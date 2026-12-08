@@ -213,7 +213,8 @@ impl TurnView {
         if !self.question.as_ref().is_some_and(|shown| !shown.committed) {
             return;
         }
-        let body = self.live_body(size, now);
+        // NOTE: the open view of Ctrl+O hides while a card shows.
+        let (body, _) = self.live_body(size, now);
         // One row more for a status row under it.
         let rows = rows_of(&body, effective_width(size), self.options.width_method()) + 1;
         if !fits(rows, size) {

@@ -33,7 +33,7 @@ enum Act {
     Drafted(DraftPart),
     /// The snapshot shows the screen now, under this name.
     Look(&'static str),
-    /// The user presses Ctrl+O (`TurnView::print_fold`).
+    /// The user presses Ctrl+O (`TurnView::toggle_fold`).
     CtrlO,
     /// The `↪` line of the prompt's result (`TurnView::route_row`).
     Route(Vec<(String, crate::format::Tone)>),
@@ -323,7 +323,10 @@ fn played_at(
                 view.envelope(&envelope, size, true)
             }
             Key(n, decision) => view.answered(id(*n), *decision, size),
-            Act::CtrlO => view.print_fold(size),
+            Act::CtrlO => {
+                view.toggle_fold();
+                super::super::Step::default()
+            }
             Act::Route(pieces) => view.route_row(pieces, size),
             Drafted(part) => {
                 let draft = Draft { turn_id: turn, after_seq: Seq::new(seq), draft: part.clone() };
