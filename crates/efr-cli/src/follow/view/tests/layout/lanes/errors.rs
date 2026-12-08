@@ -209,6 +209,25 @@ fn an_allow_of_the_reviewer_is_one_row_with_what_it_opens() {
     }
 }
 
+/// R2-N2: when efrd opens the nearest dir that exists, the allow row names the granted
+/// path and the asked path, `write ~/.config (for ~/.config/imv/config)`. At 60 columns
+/// the granted path is cut first and the asked path stays whole. The rows around it
+/// stay as in `imv-100` and `imv-60`.
+#[test]
+fn an_allow_of_a_nearer_dir_names_the_asked_path() {
+    let start = "\u{2713} allowed";
+    for (cols, what) in [(100, "write ~/.config"), (60, "write \u{2026}")] {
+        let rows = text_rows(turns::imv_follow_up_nearest_dir(), cols);
+        let at = row_of(&rows, start);
+        let want =
+            format!("  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer");
+        assert_eq!(rows[at], want, "{cols}");
+        let frame = plain(&format!("imv-{cols}"));
+        let next = frame.iter().position(|row| row.trim_start().starts_with(start)).unwrap() + 1;
+        assert_eq!(rows[at + 1], frame[next], "{cols}");
+    }
+}
+
 /// A call that efr refused itself (the `refusal` member, no reviewer) keeps its label
 /// whole. On a terminal the reason is its short words (plan T6 of r016): a need that efr
 /// cannot serve is its member and its words, `write ~/.local/share/...`. A path in it

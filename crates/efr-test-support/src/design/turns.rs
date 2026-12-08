@@ -14,7 +14,9 @@
 //!   quiet probe with exit 1, then the answer. 12 s, `ctx 5%`.
 //! - [`imv_follow_up`]: the second turn of `imv-100` and `imv-60`. Two edits, a shell
 //!   call that writes a file at home, a short shell call, then the answer. 19 s, `ctx
-//!   7%`, 3 files changed.
+//!   7%`, 3 files changed. [`imv_follow_up_nearest_dir`] is the same turn with the exit
+//!   of the real run: the call asks for `~/.config/imv/config` and efrd opens
+//!   `~/.config`, so the allow row names both (R2-N2).
 //! - [`long`]: the long turn of `long-100-*` and `long-60-*`. Its first run of 4 calls
 //!   (D44), the text before the first edit, the 4 edits of one file with their diffs
 //!   (only the first shows its lines), the failed test, two runs of 2
@@ -35,8 +37,8 @@ use efr_protocol::{
     ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
     EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource, FileChange,
     FileChanges, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall, Origin,
-    OverriddenSettings, QuestionId, QuestionOption, QuestionReply, Risk, RootFiles, Scope, TurnId,
-    TurnUndoInfo, Usage, UserAnswer, Verdict,
+    OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply, Risk, RootFiles,
+    Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -268,6 +270,30 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
             ),
         ),
     ]
+}
+
+/// [`imv_follow_up`] with the exit of the real run of r016: the shell call asks to
+/// write `~/.config/imv/config`, and efrd opens `~/.config`, the nearest dir that
+/// exists. The row of the reviewer's allow names both (R2-N2).
+pub fn imv_follow_up_nearest_dir() -> Vec<(i64, Event)> {
+    let mut script = imv_follow_up();
+    for (_, event) in &mut script {
+        if let Event::ExitRequested { grants, record, .. } = event {
+            *grants = vec![Grant::Write { path: PathBuf::from(format!("{HOME}/.config")) }];
+            record.facts.targets = vec![TargetFact {
+                path: PathBuf::from(format!("{HOME}/.config/imv/config")),
+                class: Some(PathClassName::UserConfig),
+                in_write_root: false,
+                floor: false,
+                synced: false,
+                exists: false,
+                named_in_user_messages: false,
+                backup_before_write: false,
+                masked: false,
+            }];
+        }
+    }
+    script
 }
 
 /// Three plain approvals (no exit) in the project `~/p/app`, each allowed here, with

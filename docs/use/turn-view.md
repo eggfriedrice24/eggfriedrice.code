@@ -217,7 +217,7 @@ When a call ends, one row stays in the lane. The first column tells how it ended
     1 failed, 37 passed in 6.08s
   ! enable rex and check that it runs  refused · session bus
   · $ cargo update -p rusqlite  did not run
-  ✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer
+  ✓ allowed · write ~/.config (for ~/.config/imv/config) · reviewer
   → $ cargo test --workspace  moved to job j4 after 42s
     job j4 · $SCRATCH/jobs/j4.out
 ```
@@ -234,7 +234,13 @@ When a call ends, one row stays in the lane. The first column tells how it ended
   asked for, such as `refused · session bus`. `efr history -v` shows the reason.
 - `·`: you denied the call, so it did not run.
 - `✓ allowed · write <path> · reviewer`: the reviewer let the next call out of the
-  sandbox for this one call. A path that does not fit is cut in its middle.
+  sandbox for this one call. Sometimes efr opens another path than the call asked
+  for, such as the nearest directory that exists. Then the row names the path that
+  efr opens and, in brackets, the path that the call asked for:
+  `write ~/.config (for ~/.config/imv/config)`. When the row does not fit, efr cuts
+  the path that it opens first, such as `write … (for ~/.config/imv/config)`. A path
+  that does not fit is cut in its middle. `efr history` and `efr history -v` show the
+  same row.
 - `→`: the command runs on as a background job (Ctrl+B), or in the hidden shell. A
   call that you moved with Ctrl+B gets the row of its job under it: the job and its
   output file. A job that the model started keeps the row of its call, with the row

@@ -77,7 +77,9 @@ directories, a store and provider traffic from one place and never from the mach
   `talk()` for `talk-100` and `talk-60` (the rex turn with a text before each call),
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
   (the second with the exit of its shell call and the allow of the reviewer, and
-  `imv_desktop()` for the file that the exit writes),
+  `imv_desktop()` for the file that the exit writes; `imv_follow_up_nearest_dir()` is
+  the second turn with the exit of the real run, which opens `~/.config` for
+  `~/.config/imv/config`),
   `long()` for the calls, the edits with their diffs, the steer (with its
   `steering_delivered`, whose seqs a player fills in), the model's question
   and its answer (`LONG_QUESTION`), the call that the user moves to job j4

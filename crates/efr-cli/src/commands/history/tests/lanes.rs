@@ -311,6 +311,35 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     assert!(!plain.contains(REX_RATIONALE), "{plain}");
 }
 
+/// R2-N2: `efr history` and `-v` show the allow row of a nearer dir as the follow view
+/// does, the granted path and the asked path, the granted path cut first at 60 columns.
+/// The file at home that the call wrote shows its `~` path on the fact of its call: cut
+/// in its middle at 60 columns in the plain form, whole on the next row in `-v`, which
+/// wraps its rows.
+#[test]
+fn history_names_the_granted_and_the_asked_path_of_an_allow() {
+    let whole = "new ~/.local/share/applications/imv.desktop +6";
+    for (cols, what, plain, verbose) in [
+        (100, "write ~/.config", whole, whole),
+        (
+            60,
+            "write \u{2026}",
+            "new ~/\u{2026}/imv.desktop +6",
+            "~/.local/share/applications/imv.desktop +6",
+        ),
+    ] {
+        let row = format!(
+            "  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer\n"
+        );
+        for (fact, shown) in [(plain, false), (verbose, true)] {
+            let page = page_of(turns::imv_follow_up_nearest_dir(), None);
+            let text = bare(&history(&page, Depth::NoColor, cols, false, shown));
+            assert!(text.contains(&row), "{cols} {shown}: {text}");
+            assert!(text.contains(fact), "{cols} {shown}: {text}");
+        }
+    }
+}
+
 /// The rows that `-v` adds (the reasons and the rationale of the reviewer, the needs,
 /// the usage) wrap in the lane: no such row is wider than the window, also below 98
 /// columns, where the room of the window and the room of the lane differ. The wrap

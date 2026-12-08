@@ -47,8 +47,11 @@ into the GitHub release notes, and it stops when the section is missing.
 - The last lines of an error are dim, and a long line keeps its end. A refusal is the
   row of its call, such as `refused · network` or `refused · write ~/…/imv.desktop`.
   An allow of the reviewer is one row,
-  `✓ allowed · write ~/.zshrc · reviewer`. `efr history -v` shows the reason. A call
-  that you moved to a job names the output file of the job.
+  `✓ allowed · write ~/.zshrc · reviewer`. When efr opens another path than the call
+  asked for, such as the nearest directory that exists, the row names both:
+  `✓ allowed · write ~/.config (for ~/.config/imv/config) · reviewer`. A narrow row
+  cuts the path that efr opens first. `efr history -v` shows the reason. A call that
+  you moved to a job names the output file of the job.
 - A question and your answer stay as two rows, `?` and `›`.
 - The answer starts with `●` at column 0. A text of the model before a call is one dim
   row. The reasoning row shows only while the model thinks.

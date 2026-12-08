@@ -18,11 +18,11 @@ use efr_protocol::{
     Verdict,
 };
 
-use efr_render::{Glyphs, RenderOptions, text_width};
+use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
 use super::Pieces;
 use super::card::{self, Card, Row};
-use super::{Tone, command_line, numbered_lines, one_line, run_heading};
+use super::{Tone, command_line, cut_path_middle, fits, numbered_lines, one_line, run_heading};
 
 /// The line under an unsandboxed exit: the exit child runs the whole line with every
 /// right the user has.
@@ -1156,25 +1156,90 @@ const REVIEWER: &str = "reviewer";
 
 /// The row of an allow of the reviewer (the spec row "efr rows", LN5-Imv 2): `✓`, the
 /// word `allowed` in the text role, then what the exit opens and `reviewer`, muted:
-/// `✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer`. A path that
-/// does not fit the room of the lane is cut in its middle,
-/// `~/…/applications/imv.desktop`. The risk and the reason show only in `-v`.
+/// `✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer`. When efrd
+/// opens another path than the call asked for, such as the nearest dir that exists,
+/// the row names both (R2-N2): `✓ allowed · write ~/.config (for ~/.config/imv/config)
+/// · reviewer` ([`allowed_what`]). A path that does not fit the room of the lane is cut
+/// in its middle, `~/…/applications/imv.desktop`. The risk and the reason show only in
+/// `-v`.
 fn allowed_row(exit: Option<&Requested>, home: Option<&Path>, options: &RenderOptions) -> Pieces {
     let glyphs = options.glyphs();
     let method = options.width_method();
     let what = exit.map_or_else(|| "this call".to_owned(), |exit| exit_what(exit, home));
+    let asked = exit.map(|exit| asked_paths(exit, &what, home)).unwrap_or_default();
     let separator = glyphs.separator;
     let head = format!("{} {ALLOWED} {separator} ", glyphs.ok);
     let end = format!(" {separator} {REVIEWER}");
     let room = crate::format::lane_room(options)
         .saturating_sub(text_width(&head, method) + text_width(&end, method));
-    let what = crate::format::cut_path_middle(&what, room, glyphs.more, method);
+    let what = allowed_what(&what, &asked, room, glyphs.more, method);
     vec![
         (glyphs.ok.to_owned(), Tone::Success),
         (format!(" {ALLOWED} "), Tone::Text),
         (format!("{separator} {what}"), Tone::Dim),
         (end, Tone::Dim),
     ]
+}
+
+/// The paths that the call of `exit` asked for and that neither a grant of the exit nor
+/// `what` (the words of [`exit_what`]) names, with `~` for the home directory, such as
+/// `~/.config/imv/config` when efrd opens `~/.config`, the nearest dir that exists.
+/// Empty when each asked path is named already, and when no grant names a path: what
+/// the exit opens then names the asked paths itself ([`kind_part`]).
+fn asked_paths(exit: &Requested, what: &str, home: Option<&Path>) -> Vec<String> {
+    let granted: Vec<&Path> = exit.grants.iter().filter_map(grant_path).collect();
+    if granted.is_empty() {
+        return Vec::new();
+    }
+    let named: Vec<&str> =
+        what.split_whitespace().map(|word| word.trim_end_matches([',', ';'])).collect();
+    let mut asked: Vec<String> = Vec::new();
+    for target in &exit.record.facts.targets {
+        let shown = tilde(&target.path, home);
+        let known = granted.contains(&target.path.as_path()) || named.contains(&shown.as_str());
+        if !known && !asked.contains(&shown) {
+            asked.push(shown);
+        }
+    }
+    asked
+}
+
+/// The path of a grant that names one.
+fn grant_path(grant: &Grant) -> Option<&Path> {
+    [write_path, unmask_path, socket_path, device_path].iter().find_map(|pick| pick(grant))
+}
+
+/// What the row of an allow names in `room` columns: `what` the exit opens, then
+/// ` (for <asked>)` when the call asked for other paths, such as `write ~/.config (for
+/// ~/.config/imv/config)`. When that does not fit, the granted path is cut first, in
+/// its middle when it has 3 parts or more, so the mark, `allowed` and the asked paths
+/// stay whole: `write … (for ~/.config/imv/config)` at 60 columns. When the asked
+/// paths alone do not fit, they are cut in their middle too. Without asked paths,
+/// `what` cut in the middle of its path.
+fn allowed_what(
+    what: &str,
+    asked: &[String],
+    room: usize,
+    more: &str,
+    method: WidthMethod,
+) -> String {
+    if asked.is_empty() {
+        return cut_path_middle(what, room, more, method);
+    }
+    let tail = format!(" (for {})", asked.join(", "));
+    let whole = format!("{what}{tail}");
+    if fits(&whole, room, method) {
+        return whole;
+    }
+    // NOTE: the granted part keeps at least its verb and the cut mark, `write …`.
+    let verb = what.split(' ').next().unwrap_or(what);
+    let short = format!("{verb} {more}");
+    let left = room.saturating_sub(text_width(&tail, method));
+    if left >= text_width(&short, method) {
+        return format!("{}{tail}", cut_path_middle(what, left, more, method));
+    }
+    let left = room.saturating_sub(text_width(&short, method) + text_width(" (for )", method));
+    format!("{short} (for {})", cut_path_middle(&asked.join(", "), left, more, method))
 }
 
 /// What a refusal names: the line of the call, else what the exit opens.
