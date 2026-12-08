@@ -15,6 +15,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
 - Ctrl+O while a turn runs prints the newest folded row in full, once.
 - `render.calls = "full"` shows each call in full, with no fold.
+- `,last` and `efr history --last` show the last turn. `,last` shows its work in full.
+  Ctrl+O on an empty line runs `,last`.
 
 ### Changed
 

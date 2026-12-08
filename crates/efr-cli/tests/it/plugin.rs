@@ -3702,3 +3702,94 @@ async fn e2e_the_built_efr_attaches_the_file_of_an_at_path_word() {
     assert!(label < text, "the label stands before the text: {input}");
     daemon.stop().await.unwrap();
 }
+
+#[test]
+fn e2e_last_runs_efr_history_last_verbose_with_its_words() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let (_, status) = run_with(
+        &home,
+        &[],
+        "_efr_turn_mode=auto\n_efr_preexec 'make test'\nfalse; _efr_precmd\n,last\n,last 019a9b1c",
+    );
+    assert_eq!(status, Some(0));
+    let calls = home.calls();
+    assert_eq!(
+        args(&calls),
+        [vec!["history", "--last", "-v"], vec!["history", "--last", "-v", "019a9b1c"]]
+    );
+    for call in &calls {
+        assert_eq!((call.prompt.as_deref(), call.context.as_deref()), (None, None));
+        assert_eq!(call.last_command(), None);
+        assert_eq!(call.settings(), [None, None, None], "it hands over no turn settings");
+    }
+    // `, last` is the command word alone: it runs `,last`.
+    let home = Home::new();
+    type_lines(&home, &[", last"]);
+    assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]]);
+}
+
+/// Ctrl+O on an empty line runs `,last`; with text on the line it runs the widget that
+/// the key had before, here `accept-line-and-down-history` of the emacs keymap, which
+/// runs the line.
+#[test]
+fn e2e_ctrl_o_on_an_empty_line_runs_last_and_else_its_old_widget() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let screen = type_lines(&home, &["\x0f", "print -r -- $((6 * 7))\x0f"]);
+    assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]], "{screen}");
+    assert!(screen.contains("\r\n42\r\n"), "the old widget ran the line: {screen}");
+}
+
+/// The plugin keeps the widget of Ctrl+O of each keymap once, also when it is sourced
+/// again, and leaves the vicmd keymap alone.
+#[test]
+fn e2e_ctrl_o_keeps_its_old_widgets_once_and_leaves_vicmd_alone() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let script = format!(
+        "source {}\nprint -r -- $_efr_last_widgets[emacs] $_efr_last_widgets[viins]\n\
+         bindkey -M emacs '^O'; bindkey -M viins '^O'; bindkey -M vicmd '^O'",
+        plugin().display()
+    );
+    let shown = run_in(&home, &script);
+    assert_eq!(
+        shown,
+        "accept-line-and-down-history self-insert\n\"^O\" _efr_last_key\n\"^O\" _efr_last_key\n\
+         \"^O\" undefined-key\n"
+    );
+}
+
+/// In sticky mode Ctrl+O on an empty line runs `,last` too: the plugin lets a line that
+/// starts with `,` through, so no prompt goes to the agent.
+#[test]
+fn e2e_ctrl_o_in_sticky_mode_runs_last_and_sends_no_prompt() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    type_lines_with(&home, UTF8, &["<C-Space>", "\x0f", "<C-Space>"]);
+    assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]]);
+}
+
+/// Exactly one empty row stands between the done row that `,last` prints and the next
+/// prompt: efr writes it, and the plugin adds none.
+#[test]
+fn e2e_one_empty_row_stands_between_the_done_row_and_the_next_prompt() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    home.output("history", "  \u{2713} done  41s \u{b7} ctx 9%\n\n");
+    let screen = type_lines_with(&home, &[("PS1", "next> ")], &["\x0f"]);
+    let (_, after) = screen.split_once("ctx 9%").expect(&screen);
+    let between: String = after.split("next> ").next().unwrap_or_default().to_owned();
+    let bare = between.replace(|c: char| c != '\r' && c != '\n', "");
+    assert_eq!(bare.matches('\n').count(), 2, "one empty row: {between:?}");
+}

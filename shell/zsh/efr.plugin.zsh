@@ -40,6 +40,11 @@
 #                  question. `,resume <words>` searches: the picker opens with the
 #                  words, or without fzf the best matches print. It hands over the
 #                  shell context and the words, but no prompt and no turn settings
+#   ,last [id]     show the last turn of this terminal's conversation with its work in
+#                  full (`efr history --last -v`): each call with its whole command,
+#                  its last output lines and its whole diff, and each answer as one
+#                  row. The words go to `efr history` as they are, such as a
+#                  conversation id. It starts no turn and hands nothing over
 #   ,away          tell efr that you are away from this terminal's conversation: a
 #                  question then waits only a short time (presence.away_wait_secs),
 #                  and its call does not run; your next input there ends it
@@ -73,9 +78,11 @@
 #                  the line with a hint instead of running
 #   , <word>       a `,` prompt that is one command word alone runs that command:
 #                  `, resume` runs `,resume`, and so do `new`, `compact`, `context`,
-#                  `away` and `shell`; `mode`, `model` and `effort` may have one value
-#                  that efr accepts (`, mode auto`). A prompt with any other word, such
-#                  as `, resume the build`, stays a prompt
+#                  `last`, `away` and `shell`; `mode`, `model` and `effort` may have
+#                  one value that efr accepts (`, mode auto`). A prompt with any other
+#                  word, such as `, resume the build`, stays a prompt
+#   Ctrl+O         on an empty line, run `,last`; with text on the line, Ctrl+O does
+#                  what it did before the plugin loaded
 #   Ctrl+Space     toggle sticky agent mode: every line goes to the agent, except
 #                  lines that start with `!` (run as shell commands) or `,` (the
 #                  commands above), and a line of just a command word, as after
@@ -868,6 +875,17 @@ function ,resume {
   EFR_CONTEXT=$REPLY EFR_RESUME_WORDS=${(j: :)words} efr resume "${options[@]}"
 }
 
+# Shows the last turn of this terminal's conversation in full, through `efr history
+# --last -v`: the whole command and the last output lines of each call, each diff
+# whole, the thought rows and each answer as one row. It starts no turn, so it hands
+# nothing over: no prompt, no context and no turn settings. The words are arguments of
+# `efr history`, such as a conversation id.
+function ,last {
+  emulate -L zsh
+  _efr_available || { _efr_missing; return 127 }
+  efr history --last -v "$@"
+}
+
 # Tells efr that you are away from this terminal's conversation, through `efr away`:
 # the reviewer of auto still decides most actions, but a question for you then waits
 # only presence.away_wait_secs, and its call does not run. Your next input in the
@@ -1139,13 +1157,13 @@ _efr_setting_line() {
 }
 
 # Sets REPLY to the line that runs for the prompt text $1 when the text is one plugin
-# command word alone: `new`, `compact`, `context`, `resume`, `away` or `shell` becomes
-# `,new` and so on, and `mode`, `model` or `effort` with at most one value becomes the
-# line of _efr_setting_line. This is the rule of a `, ` line and of a line in sticky
-# mode. Returns 1 for any other text, which stays a prompt.
+# command word alone: `new`, `compact`, `context`, `resume`, `last`, `away` or `shell`
+# becomes `,new` and so on, and `mode`, `model` or `effort` with at most one value
+# becomes the line of _efr_setting_line. This is the rule of a `, ` line and of a line
+# in sticky mode. Returns 1 for any other text, which stays a prompt.
 _efr_command_word_line() {
   emulate -L zsh -o extended_glob
-  if [[ $1 == (#b)[[:space:]]#(new|compact|context|resume|away|shell)[[:space:]]# ]]; then
+  if [[ $1 == (#b)[[:space:]]#(new|compact|context|resume|last|away|shell)[[:space:]]# ]]; then
     REPLY=",$match[1]"
     return 0
   fi
@@ -1312,7 +1330,7 @@ _efr_split_line() {
     text=${match[2]%%[[:space:]]##}
     [[ -n $text ]] || return 1
     # The words of _efr_command_word_line, without its call of efr for a value.
-    [[ $text == (new|compact|context|resume|away|shell) ]] && return 1
+    [[ $text == (new|compact|context|resume|last|away|shell) ]] && return 1
     [[ $text == (mode|model|effort)([[:space:]]##[^[:space:]]##|) ]] && return 1
     texts+=("$text")
   done
@@ -2421,6 +2439,25 @@ _efr_complete_word() {
   zle ${_efr_tab_widget:-expand-or-complete}
 }
 
+# The widget of Ctrl+O. On an empty line at the start of a command it runs `,last`, the
+# last turn of this terminal's conversation in full, as a line that the user typed.
+# With text on the line, or in a line that goes on (PS2) or in vared, it runs the
+# widget that Ctrl+O had before in this keymap (_efr_last_widgets).
+_efr_last_key() {
+  if [[ -z $BUFFER && $CONTEXT == start ]]; then
+    BUFFER=',last'
+    zle accept-line
+    return
+  fi
+  local keymap=$KEYMAP
+  if [[ $keymap == main ]]; then
+    keymap=${${(z)"$(bindkey -lL main)"}[3]}
+    [[ $keymap == viins ]] || keymap=emacs
+  fi
+  local widget=${_efr_last_widgets[$keymap]-}
+  [[ -n $widget && $widget != undefined-key ]] && zle $widget
+}
+
 # Reads what `,model` takes with `efr models --names`, at most once a minute: the model
 # ids, and with more than one account each model as account/model, such as b/gpt-6.1-sol.
 _efr_load_model_names() {
@@ -2478,6 +2515,18 @@ if [[ -z ${_efr_tab_widget-} ]]; then
     _efr_tab_widget=expand-or-complete
   bindkey -M emacs '^I' _efr_complete_word
   bindkey -M viins '^I' _efr_complete_word
+fi
+zle -N _efr_last_key
+# The widgets that Ctrl+O had in the emacs and the viins keymap, once: a re-source
+# keeps them. The vicmd keymap keeps its own Ctrl+O.
+if (( ! ${+_efr_last_widgets} )); then
+  typeset -gA _efr_last_widgets
+  for keymap in emacs viins; do
+    _efr_last_widgets[$keymap]=${${(z)"$(bindkey -M $keymap '^O')"}[2]}
+    [[ $_efr_last_widgets[$keymap] == _efr_last_key ]] && _efr_last_widgets[$keymap]=
+    bindkey -M $keymap '^O' _efr_last_key
+  done
+  unset keymap
 fi
 autoload -Uz add-zle-hook-widget
 add-zle-hook-widget line-init _efr_line_init
