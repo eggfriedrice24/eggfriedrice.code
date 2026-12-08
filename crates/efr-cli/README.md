@@ -1113,8 +1113,9 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   so `ctrl+o all` stays longest; a row too narrow for the last key cuts it. At 60
   columns with a running shell call the hint is `ctrl+b background · esc interrupt ·
   ctrl+o all`. While Ctrl+O shows the calls in full, the last key is `ctrl+o less`
-  (`input::FOLD_OPEN_HINT`), with the same drop order. The hint starts one column after the cursor, so the cursor stays on a
-  blank cell and does not cover a letter of the hint; efr never
+  (`input::FOLD_OPEN_HINT`), with the same drop order. The hint starts one column
+  after the cursor, so the cursor stays on a blank cell and does not cover a letter of
+  the hint; efr never
   changes the cursor shape. Typed text starts at the cursor. A long text goes on in
   the next row, at a grapheme cluster, by the width that the terminal counts; at most
   five rows show, the ones around the cursor. The cursor waits in the row where the

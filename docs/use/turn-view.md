@@ -769,7 +769,8 @@ wraps: a pipe gets whole lines. A copy of a wrapped row holds line breaks. So a
 command of more than one row is a link (OSC 8) to a file that holds the whole command
 on one line: `$XDG_RUNTIME_DIR/efr/calls/<call id>.txt`. efr writes the file once,
 with mode 0600, and removes such files after 7 days. There is no link and no file
-when OSC 8 links are off, and when `efr` runs over SSH.
+when OSC 8 links are off, and when `efr` runs over SSH. The calls that Ctrl+O shows
+have no link: `,last` has it.
 
 ## A command that waits for input
 
@@ -850,7 +851,8 @@ mode gets no line either: `,mode full` says once what full mode does.
 ## The end of a turn
 
 The end of a turn is one blank row, then at most a few rows in the lane with no blank
-row between them, then one blank row before your next prompt:
+row between them. The done row is the last row. Your prompt theme sets the space above
+your next prompt:
 
 ```text
   3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts them

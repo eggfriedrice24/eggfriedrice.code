@@ -638,7 +638,7 @@
 # bell = false
 
 # How a running turn shows its calls. folded puts the calls that changed nothing into
-# one row, and Ctrl+O prints the newest of these rows in full. full folds nothing:
+# one row, and Ctrl+O shows the newest of these rows in full. full folds nothing:
 # each call shows in full when it ends, with its whole command and the last lines of
 # its output. This key is not the permission mode full.
 # calls = "folded"
