@@ -175,6 +175,8 @@ with a line such as:
   1 file changed  +1  ~/.zshrc · efr undo reverts it
 ```
 
+An interrupted or failed turn ends with `changed ~/.zshrc · efr undo reverts it`.
+
 When a call can write a whole directory outside the project, efr copies the directory
 first, up to `snapshot.home_max_files` (2000) files and `snapshot.home_max_mib`
 (256 MiB). A larger directory gets no copy, and the end of the turn says so.

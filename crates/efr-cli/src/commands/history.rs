@@ -881,12 +881,28 @@ impl<'a> Transcript<'a> {
     }
 
     /// Gathers the files outside the roots that the events of `group` changed, so that
-    /// a file that several calls changed shows one line.
+    /// a file that several calls changed shows one line. A covered file that the
+    /// changes of the completed turn list gets no line, as in the view: the changes row
+    /// names and counts it (D42).
     fn home_changes(&mut self, group: &[&EventEnvelope]) {
         self.home_changes.clear();
         for change in group.iter().filter_map(|envelope| HomeChange::of(&envelope.event)) {
             changes::add_home_change(&mut self.home_changes, change);
         }
+        let listed: Vec<&str> = group
+            .iter()
+            .filter_map(|envelope| match &envelope.event {
+                Event::TurnCompleted { changes: Some(changes), .. } => Some(changes),
+                _ => None,
+            })
+            .flat_map(|changes| changes.files.iter().map(|file| file.path.as_str()))
+            .collect();
+        let home = self.home;
+        self.home_changes.retain(|change| {
+            change.backup.is_some()
+                || !change.covered
+                || !listed.contains(&sandbox::tilde(&change.path, home).as_str())
+        });
     }
 
     /// Takes one event. The run of folded calls before it, when it holds any, stands

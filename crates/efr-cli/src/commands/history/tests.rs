@@ -1632,6 +1632,76 @@ fn history_names_a_home_file_that_two_calls_changed_once() {
     );
 }
 
+/// As in the view, the changes row of a completed turn names and counts a covered
+/// floor file (D42), so the file gets no line of its own.
+#[test]
+fn history_names_a_floor_file_that_the_changes_row_lists_once() {
+    let zshrc = efr_protocol::FileChanges::from_files(vec![efr_protocol::FileChange {
+        path: "~/.zshrc".to_owned(),
+        kind: efr_protocol::ChangeKind::Modified,
+        from: None,
+        added: 1,
+        removed: 0,
+        binary: false,
+        uncounted: false,
+    }]);
+    let page = page_of(vec![
+        Event::ToolCallStarted {
+            turn_id: turn(),
+            call_id: call(),
+            tool: "shell".to_owned(),
+            input: json!({ "command": "echo 'alias k=kubectl' >> ~/.zshrc" }),
+            manual_input: false,
+            launch: None,
+            freeform: false,
+        },
+        Event::ToolCallCompleted {
+            turn_id: turn(),
+            call_id: call(),
+            output: String::new(),
+            truncated: false,
+            is_error: false,
+            exit_code: Some(0),
+            sandbox: None,
+            refusal: None,
+            changes: Some(zshrc.clone()),
+            diff: None,
+            proof: None,
+            quiet: false,
+            left_running: false,
+            attachments: Vec::new(),
+        },
+        Event::HomeFileChanged {
+            turn_id: turn(),
+            call_id: call(),
+            path: PathBuf::from("/home/user/.zshrc"),
+            floor: true,
+            covered: true,
+            backup: None,
+            real: None,
+        },
+        Event::TurnCompleted {
+            turn_id: turn(),
+            usage: None,
+            context: None,
+            changes: Some(zshrc),
+            stop: None,
+            undo: Some(efr_protocol::TurnUndoInfo {
+                undoable: true,
+                roots: Vec::new(),
+                home_files: 1,
+                not_covered: Vec::new(),
+                not_covered_more: 0,
+            }),
+        },
+    ]);
+    let options = RenderOptions::new(80).with_terminal(false);
+    let home = Some(Path::new("/home/user"));
+    let text = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
+    assert!(text.contains("1 file changed  +1  ~/.zshrc \u{b7} efr undo reverts it\n"), "{text}");
+    assert!(!text.contains("changed ~/.zshrc \u{b7}"), "{text}");
+}
+
 #[test]
 fn history_shows_each_undo_as_one_line_and_snapshots_when_verbose() {
     let page = ConversationHistoryResult { events: undo_events(), next_cursor: None };

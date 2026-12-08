@@ -905,13 +905,16 @@ Replies:
   changed (`home_file_changed` with `floor`, such as `~/.zshrc` after a floor file edit
   that the reviewer allowed) gets one muted line at the end of the turn, after the
   sandbox's line and before the line of the files that the turn changed and the
-  end-of-turn line: `changed ~/.zshrc; efr undo reverts it`. A file outside the roots
-  that efr could not copy gets `changed ~/.aws/config; efr undo cannot revert it
-  (masked)`; the reason comes from the turn's `not covered` names, which then leave it
-  out. A covered file that runs no code gets no line: the line of the turn counts it.
+  end-of-turn line: `changed ~/.zshrc · efr undo reverts it`. A covered file that the
+  changes row of a completed turn lists gets no line: the row names and counts it
+  (D42). A file outside the roots that efr could not copy gets `changed ~/.aws/config
+  · efr undo cannot revert it (masked)`; the reason comes from the turn's `not
+  covered` names, which then leave it out. A covered file that runs no code gets no
+  line: the line of the turn counts it.
   A file that several calls changed gets one line (`format::changes::add_home_change`):
   the backup and the real file of the last event count, and it is covered only when
-  each event says so. `efr history` shows the same line once, at the first event.
+  each event says so. `efr history` shows the same line once, at the first event, and
+  none for a covered file that the changes of the completed turn list.
   An event from before the home store names its copy as before: `changed ~/.zshrc;
   backup at ~/.local/share/efr/file-backups/<conversation>/<turn>/1/.zshrc`, or for a
   file that did not exist before `changed <path>, which did not exist before; record

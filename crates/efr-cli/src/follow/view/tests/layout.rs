@@ -1650,6 +1650,35 @@ fn a_home_file_with_its_own_line_is_not_counted_again() {
     assert!(!err.contains("in ~; efr undo reverts this turn"), "{err}");
 }
 
+/// The changes row of a completed turn lists a covered floor file (D42), so the file
+/// gets no line of its own: one row says that undo reverts it. A file that undo cannot
+/// revert keeps its line, and so does a covered file that the row does not list (an
+/// efrd from before D42).
+#[test]
+fn a_floor_file_that_the_changes_row_lists_has_no_line_of_its_own() {
+    let line = "echo 'alias k=kubectl' >> ~/.zshrc";
+    let info = exit_info(&[ExitKind::Persistence], Launch::Unsandboxed);
+    let zshrc = file_changes(vec![file("~/.zshrc", ChangeKind::Modified, 1, 0)], 0);
+    let turn_of = |changes: FileChanges| {
+        piped(&[
+            Sent(0, turn_started()),
+            Sent(10, shell(1, line)),
+            Sent(20, exit_requested(1, line, ExitFacts::default(), &info)),
+            Sent(1_000, changed(1, zshrc.clone(), None)),
+            Sent(1_010, home_copied(1, "/home/user/.zshrc", true, true)),
+            Sent(1_020, home_copied(1, "/home/user/.aws/config", false, false)),
+            Sent(1_500, turn_undone(Some(changes), undo_info(&[], 1, &[], 0))),
+        ])
+    };
+    let err = turn_of(zshrc.clone());
+    assert!(err.contains("1 file changed  +1  ~/.zshrc \u{b7} efr undo reverts it\n"), "{err}");
+    assert!(!err.contains("changed ~/.zshrc \u{b7}"), "{err}");
+    assert!(err.contains("changed ~/.aws/config \u{b7} efr undo cannot revert it\n"), "{err}");
+    let root = file_changes(vec![file("src/a.rs", ChangeKind::Modified, 2, 1)], 0);
+    let err = turn_of(root);
+    assert!(err.contains("changed ~/.zshrc \u{b7} efr undo reverts it\n"), "{err}");
+}
+
 #[test]
 fn two_edits_of_one_floor_file_show_one_line() {
     // efrd reports a file once for each call that changed it: the end of the turn names

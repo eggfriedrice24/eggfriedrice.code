@@ -831,8 +831,11 @@ row between them, then one blank row before your next prompt:
 - An interrupted or failed turn that `efr undo` can take back has the row of
   `efr undo` in its place, such as
   `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`.
-- A file of your home directory that efr backed up or reverts on its own has a row of
-  its own, such as `changed ~/.zshrc · efr undo reverts it`.
+- A file of your home directory that `efr undo` cannot revert has a row of its own,
+  such as `changed ~/.aws/config · efr undo cannot revert it (masked)`. A file that
+  runs code later, such as `~/.zshrc`, has the row `changed ~/.zshrc · efr undo
+  reverts it` only when the changes row does not name it: in an interrupted or failed
+  turn.
 - A turn that searched the web counts its searches last on that line: `· 5 searches`,
   or `· 1 search`. Failed searches and opened pages do not count. When the searches
   read the provider's stored copy of the web (an OpenAI model in cautious mode), the

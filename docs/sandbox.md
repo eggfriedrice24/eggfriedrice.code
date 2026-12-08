@@ -340,7 +340,7 @@ yours from the call's change.
   16 MiB, shows only when the call changed it.
 - A copy holds at most 16 MiB per file. efrd never copies a mask or a secret. A masked
   file that a message of yours names, such as `~/.aws/config`, runs with no copy, and
-  the turn says `changed ~/.aws/config; efr undo cannot revert it (masked)`.
+  the turn says `changed ~/.aws/config · efr undo cannot revert it (masked)`.
 - A copy leaves a `.git` out, unread, as a snapshot leaves a nested repository out.
   A change in a dir that holds a git repository, such as `~/notes`, runs, and
   `efr undo` reverts the files of the dir. The turn says that it does not cover
@@ -352,9 +352,12 @@ yours from the call's change.
 - When efrd cannot read a file, or cannot copy a floor or persistence target, the call
   does not run, and the model gets the reason.
 - In `manual` and `cautious`, a file tool write outside the roots gets no copy.
-- The turn ends with one dim line for each changed floor file, such as `changed
-  ~/.zshrc · efr undo reverts it`, and the line of the turn counts the other files,
-  such as `changed 1 file  in ~ · efr undo reverts this turn`. A file behind a dotfile
+- A completed turn ends with the changes row, which names and counts each changed
+  file, also a floor file: `1 file changed  +1  ~/.zshrc · efr undo reverts it`. An
+  interrupted or failed turn ends with one dim line for each changed floor file, such
+  as `changed ~/.zshrc · efr undo reverts it`, and the line of the turn counts the
+  other files, such as `changed 1 file  in ~ · efr undo reverts this turn`. A file
+  that efr undo cannot revert always has a line of its own. A file behind a dotfile
   link keeps the path through the link and names its real file too.
 - The collector keeps the copies of the newest `snapshot.keep_turns` turns of each
   conversation, for at most `snapshot.max_age_days` days. efr writes nothing new to

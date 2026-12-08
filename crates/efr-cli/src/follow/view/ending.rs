@@ -351,7 +351,10 @@ impl TurnView {
             .as_ref()
             .map(|changes| format::changes::turn_row(changes, &order, hint, fit, &lane))
             .filter(|pieces| !pieces.is_empty());
-        self.ending.counted = changed.is_some();
+        self.ending.counted = changed
+            .as_ref()
+            .and(changes.as_ref())
+            .map(|changes| changes.files.iter().map(|file| file.path.clone()).collect());
         // NOTE: the changes row comes as pieces: the count in `text`, the counts in
         // colour, the names and the hint muted.
         before.extend(changed);
@@ -567,7 +570,8 @@ impl TurnView {
 
     /// The whole lines before the outcome of the turn, each muted (TM-Endings 17): for a
     /// turn that `efr undo` can take back, its line first; then one per file outside
-    /// the roots that the turn changed and that has a line of its own; then what no
+    /// the roots that the turn changed and that has a line of its own (not a covered
+    /// file that the changes row names); then what no
     /// snapshot covers and what full mode let through. A file that efr could not copy
     /// takes its reason from the names of what no snapshot covers, so the reason shows
     /// once.
@@ -592,7 +596,7 @@ impl TurnView {
             .unwrap_or(u32::MAX);
         let undoable = ended.map(|ended| *ended).filter(|(_, undo)| undo.undoable);
         let counted = std::mem::take(&mut self.ending.counted);
-        if let Some((changes, mut undo)) = undoable.clone().filter(|_| !counted) {
+        if let Some((changes, mut undo)) = undoable.clone().filter(|_| counted.is_none()) {
             undo.home_files = undo.home_files.saturating_sub(own);
             let line = format::changes::undo_line(changes.as_ref(), &undo, &self.options_now());
             lines.extend(Some(line).filter(|line| !line.is_empty()));
@@ -607,6 +611,16 @@ impl TurnView {
                     home,
                     separator,
                 )));
+                continue;
+            }
+            // NOTE: the changes row of a completed turn lists a covered file and counts
+            // it (D42), so the file gets no line of its own: one row says what undo
+            // reverts. An efrd from before D42 lists no file outside the roots, so the
+            // line stays.
+            let listed = counted
+                .as_ref()
+                .is_some_and(|paths| paths.contains(&sandbox::tilde(&change.path, home)));
+            if change.covered && listed {
                 continue;
             }
             let why = if change.covered {
@@ -673,9 +687,10 @@ pub(super) struct Ending {
     /// whether a shell call changed one: the changes row names the files in this order
     /// and, for a turn that `efr undo` can take back, the hint.
     pub(super) changed: TurnFiles,
-    /// The changes row of the completed turn counted its files: the undo line of the
-    /// turn does not count them again.
-    counted: bool,
+    /// The paths that the changes row of the completed turn counted, when it showed:
+    /// the undo line of the turn does not count them again, and a covered file outside
+    /// the roots that the row lists gets no line of its own.
+    counted: Option<Vec<String>>,
     /// The settings of the followed turn: from the `prompt.send` result, then from its
     /// `turn_started`.
     settings: Option<EffectiveSettings>,
