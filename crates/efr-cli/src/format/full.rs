@@ -1,6 +1,5 @@
 //! The full form of a call (the Lanes build, r016, section 7 and T10): one builder for
-//! Ctrl+O, for `render.calls = "full"` and, later, for `,last` and `efr history -v`
-//! (D13).
+//! its 4 users, Ctrl+O, `render.calls = "full"`, `,last` and `efr history -v` (D13).
 //!
 //! ```text
 //! ctrl+o · the 2 checks in full
