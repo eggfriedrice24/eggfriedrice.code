@@ -21,7 +21,8 @@
 //!   `link` role with an OSC 8 link to the whole URL; a page that does not fit is cut in
 //!   the middle, `store.steampowered.com/…/ROB_RUN/`. A find in a page has no row.
 //! - A failed step: `!` and the reason in `warning`, the rest muted, no tail. A failure
-//!   shows its time from a tenth of a second on, as a call that went well does.
+//!   shows its time from a tenth of a second on, as a step that went well does
+//!   ([`WEB_ROW_TIME`]).
 //! - The list of sources after the answer: `[n]` muted, the whole URL in the `link`
 //!   role, then the title muted after two spaces. The title is cut, then left out, before
 //!   the URL is touched: efr never cuts or breaks a URL, the terminal wraps it.
@@ -59,9 +60,11 @@ const MIN_TITLE: usize = 16;
 /// The results that `efr history --verbose` lists under a search; the rest are counted.
 pub(crate) const SHOWN_RESULTS: usize = 3;
 
-/// The time from which a row says how long its step ran, as the row of a call does: a
-/// shorter one would read `0.0s`.
-const ROW_TIME: Duration = Duration::from_millis(100);
+/// The time from which a row of the web tool says how long its step ran: a shorter one
+/// would read `0.0s`. The Lanes build keeps the web rows as they were (r016 plan,
+/// "Columns"), so they show a time from a tenth of a second on, where a row of a call
+/// shows it from `fold::ROW_TIME`.
+const WEB_ROW_TIME: Duration = Duration::from_millis(100);
 
 /// One step of the web tool as the rows name it: what it does and its subject. A
 /// `web_call_completed` carries the whole step again, so it fills what its start lacked.
@@ -282,7 +285,7 @@ pub(crate) fn row(ended: &Ended, fit: Fit, options: &RenderOptions) -> String {
 /// What follows the subject of a row: two spaces, then the count of results and the
 /// time, muted, or the reason of a failure in `warning` and its time.
 fn suffix(ended: &Ended, glyphs: &Glyphs) -> Vec<(String, Tone)> {
-    let time = ended.took.filter(|took| *took >= ROW_TIME).map(super::row_time);
+    let time = ended.took.filter(|took| *took >= WEB_ROW_TIME).map(super::row_time);
     let separator = glyphs.separator;
     match &ended.end {
         End::Done { results } => {
