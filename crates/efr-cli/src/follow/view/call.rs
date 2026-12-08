@@ -525,12 +525,10 @@ impl Call {
             }
             // NOTE: the row of a call that moved to a job is the same in both forms.
             (None, Some(_)) if matches!(outcome, Outcome::Moved(_)) => {
-                let first = self.text.lines.first().map_or("", String::as_str);
-                let room = format::lane_room(options)
-                    .saturating_sub(4 + format::pieces_width(&suffix, method));
+                let command = self.moved_command(&head[0][0], &suffix, options);
                 head[0].push(("$".to_owned(), Tone::Dim));
                 head[0].push((" ".to_owned(), Tone::Plain));
-                head[0].push((format::cut_words(first, room, glyphs.more, method), tone));
+                head[0].push((command, tone));
             }
             (None, Some(label)) => {
                 match &label {
@@ -1004,6 +1002,19 @@ impl Call {
         suffix
     }
 
+    /// The first line of the command of a call that moved to a job, cut at its words to
+    /// the room that its row leaves after `mark`, the `$` and `suffix` (D35). The row is
+    /// the same in the folded and the full form.
+    fn moved_command(&self, mark: &Piece, suffix: &[Piece], options: &RenderOptions) -> String {
+        let method = options.width_method();
+        let first = self.text.lines.first().map_or("", String::as_str);
+        // NOTE: the space after the mark, then `$` and its space.
+        let taken =
+            text_width(&mark.0, method) + " $ ".len() + format::pieces_width(suffix, method);
+        let room = format::lane_room(options).saturating_sub(taken);
+        format::cut_words(first, room, options.glyphs().more, method)
+    }
+
     /// The rows of a shell call that ended as `outcome`, with `mark`, `fact` (what it
     /// changed, `format::changes::call_fact`) and `suffix`: its label
     /// ([`CallText::label`](format::CallText::label)), and the command row under a long
@@ -1024,10 +1035,7 @@ impl Call {
         let tone = outcome.text_tone();
         let suffix = &fact_suffix(&label, &mark, fact, suffix, options);
         if let Outcome::Moved(_) = outcome {
-            let first = self.text.lines.first().map_or("", String::as_str);
-            let room =
-                format::lane_room(options).saturating_sub(4 + format::pieces_width(suffix, method));
-            let command = format::cut_words(first, room, glyphs.more, method);
+            let command = self.moved_command(&mark, suffix, options);
             let body = Body::Spans(vec![(command, tone)]);
             return Some(layout(mark, "$", body, suffix.to_vec(), options));
         }
