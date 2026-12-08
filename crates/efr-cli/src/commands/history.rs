@@ -444,11 +444,10 @@ pub(crate) fn print(
     if turns > 0 && !shown.verbose {
         let footer = format::paint(VERBOSE_ADDS, Tone::Dim, options);
         let _ = write!(printed.text, "\n{footer}\n");
-    } else if turns > 0 && options.is_terminal() {
-        // NOTE: one blank row stands between the done row and the next prompt, as after
-        // a turn that the view follows.
-        printed.text.push('\n');
     }
+    // NOTE: `--verbose` ends with the done row, as a turn that the view follows does:
+    // the prompt theme sets the space above the next prompt (user decision of
+    // 2026-12-08).
     printed
 }
 

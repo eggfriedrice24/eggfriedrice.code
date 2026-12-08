@@ -451,8 +451,8 @@ cut, each text of the model is whole, and the rows have no colour and no mark.
         systemctl --user status rex.socket --no-pager
 ```
 
-On a terminal one blank row ends the transcript of `--verbose`, so one blank row
-stands before your next prompt.
+The transcript of `--verbose` ends with the done row. Your prompt theme sets the space
+above your next prompt, as after a turn.
 
 ### The last turn
 

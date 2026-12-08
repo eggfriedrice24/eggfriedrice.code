@@ -113,11 +113,11 @@ fn last(depth: Depth, cols: u16) -> String {
     history(&page_of(turns::long(), Some(turns::LONG_PROMPT)), depth, cols, true, true)
 }
 
-/// The rows of a `,last` frame that efr writes: from the head to the blank row under
-/// the done row, without the shell's rows.
+/// The rows of a `,last` frame that efr writes: from the head to the done row, without
+/// the shell's rows. The blank row under the done row comes from the prompt theme.
 fn written(frame: &Frame) -> std::ops::Range<usize> {
     let done = frame.row("\u{2713} done").unwrap();
-    1..done + 2
+    1..done + 1
 }
 
 /// The rows of `range` of `frame` that hold the code of a diff, from 0 for the first
