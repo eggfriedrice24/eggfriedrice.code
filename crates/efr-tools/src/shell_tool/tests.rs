@@ -984,7 +984,7 @@ async fn a_call_with_a_purpose_runs_its_command() {
 
 #[rstest::rstest]
 #[case::a_probe(json!({"command": "rg TODO src"}), ProbeAsk { count_stderr: true, check_options: false })]
-#[case::after_a_command(json!({"command": "make; rg x 2>/dev/null"}), ProbeAsk { count_stderr: false, check_options: true })]
+#[case::after_a_command(json!({"command": "make; rg x 2>/dev/null"}), ProbeAsk { count_stderr: true, check_options: true })]
 #[case::no_probe(json!({"command": "cargo test"}), ProbeAsk::default())]
 #[case::a_job(json!({"command": "rg TODO src", "background": true}), ProbeAsk::default())]
 fn the_requirements_ask_for_the_facts_of_a_probe(

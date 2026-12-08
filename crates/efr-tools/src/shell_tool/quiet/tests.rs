@@ -22,9 +22,10 @@ const fn counted(code: i32, count: u64) -> Ran {
     Ran { code, count: Some(count), strict: Some(false), output: count > 0 }
 }
 
-/// A contained call with no count, whose options are not strict, and some output.
+/// A contained call whose stages hid their stderr: the launcher counted 0 bytes, the
+/// options are not strict, and the output has a line (of the stdout).
 const fn hidden(code: i32) -> Ran {
-    Ran { code, count: None, strict: Some(false), output: true }
+    Ran { code, count: Some(0), strict: Some(false), output: true }
 }
 
 /// A call typed into the hidden shell: no launcher fact.
@@ -64,6 +65,12 @@ fn quiet(line: &str, ran: Ran) -> bool {
 #[case::a_signal("rg x src", counted(137, 0), false)]
 #[case::direct_with_output("rg x src", direct(1, true), false)]
 #[case::direct_with_no_output("rg x src", direct(1, false), true)]
+// NOTE: zsh writes its own errors to the shell's stderr, past the `2>/dev/null` of the
+// stage, and exits 1 without running the probe: the count holds them.
+#[case::zsh_found_no_glob("rg x *.nomatch 2>/dev/null", counted(1, 40), false)]
+#[case::zsh_found_no_file("rg x <nofile 2>/dev/null", counted(1, 38), false)]
+#[case::direct_hid_its_stderr("rg x src 2>/dev/null", direct(1, true), false)]
+#[case::direct_hid_its_stderr_and_wrote_nothing("rg x src 2>/dev/null", direct(1, false), true)]
 #[case::no_probe("cargo test", counted(101, 0), false)]
 fn the_quiet_rule(#[case] line: &str, #[case] ran: Ran, #[case] quiet_probe: bool) {
     assert_eq!(quiet(line, ran), quiet_probe, "{line:?} {ran:?}");
@@ -75,7 +82,7 @@ fn the_quiet_rule(#[case] line: &str, #[case] ran: Ran, #[case] quiet_probe: boo
 // pipefail can give the pipeline the code of `make`.
 #[case::a_piped_probe("make 2>/dev/null | rg x 2>/dev/null")]
 fn a_line_that_an_option_could_change_needs_the_options_of_the_launcher(#[case] line: &str) {
-    let plain = Ran { code: 1, count: None, strict: Some(false), output: true };
+    let plain = Ran { code: 1, count: Some(0), strict: Some(false), output: true };
     assert!(quiet(line, plain), "{line:?}");
     for strict in [Some(true), None] {
         let ran = Ran { strict, ..plain };
@@ -109,9 +116,9 @@ fn a_line_that_sets_an_option_where_it_cannot_matter_stays_a_probe() {
 
 #[rstest]
 #[case::visible_and_plain("rg TODO src", ProbeAsk { count_stderr: true, check_options: false })]
-#[case::hidden_and_plain("rg TODO src 2>/dev/null", ProbeAsk::default())]
+#[case::hidden_and_plain("rg TODO src 2>/dev/null", ProbeAsk { count_stderr: true, check_options: false })]
 #[case::visible_member("test -d x && rg y 2>/dev/null", ProbeAsk { count_stderr: true, check_options: false })]
-#[case::hidden_after_a_command("make; rg x 2>/dev/null", ProbeAsk { count_stderr: false, check_options: true })]
+#[case::hidden_after_a_command("make; rg x 2>/dev/null", ProbeAsk { count_stderr: true, check_options: true })]
 #[case::visible_in_a_pipe("systemctl --user list-unit-files | rg -i rex", ProbeAsk { count_stderr: true, check_options: true })]
 fn what_a_probe_asks_of_the_launcher(#[case] line: &str, #[case] ask: ProbeAsk) {
     let probe = ProbeLine::of(line, &shell_words::split(line)).unwrap();

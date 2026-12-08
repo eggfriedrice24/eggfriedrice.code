@@ -100,19 +100,20 @@ A fold hides work. It must never hide a change. Four facts made this hard:
    - each pipeline before it in its `&&` or `||` list is a probe or a plain `cd`;
    - the exit code is from 1 to 125;
    - no stage of the last command or of its list sends its stderr elsewhere;
-   - the stderr was silent: every stage hides it, or the launcher of the sandbox
-     counted 0 bytes on the stderr of the whole call, or the call printed nothing;
+   - the stderr was silent: the launcher of the sandbox counted 0 bytes on the
+     stderr of the whole call, or, with no count, the call printed nothing. A stage
+     that hides its stderr is not enough: zsh writes its own errors, such as `no
+     matches found`, to the shell's stderr and exits 1 without running the probe;
    - no option of zsh changed the exit code: the list starts the line and each of its
      pipelines has one stage, or the launcher read the snapshot of the shell and found
      no `errexit`, `errreturn` or `pipefail`, and the line runs no command that can set
      an option.
 
    For the count, the launcher gives the call a pipe in place of the terminal on
-   stderr, copies each byte to the terminal and counts it. It does so only for a
-   contained call that ends in a probe whose stderr goes to the terminal. A call in
-   the hidden shell (`manual`, `cautious`, an approved exit) has no count. It is quiet
-   only with a hidden stderr or an empty output, and only when no option can change
-   its code. A quiet call stays an error for the model, with its exit code.
+   stderr, copies each byte to the terminal and counts it. It does so for each
+   contained call that ends in a probe. A call in the hidden shell (`manual`,
+   `cautious`, an approved exit) has no count. It is quiet only with an empty output,
+   and only when no option can change its code. A quiet call stays an error for the model, with its exit code.
 
 6. **The purpose.** The `shell` tool takes an optional `purpose`, a few words that
    name the call for the user. The schema asks for at most 80 characters, but efr does

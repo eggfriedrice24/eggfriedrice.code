@@ -1391,8 +1391,9 @@ No protocol version has shipped yet.
   from 1 to 125, its last command is a check such as `rg`, `grep` or `test`, each
   command before it in its `&&` or `||` list is a check or a `cd`, and it wrote
   nothing to the terminal's stderr. In `auto` the sandbox's launcher counts the bytes
-  on the call's stderr; a call outside the sandbox must hide its stderr
-  (`2>/dev/null`) or write no output at all. A call whose exit code an option of the
+  on the call's stderr, also when the command hides its stderr (`2>/dev/null`),
+  because zsh writes its own errors past it; a call outside the sandbox must write
+  no output at all. A call whose exit code an option of the
   user's zsh (`errexit`, `errreturn`, `pipefail`) can change is quiet only when the
   launcher found none of them on. The call is still an error with its exit code for
   the model; `is_error` does not change. New fixture

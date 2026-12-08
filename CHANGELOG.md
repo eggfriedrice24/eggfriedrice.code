@@ -27,7 +27,8 @@ into the GitHub release notes, and it stops when the section is missing.
   call only when its sandbox, its snapshot and the state of the git dir prove that
   nothing changed.
 - A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
-  exit code shows in the fold.
+  exit code shows in the fold. An error of zsh, such as a glob that matches nothing,
+  is never silent, also after `2>/dev/null`.
 - A call that changed files names them on its own row. Only the first edit of a file
   in a turn shows its lines.
 - `render.diff_lines` and `render.diff_lines_long` have no effect: a diff shows 4

@@ -242,8 +242,9 @@ The tools:
   that ended with a code from 1 to 125 is a quiet probe (`ToolResult::quiet`,
   `shell_tool/quiet.rs`) when its line ends in a check (`efr_stdx::shell_words::is_probe`)
   whose `&&` or `||` list holds only checks and `cd`, whose stderr goes nowhere else,
-  and that wrote nothing to stderr: every stage hides it, the launcher counted 0 bytes,
-  or the output is empty. A line whose code a zsh option can change (a list that does
+  and that wrote nothing to stderr: the launcher counted 0 bytes (it counts for each
+  contained probe, because zsh writes its own errors past a `2>/dev/null`), or, with
+  no count, the output is empty. A line whose code a zsh option can change (a list that does
   not start the line, or a pipe) also needs the launcher's word that the snapshot turns
   on no strict option, and runs no option setter itself (`set`, `setopt`, `unsetopt`,
   `emulate`, `source`, `.`, `eval`, `builtin`, `options[...]=`, a program from an

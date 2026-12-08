@@ -38,6 +38,25 @@ fn a_counted_call_gives_the_count_and_the_same_stderr() {
     assert_eq!(silent.result().stderr_bytes, Some(0), "{silent:#?}");
 }
 
+/// zsh writes its own errors to the shell's stderr, past the `2>/dev/null` of the
+/// command, and exits 1 without running it: the count holds them, so efr does not take
+/// the line for a quiet probe. A probe that ran and hid its stderr counts 0.
+#[test]
+fn the_count_holds_the_errors_of_zsh_past_a_hidden_stderr() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    fixture.spec.count_stderr = true;
+    for line in ["grep x *.nomatch 2>/dev/null", "grep x <nofile 2>/dev/null"] {
+        let run = fixture.run(line);
+        run.expect_status(1);
+        let bytes = run.result().stderr_bytes;
+        assert!(bytes.is_some_and(|bytes| bytes > 0), "{line}: {run:#?}");
+    }
+    let run = fixture.run("grep x /dev/null 2>/dev/null");
+    run.expect_status(1);
+    assert_eq!(run.result().stderr_bytes, Some(0), "{run:#?}");
+}
+
 #[test]
 fn a_counted_call_has_no_terminal_on_its_stderr() {
     let ready = sandbox_or_skip!();

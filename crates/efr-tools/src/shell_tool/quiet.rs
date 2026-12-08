@@ -11,10 +11,12 @@
 //! 3. Each pipeline before it in its `&&` or `||` list is a probe or a plain `cd`.
 //! 4. No stage of the last command and of its list sends its stderr elsewhere (a file,
 //!    the output, a pipe).
-//! 5. The stderr was silent: every one of those stages hides it (`2>/dev/null`), or the
-//!    sandbox's launcher counted 0 bytes on the call's stderr, or the whole output of
-//!    the call is empty. The count is the stderr of the whole call, the child shell's
-//!    own lines too, so it is stricter than the stages alone.
+//! 5. The stderr was silent: the sandbox's launcher counted 0 bytes on the call's
+//!    stderr, or, with no count, the whole output of the call is empty. The count is
+//!    the stderr of the whole call, the child shell's own lines too. A stage that hides
+//!    its stderr (`2>/dev/null`) is not enough: zsh writes its own errors, such as `no
+//!    matches found: *.nomatch` or `no such file or directory: nofile`, to the shell's
+//!    stderr and exits 1 without running the probe.
 //! 6. No option of zsh changed the exit code (see below).
 //!
 //! How a contained line runs: the child shell (`efr-child.zsh`) starts as `zsh -f`, then
@@ -34,8 +36,7 @@
 //!
 //! A line typed into the hidden shell (`manual`, `cautious`, an approved exit) has no
 //! launcher fact: its stderr is not counted, and its options are not known. It is quiet
-//! only with a hidden stderr or an empty output, and only when the options cannot
-//! change its code.
+//! only with an empty output, and only when the options cannot change its code.
 //!
 //! Limits: a function or an alias of the user, or one that an earlier call defined, can
 //! turn on an option when the line calls it, and a probe's name can be a function or an
@@ -56,9 +57,6 @@ pub(crate) const OPTION_SETTERS: &[&str] =
 /// 6 need to know about it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ProbeLine {
-    /// The stderr of the last command and of its list together: `Hidden` or
-    /// `Terminal`.
-    stderr: Stderr,
     /// True when no option of zsh can change the exit code (see the module doc).
     plain: bool,
 }
@@ -84,12 +82,13 @@ impl ProbeLine {
         if !plain && sets_options(line) {
             return None;
         }
-        Some(ProbeLine { stderr, plain })
+        Some(ProbeLine { plain })
     }
 
-    /// What the probe asks of the sandbox's launcher.
+    /// What the probe asks of the sandbox's launcher: always the count of the stderr,
+    /// because a hidden stderr of each stage does not hide the errors of zsh itself.
     pub(crate) fn ask(&self) -> ProbeAsk {
-        ProbeAsk { count_stderr: self.stderr == Stderr::Terminal, check_options: !self.plain }
+        ProbeAsk { count_stderr: true, check_options: !self.plain }
     }
 
     /// True when `result` of a call of this line is a quiet probe: rules 1, 5 and 6 of
@@ -102,9 +101,10 @@ impl ProbeLine {
             return false;
         }
         let launcher = result.sandbox.as_ref();
-        let silent = self.stderr == Stderr::Hidden
-            || launcher.and_then(|sandbox| sandbox.stderr_bytes) == Some(0)
-            || result.output.is_empty();
+        let silent = match launcher.and_then(|sandbox| sandbox.stderr_bytes) {
+            Some(bytes) => bytes == 0,
+            None => result.output.is_empty(),
+        };
         let options =
             self.plain || launcher.and_then(|sandbox| sandbox.strict_options) == Some(false);
         silent && options
