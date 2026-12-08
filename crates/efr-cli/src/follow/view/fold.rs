@@ -113,8 +113,10 @@ impl Fold {
         self.rows = Some((width, rows));
     }
 
-    /// A new turn starts: no run of the turn before it is the newest any more.
+    /// The turn ends or a new one starts: the view closes, and no run of the turn
+    /// before is the newest any more, so Ctrl+O opens nothing until a run forms.
     pub(super) fn forget(&mut self) {
+        self.open = false;
         self.newest.clear();
         self.rows = None;
     }

@@ -2743,8 +2743,9 @@ impl TurnView {
         err.push_str(&self.raw_err(String::new()));
         self.flush_fold();
         // NOTE: the open view of Ctrl+O closes with the turn, and its rows in the
-        // scrollback stay folded: `,last` shows them in full.
-        self.kept.fold.close();
+        // scrollback stay folded: `,last` shows them in full. A press before the start
+        // of a queued prompt's turn finds no run to open.
+        self.kept.fold.forget();
         let mut step = Step { err, ..self.commit(committed) };
         // The rows of web steps that still wait for a step that never ended.
         let web = self.web_flush(self.size);

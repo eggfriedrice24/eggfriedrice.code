@@ -2,10 +2,10 @@
 //! folded calls in full in the live zone (`ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100`,
 //! `ctrl-o-one-60`, LN6-Full 6, 3, 7 and 4), by text and cell by cell; the key on a
 //! view with the input row: with no fold, pressed again, on a newer fold, on a short
-//! screen and at the end of the turn, with nothing in the scrollback; and
-//! `render.calls = "full"`, which folds nothing.
+//! screen, at the end of the turn and before a queued prompt, with nothing in the
+//! scrollback; and `render.calls = "full"`, which folds nothing.
 
-use efr_protocol::Event;
+use efr_protocol::{Event, TurnId};
 use efr_render::{ColourMode, RenderOptions};
 use efr_test_support::design::{Depth, Frame, assert_rows, assert_text, turns};
 
@@ -151,6 +151,21 @@ fn a_view_taller_than_its_room_shows_its_last_rows() {
     assert!(rows[0].starts_with("  \u{2713} 2 checks"), "{rows:#?}");
     assert!(rows[1].starts_with("  ctrl+o \u{b7} the 2 checks in full"), "{rows:#?}");
     assert!(!rows.iter().any(|row| row.contains("more rows")), "{rows:#?}");
+}
+
+/// A prompt that the view queued runs after the long turn: Ctrl+O between the end of
+/// the turn and the start of the next one opens nothing, because the view closed with
+/// the turn and its runs are over.
+#[test]
+fn ctrl_o_after_the_end_of_a_turn_before_a_queued_prompt_opens_nothing() {
+    let mut live = Live::with_look(100, LOOK);
+    let next: TurnId = "019a9b1c-3d00-7a10-8b20-0000000000ff".parse().unwrap();
+    live.view.queued_prompt(next, "then update the docs".to_owned(), false);
+    live.script(turns::long(), i64::MAX).key(10_000_000, CTRL_O);
+    assert_eq!(live.view.turn(), next, "the view follows the queued prompt");
+    assert_eq!(heads(&live), 0, "{:#?}", live.screen.lines());
+    let rows = live.screen.lines();
+    assert!(!rows.iter().any(|row| row.ends_with("ctrl+o less")), "{rows:#?}");
 }
 
 /// The long turn played whole with Ctrl+O pressed while the run of the two checks
