@@ -75,7 +75,7 @@ use crate::follow::{
     Approval, Call, CallEdit, Outcome, answered_rows, approval_card, call_diff, decision_words,
     expired_words, output_lines, plain_marks,
 };
-use crate::format::changes::HomeChange;
+use crate::format::changes::{HomeChange, TurnFiles};
 use crate::format::ending::UNDER;
 use crate::format::fold::{self, Form, Proof, Talk, Verdict};
 use crate::format::route::Pieces;
@@ -693,11 +693,9 @@ struct Transcript<'a> {
     links: Option<&'a Path>,
     /// The calls whose command the full form put behind a link, with the command.
     files: Vec<(CallId, String)>,
-    /// The paths that the calls of the turn changed, in the order of the calls, for
-    /// the changes row at its end.
-    changed: Vec<String>,
-    /// A shell call of the turn changed a file: the changes row names `efr undo`.
-    shell_changed: bool,
+    /// The paths that the calls of the turn changed, in the order of the calls, and
+    /// whether a shell call changed one, for the changes row at its end.
+    changed: TurnFiles,
 }
 
 /// The rows that a text of the model has to be a lane note in a transcript (D37): a
@@ -780,8 +778,7 @@ impl<'a> Transcript<'a> {
             last: shown.last,
             links: shown.links,
             files: Vec::new(),
-            changed: Vec::new(),
-            shell_changed: false,
+            changed: TurnFiles::default(),
         }
     }
 
@@ -1192,15 +1189,8 @@ impl<'a> Transcript<'a> {
                     // NOTE: the changes row at the end of the turn names the files in the
                     // order of the calls, and a shell call that changed one adds the hint
                     // of `efr undo`, as the view's does.
-                    if let Some(changes) =
-                        changes.as_ref().filter(|changes| !changes.files.is_empty())
-                    {
-                        for file in &changes.files {
-                            if !self.changed.contains(&file.path) {
-                                self.changed.push(file.path.clone());
-                            }
-                        }
-                        self.shell_changed |= call.shell();
+                    if let Some(changes) = &changes {
+                        self.changed.add(changes, call.shell());
                     }
                     let edit = call.edit(changes.as_ref(), diff.as_deref());
                     let row = if self.verbose {
@@ -1603,8 +1593,8 @@ impl<'a> Transcript<'a> {
                 // files in the order of the calls, and `efr undo` when a shell call
                 // changed one.
                 let undoable = undo.as_ref().is_some_and(|undo| undo.undoable);
-                let hint = undoable && std::mem::take(&mut self.shell_changed);
                 let order = std::mem::take(&mut self.changed);
+                let hint = undoable && order.shell_changed();
                 let fit = format::lane_fit(&self.inner);
                 // NOTE: with no call of the turn on the page, the undo line counts the files.
                 let row = changes

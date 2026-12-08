@@ -28,7 +28,7 @@ use super::input::{Input, user_message};
 use super::reasoning::Reasoning;
 use super::{Running, Step, TurnEnd, TurnView, WITHDRAWN};
 use crate::error::turn_failure;
-use crate::format::changes::HomeChange;
+use crate::format::changes::{HomeChange, TurnFiles};
 use crate::format::context::{self as gauge};
 use crate::format::ending::{self as end_lines, UNDER};
 use crate::format::route::{self, Pieces};
@@ -342,7 +342,7 @@ impl TurnView {
         // takes the place of the undo line of the turn.
         let undoable = self.ended_with(changes.as_ref(), undo.as_ref());
         let order = std::mem::take(&mut self.ending.changed);
-        let hint = undoable && std::mem::take(&mut self.ending.shell_changed);
+        let hint = undoable && order.shell_changed();
         let lane = self.options_of(Block::End, size);
         // NOTE: the names go when the row does not fit the window (D22).
         let fit = format::lane_fit(&lane);
@@ -668,12 +668,10 @@ pub(super) struct Ending {
     /// What full mode let through in this turn (`exit_judged` with the judge `full`),
     /// each action once.
     pub(super) full_exits: Vec<String>,
-    /// The paths that the calls of the turn changed, in the order of the calls: the
-    /// changes row names the files in this order.
-    pub(super) changed: Vec<String>,
-    /// A shell call of the turn changed a file: the changes row of a turn that `efr
-    /// undo` can take back says so.
-    pub(super) shell_changed: bool,
+    /// The paths that the calls of the turn changed, in the order of the calls, and
+    /// whether a shell call changed one: the changes row names the files in this order
+    /// and, for a turn that `efr undo` can take back, the hint.
+    pub(super) changed: TurnFiles,
     /// The changes row of the completed turn counted its files: the undo line of the
     /// turn does not count them again.
     counted: bool,

@@ -20,6 +20,7 @@
 //! Every path comes from the daemon and passes through [`one_line`]. Added lines are in
 //! the `success` role and removed lines in the `error` role.
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 
@@ -316,17 +317,59 @@ pub(crate) fn turn_line(changes: &FileChanges, options: &RenderOptions) -> Vec<P
     pieces
 }
 
+/// The files that the calls of a turn changed, in the order of the calls, for the
+/// changes row at its end ([`turn_row`]), and whether a shell call changed one. The
+/// follow view and `efr history` both keep one.
+#[derive(Debug, Default)]
+pub(crate) struct TurnFiles {
+    /// Each path with its place in the order of the calls.
+    order: HashMap<String, usize>,
+    /// A shell call of the turn changed a file: the changes row names `efr undo`.
+    shell_changed: bool,
+}
+
+impl TurnFiles {
+    /// Adds the files that a call changed, after the files of the calls before it; a
+    /// path keeps the place of its first call. `shell` is true for a shell call.
+    pub(crate) fn add(&mut self, changes: &FileChanges, shell: bool) {
+        if changes.files.is_empty() {
+            return;
+        }
+        for file in &changes.files {
+            let next = self.order.len();
+            self.order.entry(file.path.clone()).or_insert(next);
+        }
+        self.shell_changed |= shell;
+    }
+
+    /// True when no call of the turn changed a file.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.order.is_empty()
+    }
+
+    /// True when a shell call of the turn changed a file.
+    pub(crate) fn shell_changed(&self) -> bool {
+        self.shell_changed
+    }
+
+    /// The place of `path` in the order of the calls; `usize::MAX` for a path that no
+    /// call changed, so it comes last.
+    fn place(&self, path: &str) -> usize {
+        self.order.get(path).copied().unwrap_or(usize::MAX)
+    }
+}
+
 /// The changes row at the end of a completed turn (the Lanes build), as pieces: `3 files
 /// changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them`.
 /// It joins [`turn_line`] and the hint of [`undo_line`]: the count in `text`, the
 /// counts in colour, then muted the names and, with `undo_hint`, the hint. One file
-/// shows its path; more show their base names, in the order of `order` (the paths in
-/// the order of the calls that changed them; a path not in it comes last), at most
-/// [`LINE_FILES`] and then how many more. When the row is wider than `room`, the names
-/// go first. Empty when the turn changed no file.
+/// shows its path; more show their base names, in the order of the calls that changed
+/// them (`order`; a path not in it comes last), at most [`LINE_FILES`] and then how
+/// many more. When the row is wider than `room`, the names go first. Empty when the
+/// turn changed no file.
 pub(crate) fn turn_row(
     changes: &FileChanges,
-    order: &[String],
+    order: &TurnFiles,
     undo_hint: bool,
     room: usize,
     options: &RenderOptions,
@@ -345,9 +388,7 @@ pub(crate) fn turn_row(
         [one] if count == 1 => path(one, glyphs),
         files => {
             let mut files: Vec<&FileChange> = files.iter().collect();
-            files.sort_by_key(|file| {
-                order.iter().position(|seen| *seen == file.path).unwrap_or(usize::MAX)
-            });
+            files.sort_by_key(|file| order.place(&file.path));
             let names: Vec<String> =
                 files.iter().take(LINE_FILES).map(|file| base_name(&file.path)).collect();
             let mut text = names.join(", ");

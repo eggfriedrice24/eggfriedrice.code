@@ -223,13 +223,8 @@ impl TurnView {
         }
         // NOTE: the changes row at the end of the turn names the files in the order of
         // the calls, and a shell call that changed one adds the hint of `efr undo`.
-        if let Some(changes) = changed.changes.filter(|changes| !changes.files.is_empty()) {
-            for file in &changes.files {
-                if !self.ending.changed.contains(&file.path) {
-                    self.ending.changed.push(file.path.clone());
-                }
-            }
-            self.ending.shell_changed |= call.shell();
+        if let Some(changes) = changed.changes {
+            self.ending.changed.add(changes, call.shell());
         }
         let diff = changed.diff.filter(|diff| !diff.trim().is_empty());
         let edit = call.edit(changed.changes, changed.diff);

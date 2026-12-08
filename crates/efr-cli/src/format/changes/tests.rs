@@ -4,7 +4,8 @@ use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 
 use super::{
-    DiffParts, call_fact, cut_fact, diff_parts, more_lines, short_path, stat, turn_line, turn_row,
+    DiffParts, TurnFiles, call_fact, cut_fact, diff_parts, more_lines, short_path, stat, turn_line,
+    turn_row,
 };
 use crate::format::Tone;
 use crate::testing::readable;
@@ -199,7 +200,18 @@ fn the_changes_row_names_base_names_in_the_order_of_the_calls() {
         ],
         0,
     );
-    let order = ["packages/desktop.txt".to_owned(), "config/mimeapps.list".to_owned()];
+    // The first call changes desktop.txt; the second changes mimeapps.list and
+    // desktop.txt again, which keeps the place of its first call.
+    let mut order = TurnFiles::default();
+    order.add(&changes(vec![file("packages/desktop.txt", ChangeKind::Modified, 1, 0)], 0), false);
+    let second = vec![
+        file("config/mimeapps.list", ChangeKind::Modified, 4, 2),
+        file("packages/desktop.txt", ChangeKind::Modified, 1, 0),
+    ];
+    order.add(&changes(second, 0), false);
+    // A call that changed no file is no shell call that changed one.
+    order.add(&FileChanges::default(), true);
+    assert!(!order.shell_changed() && !order.is_empty());
     let row = |hint, room| text(&turn_row(&files, &order, hint, room, &options()));
     assert_eq!(
         row(true, 98),
@@ -212,15 +224,21 @@ fn the_changes_row_names_base_names_in_the_order_of_the_calls() {
     // One file shows its path; the rest of a long list is counted.
     let one = changes(vec![file("src/a.rs", ChangeKind::Modified, 5, 0)], 0);
     assert_eq!(
-        text(&turn_row(&one, &[], true, 98, &options())),
+        text(&turn_row(&one, &TurnFiles::default(), true, 98, &options())),
         "1 file changed  +5  src/a.rs \u{b7} efr undo reverts it"
     );
     let more = FileChanges { more: 4, ..changes(vec![file("a/x.rs", ChangeKind::Added, 1, 0)], 0) };
     assert_eq!(
-        text(&turn_row(&more, &[], false, 98, &options())),
+        text(&turn_row(&more, &TurnFiles::default(), false, 98, &options())),
         "5 files changed  +1  x.rs (+4 more)"
     );
-    assert!(turn_row(&FileChanges::default(), &[], true, 98, &options()).is_empty());
+    assert!(
+        turn_row(&FileChanges::default(), &TurnFiles::default(), true, 98, &options()).is_empty()
+    );
+    // A shell call that changed a file sets the hint.
+    let mut shell = TurnFiles::default();
+    shell.add(&one, true);
+    assert!(shell.shell_changed());
 }
 
 #[test]
