@@ -7,10 +7,10 @@ use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use super::super::{AnswerKind, Ask, Step, TurnView};
-use super::{feed, raw_view, turn_completed};
+use super::super::{AnswerKind, Ask, Look, Step, TurnView};
+use super::{feed, raw_view, turn_completed, turn_started};
 use crate::terminal::Size;
-use crate::testing::{bare, call, now, readable, turn};
+use crate::testing::{Grid, bare, call, now, readable, turn};
 
 /// The line of the incident: an upload that asks for a password on the terminal.
 const RSYNC: &str =
@@ -384,4 +384,33 @@ fn ctrl_b_moves_a_left_command_that_waits_for_nothing() {
     last_step(&mut view, &events, true);
     last_step(&mut view, &[ended(ShellCommandEnd::Moved, None)], true);
     assert_eq!(view.background_call(), None);
+}
+
+/// After the end of the turn the line of a command left running stands one blank row
+/// under the done row, as a note that efr writes after the end, and the rows of its
+/// answer line stand right under it in the lane: efr writes no blank row after the done
+/// row of its own.
+#[test]
+fn the_rows_of_a_left_command_stand_one_blank_row_under_the_done_row() {
+    let look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
+    let mut view = wide_terminal().with_look(look);
+    view.start();
+    let mut grid = Grid::new(WIDE.cols);
+    let events = [
+        turn_started(),
+        started(RSYNC, false),
+        detached(RSYNC, InputWait::Hidden, false, "u@h's password: "),
+        left_completed(),
+        turn_completed(),
+    ];
+    for event in &events {
+        grid.write(&wide(view.event(event, WIDE, true), &mut view).out);
+    }
+    assert!(view.lingers());
+    let rows = grid.lines();
+    let done = rows.iter().position(|row| row.trim_start().starts_with("\u{2713} done"));
+    let done = done.unwrap_or_else(|| panic!("no done row: {rows:#?}"));
+    assert_eq!(rows[done + 1], "", "{rows:#?}");
+    assert!(rows[done + 2].contains("the hidden shell still runs: rsync"), "{rows:#?}");
+    assert!(rows[done + 3].trim_start().starts_with("the hidden shell: rsync"), "{rows:#?}");
 }
