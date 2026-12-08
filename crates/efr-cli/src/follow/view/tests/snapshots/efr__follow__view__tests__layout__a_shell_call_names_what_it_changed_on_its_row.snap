@@ -25,7 +25,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo fmt
 === 80 columns, colour
 [end]
 
-  \e[32m✓\e[0m \e[2m$\e[0m \e[2mcargo fmt && rm old.rs && touch notes.md\e[0m  \e[2mchanged\e[0m a.rs \e[32m+3\e[0m\e[2m \e[0m\e[31m-1\e[0m\e[2m · \e[0mb.rs \e[32m+1\e[0m\e[2m ·…\e[0m
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mcargo fmt && rm old.rs && touch notes.md\e[0m  \e[2mchanged\e[0m a.rs \e[32m+3\e[0m\e[2m \e[0m\e[31m-1\e[0m\e[2m · \e[0mb.rs \e[32m+1\e[0m\e[2m …\e[0m
   \e[32m✓\e[0m \e[2mgit\e[0m  \e[2mrenamed\e[0m expr.rs → expression.rs \e[32m+2\e[0m\e[2m \e[0m\e[31m-2\e[0m\e[2m · changed\e[0m logo.png
       \e[2m$ git mv src/parse/expr.rs src/parse/expression.rs\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mcargo test\e[0m
@@ -35,7 +35,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, shell(1, \"cargo fmt
 === 80 columns, NO_COLOR
 [end]
 
-  ✓ \e[2m$\e[0m \e[2mcargo fmt && rm old.rs && touch notes.md\e[0m  \e[2mchanged\e[0m a.rs +3\e[2m \e[0m\e[1m-1\e[0m\e[2m · \e[0mb.rs +1\e[2m ·…\e[0m
+  ✓ \e[2m$\e[0m \e[2mcargo fmt && rm old.rs && touch notes.md\e[0m  \e[2mchanged\e[0m a.rs +3\e[2m \e[0m\e[1m-1\e[0m\e[2m · \e[0mb.rs +1\e[2m …\e[0m
   ✓ \e[2mgit\e[0m  \e[2mrenamed\e[0m expr.rs → expression.rs +2\e[2m \e[0m\e[1m-2\e[0m\e[2m · changed\e[0m logo.png
       \e[2m$ git mv src/parse/expr.rs src/parse/expression.rs\e[0m
   ✓ \e[2m$\e[0m \e[2mcargo test\e[0m

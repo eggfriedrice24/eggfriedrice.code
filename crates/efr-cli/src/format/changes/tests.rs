@@ -3,7 +3,9 @@ use efr_protocol::{ChangeKind, FileChange, FileChanges};
 use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 
-use super::{DiffParts, call_fact, diff_parts, more_lines, short_path, stat, turn_line, turn_row};
+use super::{
+    DiffParts, call_fact, cut_fact, diff_parts, more_lines, short_path, stat, turn_line, turn_row,
+};
 use crate::format::Tone;
 use crate::testing::readable;
 
@@ -73,6 +75,33 @@ fn the_fact_of_a_call_names_two_files_of_a_kind_and_counts_more() {
         text(&call_fact(&mixed, &options())),
         "changed 3 files \u{b7} deleted old.rs -40 \u{b7} new notes.md +12 (+2 more)"
     );
+}
+
+/// A fact that does not fit is cut by whole items, so that no file loses its counts:
+/// `changed Cargo.toml +1 …`. A first item that does not fit gets the cut of a row.
+#[test]
+fn a_fact_that_does_not_fit_is_cut_by_whole_items() {
+    let cargo = changes(
+        vec![
+            file("crates/efr-store/Cargo.toml", ChangeKind::Modified, 1, 0),
+            file("Cargo.lock", ChangeKind::Modified, 18, 0),
+        ],
+        0,
+    );
+    let fact = call_fact(&cargo, &options());
+    assert_eq!(
+        text(&cut_fact(&fact, 40, &options())),
+        "changed Cargo.toml +1 \u{b7} Cargo.lock +18"
+    );
+    for room in [23, 30, 37] {
+        assert_eq!(
+            text(&cut_fact(&fact, room, &options())),
+            "changed Cargo.toml +1 \u{2026}",
+            "{room}"
+        );
+    }
+    assert_eq!(cut_fact(&fact, 23, &options()).last(), Some(&(" \u{2026}".to_owned(), Tone::Dim)));
+    assert_eq!(text(&cut_fact(&fact, 12, &options())), "changed Car\u{2026}");
 }
 
 #[test]

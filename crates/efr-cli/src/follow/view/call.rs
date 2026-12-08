@@ -1163,9 +1163,10 @@ fn layout(
     out
 }
 
-/// `suffix` with the gap and `fact` before it, the fact of a shell call cut with `…`
-/// to the room that `mark`, `label` and `suffix` leave in the lane (D22), so the label
-/// keeps its room. The same `suffix` for no fact.
+/// `suffix` with the gap and `fact` before it, the fact of a shell call cut by whole
+/// items (`format::changes::cut_fact`) to the room that `mark`, `label` and `suffix`
+/// leave in the lane (D22), so the label keeps its room and no file loses its counts.
+/// The same `suffix` for no fact.
 fn fact_suffix(
     label: &format::Label,
     mark: &Piece,
@@ -1191,7 +1192,7 @@ fn fact_suffix(
     let mut out = vec![(GAP.to_owned(), Tone::Plain)];
     if taken + format::pieces_width(fact, method) > format::lane_fit(options) {
         let room = format::lane_room(options).saturating_sub(taken);
-        out.extend(format::cut_pieces(fact, room, options.glyphs().more, method));
+        out.extend(format::changes::cut_fact(fact, room, options));
     } else {
         out.extend_from_slice(fact);
     }

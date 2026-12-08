@@ -205,6 +205,36 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
     pieces
 }
 
+/// `fact` of [`call_fact`] cut to `room` columns by whole items, so that no file loses
+/// its counts: the items before the first ` · ` that does not fit, then ` …` muted, such
+/// as `changed Cargo.toml +1 …`. The fact as it is when it fits; the cut of
+/// [`super::cut_pieces`] when not even its first item fits.
+pub(crate) fn cut_fact(fact: &[Piece], room: usize, options: &RenderOptions) -> Vec<Piece> {
+    let method = options.width_method();
+    if super::pieces_width(fact, method) <= room {
+        return fact.to_vec();
+    }
+    let glyphs = options.glyphs();
+    let join = join(glyphs);
+    let end = (format!(" {}", glyphs.more), Tone::Dim);
+    let end_width = text_width(&end.0, method);
+    let kept = fact
+        .iter()
+        .enumerate()
+        .filter(|(_, piece)| piece.0 == join)
+        .map(|(at, _)| at)
+        .take_while(|at| super::pieces_width(&fact[..*at], method) + end_width <= room)
+        .last();
+    match kept {
+        Some(at) => {
+            let mut out = fact[..at].to_vec();
+            out.push(end);
+            out
+        }
+        None => super::cut_pieces(fact, room, glyphs.more, method),
+    }
+}
+
 /// `1 file changed` or `3 files changed`.
 fn files_changed(count: usize) -> String {
     let unit = if count == 1 { "file" } else { "files" };
