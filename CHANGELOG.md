@@ -34,12 +34,14 @@ into the GitHub release notes, and it stops when the section is missing.
 - A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
   exit code shows in the fold. An error of zsh, such as a glob that matches nothing,
   is never silent, also after `2>/dev/null`.
-- A call that changed files names them on its own row. Only the first edit of a file
-  in a turn shows its lines.
+- A call that changed files names them on its own row. A row that is too wide drops
+  whole files, so each file keeps its counts. Only the first edit of a file in a turn
+  shows its lines.
 - `render.diff_lines` and `render.diff_lines_long` have no effect: a diff shows 4
   changed lines when that saves 2 rows or more, else all lines.
 - The last lines of an error are dim, and a long line keeps its end. A refusal is the
-  row of its call, such as `refused · network`. An allow of the reviewer is one row,
+  row of its call, such as `refused · network` or `refused · write ~/…/imv.desktop`.
+  An allow of the reviewer is one row,
   `✓ allowed · write ~/.zshrc · reviewer`. `efr history -v` shows the reason. A call
   that you moved to a job names the output file of the job.
 - A question and your answer stay as two rows, `?` and `›`.
@@ -47,8 +49,8 @@ into the GitHub release notes, and it stops when the section is missing.
   row. The reasoning row shows only while the model thinks.
 - While the model thinks, its title or its newest words stand above the status row.
   The status row and a running call stand 2 columns in. A running long command shows
-  its command under its label, in 4 rows at most. A blank row stands above the input
-  row.
+  its command under its label, in 4 rows at most. A blank row stands under your
+  prompt line from the first frame, and one above the input row.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
 - `efr history` shows a turn as the turn showed it: folded calls, lane notes and the
   answer with `●`.
