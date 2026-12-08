@@ -458,7 +458,8 @@ const VERBOSE_ADDS: &str =
 
 /// The first line of a transcript: the title in `text` bold, then, `muted`, its place,
 /// the start of its id and its prompt turns, such as `fix steer race in turn loop · app
-/// · 019a9b11 · 3 turns`. Without a head from efrd: the turns that the page started.
+/// · 019a9b11 · 3 turns`. Without a head from efrd: the turns that the page started. On
+/// a terminal the head is one row: a long title is cut after a whole word.
 fn head_line(
     conversation_id: ConversationId,
     page: &ConversationHistoryResult,
@@ -495,10 +496,23 @@ fn head_line(
             let _ = write!(rest, "{short}{dot}{turns} {word}");
         }
     }
+    let rest = format!("{}{rest}", dot.trim_start());
+    // NOTE: on a terminal the head is one row: a long title, such as the prompt of a
+    // conversation with no title, is cut after a whole word (smoke fail E of r016).
+    let title = if options.is_terminal() {
+        let method = options.width_method();
+        let room = usize::from(options.width())
+            .saturating_sub(1)
+            .saturating_sub(text_width(&rest, method) + 1)
+            .max(1);
+        format::cut_words(&title, room, options.glyphs().more, method)
+    } else {
+        title
+    };
     format!(
         "{} {}\n",
         format::paint(&title, Tone::TextBold, options),
-        format::paint(&format!("{}{rest}", dot.trim_start()), Tone::Dim, options)
+        format::paint(&rest, Tone::Dim, options)
     )
 }
 

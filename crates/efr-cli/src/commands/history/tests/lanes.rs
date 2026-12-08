@@ -528,3 +528,33 @@ fn last_leaves_out_the_snapshots_and_the_needs() {
     assert!(!last.contains("needs: "), "{last}");
     assert!(last.contains("git push"), "{last}");
 }
+
+/// Fail E of r016: on a terminal the head of `--last` is one row, also with a long
+/// title, which is cut after a whole word; in a pipe it stays whole.
+#[test]
+fn the_head_row_of_the_last_turn_fits_the_window() {
+    let title = "a steer sometimes lands after the turn ended. find the race";
+    let shown = |cols: u16, terminal: bool| {
+        let options = design_options(Depth::NoColor, cols).with_terminal(terminal);
+        let head = Head { title: Some(title.to_owned()), place: "app".to_owned(), turns: 1 };
+        let shown = Shown {
+            options: &options,
+            verbose: true,
+            last: true,
+            home: Some(Path::new(turns::HOME)),
+            zone: &UTC,
+            head: Some(&head),
+            file_links: true,
+            links: None,
+        };
+        let page = page_of(turns::imv_first(), None);
+        let text = print(CONVERSATION.parse().unwrap(), &page, &shown).text;
+        bare(&text).lines().next().unwrap().to_owned()
+    };
+    let row = shown(60, true);
+    assert!(row.ends_with(" \u{b7} app \u{b7} 019a9b11 \u{b7} turn 1 of 1"), "{row}");
+    assert!(row.starts_with("a steer sometimes lands\u{2026} "), "{row}");
+    assert!(row.chars().count() < 60, "{row}");
+    assert!(shown(60, false).starts_with(title));
+    assert!(shown(100, true).starts_with(title));
+}
