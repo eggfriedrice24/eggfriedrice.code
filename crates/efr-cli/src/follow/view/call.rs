@@ -144,6 +144,30 @@ const REFUSED: &str = "refused";
 /// · `: with less room the row ends at `refused`.
 const MIN_REASON: usize = 8;
 
+/// The reason of a call that efr refused or whose sandbox could not start, on one line;
+/// `None` for another outcome and for an empty reason.
+fn refusal_reason(outcome: Outcome<'_>) -> Option<String> {
+    let why = match outcome {
+        Outcome::Refused(reason) => format::one_line(reason),
+        Outcome::NotStarted(reason) => format!(
+            "the sandbox could not start: {}; efr checks it again",
+            format::one_line(reason)
+        ),
+        _ => return None,
+    };
+    (!why.trim().is_empty()).then_some(why)
+}
+
+/// What follows the label of a refused call: `refused`, then ` · why` for a reason.
+fn refused_suffix(why: Option<&str>, options: &RenderOptions) -> Vec<Piece> {
+    let mut suffix = vec![(GAP.to_owned(), Tone::Plain), (REFUSED.to_owned(), Tone::Attention)];
+    if let Some(why) = why {
+        suffix.push((" ".to_owned(), Tone::Plain));
+        suffix.push((format!("{} {why}", options.glyphs().separator), Tone::Dim));
+    }
+    suffix
+}
+
 /// The short words of `refusal` (`tool_call_completed.refusal`) for the row of its call
 /// (plan T6 of r016): its first reason, and of a need that efr cannot serve its member
 /// and its words, such as `write ~/.local/share/applications/imv.desktop` for
@@ -814,11 +838,12 @@ impl Call {
         let (name, lines) = self.named();
         let tone = outcome.text_tone();
         let mark = outcome.mark(options);
-        let suffix = self.suffix(end, outcome, ROW_TIME, options);
         let suffix = match outcome {
-            Outcome::Refused(_) => self.fit_reason(suffix, &mark, true, options),
-            Outcome::NotStarted(_) => self.fit_reason(suffix, &mark, false, options),
-            _ => suffix,
+            Outcome::Refused(_) | Outcome::NotStarted(_) => {
+                let short = matches!(outcome, Outcome::Refused(_));
+                self.fit_reason(&mark, refusal_reason(outcome), short, options)
+            }
+            _ => self.suffix(end, outcome, ROW_TIME, options),
         };
         if let Some(edit) = edit.filter(|_| outcome == Outcome::Ran) {
             return layout(
@@ -901,20 +926,8 @@ impl Call {
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((words, format::Piece::Probe.tone()));
             }
-            Outcome::Refused(reason) | Outcome::NotStarted(reason) => {
-                suffix.push((GAP.to_owned(), Tone::Plain));
-                suffix.push((REFUSED.to_owned(), Tone::Attention));
-                let reason = format::one_line(reason);
-                let why = match outcome {
-                    Outcome::NotStarted(_) => {
-                        format!("the sandbox could not start: {reason}; efr checks it again")
-                    }
-                    _ => reason,
-                };
-                if !why.trim().is_empty() {
-                    suffix.push((" ".to_owned(), Tone::Plain));
-                    suffix.push((format!("{separator} {why}"), Tone::Dim));
-                }
+            Outcome::Refused(_) | Outcome::NotStarted(_) => {
+                suffix = refused_suffix(refusal_reason(outcome).as_deref(), options);
             }
             Outcome::Denied => {
                 suffix.push((GAP.to_owned(), Tone::Plain));
@@ -938,68 +951,54 @@ impl Call {
         suffix
     }
 
-    /// `suffix` of a refused call, whose last piece is ` · why`, with the reason cut to
-    /// the room that `mark`, the label and `refused` leave in the lane, so the label
-    /// keeps its room. With `short` (a refusal, not a sandbox that could not start) the
-    /// reason is first its short words ([`short_reason`]): `! write the imv desktop file
-    /// refused · write ~/…/applications/imv.desktop`. A path in the reason is cut in its
-    /// middle when that fits, else the reason is cut after its last whole word. With no
-    /// room for a word of the reason, the row ends at `refused`; a reason of
-    /// [`MIN_REASON`] columns or less stays whole. The full form keeps the whole reason.
+    /// The suffix of a refused call ([`refused_suffix`]) with `why`, its reason
+    /// ([`refusal_reason`]), cut to the room that `mark`, the label and `refused` leave
+    /// in the lane, so the label keeps its room. With `short` (a refusal, not a sandbox
+    /// that could not start) the reason is first its short words ([`short_reason`]): `!
+    /// write the imv desktop file  refused · write ~/…/applications/imv.desktop`. A path
+    /// in the reason is cut in its middle when that fits, else the reason is cut after
+    /// its last whole word. With no room for a word of the reason, the row ends at
+    /// `refused`; a reason of [`MIN_REASON`] columns or less stays whole. The full form
+    /// keeps the whole reason.
     fn fit_reason(
         &self,
-        mut suffix: Vec<Piece>,
         mark: &Piece,
+        why: Option<String>,
         short: bool,
         options: &RenderOptions,
     ) -> Vec<Piece> {
+        // NOTE: a pipe cuts nothing and keeps the whole reason (D18).
+        let why = match why {
+            Some(why) if options.is_terminal() => why,
+            why => return refused_suffix(why.as_deref(), options),
+        };
         let method = options.width_method();
         let glyphs = options.glyphs();
-        let lead = format!("{} ", glyphs.separator);
-        let [.., (gap, _), (reason, _)] = suffix.as_slice() else {
-            return suffix;
-        };
-        if gap != " " {
-            return suffix;
-        }
-        let why = reason.strip_prefix(lead.as_str()).unwrap_or(reason);
-        // NOTE: a pipe cuts nothing and keeps the whole reason (D18).
-        if !options.is_terminal() {
-            return suffix;
-        }
-        let why = if short { short_reason(why).to_owned() } else { why.to_owned() };
-        if let Some(last) = suffix.last_mut() {
-            last.0 = format!("{lead}{why}");
-        }
+        let why = if short { short_reason(&why).to_owned() } else { why };
+        let lead = text_width(glyphs.separator, method) + 1;
         let label = self.label_pieces(self.text.label(glyphs, method).as_ref());
+        // NOTE: the mark and its space, the label, `refused` and the space before the
+        // reason.
         let taken = text_width(&mark.0, method)
             + 1
             + format::pieces_width(&label, method)
-            + format::pieces_width(&suffix[..suffix.len() - 1], method);
-        let room = format::lane_room(options).saturating_sub(taken);
-        if taken + text_width(&lead, method) + text_width(&why, method) <= format::lane_fit(options)
-        {
-            return suffix;
+            + format::pieces_width(&refused_suffix(None, options), method)
+            + 1;
+        if taken + lead + text_width(&why, method) <= format::lane_fit(options) {
+            return refused_suffix(Some(&why), options);
         }
         // NOTE: a reason as short as the fewest columns stays whole, such as `network`:
         // the label gives the room then, as it does for any row that does not fit.
         if text_width(&why, method) <= MIN_REASON {
-            return suffix;
+            return refused_suffix(Some(&why), options);
         }
-        let left = room.saturating_sub(text_width(&lead, method));
+        let left = format::lane_room(options).saturating_sub(taken + lead);
         if left < MIN_REASON {
-            suffix.truncate(suffix.len() - 2);
-            return suffix;
+            return refused_suffix(None, options);
         }
-        let middle = format::cut_path_middle(&why, left, glyphs.more, method);
-        let path_cut =
-            middle.contains(&format!("/{}/", glyphs.more)) && text_width(&middle, method) <= left;
-        let shown =
-            if path_cut { middle } else { format::cut_words(&why, left, glyphs.more, method) };
-        if let Some(last) = suffix.last_mut() {
-            last.0 = format!("{lead}{shown}");
-        }
-        suffix
+        let shown = format::path_cut(&why, left, glyphs.more, method)
+            .unwrap_or_else(|| format::cut_words(&why, left, glyphs.more, method));
+        refused_suffix(Some(&shown), options)
     }
 
     /// The first line of the command of a call that moved to a job, cut at its words to

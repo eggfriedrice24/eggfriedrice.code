@@ -13,9 +13,10 @@ use serde_json::json;
 
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
-    approval_summary, call_text, code_block, cut, cut_middle, cut_pieces, cut_pieces_at_words,
-    cut_words, elapsed, lane_rows, lines, local_time, one_line, paint, row_room, run_heading, size,
-    tilde_in, tokens, took, tool_result, until, usage_line, wrap_command, wrap_spans, wrap_words,
+    approval_summary, call_text, code_block, cut, cut_middle, cut_path_middle, cut_pieces,
+    cut_pieces_at_words, cut_words, elapsed, lane_rows, lines, local_time, one_line, paint,
+    path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result, until, usage_line,
+    wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -702,6 +703,26 @@ fn room(cols: u16) -> usize {
 fn a_row_of_a_lane_ends_before_the_last_column_and_at_most_at_99() {
     assert_eq!((room(60), room(100), room(140)), (59, 99, 99));
     assert_eq!((LANE, DETAIL, COMMAND), (2, 4, 6));
+}
+
+#[test]
+fn a_path_is_cut_in_its_middle_only_when_that_fits() {
+    let method = WidthMethod::CodePoint;
+    let text = "write ~/.local/share/applications/imv.desktop";
+    assert_eq!(
+        path_cut(text, 36, MORE, method).as_deref(),
+        Some("write ~/\u{2026}/applications/imv.desktop")
+    );
+    assert_eq!(
+        cut_path_middle(text, 36, MORE, method),
+        "write ~/\u{2026}/applications/imv.desktop"
+    );
+    // No cut of the path fits: no middle cut, also when a directory of the path is the
+    // mark itself, and `cut_path_middle` cuts the end.
+    let marked = "write ~/\u{2026}/share/applications/imv.desktop";
+    assert_eq!(path_cut(marked, 12, MORE, method), None);
+    assert_eq!(cut_path_middle(marked, 12, MORE, method), "write ~/\u{2026}/s\u{2026}");
+    assert_eq!(path_cut("write a/b", 5, MORE, method), None);
 }
 
 #[test]

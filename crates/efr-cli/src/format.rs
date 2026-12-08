@@ -787,23 +787,27 @@ pub(crate) fn cut_path_middle(text: &str, room: usize, more: &str, method: Width
     if fits(text, room, method) {
         return text.to_owned();
     }
+    path_cut(text, room, more, method).unwrap_or_else(|| cut(text, room, more, method))
+}
+
+/// `text` with its first path of 3 parts or more cut in its middle, as
+/// [`cut_path_middle`] cuts it, when that fits `room` columns; `None` when `text` has
+/// no such path or no cut of it fits.
+pub(crate) fn path_cut(text: &str, room: usize, more: &str, method: WidthMethod) -> Option<String> {
     let mut at = 0;
     for word in text.split(' ') {
         let parts: Vec<&str> = word.split('/').collect();
         if parts.len() >= 3 {
             let (before, after) = (&text[..at], &text[at + word.len()..]);
-            for kept in (1..parts.len() - 1).rev() {
+            return (1..parts.len() - 1).rev().find_map(|kept| {
                 let last = parts[parts.len() - kept..].join("/");
                 let shown = format!("{before}{}/{more}/{last}{after}", parts[0]);
-                if fits(&shown, room, method) {
-                    return shown;
-                }
-            }
-            break;
+                fits(&shown, room, method).then_some(shown)
+            });
         }
         at += word.len() + 1;
     }
-    cut(text, room, more, method)
+    None
 }
 
 /// The rows of a greedy word wrap of `text`, at most `limit` of them.
