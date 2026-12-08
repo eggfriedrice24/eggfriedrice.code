@@ -208,3 +208,44 @@ fn an_allow_of_the_reviewer_is_one_row_with_what_it_opens() {
         assert_rows(&board, first..=first, &block(&real, start, 1), Depth::TrueColor);
     }
 }
+
+/// A call that efr refused itself (the `refusal` member, no reviewer) keeps its label
+/// whole: the reason is cut after its last whole word to the room that is left, and
+/// at 60 columns the row ends at `refused` when no word of the reason fits. Through a
+/// pipe the reason stays whole (smoke fail C of r016).
+#[test]
+fn a_refusal_of_efr_keeps_the_label_and_cuts_the_reason() {
+    let purpose = "write the imv desktop file";
+    let command =
+        "printf '[Desktop Entry]\\nName=imv\\n' > ~/.local/share/applications/imv.desktop";
+    let write = "needs.write ~/.local/share/applications/imv.desktop: efr cannot open this path \
+                 in the sandbox (it runs code later). Use needs.outside";
+    let outside = "a command that must run outside the sandbox must run alone; run the other \
+                   commands in calls of their own";
+    let input = json!({ "purpose": purpose, "command": command });
+    for (reason, cols, want) in [
+        (
+            write,
+            100,
+            "  ! write the imv desktop file  refused \u{b7} needs.write \
+             ~/.local/share/applications/imv.desktop: efr\u{2026}",
+        ),
+        (write, 60, "  ! write the imv desktop file  refused \u{b7} needs.write\u{2026}"),
+        (outside, 60, "  ! write the imv desktop file  refused \u{b7} a command that\u{2026}"),
+    ] {
+        let acts = [
+            Sent(0, turn_started()),
+            Sent(10, started(1, "shell", input.clone(), Some(Launch::contained()))),
+            Sent(20, super::super::ended(1, None, Some(reason))),
+        ];
+        let options = RenderOptions::new(cols).with_colour(ColourMode::None);
+        let rows: Vec<String> =
+            painted(&acts, options, cols).iter().map(|row| super::bare(row)).collect();
+        assert_eq!(rows[row_of(&rows, "! write")], want, "{cols}: {rows:#?}");
+        let size = Size { cols, rows: 40 };
+        let piped = RenderOptions::new(cols).with_terminal(false);
+        let Played { err, .. } =
+            played_at(turns::HOME, crate::testing::turn(), LOOK, piped, size, &acts);
+        assert!(err.contains(&format!("refused \u{b7} {}", reason.replace('\n', " "))), "{err}");
+    }
+}

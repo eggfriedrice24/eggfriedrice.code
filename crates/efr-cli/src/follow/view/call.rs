@@ -140,6 +140,10 @@ const FAILED: &str = "failed";
 /// The words of a call that efr refused before it ran.
 const REFUSED: &str = "refused";
 
+/// The fewest columns of a reason that the row of a refused call shows after `refused
+/// · `: with less room the row ends at `refused`.
+const MIN_REASON: usize = 8;
+
 /// The words of a call whose approval was denied or expired.
 const DID_NOT_RUN: &str = "did not run";
 
@@ -772,8 +776,12 @@ impl Call {
     ) -> String {
         let (name, lines) = self.named();
         let tone = outcome.text_tone();
-        let suffix = self.suffix(end, outcome, ROW_TIME, options);
         let mark = outcome.mark(options);
+        let suffix = self.suffix(end, outcome, ROW_TIME, options);
+        let suffix = match outcome {
+            Outcome::Refused(_) | Outcome::NotStarted(_) => self.fit_reason(suffix, &mark, options),
+            _ => suffix,
+        };
         if let Some(edit) = edit.filter(|_| outcome == Outcome::Ran) {
             return layout(
                 mark,
@@ -888,6 +896,54 @@ impl Call {
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((LEFT_RUNNING.to_owned(), Tone::Dim));
             }
+        }
+        suffix
+    }
+
+    /// `suffix` of a refused call, whose last piece is ` · why`, with the reason cut after
+    /// its last whole word to the room that `mark`, the label and `refused` leave in the
+    /// lane, so the label keeps its room: `! write the imv desktop file  refused ·
+    /// needs.write ~/…`. With no room for a word of the reason, the row ends at
+    /// `refused`; a reason of [`MIN_REASON`] columns or less stays whole. The full form
+    /// keeps the whole reason.
+    fn fit_reason(
+        &self,
+        mut suffix: Vec<Piece>,
+        mark: &Piece,
+        options: &RenderOptions,
+    ) -> Vec<Piece> {
+        let method = options.width_method();
+        let glyphs = options.glyphs();
+        let [.., (gap, _), (reason, _)] = suffix.as_slice() else {
+            return suffix;
+        };
+        if gap != " " {
+            return suffix;
+        }
+        let label = self.label_pieces(self.text.label(glyphs, method).as_ref());
+        let taken = text_width(&mark.0, method)
+            + 1
+            + format::pieces_width(&label, method)
+            + format::pieces_width(&suffix[..suffix.len() - 1], method);
+        let room = format::lane_room(options).saturating_sub(taken);
+        if taken + text_width(reason, method) <= format::lane_fit(options) {
+            return suffix;
+        }
+        let lead = format!("{} ", glyphs.separator);
+        let why = reason.strip_prefix(lead.as_str()).unwrap_or(reason);
+        // NOTE: a reason as short as the fewest columns stays whole, such as `network`:
+        // the label gives the room then, as it does for any row that does not fit.
+        if text_width(why, method) <= MIN_REASON {
+            return suffix;
+        }
+        let left = room.saturating_sub(text_width(&lead, method));
+        if left < MIN_REASON {
+            suffix.truncate(suffix.len() - 2);
+            return suffix;
+        }
+        let cut = format!("{lead}{}", format::cut_words(why, left, glyphs.more, method));
+        if let Some(last) = suffix.last_mut() {
+            last.0 = cut;
         }
         suffix
     }

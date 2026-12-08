@@ -76,10 +76,13 @@ fn a_refusal_says_why_after_its_word() {
     let not_started = Outcome::NotStarted("bwrap: no user namespaces");
     let why = "refused · the sandbox could not start: bwrap: no user namespaces; efr checks it \
                again";
-    assert_eq!(row(&call, Some(3_000), not_started, 140), format!("! $ curl\u{2026}  {why}\n"));
-    // NOTE: a row of work is cut at the room of the lane (D22), the command first and
-    // after its last whole word (D23), so the reason stays whole; off a terminal
-    // nothing is cut (D18).
+    assert_eq!(
+        row(&call, Some(3_000), not_started, 100),
+        "! $ curl -sI https://example.com  refused \u{b7} the sandbox could not start: bwrap: no \
+         user\u{2026}\n"
+    );
+    // NOTE: a row of work is cut at the room of the lane (D22): the reason after its last
+    // whole word (D23), so the label stays whole; off a terminal nothing is cut (D18).
     let piped = RenderOptions::new(140).with_colour(ColourMode::None).with_terminal(false);
     assert_eq!(
         bare(&call.row(Some(at(3_000)), not_started, None, &piped)),
@@ -254,10 +257,13 @@ fn the_end_of_a_row_follows_the_label_on_its_row() {
         "\u{2713} cargo  4.1s\n    $ cargo run -p efr-store --bin migrate -- --dry-run\u{2026}\n"
     );
     // A long reason follows on the same row too, and the row is cut at the room of the
-    // lane (D22): the command first, then the end of the row.
+    // lane (D22): the reason, so the label keeps its room; with no room for a word of
+    // the reason the row ends at `refused`.
     let refused = Outcome::Refused("a command that must run outside the sandbox must run alone");
     let shown = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 40);
-    assert_eq!(shown, "! $ \u{2026}  refused \u{b7} a command that must r\u{2026}\n");
+    assert_eq!(shown, "! $ cd ~/proj && find . -type\u{2026}  refused\n");
+    let wide = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 60);
+    assert_eq!(wide, "! $ cd ~/proj && find . -type f | sort  refused \u{b7} a\u{2026}\n");
     let room = format::lane_room(&RenderOptions::new(40));
     assert!(shown.trim_end().chars().count() <= room, "{shown}");
     // A command of several lines shows by its programs and counts its commands.
