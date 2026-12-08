@@ -397,9 +397,9 @@ with it, the model reads what moved and tells you, and you set such a setting yo
 with `git config` if you want it:
 
 ```
-✓ $ ./scripts/setup-dev.sh
-  .git/config (core.fsmonitor); moved to quarantine
-  .envrc (a new agent or editor config); left in place
+  ✓ $ ./scripts/setup-dev.sh
+    .git/config (core.fsmonitor); moved to quarantine
+    .envrc (a new agent or editor config); left in place
 ```
 
 With `classifier.enabled = false`, the turn asks you before its next call. A change
@@ -735,12 +735,12 @@ answer, the turn stops and tells you to look at the reviewer's model and your
 provider. Within a turn, the same exit gets the same verdict without a second request.
 
 ```
-reviewing: ./scripts/gen.sh                                (status row)
-✓ allowed · write ~/.local/share/app · reviewer
-✓ $ ./scripts/gen.sh
+  ⠼ reviewing   2s   ctx 31%   app   ./scripts/gen.sh      (status row)
+  ✓ allowed · write ~/.local/share/app · reviewer
+  ✓ $ ./scripts/gen.sh
 ```
 
-- While it works, the status row shows `reviewing: <command>`.
+- While it works, the status row shows `reviewing`, and the command after the scope.
 - An allow is one row before the call: `✓ allowed`, what the call gets, and
   `reviewer`. A path that does not fit is cut in its middle. `efr history -v` adds the
   risk, the reason and what the call got, such as `github.com:443 reachable, the
@@ -956,26 +956,26 @@ tool that fails at `socket()` before any route lookup. The tool text names each 
 them, so the model names the need first. A program in the sandbox can forge the F5
 flag; then the model reads one false hint for a view that needs no review.
 
-### The stderr count of a check
+### The stderr count of a probe
 
-A check such as `rg TODO src` or `test -f out/bin` exits 1 when the answer is "no".
-That is no error, and the view shows such a call as a check (a quiet probe). efr must
-know that the check wrote nothing to stderr, because a check that wrote an error, such
-as `rg: src: No such file or directory`, failed for real. Again efr does not read the
-output. When the last command of a contained call is a check, the launcher gives the
-call a pipe in place of the terminal on stderr.
-The launcher copies each byte from the pipe to the terminal and counts the bytes. You
-see the same text, but `[[ -t 2 ]]` is false in such a call. The count covers the
-whole call, also a line of the child shell's own start, so it is never too small. A
-check with `2>/dev/null` gets the pipe too: zsh writes its own errors, such as `no
-matches found: *.nomatch`, to the shell's stderr past it. The child shell replays your zsh options, so `errexit`, `errreturn` or
+A probe such as `rg TODO src` or `test -f out/bin` exits 1 when the answer is "no".
+That is no error, and the view shows such a call as a quiet probe. efr must know that
+the probe wrote nothing to stderr, because a probe that wrote an error, such as
+`rg: src: No such file or directory`, failed for real. Again efr does not read the
+output. When the last command of a contained call is a probe, the launcher gives the
+call a pipe in place of the terminal on stderr. The launcher copies each byte from the
+pipe to the terminal and counts the bytes. You see the same text, but `[[ -t 2 ]]` is
+false in such a call. The count covers the whole call, also a line of the child
+shell's own start, so it is never too small. A probe with `2>/dev/null` gets the pipe
+too: zsh writes its own errors, such as `no matches found: *.nomatch`, to the shell's
+stderr past it. The child shell replays your zsh options, so `errexit`, `errreturn` or
 `pipefail` can give a line the exit code of another command. When a line could get
 such a code, such as `make; rg x` or `cat f | rg x`, the launcher also reads the
-options of the snapshot. The call is then a check only when none of these options is
-on, and when the line runs no `set`, `setopt`, `emulate`, `source` or `eval` itself.
-A function or an alias that turns on such an option is a limit: efr does not read its
-body. A call outside the sandbox gets no count and no read of the options. It is a
-check only with no output at all, and only when no option can
+options of the snapshot. The call is then a quiet probe only when none of these
+options is on, and when the line runs no `set`, `setopt`, `emulate`, `source` or
+`eval` itself. A function or an alias that turns on such an option is a limit: efr
+does not read its body. A call outside the sandbox gets no count and no read of the
+options. It is a quiet probe only with no output at all, and only when no option can
 change its exit code. The model still reads the exit code.
 
 ## The host's network view and mounts
@@ -2106,8 +2106,10 @@ records the decision.
   `setsid`, and then closes the shell. After a crash of efrd, its next start records
   a moved job as `stopped because efrd restarted`.
 - **What you see.** The row of the call shows `moved to job j3 after 42s` in place of
-  a result, and the row under it names the output file: `job j3 · $SCRATCH/jobs/j3.out`. `efr jobs` marks the job `(moved by you)`. `efr history` shows the move,
-  with one line `your move covered: ...` for each exit that your `y` covered.
+  a result, and the row under it names the output file:
+  `job j3 · $SCRATCH/jobs/j3.out`. `efr jobs` marks the job `(moved by you)`.
+  `efr history` shows the move, with one line `your move covered: ...` for each exit
+  that your `y` covered.
 
 ### Undo and jobs
 
