@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use efr_protocol::{BlockReason, Blocked, JobId};
 use efr_render::{Colour, ColourMode, Glyphs, Palette, RenderOptions, Role, WidthMethod};
 use jiff::SignedDuration;
@@ -297,6 +299,18 @@ fn the_running_rows_show_the_time_from_one_second_on_and_a_few_lines() {
         bare(&several.running('⠹', at(0), false, None, &plain)),
         "\u{2839} cd, ls, make \u{d7}3\n    $ cd src\n      ls\n      make\n      make test \u{2026}\n"
     );
+}
+
+/// The running row asks for the name and the lines of its call on each frame of the
+/// live zone. A shell call borrows them, so a frame never copies its whole command.
+#[test]
+fn a_frame_of_a_running_call_borrows_its_command() {
+    let command = format!("{}\nmake", "printf x; ".repeat(10_000));
+    let call = shell(&command);
+    let (name, lines) = call.named();
+    assert!(matches!(name, Cow::Borrowed(_)), "{name:?}");
+    assert!(matches!(lines, Cow::Borrowed(_)), "the frame copied the command");
+    assert!(std::ptr::eq(&*lines, call.text.lines.as_slice()));
 }
 
 #[test]

@@ -1,6 +1,7 @@
 //! The benches of the view (`just bench-perf`, section 2.3 of the perf plan): the
-//! frames of a pending approval with a diff, and a long reply that streams in small
-//! drafts. Each one has a budget on a count or a slope.
+//! frames of a pending approval with a diff, a long reply that streams in small drafts,
+//! and the frames of a running shell call with a long command. Each one has a budget on
+//! a count or a slope.
 
 use std::fmt::Write as _;
 use std::time::{Duration, Instant};
@@ -8,7 +9,7 @@ use std::time::{Duration, Instant};
 use efr_test_support::bench::Report;
 
 use super::super::{Ask, Look};
-use super::{ALL, approval, at, sent, started_view, text_draft, turn_started};
+use super::{ALL, approval, at, sent, started_view, text_draft, tool_started, turn_started};
 use crate::format::card::RENDERS;
 use crate::terminal::Size;
 use crate::testing::{call, now};
@@ -134,4 +135,36 @@ fn bench_perf_message_delta() {
     for (kind, slope) in slopes {
         assert!(slope < 1.3, "{kind}: slope {slope:.2} of the drafts over bytes");
     }
+}
+
+#[test]
+#[ignore = "bench: run by just bench-perf"]
+fn bench_perf_running_command() {
+    const TICKS: i64 = 300;
+    let mut report = Report::new("bench_perf_running_command");
+    let mut points = Vec::new();
+    for kb in [1_u64, 100, 1_000] {
+        // Lines of `printf x`, such as a long script: a command that shows by its
+        // programs, with its first lines under the label.
+        let command = "printf x\n".repeat(kb as usize * 1024 / 9);
+        let mut view = started_view(ALL);
+        view.envelope(&sent(11, 0, turn_started()), SCREEN, false);
+        view.envelope(&sent(12, 0, tool_started(&command)), SCREEN, false);
+        let first = view.frame(SCREEN, at(0));
+        assert!(first.contains("printf"), "the running call is not on the screen");
+        let mut ticks = Vec::new();
+        for tick in 1..=TICKS {
+            let start = Instant::now();
+            let _ = view.tick(SCREEN, at(tick * 100));
+            ticks.push(start.elapsed());
+        }
+        report.time(&format!("tick with a running command of {kb} KB"), &ticks);
+        points.push((kb, ticks.iter().sum()));
+    }
+    let slope = report.slope("slope of the ticks over the bytes of the command", &points);
+    report.finish();
+    // Budget: a frame borrows the command of the running call and wraps it only when
+    // the width changes, so its cost does not grow with the command (a copy on each
+    // frame gave a slope of 0.69 and 3 ms for each tick at 1000 KB).
+    assert!(slope < 0.3, "slope {slope:.2} of the ticks over the bytes of the command");
 }

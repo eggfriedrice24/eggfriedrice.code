@@ -2122,6 +2122,10 @@ that takes more than 10 s stops its ladder.
   100 KB and 1 MB in drafts of 16 bytes, with no frame and with a frame for each
   1 KB. Budget: the slope of the drafts over bytes, without the last frame, stays
   below 1.3.
+- `bench_perf_running_command` (`src/follow/view/tests/perf.rs`): 300 ticks of a view
+  with a running shell call whose command has lines of 1 KB, 100 KB and 1000 KB.
+  Budget: the slope of the ticks over the bytes stays below 0.3, because a frame
+  borrows the command and does not copy it.
 - `bench_perf_cli_first_write` (`tests/it/perf.rs`): measures the time from the spawn
   of `efr status` to the first byte at a fake daemon, and to the exit, with 0, 50 and
   200 permission rules, without and with a theme file. It also times `efr --version`.

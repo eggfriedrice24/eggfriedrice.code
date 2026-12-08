@@ -76,6 +76,7 @@
 //! (`format::changes::call_fact`): `✓ write the imv desktop file  new imv.desktop +6`. A
 //! connection that the proxy blocked gets a muted row with the host in `warning`.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 use std::time::Duration;
 
@@ -589,8 +590,8 @@ impl Call {
             }
             (None, None) => {
                 let (name, rows) = self.named();
-                head[0].push((name.clone(), Tone::Dim));
-                match rows.as_slice() {
+                head[0].push((name.clone().into_owned(), Tone::Dim));
+                match &*rows {
                     [] => {}
                     [from, to] if name == "move" => head[0].extend([
                         (" ".to_owned(), Tone::Plain),
@@ -649,32 +650,35 @@ impl Call {
 
     /// The name of the call and what it does, as its rows show them: a patch of one
     /// file names it with the word of what it does (`edit`, `write`, `delete`, `move`),
-    /// a patch of several files counts them.
-    fn named(&self) -> (String, Vec<String>) {
+    /// a patch of several files counts them. Any other call borrows its name and its
+    /// lines: the running row asks for them on each frame, and the lines of a shell call
+    /// are its whole command.
+    fn named(&self) -> (Cow<'_, str>, Cow<'_, [String]>) {
         if self.text.name == patch::TOOL {
             let files = &self.text.files;
             if let [file] = files.as_slice() {
                 let path = format::one_line(&file.path);
-                return match &file.op {
-                    Op::Update => ("edit".to_owned(), vec![path]),
-                    Op::Add => ("write".to_owned(), vec![path]),
-                    Op::Delete => ("delete".to_owned(), vec![path]),
-                    Op::Move(to) => ("move".to_owned(), vec![path, format::one_line(to)]),
+                let (word, lines) = match &file.op {
+                    Op::Update => ("edit", vec![path]),
+                    Op::Add => ("write", vec![path]),
+                    Op::Delete => ("delete", vec![path]),
+                    Op::Move(to) => ("move", vec![path, format::one_line(to)]),
                 };
+                return (Cow::Borrowed(word), Cow::Owned(lines));
             }
             if !files.is_empty() {
-                return ("patch".to_owned(), vec![files_count(files.len())]);
+                return (Cow::Borrowed("patch"), Cow::Owned(vec![files_count(files.len())]));
             }
         }
-        (self.text.name.clone(), self.text.lines.clone())
+        (Cow::Borrowed(self.text.name.as_str()), Cow::Borrowed(self.text.lines.as_slice()))
     }
 
     /// What the call wrote, for its row: its word, its file, whether the file is new and
     /// the lines it added and removed, from `changes` (what the daemon's snapshots saw),
     /// else from `diff`. `None` for a call that is no file write.
     pub(crate) fn edit(&self, changes: Option<&FileChanges>, diff: Option<&str>) -> Option<Edit> {
-        let (word, mut lines) = self.named();
-        let word: &'static str = match word.as_str() {
+        let (word, lines) = self.named();
+        let word: &'static str = match &*word {
             "write" => "write",
             "edit" => "edit",
             "delete" => "delete",
@@ -701,8 +705,8 @@ impl Call {
                     .first()
                     .is_some_and(|file| matches!(file.file, DiffFile::Add(_)))
             }));
-        let to = (word == "move" && lines.len() > 1).then(|| lines.remove(1));
-        let path = lines.into_iter().next().unwrap_or_default();
+        let to = lines.get(1).filter(|_| word == "move").cloned();
+        let path = lines.first().cloned().unwrap_or_default();
         Some(Edit { word, path, to, new, counts })
     }
 
@@ -734,7 +738,7 @@ impl Call {
         let head = match &label {
             Some(label) => self.label_pieces(Some(label)),
             None => {
-                let mut head = vec![(name.clone(), Tone::Dim)];
+                let mut head = vec![(name.clone().into_owned(), Tone::Dim)];
                 if let Some(first) = lines.first() {
                     head.push((format!(" {first}"), Tone::Text));
                 }
@@ -863,7 +867,7 @@ impl Call {
         if let Some(rows) = self.shell_rows(mark.clone(), outcome, &fact, &suffix, options) {
             return rows;
         }
-        let body = match lines.as_slice() {
+        let body = match &*lines {
             // NOTE: a moved file reads `move a → b`, with the arrow muted.
             [from, to] if name == "move" => Body::Spans(vec![
                 (from.clone(), tone),
