@@ -345,12 +345,31 @@ fn the_batch_that_waited_at_the_end_shows_before_the_end() {
 fn a_terminal_cuts_a_row_of_matched_lines_to_one_row() {
     let long = format!("job j3 matched: {}", "x".repeat(200));
     let row = JobRow { text: long.clone(), one_row: true };
-    let shown = row.shown(Some((40, WidthMethod::default())));
+    let unicode = Glyphs::UNICODE;
+    let shown = row.shown(Some((40, WidthMethod::default())), &unicode);
     assert_eq!(shown.chars().count(), 40, "{shown}");
     assert!(shown.starts_with("job j3 matched: xxx"), "{shown}");
-    assert_eq!(row.shown(None), long, "piped output stays whole");
+    assert!(shown.ends_with('\u{2026}'), "{shown}");
+    assert_eq!(row.shown(None, &unicode), long, "piped output stays whole");
     let wraps = JobRow { text: long.clone(), one_row: false };
-    assert_eq!(wraps.shown(Some((40, WidthMethod::default()))), long);
+    assert_eq!(wraps.shown(Some((40, WidthMethod::default())), &unicode), long);
+}
+
+/// With ASCII glyphs a cut row of matched lines, the command of a job and the title of
+/// the stop question end with `...`, never with `…` (the spec row "Depths").
+#[test]
+fn ascii_glyphs_cut_the_rows_of_a_job_with_three_dots() {
+    let ascii = Glyphs::ASCII;
+    let row = JobRow { text: format!("job j3 matched: {}", "x".repeat(200)), one_row: true };
+    let shown = row.shown(Some((40, WidthMethod::default())), &ascii);
+    assert!(shown.is_ascii() && shown.ends_with("..."), "{shown}");
+    assert_eq!(shown.chars().count(), 40, "{shown}");
+    let long = format!("npm run dev -- {}", "--flag ".repeat(20));
+    let cut = super::command(&long, 30, &ascii);
+    assert!(cut.is_ascii() && cut.ends_with("..."), "{cut}");
+    assert_eq!(super::command("npm run dev\nnpm test", 30, &ascii), "npm run dev ...");
+    let title = super::stop_title(&job(3, &long), &ascii);
+    assert!(title.is_ascii() && title.ends_with("...)"), "{title}");
 }
 
 #[test]

@@ -96,14 +96,14 @@ fn seconds_between(from: Timestamp, to: Timestamp) -> u64 {
     u64::try_from(to.duration_since(from).as_secs()).unwrap_or(0)
 }
 
-/// The first line of a job's command, safe to print and cut to `columns`, with `…` when
-/// lines follow.
-pub(crate) fn command(command: &str, columns: usize) -> String {
+/// The first line of a job's command, safe to print and cut to `columns`, with the cut
+/// mark of `glyphs` (`…`, or `...` in ASCII) when lines follow.
+pub(crate) fn command(command: &str, columns: usize, glyphs: &Glyphs) -> String {
     let mut parts = command.lines().filter(|line| !line.trim().is_empty());
     let first = one_line(parts.next().unwrap_or_default().trim());
     let more = parts.next().is_some();
-    let shown = cut(&first, columns, Glyphs::UNICODE.more, WidthMethod::CodePoint);
-    let mark = Glyphs::UNICODE.more;
+    let mark = glyphs.more;
+    let shown = cut(&first, columns, mark, WidthMethod::CodePoint);
     if more && !shown.ends_with(mark) { format!("{shown} {mark}") } else { shown }
 }
 
@@ -476,11 +476,12 @@ pub(crate) struct JobRow {
 
 impl JobRow {
     /// The row as a screen shows it: a row of matched lines cut to `columns`, the room
-    /// and the way to count widths of a terminal; else the full text.
-    pub(crate) fn shown(&self, columns: Option<(usize, WidthMethod)>) -> String {
+    /// and the way to count widths of a terminal, with the cut mark of `glyphs`; else
+    /// the full text.
+    pub(crate) fn shown(&self, columns: Option<(usize, WidthMethod)>, glyphs: &Glyphs) -> String {
         match columns {
             Some((room, method)) if self.one_row => {
-                cut(&self.text, room.max(1), Glyphs::UNICODE.more, method)
+                cut(&self.text, room.max(1), glyphs.more, method)
             }
             _ => self.text.clone(),
         }
@@ -528,8 +529,8 @@ pub(crate) fn tail_lines(tail: &str, count: usize) -> Vec<String> {
 }
 
 /// The title of the stop key's question about `job`: `stop job j3 (npm run dev)`.
-pub(crate) fn stop_title(job: &JobInfo) -> String {
-    format!("stop job {} ({})", job.id, command(&job.command, COMMAND_COLUMNS))
+pub(crate) fn stop_title(job: &JobInfo, glyphs: &Glyphs) -> String {
+    format!("stop job {} ({})", job.id, command(&job.command, COMMAND_COLUMNS, glyphs))
 }
 
 /// One row of `efr jobs list`.
@@ -636,7 +637,7 @@ pub(crate) fn list(
             lead.push(state_words(row.job));
             lead.push((when(row.job, now), Tone::Text));
             lead.push((byte_size(row.job.output_bytes), Tone::Text));
-            lead.push((command(&row.job.command, COMMAND_COLUMNS), Tone::Text));
+            lead.push((command(&row.job.command, COMMAND_COLUMNS, options.glyphs()), Tone::Text));
             let mut marks = Vec::new();
             if let Some(ports) = ports(row.job) {
                 marks.push((format!("({ports})"), Tone::Dim));

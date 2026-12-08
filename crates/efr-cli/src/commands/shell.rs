@@ -429,7 +429,10 @@ impl Session<'_> {
                 if confirm.is_none() =>
             {
                 let mut lines = vec![format!("{}? [y/n]", jobs::MOVE_TITLE)];
-                lines.push(format!("{BAR}{}", jobs::command(&command, 60)));
+                // NOTE: as `BAR`, this file still writes the Unicode glyphs (glyphs.rs
+                // `NOT_YET`).
+                let glyphs = efr_render::Glyphs::UNICODE;
+                lines.push(format!("{BAR}{}", jobs::command(&command, 60, &glyphs)));
                 lines.push(jobs::move_risk(max_minutes));
                 lines.extend(exits.iter().map(|exit| jobs::move_exit(exit, None)));
                 out.out(&format!("{}\n", lines.join("\n")))?;

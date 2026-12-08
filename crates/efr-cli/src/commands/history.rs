@@ -1105,7 +1105,8 @@ impl<'a> Transcript<'a> {
                     .map(|(width, method)| (width.saturating_sub(INDENT.len()), method));
                 for row in jobs::conversation_rows(event) {
                     self.out.push_str(self.spacing.before(Block::Row));
-                    let painted = format::paint(&row.shown(columns), Tone::Dim, self.options);
+                    let shown = row.shown(columns, self.options.glyphs());
+                    let painted = format::paint(&shown, Tone::Dim, self.options);
                     let _ = writeln!(
                         self.out,
                         "{INDENT}{}",

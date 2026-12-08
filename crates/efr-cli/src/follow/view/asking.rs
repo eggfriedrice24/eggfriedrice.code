@@ -790,7 +790,7 @@ impl TurnView {
     /// the job until [`stop_answered`](Self::stop_answered).
     pub(crate) fn stop_question(&mut self, job: &JobInfo, size: Size) -> Step {
         let before = self.finish_message();
-        let card = Card { title: jobs::stop_title(job), rows: Vec::new() };
+        let card = Card { title: jobs::stop_title(job, self.options.glyphs()), rows: Vec::new() };
         let step = Step { out: before, ask: Some(Ask::StopJob), ..Step::default() };
         self.jobs.stopping = Some(job.id.clone());
         self.retained = None;

@@ -1776,7 +1776,7 @@ impl TurnView {
                     let columns = format::columns(options);
                     let mut out = String::new();
                     for row in &job_rows {
-                        let text = row.shown(columns);
+                        let text = row.shown(columns, options.glyphs());
                         out.push_str(&jobs::linked(
                             &rows(&text, Tone::Dim, options),
                             url.as_deref(),
