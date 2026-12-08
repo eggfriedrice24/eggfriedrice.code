@@ -59,7 +59,7 @@ fn row_of(rows: &[String], start: &str) -> usize {
 /// (D12). In `ctrl-o-*` the user presses the key while the run of the two checks still
 /// grows; in `ctrl-o-one-*` while the run of one read grows over the edit that runs
 /// after it. The block stands in the live zone, under the row of the run that grows,
-/// as the frames draw it.
+/// as the frames draw it, and the hint of the input row ends with `ctrl+o less` (F11).
 #[test]
 fn ctrl_o_shows_the_newest_fold_as_its_frames_draw_it() {
     let frames = [
@@ -81,6 +81,12 @@ fn ctrl_o_shows_the_newest_fold_as_its_frames_draw_it() {
         let at = board.row(fold).unwrap();
         assert_eq!(block(&board, at).len(), range.len(), "{name}");
         assert_rows(&board, block(&board, at), &real, Depth::TrueColor);
+        // NOTE: the hint row is the last row of the frame and of its board.
+        let hint = &plain.rows[plain.rows.len() - 1].text;
+        assert_eq!(&board.rows[board.rows.len() - 1].text, hint, "{name}");
+        let mut live = Live::with_look(cols, LOOK);
+        live.script(turns::long(), until).key(until + 50, CTRL_O);
+        assert_eq!(&live.last(1)[0], hint, "{name}");
     }
 }
 

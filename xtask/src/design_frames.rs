@@ -36,8 +36,10 @@
 //! wrapped first command of the full form goes on at column 8 (F1), the first run of
 //! the long turn has 4 calls (F2), a lane note at 60 columns keeps every word that fits
 //! (F4), a real error with no purpose and a long command shows its programs and its
-//! command row (F5), a running row shows its time from 1 s in whole seconds (F6), and a
-//! file outside the project shows its `~` path in the imv turn (F10, the fix round).
+//! command row (F5), a running row shows its time from 1 s in whole seconds (F6), a
+//! file outside the project shows its `~` path in the imv turn (F10, the fix round),
+//! and the hint under the open view of Ctrl+O says `ctrl+o less` (F11, the toggle of
+//! the user decision of 2026-12-08).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -427,6 +429,16 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
         }
         ("LN5-Imv", 4) => replace_text(rows, " imv.desktop ", " ~/\u{2026}/imv.desktop ")?,
         _ => {}
+    }
+    // F11: Ctrl+O is a toggle in the live zone (the user decision of 2026-12-08), so
+    // the hint under its open view names the key that folds it again. Frame 3 is also
+    // a frame of F1, so this stands after the match.
+    if board == "LN6-Full" && matches!(frame, 3 | 4 | 6 | 7) {
+        replace_text(
+            rows,
+            "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o all",
+            "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o less",
+        )?;
     }
     Ok(())
 }

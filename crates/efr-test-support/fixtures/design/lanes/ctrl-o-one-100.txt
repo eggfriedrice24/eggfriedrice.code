@@ -7,4 +7,4 @@
 ​
   ⠹ edit crates/efr-daemon/src/turn.rs
 ​
-›   enter steer · tab queue · esc interrupt · ctrl+o all
+›   enter steer · tab queue · esc interrupt · ctrl+o less

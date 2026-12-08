@@ -12,4 +12,4 @@
 ​
   ⠼ thinking   2s   ctx 41%   work/claude-opus-5-5 high
 ​
-›   enter steer · tab queue · esc interrupt · ctrl+o all
+›   enter steer · tab queue · esc interrupt · ctrl+o less

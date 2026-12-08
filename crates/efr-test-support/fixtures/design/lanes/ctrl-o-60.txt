@@ -14,4 +14,4 @@
 ​
   ⠼ thinking   2s   ctx 41%
 ​
-›   enter steer · tab queue · esc interrupt · ctrl+o all
+›   enter steer · tab queue · esc interrupt · ctrl+o less

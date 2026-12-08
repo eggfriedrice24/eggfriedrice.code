@@ -141,7 +141,7 @@ fn a_wrapped_first_command_goes_on_at_column_eight() {
         ("    ", "+         if a &&"),
         ("      ", "b() {"),
     ]);
-    correct_lanes("LN6-Full", 3, &mut rows).unwrap();
+    correct_lanes("LN6-Full", 2, &mut rows).unwrap();
     assert_eq!(
         joined(&rows),
         [
@@ -153,7 +153,23 @@ fn a_wrapped_first_command_goes_on_at_column_eight() {
         "only the row after a command row moves; the rest of a diff row stays"
     );
     let mut none = indented_rows(&[("      ", "$ ls")]);
-    assert!(correct_lanes("LN6-Full", 3, &mut none).is_err(), "a board that changed shows");
+    assert!(correct_lanes("LN6-Full", 2, &mut none).is_err(), "a board that changed shows");
+}
+
+#[test]
+fn the_hint_under_an_open_view_of_ctrl_o_says_less() {
+    let hint = |last: &str| {
+        let text =
+            format!("enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o {last}");
+        indented_rows(&[("      ", "$ cargo test"), ("      ", "x"), ("\u{203a}   ", &text)])
+    };
+    for frame in [3, 4, 6, 7] {
+        let mut rows = hint("all");
+        correct_lanes("LN6-Full", frame, &mut rows).unwrap();
+        assert_eq!(joined(&rows)[2], joined(&hint("less"))[2], "frame {frame}");
+    }
+    let mut none = indented_rows(&[("      ", "$ ls")]);
+    assert!(correct_lanes("LN6-Full", 6, &mut none).is_err(), "a board that changed shows");
 }
 
 #[test]
