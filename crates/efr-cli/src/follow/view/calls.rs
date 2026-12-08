@@ -215,9 +215,10 @@ impl TurnView {
         let Ended { outcome, verdict } = ended;
         let options = self.options_of(Block::Row, size);
         if let Verdict::Joins(kind) = verdict {
-            let item = call.fold_item(self.event_at, outcome, kind, lines, &options);
+            let item = call.fold_item(self.event_at, outcome, kind, &options);
+            let full = call.full(self.event_at, outcome, None, lines, &options);
             let spacing = &mut self.spacing;
-            self.kept.fold.push(item, || spacing.before(Block::Row));
+            self.kept.fold.push(item, full, || spacing.before(Block::Row));
             self.dirty = true;
             return Step::default();
         }

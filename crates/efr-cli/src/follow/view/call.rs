@@ -482,7 +482,6 @@ impl Call {
         end: Option<Timestamp>,
         outcome: Outcome<'_>,
         kind: fold::Kind,
-        lines: &[String],
         options: &RenderOptions,
     ) -> fold::Item {
         let label =
@@ -491,8 +490,7 @@ impl Call {
             Outcome::Quiet(code) => Some(code),
             _ => None,
         };
-        let full = self.full(end, outcome, None, lines, options);
-        fold::Item { kind, label, code, took: self.took(end), image: self.image.clone(), full }
+        fold::Item { kind, label, code, took: self.took(end), image: self.image.clone() }
     }
 
     /// The call in the full form (`format::full`), when it ended at `end` on the

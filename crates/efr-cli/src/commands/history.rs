@@ -686,7 +686,7 @@ struct Transcript<'a> {
     proof: Proof,
     /// The run of folded calls that waits for what is written next, with what the
     /// spacing put before it when its first call joined.
-    fold: (&'static str, Vec<fold::Item>),
+    fold: fold::Run,
     /// Each answer is one row (`--last`).
     last: bool,
     /// The directory of the files behind the link of a long command ([`Shown::links`]).
@@ -774,7 +774,7 @@ impl<'a> Transcript<'a> {
             file_links: shown.file_links,
             // NOTE: `--verbose` shows each call in full (D13), so nothing folds there.
             proof: Proof::new(shown.options.is_terminal(), !shown.verbose),
-            fold: ("", Vec::new()),
+            fold: fold::Run::default(),
             last: shown.last,
             links: shown.links,
             files: Vec::new(),
@@ -1179,11 +1179,9 @@ impl<'a> Transcript<'a> {
                     let noted = job.as_ref().is_some_and(|lines| !lines.is_empty())
                         || self.needs.contains_key(call_id);
                     if let Verdict::Joins(kind) = self.proof.verdict(event, noted) {
-                        let item = call.fold_item(self.at, outcome, kind, &[], &self.inner);
-                        if self.fold.1.is_empty() {
-                            self.fold.0 = self.spacing.before(Block::Row);
-                        }
-                        self.fold.1.push(item);
+                        let item = call.fold_item(self.at, outcome, kind, &self.inner);
+                        let spacing = &mut self.spacing;
+                        self.fold.push(item, || spacing.before(Block::Row));
                         return;
                     }
                     // NOTE: the changes row at the end of the turn names the files in the
@@ -2136,12 +2134,8 @@ impl<'a> Transcript<'a> {
     /// first call joined, at 2 columns under its prompt, and an empty run in its place;
     /// nothing while it holds no call.
     fn fold_row(&mut self) -> String {
-        let (separator, items) = std::mem::take(&mut self.fold);
-        if items.is_empty() {
-            return String::new();
-        }
-        let row = fold::row(&items, &self.inner);
-        format!("{separator}{}", format::lane_rows(&row, format::LANE))
+        // NOTE: the separator is blank rows, which stay empty in the lane.
+        format::lane_rows(&self.fold.take(&self.inner), format::LANE)
     }
 }
 

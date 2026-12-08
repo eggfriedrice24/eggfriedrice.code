@@ -41,7 +41,6 @@ use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope
 use efr_render::{RenderOptions, WidthMethod};
 
 use super::call::{MODEL_TEXT, SHELL_TOOL, plain_words};
-use super::full::Full;
 use super::{
     Piece, Tone, cut_pieces, cut_pieces_at_words, cut_words, lane_room, paint, paint_pieces,
     pieces_width,
@@ -220,8 +219,50 @@ pub(crate) struct Item {
     pub(crate) took: Option<Duration>,
     /// The size of the image that a read took, such as `image 1920x1080` (D38).
     pub(crate) image: Option<String>,
-    /// The call in the full form, which Ctrl+O prints (`format::full`).
-    pub(crate) full: Full,
+}
+
+/// A run of folded calls: the calls that fold into one row, and what the spacing of
+/// the turn put before the row when its first call joined. The follow view and `efr
+/// history` both keep one.
+#[derive(Debug, Default)]
+pub(crate) struct Run {
+    /// What the turn's spacing put before the row, when the first call joined.
+    separator: &'static str,
+    /// The calls of the run, in order.
+    items: Vec<Item>,
+}
+
+impl Run {
+    /// True while it holds no call.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.items.is_empty()
+    }
+
+    /// Adds `item` to the run; `separator` is what stands before the row, taken from
+    /// the turn's spacing when the run was empty.
+    pub(crate) fn push(&mut self, item: Item, separator: impl FnOnce() -> &'static str) {
+        if self.is_empty() {
+            self.separator = separator();
+        }
+        self.items.push(item);
+    }
+
+    /// The row of the run ([`row`]) after its separator, in the options of the lane;
+    /// nothing while it holds no call.
+    pub(crate) fn row(&self, options: &RenderOptions) -> String {
+        if self.is_empty() {
+            return String::new();
+        }
+        format!("{}{}", self.separator, row(&self.items, options))
+    }
+
+    /// The row of the run as [`row`](Self::row) writes it, and an empty run in its
+    /// place.
+    pub(crate) fn take(&mut self, options: &RenderOptions) -> String {
+        let written = self.row(options);
+        *self = Run::default();
+        written
+    }
 }
 
 /// The spaces between the fields of a row of work.
