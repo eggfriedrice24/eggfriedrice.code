@@ -460,7 +460,9 @@ stands before your next prompt.
 with `turn 4 of 4`, or `last turn` when the conversation has no title. On a terminal
 each answer is one row: the mark, its first words and how many rows it has.
 
-`,last` runs `efr history --last -v`: the last turn with its work in full. On an empty
+`,last` runs `efr history --last -v`: the last turn with its work in full. It does
+not show the rows that only record a call: the snapshots, the needs of a call and the
+record of an exit. `efr history -v` without `--last` shows them. On an empty
 command line, Ctrl+O runs `,last` too. Words after `,last` go to `efr history`, such
 as the id of another conversation. `,last` starts no turn and hands nothing over.
 

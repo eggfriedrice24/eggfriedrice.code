@@ -46,6 +46,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
 - The `sandbox:` row at the end of a turn shows only with `render.calls = "full"` and
   through a pipe. On a terminal it wraps at its words in the lane.
+- `,last` does not show the snapshots, the needs of a call and the record of an exit.
+  `efr history -v` still shows them. A long dim row of `efr history` wraps at its
+  words, 2 columns in.
 
 ## [0.0.15] - 2026-12-07
 

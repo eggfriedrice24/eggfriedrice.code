@@ -1026,7 +1026,7 @@ impl<'a> Transcript<'a> {
                 if matches!(launch, Some(Launch::Contained { .. })) {
                     self.contained.insert(*call_id);
                 }
-                if self.verbose
+                if self.audit()
                     && let Some(line) = sandbox::needs_line(input)
                 {
                     self.needs.insert(*call_id, line);
@@ -1333,7 +1333,7 @@ impl<'a> Transcript<'a> {
                 self.asked.insert(*call_id, asked);
             }
             Event::ExitRequested { call_id, kinds, grants, source, record, .. } => {
-                if self.verbose {
+                if self.audit() {
                     let earlier = self.root_sockets == Some(true);
                     let lines =
                         sandbox::exit_record(kinds, grants, *source, record, self.home, earlier);
@@ -1408,7 +1408,7 @@ impl<'a> Transcript<'a> {
                 if let Some(reason) = reason {
                     self.dim_lines(&[reason]);
                 }
-                if self.verbose {
+                if self.audit() {
                     self.note(&sandbox::exit_judged(*judge, *verdict, category.as_deref()));
                     let mut details = sandbox::judge_details(
                         model.as_deref(),
@@ -1520,7 +1520,7 @@ impl<'a> Transcript<'a> {
                 }
             }
             Event::SnapshotTaken { root, phase, commit, files, skipped, ms, .. } => {
-                if self.verbose {
+                if self.audit() {
                     self.note(&changes::snapshot_line(root, *phase, commit, *files, *skipped, *ms));
                 }
             }
@@ -2056,13 +2056,40 @@ impl<'a> Transcript<'a> {
         self.out.push_str(&format::lane_rows(&render_trace(text, &self.inner), format::LANE));
     }
 
-    /// Dim rows that keep their indentation and their whole width, unlike a note,
-    /// which is cut to the screen: an exit's line and its facts must stay complete.
+    /// Dim rows that keep their indentation and all their words, unlike a note, which
+    /// is cut to the screen: an exit's line and its facts must stay complete. On a
+    /// terminal a line wider than the lane wraps at its words, each next row
+    /// [`DIM_HANG`] columns in from the line's own indent, so no row starts at column 0.
     fn dim_lines(&mut self, lines: &[String]) {
         self.out.push_str(self.spacing.before(Block::Row));
+        let room = format::lane_fit(self.options);
         for line in lines {
-            let _ = writeln!(self.out, "{INDENT}{}", format::paint(line, Tone::Dim, self.options));
+            let text = line.trim_start();
+            let indent = &line[..line.len() - text.len()];
+            // NOTE: the indent is spaces, so its length is its width.
+            let wrapped = format::wrap_words(
+                text,
+                room.saturating_sub(indent.len()).max(1),
+                DIM_HANG,
+                usize::MAX,
+                self.options.width_method(),
+            );
+            // NOTE: a blank line stays a blank row.
+            let rows = if wrapped.rows.is_empty() { vec![String::new()] } else { wrapped.rows };
+            for (at, row) in rows.iter().enumerate() {
+                let hang = if at == 0 { "" } else { DIM_HANG_TEXT };
+                let row = format::paint(&format!("{indent}{hang}{row}"), Tone::Dim, self.options);
+                let _ = writeln!(self.out, "{INDENT}{row}");
+            }
         }
+    }
+
+    /// True for the rows of `--verbose` that only audit a call: the snapshots, the
+    /// needs that a call declared and the record of an exit with its judge. `--last`
+    /// (`,last`) shows the work of the turn in full without them, as the last-* frames
+    /// draw it.
+    fn audit(&self) -> bool {
+        self.verbose && !self.last
     }
 
     /// The end of the events of a group: the run of folded calls, then the partial
@@ -2126,6 +2153,13 @@ struct Asked {
 
 /// The indent of the rows of a turn under its prompt.
 const INDENT: &str = "  ";
+
+/// The columns that each next row of a wrapped dim line stands in from the line's own
+/// indent ([`Transcript::dim_lines`]).
+const DIM_HANG: usize = 2;
+
+/// The spaces of [`DIM_HANG`].
+const DIM_HANG_TEXT: &str = "  ";
 
 /// The indent of what `--verbose` puts under a row of web search, after [`INDENT`]: 6
 /// columns in all (TM-Web 15).

@@ -257,8 +257,10 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     let shown = |script: Vec<(i64, Event)>, verbose: bool| {
         bare(&history(&page_of(script, None), Depth::NoColor, 100, false, verbose))
     };
-    let reason = "(low risk; you asked to make imv the default viewer)";
+    let reason = "(low risk; you asked";
     let verbose = shown(turns::imv_follow_up(), true);
+    // NOTE: at 100 columns the reason wraps at its words, each next row 2 columns in.
+    assert!(verbose.contains("\n    to make imv the default viewer)\n"), "{verbose}");
     let allowed = verbose.find("\u{2713} allowed \u{b7} write").expect(&verbose);
     let reasoned = verbose.find(reason).expect(&verbose);
     assert!(allowed < reasoned, "{verbose}");
@@ -499,4 +501,30 @@ fn the_question_of_a_plain_approval_names_the_call() {
         let questions: Vec<&str> = text.lines().filter(|row| row.starts_with("? ")).collect();
         assert_eq!(questions, turns::PLAIN_ASKS, "{text}");
     }
+}
+
+/// Fail G of r016: `--last` (`,last`) shows the work in full but leaves out the rows
+/// that only audit a call, the snapshots and the needs that a call declared; `-v` keeps
+/// them.
+#[test]
+fn last_leaves_out_the_snapshots_and_the_needs() {
+    let mut script = turns::plain_asks();
+    let snapshot = Event::SnapshotTaken {
+        turn_id: turns::turn(),
+        root: "app".to_owned(),
+        phase: efr_protocol::SnapshotPhase::Pre,
+        commit: "d614".repeat(10),
+        files: 7,
+        skipped: 1,
+        ms: 5,
+    };
+    script.insert(1, (script[0].0, snapshot));
+    let page = page_of(script, None);
+    let verbose = bare(&history(&page, Depth::NoColor, 100, false, true));
+    assert!(verbose.contains("snapshot before the turn of app"), "{verbose}");
+    assert!(verbose.contains("needs: hosts git.example.org"), "{verbose}");
+    let last = bare(&history(&page, Depth::NoColor, 100, true, true));
+    assert!(!last.contains("snapshot "), "{last}");
+    assert!(!last.contains("needs: "), "{last}");
+    assert!(last.contains("git push"), "{last}");
 }
