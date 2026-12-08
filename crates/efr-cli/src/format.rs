@@ -423,13 +423,18 @@ pub(crate) fn paint_pieces(out: &mut String, pieces: &[(String, Tone)], options:
 }
 
 /// The words of `text`, Markdown that a model wrote, on one line and safe to print,
-/// without the marks of Markdown: no `*`, `__` or backtick, and no mark of a heading, a
-/// quote or a list item at the start of a line. With `titles` false, a line that is all
-/// bold (a title, such as `**Reading the logs**`) is left out; with `live` too, a title
-/// that is still open on the last line.
+/// without the marks of Markdown: no backtick, no `*` of emphasis at the limits of a
+/// word ([`without_stars`]), and no mark of a heading, a quote or a list item at the
+/// start of a line. The text between backticks stays as it is, such as `*.rs`, and so
+/// does a `*` or a `_` inside a word, such as `__init__.py`: the words keep what the
+/// model said. With `titles` false, a line that is all bold (a title, such as
+/// `**Reading the logs**`) is left out; with `live` too, a title that is still open on
+/// the last line.
 pub(crate) fn markdown_words(text: &str, titles: bool, live: bool) -> String {
     let mut out = String::new();
     let mut lines = text.lines().peekable();
+    // True while the words are inside a code span: a span can hold spaces.
+    let mut in_code = false;
     while let Some(line) = lines.next() {
         let line = line.trim();
         let open = live && lines.peek().is_none() && line.starts_with("**");
@@ -437,7 +442,9 @@ pub(crate) fn markdown_words(text: &str, titles: bool, live: bool) -> String {
             continue;
         }
         for word in unmarked(line).split_whitespace() {
-            let word = word.replace("__", "").replace(['*', '`'], "");
+            let unstarred = if in_code { word.to_owned() } else { without_stars(word) };
+            in_code ^= word.matches('`').count() % 2 == 1;
+            let word = unstarred.replace('`', "");
             if word.is_empty() {
                 continue;
             }
@@ -446,8 +453,32 @@ pub(crate) fn markdown_words(text: &str, titles: bool, live: bool) -> String {
             }
             out.push_str(&one_line(&word));
         }
+        // NOTE: a code span ends with its line.
+        in_code = false;
     }
     out
+}
+
+/// `word` without the `*` marks of emphasis at its limits, such as `bold,` for
+/// `**bold**,`: a run of `*` at its start (after an opening bracket or quote) that a
+/// letter, a digit or a backtick follows, and a run at its end (before closing
+/// punctuation) after a letter, a digit, a backtick or closing punctuation. A lone `*`
+/// (`a * b`), a glob (`*.rs`, `src/*`) and a `*` inside a word stay.
+fn without_stars(word: &str) -> String {
+    let opening = |c: char| matches!(c, '(' | '[' | '"' | '\'');
+    let closing = |c: char| matches!(c, '.' | ',' | ';' | ':' | '!' | '?' | ')' | ']' | '"' | '\'');
+    let lead = &word[..word.len() - word.trim_start_matches(opening).len()];
+    let rest = &word[lead.len()..];
+    let body = rest.trim_end_matches(closing);
+    let tail = &rest[body.len()..];
+    let opened = body.trim_start_matches('*');
+    let opens = opened.chars().next().is_some_and(|c| c.is_alphanumeric() || c == '`');
+    let body = if opened.len() < body.len() && opens { opened } else { body };
+    let closed = body.trim_end_matches('*');
+    let closes =
+        closed.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '`' || closing(c));
+    let body = if closed.len() < body.len() && closes { closed } else { body };
+    format!("{lead}{body}{tail}")
 }
 
 /// True for a line that is all bold, such as `**Reading the logs**`: a title.

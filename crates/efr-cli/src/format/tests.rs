@@ -14,9 +14,9 @@ use serde_json::json;
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
     approval_summary, call_text, code_block, cut, cut_middle, cut_path_middle, cut_pieces,
-    cut_pieces_at_words, cut_words, elapsed, lane_rows, lines, local_time, one_line, paint,
-    path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result, until, usage_line,
-    wrap_command, wrap_spans, wrap_words,
+    cut_pieces_at_words, cut_words, elapsed, lane_rows, lines, local_time, markdown_words,
+    one_line, paint, path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
+    until, usage_line, wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -703,6 +703,21 @@ fn room(cols: u16) -> usize {
 fn a_row_of_a_lane_ends_before_the_last_column_and_at_most_at_99() {
     assert_eq!((room(60), room(100), room(140)), (59, 99, 99));
     assert_eq!((LANE, DETAIL, COMMAND), (2, 4, 6));
+}
+
+#[test]
+fn the_words_of_markdown_keep_globs_code_and_names_with_underscores() {
+    let words = |text: &str| markdown_words(text, true, false);
+    assert_eq!(words("check `*.rs` and `__init__.py`"), "check *.rs and __init__.py");
+    assert_eq!(words("a * b and 2*3"), "a * b and 2*3");
+    assert_eq!(words("edit __init__ and src/* or *.toml"), "edit __init__ and src/* or *.toml");
+    // The marks of emphasis at the limits of a word go.
+    assert_eq!(words("**Note:** the *new* rule, **all of it**."), "Note: the new rule, all of it.");
+    assert_eq!(words("(**bold**) and **`code`**"), "(bold) and code");
+    // A code span with spaces keeps its text.
+    assert_eq!(words("run `rg *foo* src` now"), "run rg *foo* src now");
+    // The marks at the start of a line go.
+    assert_eq!(words("## Plan\n- **first** step\n1. next"), "Plan first step next");
 }
 
 #[test]
