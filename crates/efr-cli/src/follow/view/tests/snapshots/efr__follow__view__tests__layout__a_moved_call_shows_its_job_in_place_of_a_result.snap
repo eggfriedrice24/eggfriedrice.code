@@ -17,8 +17,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
 
 \e[33m●\e[0m The loop runs on as job j1.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
-
   \e[32m✓\e[0m done
 
 
@@ -36,8 +34,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
 \e[1m●\e[0m The loop runs on as job j1.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
 
   ✓ done
 
@@ -57,8 +53,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
 
 \e[33m●\e[0m The loop runs on as job j1.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
-
   \e[32m✓\e[0m done
 
 
@@ -76,8 +70,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10, started(1, \"shell\"
     \e[2mjob j1 · $SCRATCH/jobs/j1.out\e[0m
 
 \e[1m●\e[0m The loop runs on as job j1.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
 
   ✓ done
 

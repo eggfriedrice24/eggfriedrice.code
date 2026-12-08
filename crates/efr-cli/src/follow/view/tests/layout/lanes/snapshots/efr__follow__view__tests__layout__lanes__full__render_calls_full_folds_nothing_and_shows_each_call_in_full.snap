@@ -80,7 +80,8 @@ systemctl --user status rex.socket --no-pager
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
-  sandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)
+  sandbox: writes in the project, $SCRATCH, private /tmp; no
+    network; host network view (no sending)
 
   ✓ done  41s · ctx 9%
 
@@ -257,7 +258,8 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 - `TurnState::Done` replaces the extra enum, as you asked
 - `steer_during_last_call` covers it; the workspace tests run on as job j4
 
-  sandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)
+  sandbox: writes in the project, $SCRATCH, private /tmp; no
+    network; host network view (no sending)
 
   1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
   ✓ done  4m 19s · ctx 46%

@@ -875,8 +875,9 @@ The question shows the whole line, what leaves the sandbox, and how the call run
   `✗ refused: efr's config (floor)`.
 - A call that fails in the sandbox ends with its exit code and its time, such as `✗
   exit 2 · 1.5s`, and no word about the sandbox: every shell call of `auto` runs
-  there. A turn in which a call ran in the sandbox ends with one dim line that says
-  where the sandbox can write, such as `sandbox: writes in the project, $SCRATCH,
+  there. With `render.calls = "full"` and through a pipe, a turn in which a call ran
+  in the sandbox ends with one dim line that says where the sandbox can write (the
+  folded turn does not show it), such as `sandbox: writes in the project, $SCRATCH,
   private /tmp; no network`. When the turn changed files in projects, the line names
   them first: `sandbox: wrote in app and lib; could write $SCRATCH, private /tmp; no
   network`. When a call of the turn ran with the proxy, also a background job that

@@ -239,16 +239,11 @@ fn a_held_text_waits_in_the_live_zone_with_the_mark() {
 }
 
 /// Checks rows `range` of the plain frame `frame`, the rows of one turn under its
-/// prompt line, against `rows`, the rows of the screen, by text. Two rows of efr that
-/// the Lanes build does not change are not in the frames, so they go: the `sandbox:`
-/// row, the trace of the `auto` sandbox at the end of the turn, with the blank row
-/// before it, and the row of the language over a fenced code block of the answer (`sh`).
+/// prompt line, against `rows`, the rows of the screen, by text. One row of the answer
+/// that the Lanes build does not change is not in the frames, so it goes: the row of the
+/// language over a fenced code block (`sh`, the spec row "Answer": Markdown as today).
+/// The folded turn has no trace of the sandbox, as the frames draw it.
 fn assert_part(frame: &Frame, range: Range<usize>, mut rows: Vec<String>) {
-    if let Some(at) = rows.iter().position(|row| row.trim_start().starts_with("sandbox: ")) {
-        // A screen that wraps the row goes on with it up to the next blank row.
-        let end = rows[at + 1..].iter().position(|row| row.trim().is_empty());
-        rows.drain(at.saturating_sub(1)..end.map_or(rows.len(), |end| at + 1 + end));
-    }
     rows.retain(|row| row.trim_end() != "sh");
     let real: String = rows.iter().map(|row| format!("{row}\n")).collect();
     assert_text(frame, range, &real);

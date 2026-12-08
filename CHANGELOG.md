@@ -44,6 +44,8 @@ into the GitHub release notes, and it stops when the section is missing.
   its command under its label, in 4 rows at most. A blank row stands above the input
   row.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
+- The `sandbox:` row at the end of a turn shows only with `render.calls = "full"` and
+  through a pipe. On a terminal it wraps at its words in the lane.
 
 ## [0.0.15] - 2026-12-07
 

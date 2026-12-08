@@ -802,9 +802,12 @@ Replies:
   gets the same rows without colour. `efr status` lists no conversations, so the words
   are only there. The phone app's `rowState` (`app/src/lib/protocol/status.ts`) has the
   same order.
-- The `auto` sandbox (`docs/sandbox.md`). A turn in which a call ran in the sandbox
-  (`tool_call_started` with a contained `launch`, not refused) ends with one muted
-  line, `sandbox: writes in the project, $SCRATCH, private /tmp; no network`, before
+- The `auto` sandbox (`docs/sandbox.md`). With `render.calls = "full"` and off a
+  terminal, a turn in which a call ran in the sandbox (`tool_call_started` with a
+  contained `launch`, not refused) ends with one muted line (on a terminal wrapped at
+  its words in the lane, each next row 2 columns further in; the folded turn has none,
+  as the Lanes boards draw it),
+  `sandbox: writes in the project, $SCRATCH, private /tmp; no network`, before
   the end-of-turn line, with `network through efr's proxy` in place of `no network`
   when a contained call ran with the proxy (`SandboxSummary.proxied`, phase D2, also on
   the outcome of a job's start from v0.0.4), `host network` when a contained call had

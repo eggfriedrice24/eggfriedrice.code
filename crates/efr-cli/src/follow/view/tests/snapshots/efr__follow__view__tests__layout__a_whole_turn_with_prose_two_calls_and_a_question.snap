@@ -29,8 +29,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(900, message(0, \"I will
 
 \e[33m●\e[0m Done: \e[32m~/lib/libghostty.so\e[0m is in place.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
-
   \e[32m✓\e[0m done  \e[2m5s\e[0m
 
 
@@ -61,8 +59,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(900, message(0, \"I will
 
 \e[1m●\e[0m Done: `~/lib/libghostty.so` is in place.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
-
   ✓ done  \e[2m5s\e[0m
 
 
@@ -92,8 +88,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(900, message(0, \"I will
 
 \e[33m●\e[0m Done: \e[32m~/lib/libghostty.so\e[0m is in place.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
-
   \e[32m✓\e[0m done  \e[2m5s\e[0m
 
 
@@ -122,8 +116,6 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(900, message(0, \"I will
       \e[2m$ cp target/debug/build/libghostty-vt-1a2b3c/out/libghostty.so ~/lib/\e[0m
 
 \e[1m●\e[0m Done: `~/lib/libghostty.so` is in place.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network\e[0m
 
   ✓ done  \e[2m5s\e[0m
 

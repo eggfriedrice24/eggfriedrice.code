@@ -325,9 +325,12 @@ $ efr sandbox explain ~/.zshrc
   write  no: a shell startup file (floor); a write goes to the reviewer when a message of yours names the file, and efr copies the file first, so efr undo reverts it; else you decide; a write is a persistence exit
 ```
 
-At the end of a turn in which a call ran in the sandbox, one dim line says where the
-sandbox could write, such as `sandbox: writes in the project, $SCRATCH, private /tmp;
-network through efr's proxy`. With `network.mode = "none"`, it ends with `no network`. `efr history --verbose` shows the record of each exit and who judged it.
+With `render.calls = "full"`, and when you send the output through a pipe, a turn in
+which a call ran in the sandbox ends with one dim line that says where the sandbox
+could write, such as `sandbox: writes in the project, $SCRATCH, private /tmp; network
+through efr's proxy`. With `network.mode = "none"`, it ends with `no network`. The
+folded turn does not show this line: the rows of the calls and the changes row tell
+what the turn wrote. `efr history --verbose` shows the record of each exit and who judged it.
 
 ## Settings
 

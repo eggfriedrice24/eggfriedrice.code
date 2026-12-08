@@ -22,8 +22,6 @@ systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
-
   \e[32m✓\e[0m done  \e[2m41s · ctx 9%\e[0m
 
 
@@ -48,8 +46,6 @@ systemctl --user status rex.socket --no-pager
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
-
   ✓ done  \e[2m41s · ctx 9%\e[0m
 
 
@@ -72,8 +68,6 @@ systemctl\e[36m --user\e[0m enable\e[36m --now\e[0m rex.socket
 systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
 
   \e[32m✓\e[0m done  \e[2m41s · ctx 9%\e[0m
 
@@ -99,8 +93,6 @@ systemctl --user status rex.socket --no-pager
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
-
   ✓ done  \e[2m41s · ctx 9%\e[0m
 
 
@@ -123,8 +115,6 @@ systemctl\e[36m --user\e[0m enable\e[36m --now\e[0m rex.socket
 systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
 
   \e[32m✓\e[0m done  \e[2m41s · ctx 9%\e[0m
 
@@ -149,8 +139,6 @@ systemctl --user status rex.socket --no-pager
 \e[2m```\e[0m
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
-
-  \e[2msandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)\e[0m
 
   ✓ done  \e[2m41s · ctx 9%\e[0m
 

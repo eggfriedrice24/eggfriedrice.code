@@ -238,6 +238,10 @@ const PASTE_OFF: &str = "\x1b[?2004l";
 #[cfg(test)]
 const RESENT: &str = "your steer";
 
+/// The columns that each next row of the wrapped trace of the sandbox stands further in
+/// than its first row.
+const TRACE_HANG: usize = 2;
+
 /// The note when the followed prompt was taken back before it ran.
 const WITHDRAWN: &str = "the prompt was taken back before it ran";
 
@@ -2736,7 +2740,11 @@ impl TurnView {
         self.question = None;
         let net_view = std::mem::take(&mut self.traced_net_view);
         let network = std::mem::take(&mut self.traced_network);
-        if std::mem::take(&mut self.traced) {
+        // NOTE: the folded turn has no trace (the Lanes boards draw none): the rows of
+        // the calls and the changes row say what the turn wrote. The full form
+        // (`render.calls = "full"`) and a pipe keep it.
+        let traced = std::mem::take(&mut self.traced);
+        if traced && (self.look.full || !self.terminal()) {
             // NOTE: the roots that the turn changed, from its end event, which comes
             // before this; without it the trace says where the calls could write (C2.3).
             let wrote: Vec<String> = self
@@ -2753,8 +2761,26 @@ impl TurnView {
                 })
                 .unwrap_or_default();
             let trace = sandbox::contained_trace(self.in_project, net_view, network, &wrote);
-            // Whole, not cut to the width as a note is: it says where the calls wrote.
-            let noted = self.dim_block(&[trace], self.size);
+            // NOTE: whole, not cut to the width as a note is: it says where the calls
+            // wrote. On a terminal efr wraps it at its words in the lane, each next row
+            // 2 columns further in, as a row of the full form.
+            let options = self.options_of(Block::Note, self.size);
+            let lines: Vec<String> = if options.is_terminal() {
+                let room = format::lane_fit(&options);
+                let wrapped = format::wrap_words(
+                    &trace,
+                    room,
+                    TRACE_HANG,
+                    usize::MAX,
+                    options.width_method(),
+                );
+                let hang = " ".repeat(TRACE_HANG);
+                let rows = wrapped.rows.into_iter().enumerate();
+                rows.map(|(at, row)| if at == 0 { row } else { format!("{hang}{row}") }).collect()
+            } else {
+                vec![trace]
+            };
+            let noted = self.dim_block(&lines, self.size);
             step.out.push_str(&noted.out);
             step.err.push_str(&noted.err);
         }
