@@ -619,8 +619,18 @@ cursor:
 ```
 
 While a shell call that Ctrl+B can move runs for 2 seconds or more, the hint starts
-with `ctrl+b background`. On a narrow screen the end of the hint is cut. With
-`render.calls = "full"` the hint does not name Ctrl+O.
+with `ctrl+b background`. With `render.calls = "full"` the hint does not name Ctrl+O.
+
+When the row is too narrow for all the keys, the hint removes keys in this order until
+the other keys fit: `tab queue`, `enter steer`, `esc interrupt`, `ctrl+b background`.
+`ctrl+o all` stays the longest. The keys that stay keep their order. At 60 columns,
+while a shell call runs:
+
+```text
+›   ctrl+b background · esc interrupt · ctrl+o all
+```
+
+If the row is too narrow for the last key, efr cuts it.
 
 | Key | What it does |
 |---|---|

@@ -1079,11 +1079,15 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   and off on every way out, a panic and SIGQUIT included (`TurnView::restore`).
 - The row is `› ` and the text, or the muted hint `enter steer · tab queue · esc
   interrupt · ctrl+o all` while it is empty (D43 of r016); with `render.calls =
-  "full"` it ends at `esc interrupt`. A blank row stands above
-  it. While a shell call of the followed turn that Ctrl+B can
-  move has shown for 2 s (a short call never makes it flash), the hint starts with
-  `ctrl+b background · `, so a narrow screen still shows it. The hint starts one column after the cursor, so the
-  cursor stays on a blank cell and does not cover a letter of the hint; efr never
+  "full"` it ends at `esc interrupt`. A blank row stands above it. While a shell call
+  of the followed turn that Ctrl+B can move has shown for 2 s (a short call never
+  makes it flash), the hint starts with `ctrl+b background · `. A row too narrow for
+  every key drops `tab queue`, then `enter steer`, then `esc interrupt`, then `ctrl+b
+  background`, until the rest fit, and the rest keep their order (`input::DROP_ORDER`),
+  so `ctrl+o all` stays longest; a row too narrow for the last key cuts it. At 60
+  columns with a running shell call the hint is `ctrl+b background · esc interrupt ·
+  ctrl+o all`. The hint starts one column after the cursor, so the cursor stays on a
+  blank cell and does not cover a letter of the hint; efr never
   changes the cursor shape. Typed text starts at the cursor. A long text goes on in
   the next row, at a grapheme cluster, by the width that the terminal counts; at most
   five rows show, the ones around the cursor. The cursor waits in the row where the

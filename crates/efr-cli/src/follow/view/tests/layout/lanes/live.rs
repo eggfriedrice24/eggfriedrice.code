@@ -203,15 +203,16 @@ fn output(n: u8, tail: &str) -> Event {
 }
 
 /// D43: the hint of a shell call that ran for 2 s or more starts with `ctrl+b
-/// background`, and a narrow row cuts its end. The frames `live-command` and
-/// `live-fold` were drawn before that rule and show the hint without it (F6).
+/// background`. A row too narrow for every key drops Tab and Enter and keeps `ctrl+o
+/// all`. The frames `live-command` and `live-fold` were drawn before that rule and show
+/// the hint without Ctrl+B (F6).
 fn assert_background_hint(row: &str, cols: u16) {
-    assert!(row.starts_with("\u{203a}   ctrl+b background \u{b7} enter steer"), "{row:?}");
-    if cols < 80 {
-        assert!(row.ends_with('\u{2026}'), "{row:?}");
+    let hint = if cols < 80 {
+        "ctrl+b background \u{b7} esc interrupt \u{b7} ctrl+o all"
     } else {
-        assert!(row.ends_with("ctrl+o all"), "{row:?}");
-    }
+        "ctrl+b background \u{b7} enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o all"
+    };
+    assert_eq!(row.trim_end(), format!("\u{203a}   {hint}"));
 }
 
 /// `thought-live`: the thought at column 2 above the status row, which says

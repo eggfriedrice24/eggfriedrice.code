@@ -8,7 +8,7 @@ expression: "format!(\"[waiting]\\n{waiting}\\n\\n[running]\\n{running}\\n\\n[en
 ↳ queued  then update the docs
   • waiting for the running turn
 
-› ▏  enter steer · tab queue · esc interrupt · ct…
+› ▏  enter steer · esc interrupt · ctrl+o all
 
 [running]
 
@@ -18,7 +18,7 @@ expression: "format!(\"[waiting]\\n{waiting}\\n\\n[running]\\n{running}\\n\\n[en
 
   • waiting for the model
 
-› ▏  enter steer · tab queue · esc interrupt · ct…
+› ▏  enter steer · esc interrupt · ctrl+o all
 
 [end]
 

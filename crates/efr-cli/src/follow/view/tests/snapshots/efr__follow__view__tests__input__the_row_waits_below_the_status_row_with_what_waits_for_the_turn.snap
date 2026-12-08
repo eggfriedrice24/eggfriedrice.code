@@ -6,7 +6,7 @@ expression: "shots.join(\"\\n\\n\")"
 
   • waiting for the model
 
-› ▏  enter steer · tab queue · esc interrupt · ct…
+› ▏  enter steer · esc interrupt · ctrl+o all
 
 [typed]
 

@@ -4,9 +4,10 @@
 //! The row is the last part of the live zone, below the status row: `› ` and the text,
 //! or, while it is empty, a blank cell for the cursor and then a muted hint. The mark is
 //! in the `accent` role. While a shell call of the turn has run for a moment, the hint
-//! also names Ctrl+B ([`BACKGROUND_HINT`]). A long text goes on in the next row, at most
-//! [`MAX_ROWS`] rows show, and the rows around the cursor are the ones that show
-//! (TM-Live 15-18, 29).
+//! also names Ctrl+B ([`BACKGROUND_HINT`]). A row too narrow for the whole hint drops
+//! keys by [`DROP_ORDER`], so `ctrl+o all` stays (r016 D43). A long text goes on in the
+//! next row, at most [`MAX_ROWS`] rows show, and the rows around the cursor are the
+//! ones that show (TM-Live 15-18, 29).
 //!
 //! Above the status row, each unread steer shows as `↳ steer  <first line> · not read
 //! yet` and each queued prompt as `↳ queued  <first line>`, muted, at most
@@ -24,17 +25,31 @@ use crate::row::RowLine;
 /// The most rows of text that the input row shows.
 pub(crate) const MAX_ROWS: usize = 5;
 
+/// The key of the hint that steers the turn.
+const STEER_HINT: &str = "enter steer";
+
+/// The key of the hint that queues a prompt.
+const QUEUE_HINT: &str = "tab queue";
+
+/// The key of the hint that interrupts the turn.
+const INTERRUPT_HINT: &str = "esc interrupt";
+
 /// The keys of the hint in an empty input row, with what they do.
-pub(crate) const HINT: &[&str] = &["enter steer", "tab queue", "esc interrupt"];
+pub(crate) const HINT: &[&str] = &[STEER_HINT, QUEUE_HINT, INTERRUPT_HINT];
 
 /// What the hint ends with while the calls fold: Ctrl+O prints the newest run of folded
 /// calls in full (D11). In the full form (`render.calls = "full"`) nothing folds, and
 /// the hint does not name the key.
 pub(crate) const FOLD_HINT: &str = "ctrl+o all";
 
-/// What the hint starts with while a shell call of the turn runs that Ctrl+B can move:
-/// first, so a narrow screen still shows it.
+/// What the hint starts with while a shell call of the turn runs that Ctrl+B can move.
 pub(crate) const BACKGROUND_HINT: &str = "ctrl+b background";
+
+/// The keys of the hint from the first that a row too narrow for all of them drops to
+/// the last (r016 D43). Tab and Enter go first: the row is where the user types, so
+/// these keys are easy to find. Esc goes next. Ctrl+B and Ctrl+O stay longest, because
+/// no other place on the screen names them.
+const DROP_ORDER: &[&str] = &[QUEUE_HINT, STEER_HINT, INTERRUPT_HINT, BACKGROUND_HINT, FOLD_HINT];
 
 /// The most rows of unread steers and queued prompts; more make one row that counts
 /// them.
@@ -210,9 +225,7 @@ impl Input {
             // NOTE: one blank column stands between the cursor and the hint (TM-Live
             // 15). A block cursor next to the first letter of the hint looks like it
             // covers that letter, and the user keeps the cursor shape that they chose.
-            let hint = hint(self.background, full, glyphs);
-            let hint =
-                format::cut(&hint, columns.saturating_sub(2).max(1), options.glyphs().more, method);
+            let hint = hint(self.background, full, columns.saturating_sub(2).max(1), options);
             let text = format!("{mark}  {}\n", format::paint(&hint, Tone::Dim, options));
             return Tail { text, cursor: Some(Cursor { line: 0, column: 2 }) };
         }
@@ -229,16 +242,32 @@ impl Input {
     }
 }
 
-/// The hint of an empty input row, with Ctrl+B first when `background` and without
-/// Ctrl+O when `full`: the keys apart by the separator of `glyphs`.
-pub(crate) fn hint(background: bool, full: bool, glyphs: &Glyphs) -> String {
+/// The hint of an empty input row in `room` columns, with Ctrl+B first when
+/// `background` and without Ctrl+O when `full`: the keys apart by the separator of the
+/// glyphs of `options`. When the keys do not all fit, the row drops them in the order
+/// of [`DROP_ORDER`] until the rest fit, and the rest keep their order. A row too
+/// narrow for the last key cuts it, with the glyph of more text at the cut.
+pub(crate) fn hint(background: bool, full: bool, room: usize, options: &RenderOptions) -> String {
+    let glyphs = options.glyphs();
+    let method = options.width_method();
     let separator = format!(" {} ", glyphs.separator);
-    let keys = background
+    let mut keys: Vec<&str> = background
         .then_some(BACKGROUND_HINT)
         .into_iter()
         .chain(HINT.iter().copied())
-        .chain((!full).then_some(FOLD_HINT));
-    keys.collect::<Vec<_>>().join(&separator)
+        .chain((!full).then_some(FOLD_HINT))
+        .collect();
+    let mut text = keys.join(&separator);
+    for key in DROP_ORDER {
+        if keys.len() <= 1 || format::fits(&text, room, method) {
+            break;
+        }
+        if let Some(at) = keys.iter().position(|shown| shown == key) {
+            keys.remove(at);
+            text = keys.join(&separator);
+        }
+    }
+    format::cut(&text, room, glyphs.more, method)
 }
 
 /// The first line of `text` with text in it, safe to print, with ` …` when more lines

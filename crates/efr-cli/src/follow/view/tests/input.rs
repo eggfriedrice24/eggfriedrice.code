@@ -336,7 +336,8 @@ fn the_row_names_ctrl_b_after_a_shell_call_ran_two_seconds_and_only_while_empty(
     let early = screen(&mut view, &mut grid, 100);
     assert!(!early.contains("ctrl+b"), "no flash for a short call: {early}");
     let late = screen(&mut view, &mut grid, 2_100);
-    assert!(late.contains("ctrl+b background \u{b7} enter steer"), "{late}");
+    // NOTE: the row of 50 columns has no room for Enter, Tab and Esc (r016 D43).
+    assert!(late.contains("\u{258f}  ctrl+b background \u{b7} ctrl+o all"), "{late}");
     // With text in the row the hint goes, but the key still moves the call.
     type_in(&mut view, "x");
     let typed = screen(&mut view, &mut grid, 2_200);

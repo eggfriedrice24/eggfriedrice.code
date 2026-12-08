@@ -53,6 +53,10 @@ into the GitHub release notes, and it stops when the section is missing.
   The status row and a running call stand 2 columns in. A running long command shows
   its command under its label, in 4 rows at most. A blank row stands under your
   prompt line from the first frame, and one above the input row.
+- The hint of the input row ends with `ctrl+o all`. When the row is too narrow for all
+  the keys, the hint removes `tab queue`, then `enter steer`, then `esc interrupt`,
+  then `ctrl+b background`, so `ctrl+o all` stays. Before, a narrow row cut the end of
+  the hint.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
 - `efr history` shows a turn as the turn showed it, without the diffs and the output
   lines: folded calls, lane notes and the answer with `●`.
