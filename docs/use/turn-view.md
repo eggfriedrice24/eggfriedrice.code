@@ -1,27 +1,95 @@
 # The turn view and its keys
 
-<!-- sources: README.md "Use" (the bullets on the status row, the input row, `ctx`, approvals, commands that wait for input, the diff line, the notice line, `,!`, the hand-back of the row); docs/config.md [render]; crates/efr-cli/README.md (Replies: the status row, the end of a turn, Context, the question card, the input row, Ctrl+X, Ctrl+B, Esc, Ctrl+C, the answer line, Ctrl+\, the progress bar, exit codes); crates/efr-cli/src/row.rs, keys.rs, follow.rs, answer.rs, live.rs, quit.rs, progress.rs, draft.rs, notify.rs, format/card.rs (user_question, question_end), follow/view/reasoning.rs, follow/view/web.rs, format/web.rs, format/attach.rs, follow/view/ending.rs (the chip row); crates/efr-daemon/src/notices.rs (desktop_what, place); shell/zsh/efr.plugin.zsh ("the wake of a waiting prompt"); docs/config.md [notify] -->
+<!-- sources: README.md "Use" (the bullets on the status row, the input row, `ctx`, approvals, commands that wait for input, the diff line, the notice line, `,!`, the hand-back of the row); docs/config.md [render]; crates/efr-cli/README.md (Replies: the status row, the end of a turn, Context, the question card, the input row, Ctrl+X, Ctrl+B, Esc, Ctrl+C, the answer line, Ctrl+\, the progress bar, exit codes); crates/efr-cli/src/row.rs, keys.rs, follow.rs, answer.rs, live.rs, quit.rs, progress.rs, draft.rs, notify.rs, format/card.rs (user_question, question_end), follow/view/reasoning.rs, follow/view/web.rs, format/web.rs, format/attach.rs, follow/view/ending.rs (the chip row); crates/efr-daemon/src/notices.rs (desktop_what, place); shell/zsh/efr.plugin.zsh ("the wake of a waiting prompt"); docs/config.md [notify]; the Lanes build (r016): crates/efr-cli/src/format.rs (LANE, DETAIL, COMMAND, ROW_MAX, lane_fit), format/call.rs (the label, the purpose, the command row), format/fold.rs (Proof, Talk, row, note_row), format/full.rs, format/changes.rs (call_fact, turn_row), format/ending.rs (done_line), follow/view/call.rs (Outcome, ERROR_END, the running call), follow/view/calls.rs (print_fold), follow/view/input.rs (HINT, FOLD_HINT, BACKGROUND_HINT), follow/view/reasoning.rs, follow/call_files.rs; crates/efr-tools/src/shell_tool/quiet.rs; crates/efr-stdx/src/shell_words/facts.rs (is_probe); crates/efr-snapshot/src/proof.rs, proof/git.rs; crates/efr-protocol/src/changes.rs (CallProof); the frames in crates/efr-test-support/fixtures/design/lanes; docs/adr/0030-what-efr-proves-before-it-folds-a-call.md -->
 
 The turn view is what efr shows while a turn runs. It is not a full-screen program.
 The reply goes into your scrollback like the output of any command, and your prompt
-comes back at once when the turn ends.
+comes back at once when the turn ends. efr writes each row of the scrollback once.
+Only the live zone at the bottom of the view draws again.
 
 ## The parts of the view
 
-A running turn has three parts, from top to bottom:
+A turn has two columns:
 
-1. **The reply.** The model's text streams in as it arrives. Each tool call shows on
-   its own line.
+- **Column 0** holds what you read: your prompt line, the answer of the model, your
+  steer (`›`), a question (`?`) with your answer (`›`) under it, and the notices of
+  efr (`efr:`).
+- **The lane**, 2 columns in, holds what efr and the model did: the calls, the notes of
+  the model, the rows of efr and the end of the turn. The lane is dim. Under a row of
+  the lane, a diff and the lines of an output stand 4 columns in, and the command row
+  of a call 6 columns in.
+
+One blank row stands under your prompt line, and one blank row after the last row of
+the turn:
+
+```text
+~/p/dots main ❯ , is imv in my installer?                              dots · auto
+
+  ✓ 3 checks  look for imv in the installer (exit 1) · find which image viewer it installs (+1)
+
+● No, imv is not in your installer. It installs swayimg and makes it the viewer for images:
+
+- packages/desktop.txt line 14: swayimg
+- config/mimeapps.list: png and jpeg open with swayimg.desktop
+
+Should I add imv and make it the default for images?
+
+  ✓ done  12s · ctx 5%
+
+~/p/dots main ❯                                                        dots · auto
+```
+
+While a turn runs, the live zone stands at the bottom of the view, from top to bottom:
+
+1. **The rows that change.** The thought of the model, a running call, a row of folded
+   calls that still grows, or a text of the model that efr holds.
 2. **The status row.** It shows what the turn does now.
 3. **The input row.** Here you type a steer or the next prompt.
 
-### The status row
+When the output is not a terminal, such as in a pipe, there is no lane and no live
+zone. Nothing folds, no row is cut, and the answer has no mark.
 
-The last rows of the view show a spinner, what the turn does, its time, how full the
-model's context is, the model and the scope. Three spaces stand between the fields:
+### The answer
+
+The answer of the model starts with `●` at column 0. The mark stands before the first
+block of the last text of the turn. A table or a code block gets the mark on a row of
+its own above it. The mark is yellow, bold without colour, and `o` in ASCII. The
+answer keeps its Markdown look, and the terminal wraps each paragraph at column 0.
+
+### Lane notes
+
+A text of the model that a call follows is a lane note: one dim row in italic in the
+lane, cut after the last whole word that fits, with `…`. Both notes that tell what
+comes and notes that tell what the model found stay:
 
 ```text
-⠼ thinking   4s   ctx 43%   work/claude-opus-5-5 high   app
+  I start with where rex could be started from: the units, the autostart files and your…
+  ✗ find where rex gets started  exit 2
+  The units exist but both are disabled. Now I check the status and the log of rex.
+  ✓ read the status and the log of rex
+```
+
+While the text streams, efr holds it in the live zone at column 0, with the mark of an
+answer. The next event decides its form:
+
+- The start of a call, or of a web search: the text becomes a lane note.
+- The model's question (`ask_user`), a steer that the model read, an interrupt or the
+  end of the turn: the text is an answer.
+- A text that grows past its room is an answer at once. The room is 10 rows or a third
+  of the rows of the screen, whichever is less.
+
+When efr ends while it holds a text, it writes the text as an answer. A text before the
+model's question is always an answer, because you read it to answer. With
+`render.calls = "full"`, a lane note shows whole, wrapped under its first character.
+
+### The status row
+
+The status row stands in the lane, at column 2. It shows a spinner, what the turn
+does, its time, how full the model's context is, the model and the scope. Three spaces
+stand between the fields:
+
+```text
+  ⠼ thinking   4s   ctx 43%   work/claude-opus-5-5 high   app
 ```
 
 The model shows as `,model` takes it: the account, the model and the effort. The scope
@@ -33,7 +101,7 @@ When your prompt has the corner (`efr_corner`), the prompt line shows the scope 
 mode already. The status row then shows neither of them:
 
 ```text
-⠼ thinking   4s   ctx 43%   work/claude-opus-5-5 high
+  ⠼ thinking   4s   ctx 43%   work/claude-opus-5-5 high
 ```
 
 The states include `waiting for the model`, `thinking`, `writing`, `preparing <tool>`,
@@ -60,10 +128,10 @@ more shows `connecting`.
 
 While the model writes a tool input, the row ends with its size. For a long input,
 such as a long shell command, the newest words of the input follow, after 1 s, by the
-rules of the reasoning words below. A newline of the input shows as a space:
+rules of the words of the thought row below. A newline of the input shows as a space:
 
 ```text
-⠼ preparing shell   39s   ctx 2%   app   3.8 KB  … print(len(s.split()))
+  ⠼ preparing shell   39s   ctx 2%   app   3.8 KB  … print(len(s.split()))
 ```
 
 `ctx 43%` tells how full the model's context is. At 100%, efr compacts the context.
@@ -76,135 +144,294 @@ query, or the page, ends the row, and `+2` tells that two more searches run at t
 same time:
 
 ```text
-⠼ searching   6s   ctx 22%   work/claude-opus-5-5 high   "ROB RUN" Steam Deck verified  +2
+  ⠼ searching   6s   ctx 22%   work/claude-opus-5-5 high   "ROB RUN" Steam Deck verified  +2
 ```
 
 A search adds no other row while it runs. On a narrow screen the query goes first: it
 is cut with `…` and keeps the `+2`, then it goes.
 
-### The reasoning
+### The thought row
 
-While the model thinks, the status row says `thinking`. When the reasoning has a bold
-title, the title ends the row: `⠼ thinking   4s   ctx 43%   app   Reading the logs`. A
-reasoning with no title, such as the reasoning of a Claude model, shows its newest
-words in that place, after the model thought for 1 s:
+While the model thinks, the status row says `thinking`, and the thought row stands
+right above it, at column 2:
 
 ```text
-⠼ thinking   17s   ctx 2%   app   … weighing three ways to keep the provider
+  ▸ Looking at how a steer reaches the loop
+  ⠼ thinking   4s   ctx 12%   work/claude-opus-5-5 high
 ```
 
-The title or the words stand last, so the time, the context and the scope keep their
-place while the words change. The words are whole words in at most 50 columns. Their
-start moves some words at a time, so they stand still while they grow.
+The mark is yellow, and the newest title of the reasoning is bold. A reasoning with no
+title, such as the reasoning of a Claude model, shows its newest words in italic, after
+the model thought for 1 s. Before that, the mark stands alone. The words are whole
+words in at most 50 columns. Their start moves some words at a time, so they stand
+still while they grow. Bold and italic are no colour, so they stay with `NO_COLOR`.
 
-When the model thought for 2 seconds or more, one line stays in your scrollback:
+The row goes when the thought ends: at the text, the call or the end that comes after
+it. Nothing of it goes to your scrollback. `efr history -v` shows one row for each
+thought of 2 seconds or more, such as
+`▸ Looking at how a steer reaches the loop  thought 4s`.
+
+## The calls
+
+Each call of the agent is one row in the lane when it ends, or a part of a row of
+folded calls. No blank row stands between calls.
+
+### The name of a call
+
+A shell call shows by one of these names:
+
+- `$ cmd`, when the command is one line of 40 columns or less.
+- Else the purpose that the model gave the call, in italic, such as
+  `find where rex gets started`. A purpose has at most 40 columns. efr cuts a longer
+  one after a whole word, with `…`.
+- With no purpose, the programs of the command, such as `which, systemctl ×2, rg ×3`.
+
+A name that is not the whole command gets a command row under it, at column 6: `$ `
+and the start of the command, cut after a whole word. A line of several commands ends
+with `(3 commands)`, and a here-document with `(here-doc, 12 lines)`:
 
 ```text
-▸ Reading the journal size  thought 6s
+  ✓ write the imv desktop file  new imv.desktop +6
+      $ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)
+  ✗ rg  exit 2 · 0.0s
+      $ rg -n 'Exec=(imv' ~/.local/share/applications
 ```
 
-The mark is yellow and the title is bold. A reasoning with no title, such as the
-reasoning of a Claude model, shows its first words in italic, cut after 59 columns. A reasoning with no text shows only
-`▸ thought 3s`. A shorter reasoning leaves no line. The line stays with the text or
-the tool call that comes after it, with no blank line between them. Before text, the
-blank line stands above the line. Between two tool calls, the line has no blank line
-above it. The reasoning
-shows only on a terminal: when stdout is not a terminal, efr does not write it.
+efr shows the text after `$ ` as the model wrote it, and never changes it. efr reads
+only the first 200 characters of a purpose. It removes the escape sequences, the
+control characters and a `$` at the start. A purpose is text of the model: it names
+the call for you, and no permission and no review reads it. A refused call and a call
+that did not run have no command row.
 
-### Tool calls
+### How a call ended
 
-Each tool call of the agent is one row. While a command runs, its row has the spinner,
-its time and how full the context is, and the last three lines of its output show
-below it, 4 columns in:
+When a call ends, one row stays in the lane. The first column tells how it ended:
 
 ```text
-⠹ $ cargo test -p app  12s   ctx 38%
-    test steer_during_turn ... ok
+  ✓ $ cargo test -p app  38s
+  ✗ $ pytest -q tests/api  exit 1 · 6.2s
+    FAILED tests/api/test_auth.py::test_refresh_expired - AssertionError: 401 != 200
+    1 failed, 37 passed in 6.08s
+  ! enable rex and check that it runs  refused · session bus
+  · $ cargo update -p rusqlite  did not run
+  ✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer
+  → $ cargo test --workspace  moved to job j4 after 42s
+    job j4 · $SCRATCH/jobs/j4.out
 ```
 
-When the call ends, one row stays. The first column tells how it ended:
-
-```text
-✓ $ cargo test -p app  38s
-✗ $ make  exit 2 · 1.5s
-    make: *** No rule to make target 'all'.  Stop.
-! $ curl -sI https://example.com  refused · no network in the sandbox
-· $ cargo update -p rusqlite  did not run
-→ $ cargo test --workspace  moved to job j4 after 42s
-```
-
-- `✓`: the call went well. The row is dim, and the time shows from a tenth of a second
-  on.
-- `✗`: the call failed. The command, the exit code and the time stand out, and the
-  last three lines of its output stay below it, dim. A long line keeps its start and
-  its end, so a file name and a line number stay.
-- `!`: efr or the reviewer refused the call before it ran, and the row says what the
-  call asked for, such as `refused · network`. `efr history -v` shows the reason.
+- `✓`: the call went well. The row is dim. Its time shows from 2 seconds on. A file
+  tool shows no time.
+- A red `✗`: a real error. The name is in the text colour, `exit N` is red, and the
+  time always shows. The last three lines of the output with text in them stay below
+  it, 4 columns in, dim. A line that is too long keeps its start and its last 18
+  columns, so a file name and a line number stay.
+- A dim `✗`: a quiet probe that did not fold (see
+  [Quiet probes and real errors](#quiet-probes-and-real-errors)).
+- `!`: efr or the reviewer refused the call before it ran. The row says what the call
+  asked for, such as `refused · session bus`. `efr history -v` shows the reason.
 - `·`: you denied the call, so it did not run.
-- `✓ allowed · write ~/.zshrc · reviewer`: the reviewer let the next call out of the
-  sandbox for this one call.
-- `→`: the command runs on as a background job (Ctrl+B), or in the hidden shell.
+- `✓ allowed · write <path> · reviewer`: the reviewer let the next call out of the
+  sandbox for this one call. A path that does not fit is cut in its middle.
+- `→`: the command runs on as a background job (Ctrl+B), or in the hidden shell. A
+  call that you moved with Ctrl+B gets the row of its job under it. A job that the
+  model started has rows of its own: [Background jobs](jobs.md) tells more.
 
-No blank line stands between calls. A command that is too long for the screen is one
-row: the terminal wraps it, and a copy gives the command as it ran. efr adds no
-line break to a finished row, so the rows stay whole when you make the window
-narrower.
+A path below your home directory shows as `~` in the rows of efr, in the output
+lines, in a purpose and in a lane note. The text after `$ ` stays as the model wrote
+it.
 
-Reads that follow each other fold into one row, which grows while the reads come and
-stays when something else shows. A single read names its file:
+### Calls that fold
 
-```text
-✓ read 6 files  crates/app/src/lib.rs, session.rs, json.rs (+3)
-```
-
-A read of an image names its pixels at the end of its row, or of the row of the
-reads that it folds into. A row of several images counts them, such as `2 images`:
+Calls that changed nothing and follow each other fold into one row:
 
 ```text
-✓ read docs/shot.png  image 1920x1080
+  ✓ 3 checks  look for imv in the installer (exit 1) · find which image viewer it installs (+1)
 ```
 
-A file write names its file and the lines that it added and removed. Its diff follows
-it, 2 columns in, with no file headers and no line numbers. A hunk starts with a short
-header that names its line and its function, unless it is the first hunk and no line
-before it names one. In code, that line is the nearest line before the hunk that
+- The row names the calls in their order, each by its name. A read names the full
+  path of its file. The row holds only whole names while they fit, then `(+n)` for
+  the rest.
+- A quiet probe that said "no" comes first, with `(exit N)` in yellow. It never goes
+  into `(+n)`.
+- The size of an image that a read took comes after the names, such as
+  `image 1920x1080` or `2 images`.
+- The time is the sum of the times of the calls, from 2 seconds on, in whole seconds
+  from 10 seconds on.
+- A fold of one call is the row of that call alone, with no command row. A quiet
+  probe alone keeps its dim `✗` and `exit N`.
+- In ASCII the mark is `+`, the calls stand apart by ` // `, and `×2` is `x2`.
+
+The row grows in the live zone while the calls come. efr writes it to the scrollback
+when something else comes, and that ends the run: a call that changed a file, an exit
+from the sandbox, a real error, a refusal, an allow of the reviewer, a question, a
+job, a steer, a lane note or an answer. The thought row and the status row end no run.
+Ctrl+O prints the newest row of folded calls in full (see
+[Ctrl+O and the full form](#ctrlo-and-the-full-form)).
+
+These calls fold:
+
+- A read (the `read_file` tool) that went well.
+- A shell call that ran in the sandbox with no exit, no job and no question, that ended
+  with an exit code, and that efr can prove changed nothing (see below). Its exit code
+  is 0, or it is a quiet probe. efr has no note for it: no blocked host, no refusal on
+  the bus, no stopped process and no change of a setting.
+
+Nothing folds in these cases, and each call is a row of its own:
+
+| When | Why |
+|---|---|
+| The output is not a terminal | A pipe gets each row whole. |
+| `render.calls = "full"` | You asked to see each call in full. |
+| The permission mode `full` | A call runs with your rights, with no sandbox. |
+| `manual` or `cautious` outside a project | The calls run in the hidden shell with your rights. |
+| `snapshot.enabled = false`, or a project or `$SCRATCH` with more files than `snapshot.max_files` (20000) | efr takes no snapshot, so it cannot prove anything. This holds from the first call where efr knows it. |
+
+In `manual` and `cautious` in a project, reads fold. A shell call never folds there,
+because it runs in the hidden shell with your rights.
+
+### What efr proves before it folds a call
+
+An empty compare of two snapshots is no proof that a call changed nothing. So efrd
+checks more, and tells on each shell call what it proved. A call folds only when all
+of these are true:
+
+- The sandbox let the call write only where efr compared: the project and `$SCRATCH`,
+  and also `/tmp` and the caches of the tools.
+- The compare found no file that changed, is new or is gone.
+- The compare left out no nested repository and no name that is not UTF-8. A file
+  that efr could not read, or that is too large to copy, keeps its size, its times
+  and its inode.
+- The state of the git dir of the project is the same: `HEAD`, the refs, the reflogs
+  of `HEAD` and of the stash, the config and the entries of the index. So
+  `git commit`, `git branch`, `git stash` and `git add` each give a row of their own.
+
+The proof does not cover these, and a call that changes only them folds:
+
+- Files that git ignores, such as `target/` and `node_modules/`. So `cargo clean` and
+  `rm -rf node_modules` fold.
+- `/tmp` and the caches of the tools.
+
+A read before the first snapshot of the turn can fold in a project with more files
+than `snapshot.max_files`, unless efr knew the size of the project from an earlier
+turn. A read changes nothing, so this changes only the look.
+
+A project with a nested repository or a submodule folds no shell call. A commit that
+you make in another terminal while a call runs gives that call a row of its own.
+[ADR 0030](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0030-what-efr-proves-before-it-folds-a-call.md)
+records the decision.
+
+### Quiet probes and real errors
+
+A probe asks a question and gives the answer as its exit code. `rg TODO src` exits 1
+when it finds nothing, and `test -f out/bin` exits 1 when the file is not there. That
+is no error. These programs are probes: `rg`, `grep`, `git grep`, `which`,
+`command -v`, `type`, `test`, `[`, `[[`, `diff`, `cmp`, `git diff --quiet`, `pgrep`,
+`pidof` and `systemctl is-*`.
+
+A call with an exit code other than 0 is a quiet probe when all of these are true:
+
+- Its last command is a probe.
+- Each command before the probe in the same `&&` or `||` list is a probe or a `cd`.
+- The exit code is from 1 to 125. The codes 126, 127 and 128 plus a signal are never
+  a "no".
+- The probe wrote nothing to stderr: its stderr goes to `/dev/null`, or efr counted no
+  byte on it, or the call printed nothing at all.
+- No option of zsh (`errexit`, `errreturn`, `pipefail`) can give the line the exit
+  code of another command.
+
+In `auto` the sandbox counts the bytes on the stderr of the whole call, also a line
+that the shell writes at its start. A probe that wrote to stderr, such as
+`rg: src: No such file or directory`, is a real error. In `manual` and `cautious` efr
+has no count. There a probe is quiet only when its stderr goes to `/dev/null` or the
+call printed nothing. So `diff`, `cmp` or `which` that print an answer are real errors
+there. [The stderr count of a check](../sandbox.md#the-stderr-count-of-a-check) tells
+more.
+
+A quiet probe folds with its exit code first. When it cannot fold, it is a dim row of
+its own:
+
+```text
+  ✗ $ rg -n "refresh_expired" tests/api  exit 1
+```
+
+The model still gets the exit code. Any other program with an exit code other than 0
+is a real error, with a red `✗`:
+
+```text
+  ✗ rg  exit 2 · 0.0s
+      $ rg -n 'Exec=(imv' ~/.local/share/applications
+    regex parse error:
+        Exec=(imv
+    error: unclosed group
+```
+
+### A read
+
+A single read names its file. A read of an image names its pixels at the end of its
+row, or of the row of folded calls that it joins:
+
+```text
+  ✓ read docs/shot.png  image 1920x1080
+```
+
+### A call that changed files
+
+A file write names its file and the lines that it added and removed. The diff of the
+first edit of a file in the turn follows it, 4 columns in, with no file headers and no
+line numbers. A later edit of the same file shows its row only. A hunk starts with a
+short header that names its line and its function, unless it is the first hunk and no
+line before it names one. In code, that line is the nearest line before the hunk that
 starts with a letter at the left edge, such as `impl Turn {`. In Markdown it is the
 heading, and in TOML the table. The diff keeps one line around each change. The diff
 of a question keeps three lines, because you judge that change before it happens:
 
 ```text
-✓ edit src/turn.rs  +5 -1
-  @@ 88 impl Turn
-  -         self.state = State::Done;
-  +         while let Ok(msg) = self.rx.try_recv() {
-  +             self.pending.push(msg);
-  +         }
-  … 14 more lines
+  ✓ edit src/turn.rs  +5 -1
+    @@ 88 impl Turn
+    -         self.state = State::Done;
+    +         while let Ok(msg) = self.rx.try_recv() {
+    +             self.pending.push(msg);
+    +         }
+    … 14 more lines
 ```
 
 A diff shows its lines up to the 4th changed line and `… n more lines` when that
 saves 2 rows or more. Else it shows all of its lines. A row of a diff that is wider
-than the window ends with `…`. Only the first edit of a file in a turn shows its
-lines.
+than the window ends with `…`: the turn never wraps it. The full form shows the whole
+diff.
 
 The words are `edit`, `write` (with a dim `new` for a new file), `delete`, `move a → b`
 and `patch 3 files`. A patch of several files shows one row for each file, each with
-its own diff. A command that changed files names them on its row, such as
-`✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18`.
+its own diff.
+
+A shell call that changed files names them on its row, after its name. efr takes this
+fact from its snapshots, not from the output:
+
+```text
+  ✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18
+  ✓ tidy the build  deleted 14 files
+      $ find tests/fixtures/old -maxdepth 1 -name "*.json" -mtime +7 -print -exec rm -f {} +
+  ✓ write the imv desktop file  new imv.desktop +6
+```
+
+Each kind (`changed`, `new`, `deleted`, `renamed a → b`) names at most 2 files by their
+base names, else it counts them. A file in your home directory that efr copied before
+the call counts too. A binary file, and a file that efr could not count, show with no
+line counts.
 [Undo and diff](undo-and-diff.md) tells more.
 
 ### Web search
 
 The provider of the model runs a web search inside the model call (see
-[Permission modes](modes.md#web-search)). Each search is one muted row when it ends,
-with the query as the model sent it, the number of results when the provider gives
-it, and the time:
+[Permission modes](modes.md#web-search)). Each search is one muted row in the lane
+when it ends, with the query as the model sent it, the number of results when the
+provider gives it, and the time:
 
 ```text
-✓ web "ROB RUN" Proton Easy Anti-Cheat  10 results · 5s
-✓ web "ROB RUN" areweanticheatyet  5s
-✓ web open areweanticheatyet.com/game/rob-run  2s
-! web "ROB RUN" 1.4 patch notes Linux  too many requests · 1s
+  ✓ web "ROB RUN" Proton Easy Anti-Cheat  10 results · 5s
+  ✓ web "ROB RUN" areweanticheatyet  5s
+  ✓ web open areweanticheatyet.com/game/rob-run  2s
+  ! web "ROB RUN" 1.4 patch notes Linux  too many requests · 1s
 ```
 
 - A Claude model gets the number of results, also `0 results`. An OpenAI model does
@@ -238,7 +465,7 @@ When the output is not a terminal, such as in a pipe or a file, the answer keeps
 Markdown, but each mark is the plain text `[1]`. The list of pages goes to stderr and
 names each address.
 
-### Questions
+## Questions
 
 When the agent asks for approval, a card shows below the reply, after one empty row:
 
@@ -267,11 +494,14 @@ once more:
     y save the rule and allow   n back
 ```
 
-When you answer, the card gives its place to two rows: the question and your answer.
+When you answer, the card gives its place to two rows at column 0, between blank rows:
+the question, and your answer in bold. The rows of the call follow in the lane:
 
 ```text
 ? allow network (github.com) for git push
 › allow
+
+  ✓ $ git push -u origin fix/steer-race  3.1s
 ```
 
 The other answers are `› deny`, `› allow always`, `› allow · phone` (an answer from
@@ -325,19 +555,57 @@ it in a message. When nobody who can answer follows the conversation, the questi
 waits `presence.away_wait_secs` (300 s); then the model goes on with a safe choice. A
 piped `efr send` cannot read keys, so it is no answerer.
 [Permissions and rules](../permissions.md#the-models-question) has the rules.
-`efr history` shows the question, its options and the line of its end.
+`efr history` shows the same two rows. A question with no end shows with its options.
 
 When efr does not take an answer, such as an answer to a question that ended, the view
 says `the answer was not taken: <reason>`.
 
-## The input row
+## The live zone
 
-While a turn runs, the input row below the status row shows `› `. When it is empty,
-it shows a hint, one blank column after the cursor:
+The live zone is the bottom of the view while a turn runs. efr draws it again at each
+change, and nothing of it stays in the scrollback until efr writes it there.
+
+A running call shows its row with the spinner, its name, its time from 1 second on in
+whole seconds, and how full the context is. The status row hides meanwhile, because
+the row of the call has the spinner. A long command shows its name, and the whole
+command under it: `$ ` at column 6 and the next rows at column 8, at most 4 rows. The
+4th row ends with `…` when more of the command is left. Each line of a command of
+several lines starts a row of its own. The last three lines of the output with text
+in them follow at column 4, with the spaces at their start and with `~` for your home
+directory:
 
 ```text
-›   enter steer · tab queue · esc interrupt
+  ⠹ find where rex gets started  3s   ctx 38%
+      $ which rex; systemctl --user list-unit-files | rg -i
+        rex; systemctl list-unit-files | rg -i rex; rg -il
+        rex ~/.config/systemd ~/.config/autostart
+        ~/.config/hypr ~/.config/sway ~/.config/niri …
+    ~/.cargo/bin/rex
+
+›   ctrl+b background · enter steer · tab queue · esc interrupt · ctrl+o all
 ```
+
+- A running edit, write or patch shows its row only. Its diff shows when the call
+  ends. While its question waits, the card shows the diff.
+- A call whose question waits shows nothing until you answer. Its time counts from
+  your answer.
+- A row of folded calls grows above the running call while the calls come.
+- A text of the model that streams waits here at column 0, with the mark of an answer,
+  until the next event gives it its form (see [Lane notes](#lane-notes)).
+
+## The input row
+
+While a turn runs, the input row below the status row shows `› `. One blank row stands
+between them. When the row is empty, it shows a hint, one blank column after the
+cursor:
+
+```text
+›   enter steer · tab queue · esc interrupt · ctrl+o all
+```
+
+While a shell call that Ctrl+B can move runs for 2 seconds or more, the hint starts
+with `ctrl+b background`. On a narrow screen the end of the hint is cut. With
+`render.calls = "full"` the hint does not name Ctrl+O.
 
 | Key | What it does |
 |---|---|
@@ -348,6 +616,7 @@ it shows a hint, one blank column after the cursor:
 | Ctrl+C | Clear the row. On an empty row, interrupt the turn and end efr. |
 | Ctrl+X | Stop the newest running background job, after a question. |
 | Ctrl+B | Move the running shell call to a background job. In tmux, press it twice. |
+| Ctrl+O | Print the newest row of folded calls in full, once (see [Ctrl+O and the full form](#ctrlo-and-the-full-form)). The text in the row stays. |
 | Ctrl+J or Alt+Enter | Add a new line. |
 
 The row edits like a shell line: the arrows, Home, End, Ctrl+A, Ctrl+E, Ctrl+U,
@@ -383,6 +652,71 @@ shell through a process argument.
 `,! <text>` steers a running turn from another terminal. It acts on the conversation
 of that terminal's last prompt.
 
+## Ctrl+O and the full form
+
+Ctrl+O prints the newest row of folded calls in full, once. efr first writes a row of
+folded calls that still grows, and that run ends. Then a dim head row stands in the
+lane, and each call of the run follows in the full form. The turn goes on folded:
+
+```text
+  ✓ 2 checks  $ cargo test -p efr-daemon steer · lint the daemon  46s
+  ctrl+o · the 2 checks in full
+  ✓ run the steer tests  38s
+      $ cargo test -p efr-daemon steer
+    test result: ok. 12 passed; 0 failed
+  ✓ lint the daemon  7.8s
+      $ cargo clippy -p efr-daemon --all-targets -- -D warnings
+        Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s
+```
+
+- A fold of one call gets the head `ctrl+o · the check in full`, then that call.
+- A second Ctrl+O with no newer row of folded calls prints nothing. So does a Ctrl+O
+  before the first row of folded calls, while a question holds the keys, and with
+  `render.calls = "full"`.
+- The calls after the block fold into a new row.
+
+The full form is one form for Ctrl+O, `,last`, `efr history -v` and
+`render.calls = "full"`:
+
+- The mark and the whole name of the call, then how it ended, with its time from a
+  tenth of a second on.
+- Under a shell call whose name is not its command: the whole command at column 6,
+  `$ ` and one command on each row. A row ends at each `;`, `&&`, `||` and line break
+  of the command, and a pipe stays in its row. efr never changes the text of the
+  command.
+- Under it at column 4: the last three lines of the output, with `~` for your home
+  directory.
+- An edit with its whole diff, also a later edit of the same file.
+- A moved call with the row of its job.
+
+On a terminal, efr wraps each row of the full form itself at the window width, at
+most 100 columns. A row breaks at a space. It breaks inside a word only when the word
+alone is wider than the room. Each next row starts where the text of its row starts:
+
+- a command under the text after `$ `, also a later command of a chain;
+- an output line under its first character;
+- a row of a diff under its code, and the background of the row goes on;
+- a lane note, a refusal and a job row under the text after the mark;
+- the `›` prompt of the `,last` head and a `?` question under their text.
+
+```text
+  ✗ find where rex gets started  exit 2 · 0.8s
+      $ which rex;
+        systemctl --user list-unit-files | rg -i rex;
+        systemctl list-unit-files | rg -i rex;
+        rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway
+        ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null
+    ~/.cargo/bin/rex
+    rex.service                                disabled        enabled
+```
+
+The answer keeps the soft wrap of the terminal under `●`. Off a terminal nothing
+wraps: a pipe gets whole lines. A copy of a wrapped row holds line breaks. So a
+command of more than one row is a link (OSC 8) to a file that holds the whole command
+on one line: `$XDG_RUNTIME_DIR/efr/calls/<call id>.txt`. efr writes the file once,
+with mode 0600, and removes such files after 7 days. There is no link and no file
+when OSC 8 links are off, and when `efr` runs over SSH.
+
 ## A command that waits for input
 
 When a command of the agent waits for an answer, an answer line takes the place of the
@@ -408,11 +742,12 @@ input row. Type the answer after `›` and press Enter:
 ## The start of a turn
 
 A reply has no first line of its own: your prompt line already shows where the prompt
-goes. A line comes only when something changed:
+goes. One blank row stands under it. A row in the lane comes only when something
+changed:
 
 ```text
-↪ back to "fix steer race" in app (2 h ago)
-⇄ b/gpt-5.5 medium  was work/claude-opus-5-5 high · context compacted 86k → 6k
+  ↪ back to "fix steer race" in app (2 h ago)
+  ⇄ b/gpt-5.5 medium  was work/claude-opus-5-5 high · context compacted 86k → 6k
 ```
 
 - `↪` tells that the terminal's conversation changed: back to an older one, a new one
@@ -431,8 +766,8 @@ lines and before the reply. `efr history` shows the same row under the model row
 the prompt:
 
 ```text
-@ image shot.png 1920x1080 2.1 MB, pdf report.pdf 3.4 MB, text data.csv 48 KB as a path
-@ pdf manual.pdf 18 MB as a path
+  @ image shot.png 1920x1080 2.1 MB, pdf report.pdf 3.4 MB, text data.csv 48 KB as a path
+  @ pdf manual.pdf 18 MB as a path
 ```
 
 - Each file shows its kind (`image`, `pdf`, `text` or `file`), its name and its size.
@@ -460,21 +795,31 @@ mode gets no line either: `,mode full` says once what full mode does.
 
 ## The end of a turn
 
-The end of a turn is one blank line, then at most a few lines with no blank line
-between them:
+The end of a turn is one blank row, then at most a few rows in the lane with no blank
+row between them, then one blank row before your next prompt:
 
 ```text
-3 files changed  +24 -7  crates/efr-daemon/src/turn.rs, tests/steer.rs, CHANGELOG.md
-✓ done  42s · ctx 43% · 1.1k out · cache 91%
+  3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them
+  ✓ done  19s · ctx 7%
 ```
 
-- The first line tells which files the turn changed. It names at most three files,
-  then how many more. When `efr undo` can take the turn back, the line says so, and a
-  file in your home directory that efr can revert has a line of its own.
-- The last line tells how the turn ended: `✓ done`, `■ interrupted` or `✗ failed`. The
-  muted part after it is the time, how full the context is, the tokens that the model
-  wrote and the part of the turn's input that came from the provider's prompt cache
-  (`cache 91%`). The time shows from 1 second.
+- The changes row tells which files the turn changed, also the files in your home
+  directory. One file shows its path. More files show at most three base names, in the
+  order of the calls that changed them, then how many more. When the row does not fit
+  the window, the names go first.
+- The row ends with `· efr undo reverts them` (`it` for one file) when `efr undo` can
+  take the turn back and a shell call changed a file. The rows of a file tool already
+  name what it changed.
+- The last row tells how the turn ended: `✓ done`, `■ interrupted` or `✗ failed`. The
+  muted part after it is the time and how full the context is. The time shows from 1
+  second. `efr history -v` adds the tokens and the part of the turn's input that came
+  from the provider's prompt cache:
+  `✓ done  4m 12s · ctx 46% · 88.2k in · 5.1k out · cache 91%`.
+- An interrupted or failed turn that `efr undo` can take back has the row of
+  `efr undo` in its place, such as
+  `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`.
+- A file of your home directory that efr backed up or reverts on its own has a row of
+  its own, such as `changed ~/.zshrc · efr undo reverts it`.
 - A turn that searched the web counts its searches last on that line: `· 5 searches`,
   or `· 1 search`. Failed searches and opened pages do not count. When the searches
   read the provider's stored copy of the web (an OpenAI model in cautious mode), the
@@ -492,9 +837,9 @@ A failed turn names its reason under the last line, and the command that fixes i
 a row of its own, so you can copy it with a double click:
 
 ```text
-✗ failed  9s
-  the login of anthropic-api expired at 14:02
-  efr login anthropic
+  ✗ failed  9s
+    the login of anthropic-api expired at 14:02
+    efr login anthropic
 ```
 
 When the account of the turn is out, such as a ChatGPT plan at its usage limit, the
@@ -600,8 +945,12 @@ runs.
 | `turn_input` | `true` | The input row. `false`: keys that you type during a turn stay for your shell. |
 | `motion` | `true` | The spinner and the band in the status row. `false` shows a still dot. |
 | `turn_summary` | `true` | The last line of a turn. |
+| `calls` | `"folded"` | How a turn shows its calls. `folded` folds the calls that changed nothing into one row, and Ctrl+O prints the newest of these rows in full. `full` folds nothing: each call shows in the full form when it ends, and a lane note shows whole. This is not the permission mode `full`. |
 | `bell` | `false` | One bell when a question appears, so the terminal can mark the tab. |
 | `progress` | `"auto"` | The progress bar of the tab: `auto`, `on` or `off`. |
+
+`diff_lines` and `diff_lines_long` have no effect since 0.0.16. efr still reads them,
+so an older `config.toml` stays valid. `efr history` does not read `calls`.
 
 Under `[notify]` (efrd also hands `terminal` to the zsh plugin at your next prompt):
 
@@ -614,12 +963,27 @@ Under `[notify]` (efrd also hands `terminal` to the zsh plugin at your next prom
 [Settings](../configure/settings.md) and the
 [config.toml reference](../config.md#render) tell how. `NO_COLOR` turns colours off.
 Then the fences of a code block come back, dim, and a removed line of a diff is dim,
-so the reply still reads as Markdown.
+so the reply still reads as Markdown. The rows of the lane are dim. The marks `●`,
+`!`, `?`, `›`, the `✗` of a real error and `(exit N)` are bold, and so are the
+warning words and your own words. A purpose of the model is in italic.
 
-efr writes each paragraph, heading, list item and quote of the reply as one line, and
+efr writes each paragraph, heading, list item and quote of the answer as one line, and
 the terminal wraps it. When you change the width of the window, the terminal wraps it
 again, so no short rows are left. The terminal can wrap inside a word. A copy of a
 paragraph is one line. A code block is never wrapped: a long line of code goes on in
 the next row of the terminal, and a copy of it is one line. The background of a code
 row and of a changed row of a diff is under the text and 1 column after it, not to
 the edge of the window.
+
+The rows of the lane are different. A row of work that fits the window stays whole.
+A wider row is cut with `…`, one column before the edge of the window and at most at
+column 99, so no row of work is wider than 100 columns. A command row, a lane note
+and a purpose are cut after a whole word. A row of a diff is cut at a character. A
+line of an error output keeps its start and its last 18 columns. The full form wraps
+its rows itself (see [Ctrl+O and the full form](#ctrlo-and-the-full-form)). When
+the output is not a terminal, efr cuts nothing.
+
+For example, a long turn with 16 calls, a steer, a question of the model and an
+approval takes 45 rows at 100 columns and 48 rows at 60 columns, from the blank row
+under the prompt line to the blank row after the done row. Its folds and its lane
+notes keep it short.

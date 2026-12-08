@@ -1,6 +1,6 @@
 # Conversations, resume and search
 
-<!-- sources: README.md "Use" (scopes, sticky scope, the prompt corner, home, repo hint, tty_idle_hours, pick-up, `,new`, `,resume`, the fzf picker, `,away`, `ctx`, `,compact`, `,context`, the commands by hand); docs/config.md [conversation], [compaction], [presence], [resume]; crates/efr-cli/src/cli.rs (history, resume, conversation delete, search, compact, context, away); crates/efr-cli/README.md (the rows of efr history, compact, context, resume, search, away; Context); crates/efr-cli/src/commands/resume.rs, search.rs, conversation.rs; crates/efr-daemon/src/methods/conversation_delete.rs, crates/efr-daemon/src/deletes.rs; crates/efr-cli/src/picker.rs; crates/efr-cli/src/format/route.rs, resume.rs, search.rs and their snapshots; shell/zsh/efr.plugin.zsh (,resume, efr_corner, the sticky marker, the home mark); docs/adr/0019-conversation-search.md -->
+<!-- sources: README.md "Use" (scopes, sticky scope, the prompt corner, home, repo hint, tty_idle_hours, pick-up, `,new`, `,resume`, the fzf picker, `,away`, `ctx`, `,compact`, `,context`, the commands by hand); docs/config.md [conversation], [compaction], [presence], [resume]; crates/efr-cli/src/cli.rs (history, resume, conversation delete, search, compact, context, away); crates/efr-cli/README.md (the rows of efr history, compact, context, resume, search, away; Context); crates/efr-cli/src/commands/resume.rs, search.rs, conversation.rs; crates/efr-daemon/src/methods/conversation_delete.rs, crates/efr-daemon/src/deletes.rs; crates/efr-cli/src/picker.rs; crates/efr-cli/src/format/route.rs, resume.rs, search.rs and their snapshots; shell/zsh/efr.plugin.zsh (,resume, efr_corner, the sticky marker, the home mark); docs/adr/0019-conversation-search.md; the Lanes build (r016): crates/efr-cli/src/commands/history.rs (--verbose, --last, the footer, the note rule), format/full.rs, format/fold.rs (Talk, Proof), shell/zsh/efr.plugin.zsh (,last, _efr_last_key), the frames last-*-note and v-rex-* in crates/efr-test-support/fixtures/design/lanes -->
 
 A conversation is the record of your prompts, the model's answers and the tool calls
 in between. efr keeps your conversations, so you can continue one later, find it by
@@ -363,51 +363,138 @@ warning colour, `running` muted, and `failed` (the last turn failed) in the erro
 colour. An idle conversation has no word. In a pipe the rows have no colour.
 
 ```text
-fix steer race in turn loop · app · 019a9b11 · 3 turns
+rex does not start at login · app · 019a9b11 · 2 turns
 
-› a steer sometimes lands after the turn ended. find the race  14:31
-  work/claude-opus-5-5 high · cautious
-  ✓ $ cargo test -p efr-daemon steer  38s
-  ✗ $ cargo clippy -p efr-daemon -- -D warnings  exit 101 · 9s
-  ✓ edit crates/efr-daemon/src/turn.rs  +5 -3
-  ✓ allowed · network (github.com)
-  ✓ $ git push -u origin fix/steer-race  3.1s
-  1 file changed  +5 -3
-  ✓ done  1m 42s · ctx 43% · 4.2k out · cache 91%
+› rex is not running after a reboot  14:31
+  work/claude-opus-5-5 high · auto
+
+  ✓ 2 checks  find where rex gets started (exit 2) · read the status and the log of rex
+  ! enable rex and check that it runs  refused · session bus
+
+● rex is installed and its units are fine, but nothing starts them at login:
+
+- rex.service and rex.socket are disabled for your user
+- no autostart names rex: nothing in ~/.config/hypr, ~/.config/autostart or ~/.zprofile
+
+  ✓ done  41s · ctx 9%
 
 ⇄ b/gpt-5.5 medium  was work/claude-opus-5-5 high · context compacted 86k → 6k · 14:40
 
-› review the fix as a second pair of eyes  14:40
-  b/gpt-5.5 medium · cautious
-  ✓ read crates/efr-daemon/src/turn.rs
-  ✓ read crates/efr-daemon/src/rpc.rs
-  ✓ read crates/efr-daemon/tests/steer.rs
-  ✓ done  22s · ctx 6% · 1.4k out
+› what stopped rex at 18:40?  14:40
+  b/gpt-5.5 medium · auto
 
-efr history --verbose adds the output tails and the tokens of each turn
+  ✓ $ journalctl --user -u rex -S 18:30
+
+● Your logout stopped it: systemd stops each user service when your session ends.
+
+  ✓ done  9s · ctx 6%
+
+efr history --verbose adds the whole commands, the output lines, the diffs and the tokens
 ```
 
-The first line names the conversation, its place (`⌂ home` outside every project), the
-start of its id and its turns. Each prompt shows its time, and the line under it the
-model, as `,model` takes it, the effort and the mode. The rows of the turn stand 2
-columns in. They are the rows that the turn showed: one row for each call, the line
-of each answer in place of its question, and the end lines. The changes line counts
-the files, because the rows above name them. Each read has a row of its own, and a
-diff does not show: `efr diff` shows it. A switch of model stands between the turns,
-before the prompt of the turn on the new model, with the compaction that came with
-it.
+The first row names the conversation, its place (`⌂ home` outside every project), the
+start of its id and its turns. Each prompt shows its time, and the row under it the
+model, as `,model` takes it, the effort and the mode. One blank row follows. The rows
+of the turn are the rows that the turn showed, in the same lane: the calls, the rows
+of folded calls, the lane notes, the `?` and `›` rows of each question, your steers,
+the answer with its mark and the end rows. A call shows no diff and no output lines:
+`efr diff` shows the diff. A switch of model stands between the turns, before the
+prompt of the turn on the new model, with the compaction that came with it.
 
-- `--verbose` adds the records of each exit from the sandbox, the last lines of each
-  job's output, and the tokens of each turn.
+On a terminal, a text of the model that a call follows is a lane note when it takes
+10 rows or less at the width of the window. A longer text is an answer. The turn
+decided this with the screen that it had, so on a small screen a text can be an
+answer in the turn and a note in `efr history`. In a pipe nothing folds, no row is
+cut, each text of the model is whole, and the rows have no colour and no mark.
+
 - Without an id, and when this terminal has no conversation, it shows the newest of
   all, after a muted line that says so.
 - `--limit N` and `--cursor` page through a long conversation.
 
 `efr history` only shows a conversation. It never moves it to this terminal.
 
+### Each call in full
+
+`efr history --verbose` (`-v`) shows each call in the full form of
+[the turn view](turn-view.md#ctrlo-and-the-full-form). Nothing folds. It adds:
+
+- the whole command of each shell call, one command on each row, wrapped under its
+  text, and the last three lines of its output;
+- the whole diff of each edit, also of a later edit of the same file;
+- each lane note whole;
+- a row for each thought of the model of 2 seconds or more, such as
+  `▸ Checking how rex gets started  thought 3s`;
+- the reasons of the reviewer under the row of its call;
+- the records of each exit from the sandbox, the needs that each call declared, the
+  last lines of the output of each job and the text of each notice;
+- the tokens on the done row, such as
+  `✓ done  41s · ctx 9% · 18k in · 1.1k out · cache 91%`. An interrupted or failed
+  turn has one muted row of tokens under its last row.
+
+```text
+  ▸ Checking how rex gets started  thought 3s
+  ✗ find where rex gets started  exit 2 · 0.8s
+      $ which rex;
+        systemctl --user list-unit-files | rg -i rex;
+        systemctl list-unit-files | rg -i rex;
+        rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway
+        ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null
+    ~/.cargo/bin/rex
+    rex.service                                disabled        enabled
+    rex.socket                                 disabled        enabled
+  ✓ read the status and the log of rex  0.2s
+      $ systemctl --user status rex.socket rex.service --no-pager;
+        systemctl --user cat rex.service rex.socket --no-pager;
+        journalctl --user -u rex.service -u rex.socket -b --no-pager | tail -40
+  ! enable rex and check that it runs  refused · session bus
+      $ systemctl --user enable --now rex.socket &&
+        systemctl --user status rex.socket --no-pager
+```
+
+On a terminal one blank row ends the transcript of `--verbose`, so one blank row
+stands before your next prompt.
+
+### The last turn
+
+`efr history --last` shows only the last turn of the conversation. Its head row ends
+with `turn 4 of 4`, or `last turn` when the conversation has no title. On a terminal
+each answer is one row: the mark, its first words and how many rows it has.
+
+`,last` runs `efr history --last -v`: the last turn with its work in full. On an empty
+command line, Ctrl+O runs `,last` too. Words after `,last` go to `efr history`, such
+as the id of another conversation. `,last` starts no turn and hands nothing over.
+
+```text
+~/p/app fix/steer-race ❯ ,last                                         app · auto
+fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
+› a steer sometimes lands after the turn ended. find the race  14:31
+  work/claude-opus-5-5 high · auto
+
+  ▸ Looking at how a steer reaches the loop  thought 4s
+  ✓ read crates/efr-daemon/src/turn.rs
+  ✓ find where a steer meets the end  0.1s
+      $ rg -n 'fn steer|fn finish|pending' crates/efr-daemon/src
+    crates/efr-daemon/src/turn.rs:61:    pub fn steer(&mut self, text: String) {
+    crates/efr-daemon/src/turn.rs:88:    pub fn finish(&mut self) -> usize {
+  ...
+  ✓ push the branch  3.1s
+      $ git push -u origin fix/steer-race
+
+● Pushed. A steer that lands during the last call now starts the next turn instead of… (5 rows)
+
+  1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
+  ✓ done  4m 12s · ctx 46% · 88.2k in · 5.1k out · cache 91%
+
+~/p/app fix/steer-race ❯                                               app · auto
+```
+
+With text on the command line, Ctrl+O does what it did before the plugin loaded. In
+the `vicmd` keymap of vi mode, Ctrl+O keeps its own action. `, last`, and `last` in
+sticky mode, run `,last` too.
+
 These commands act on the conversation of this terminal's last prompt, also after a
-`cd`: `efr history --verbose`, `efr undo`, `efr diff`, `efr jobs`, `efr compact`,
-`efr context`, `efr away` and `,!`.
+`cd`: `efr history --verbose`, `,last`, `efr undo`, `efr diff`, `efr jobs`,
+`efr compact`, `efr context`, `efr away` and `,!`.
 
 ## The model's context
 

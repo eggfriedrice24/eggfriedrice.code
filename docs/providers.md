@@ -288,10 +288,11 @@ with the same text reads it for a small part of the price. efr keeps the history
 conversation append-only, so each request starts with the request before it and its
 answer.
 
-The end-of-turn line shows the part of the turn's input that came from the cache,
-such as `✓ done  42s · ctx 43% · 1.1k out · cache 91%`. A write to the cache
-counts as a miss. The line shows it only when the turn's input is 2048 tokens or
-more: below 512 tokens (Claude) or 1024 tokens (OpenAI), no cache entry forms.
+The done row of `efr history --verbose` shows the part of the turn's input that came
+from the cache, such as `✓ done  42s · ctx 43% · 18.2k in · 1.1k out · cache 91%`. A
+write to the cache counts as a miss. The row shows it only when the turn's input is
+2048 tokens or more: below 512 tokens (Claude) or 1024 tokens (OpenAI), no cache entry
+forms.
 
 OpenAI caches each request without any setting. Claude caches only where the request
 puts a marker, and each marker keeps its entry for five minutes or for one hour.
@@ -326,11 +327,11 @@ summary. The call then reads the conversation without the cache.
 | A pause longer than the time to live | The whole cache | The whole cache (OpenAI keeps an entry for 30 minutes or more) |
 | A restart of efrd | Nothing | Nothing |
 
-`efr history --verbose` shows the tokens of each turn on one muted line, such as
+`efr history --verbose` shows the tokens of each completed turn on its done row. An
+interrupted or failed turn that reported its tokens gets one muted line, such as
 `18.2k in, 1.1k out, cache 91%, wrote 1.2k (1h)`: the input, the output, the part of
 the input that came from the cache, and the cache writes, with `(1h)` when they were
-for one hour (`(800 1h)` when only a part was). An interrupted or failed turn that
-reported its tokens shows the line too.
+for one hour (`(800 1h)` when only a part was).
 
 ### Measure the time to live
 

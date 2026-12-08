@@ -62,31 +62,34 @@ conversation changes, a line tells you, such as `↪ back to "fix the tests" in 
 (2 h ago)` (see [Conversations](#conversations)). When the turn runs on another
 model, a `⇄` line tells you.
 
-While the turn runs, the last row shows a spinner, what the turn does, its time, how
-full the model's context is, the model and the scope:
+While the turn runs, the status row above the input row shows a spinner, what the turn
+does, its time, how full the model's context is, the model and the scope:
 
 ```text
-⠴ writing   12s   ctx 43%   claude-opus-5-5 high   app
+  ⠴ writing   12s   ctx 43%   claude-opus-5-5 high   app
 ```
 
-A command of the agent shows on one line with its time, and its last three output lines
-below it. When the command ends, one line stays. A `✓` marks a command that went well,
-a `✗` one that failed, with its exit code:
+The work of the turn stands 2 columns in, dim. A command of the agent shows with its
+last three output lines below it while it runs. When the command ends, one row stays.
+A `✓` marks a command that went well, a `✗` one that failed, with its exit code. Calls
+that changed nothing fold into one row, such as `✓ 3 checks`:
 
 ```text
-✓ $ cargo build -p app  2.1s
-✗ $ cargo test -p app  exit 101 · 6.2s
+  ✓ 3 checks  read src/lib.rs · read src/parse.rs · read tests/parse.rs
+  ✓ $ cargo build -p app  2.1s
+  ✗ $ cargo test -p app  exit 101 · 6.2s
 ```
 
-The turn ends with one line that tells how it ended, with its cost muted after it:
+The answer of the model starts with `●` at column 0. The turn ends with one row that
+tells how it ended, with its time and how full the context is:
 
 ```text
-✓ done  42s · ctx 43% · 1.1k out · cache 91%
+  ✓ done  42s · ctx 43%
 ```
 
-`cache 91%` is the part of the input of the turn that came from the provider's prompt
-cache. A turn that failed ends with `✗ failed`, its reason, and the command that fixes
-it on a row of its own.
+A turn that failed ends with `✗ failed`, its reason, and the command that fixes it on
+a row of its own. `,last` shows the last turn again, with each call in full.
+[The turn view](../use/turn-view.md) tells more.
 
 ## Answer a question
 
@@ -214,6 +217,7 @@ mode alone.
 | [`,context`](../use/conversations.md#the-models-context) | Shows what fills the model's context. |
 | [`,away`](../use/conversations.md#when-you-are-away) | Tells efr that you are away from this terminal's conversation. |
 | `,shell` | Answers or stops a command that still runs in the hidden shell. |
+| [`,last`](../use/conversations.md#the-last-turn) | Shows the last turn with each call in full. Ctrl+O on an empty line runs it too. |
 | `,! <text>` | Steers the running turn from another terminal. |
 
 A prompt of one command word alone runs that command. So `, resume` runs `,resume`.
