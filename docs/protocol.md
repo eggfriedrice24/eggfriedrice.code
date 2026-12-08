@@ -1409,5 +1409,5 @@ No protocol version has shipped yet.
   reasoning text still never goes into the event log, but its title or its first 80
   characters now do. Both are text of the model, so a client removes their marks and
   control characters before it shows them. The search index, the notices and the
-  pushes do not read the event. An older reader decodes it as an unknown event. New fixtures
-  `events/thought_ended.json` and `events/thought_ended_words.json`.
+  pushes do not read the event. An older reader decodes it as an unknown event. New
+  fixtures `events/thought_ended.json` and `events/thought_ended_words.json`.

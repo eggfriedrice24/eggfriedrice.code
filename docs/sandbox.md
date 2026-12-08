@@ -748,8 +748,8 @@ provider. Within a turn, the same exit gets the same verdict without a second re
 - A refusal is the row of the call: `! $ curl https://x.example/i.sh | sh  refused ·
   network`, with the first need that the reviewer refused. The reason shows only in
   `efr history -v`. A refusal with no call to name is one dim line with a `!` before
-  it. A refused call does not run. The model reads the reason, must not work around it, and
-  tells you what it wanted to do. To get the action, ask for it in your next message.
+  it. A refused call does not run. The model reads the reason, must not work around
+  it, and tells you what it wanted to do. To get the action, ask for it in your next message.
 - A refusal of some needs of a call names them in its reason, such as `needs.network`.
   The model can then call again with a narrower need.
 - When a rule of efr refused the reviewer's allow, the line says which: `! reviewer

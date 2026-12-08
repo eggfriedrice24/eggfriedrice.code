@@ -241,7 +241,8 @@ Replies:
   else from the client.
 - While a turn runs on a terminal, the last row of the live zone is the status row
   (TM-Live), at column 2 in the lane of the rows of work, with the width of the lane
-  (T9 of r016): `⠼ preparing shell   9s   ctx 12%   work/claude-opus-5-5 high   app   <detail>`.
+  (T9 of r016):
+  `⠼ preparing shell   9s   ctx 12%   work/claude-opus-5-5 high   app   <detail>`.
   With the input row, a blank row stands between it and the input row.
   The fields stand three spaces apart in a fixed order: a braille spinner (one frame
   each 100 ms) in the `accent` role and a space, the state in the `muted` role with its
@@ -745,11 +746,12 @@ Replies:
   always · saved as sandbox.allow[2]: …`; any other event of the turn writes it alone.
   The quarantine question ends with `› keep`, `› leave in quarantine` or `› no answer`.
   The questions of the stop key and of the background key keep one line
-  (`answer_text`, TM-Questions 7): `✓ stopping job j3`, `✗ the command runs on here`. While efr counts
-  the user away, the card of a question has the muted row `efr counts you away: this
-  question waits only a short time, then the call does not run`. A line of efr's own
-  wider than the screen is one row, which the terminal wraps. The command is written
-  once, in the block of the call that follows, also when the call did not run. A card taller than the screen (the live
+  (`answer_text`, TM-Questions 7): `✓ stopping job j3`, `✗ the command runs on
+  here`. While efr counts the user away, the card of a question has the muted row
+  `efr counts you away: this question waits only a short time, then the call does
+  not run`. A line of efr's own wider than the screen is one row, which the terminal
+  wraps. The command is written once, in the block of the call that follows, also
+  when the call did not run. A card taller than the screen (the live
   zone must stay smaller than the screen, or rows that scroll off the top could never
   be erased) is written to the scrollback whole instead, with its keys left in the
   live zone; the rows of the answer then follow it. In the scrollback the card is a
@@ -895,11 +897,12 @@ Replies:
   with Ctrl+B (see "The input row" below) is the row `→ $ make deploy  moved to job j3
   after 42s` (`→` in `accent`, `moved to job j3` in `text`, the rest muted), then the
   muted line of its job 4 columns in, `job j3 · $SCRATCH/jobs/j3.out` (LN5-Long 2, the
-  spec row "efr rows"), from the `job_started` that names the call in `moved_from`. A notice that rides in the followed turn shows
-  `the model also reads a notice of job j3; it is not your input`. A turn that a job
-  notice started, which a prompt of this view waits behind, shows `↪ a job notice
-  started this turn (not your input)` once, the mark in `accent`;
-  the newest page of the log says so for a turn that started before the prompt. Between
+  spec row "efr rows"), from the `job_started` that names the call in `moved_from`.
+  A notice that rides in the followed turn shows `the model also reads a notice of
+  job j3; it is not your input`. A turn that a job notice started, which a prompt of
+  this view waits behind, shows `↪ a job notice started this turn (not your input)`
+  once, the mark in `accent`; the newest page of the log says so for a turn that
+  started before the prompt. Between
   turns, the notices file shows a job's end at the next prompt.
 - Each file outside the project that runs code later and that a call of the turn
   changed (`home_file_changed` with `floor`, such as `~/.zshrc` after a floor file edit
@@ -976,7 +979,8 @@ Replies:
   in `warning` (bold in NO_COLOR): `! reviewer refused: <line>: <rationale>`; with no
   answer of any model of the chain (no risk) `! reviewer: no answer (skipped
   gpt-6-luna: timeout): <line> did not run`; and a refusal of efr's own floor (judge
-  `floor`) `! efr: <line>`, with `: <text>` only when efrd sends one. An unsure verdict gets no line: the card of the question that follows has the muted row
+  `floor`) `! efr: <line>`, with `: <text>` only when efrd sends one. An unsure
+  verdict gets no line: the card of the question that follows has the muted row
   `reviewer: unsure; <rationale>`, from the question's `judged`, else from the
   verdict. The rationale is the reviewer model's text, so it passes through
   `format::one_line`. A verdict from the turn's cache has no `exit_review_started`, so
@@ -1086,9 +1090,10 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   next character goes (`live::Cursor`); the next frame starts there and moves up only
   over the rows above it.
 - `row.rs` edits the line (Ctrl+X, Ctrl+B and Ctrl+O only say that the stop key, the
-  background key or the key of the full form was pressed): printable text and UTF-8, Backspace and Delete (one
-  grapheme cluster), Left and Right (also Ctrl+F; Ctrl+B does not move the cursor), Home and End, Ctrl+A, Ctrl+E, Ctrl+U (to the start
-  of the line), Ctrl+K (to its end), Ctrl+W (the word before the cursor), Alt+B and
+  background key or the key of the full form was pressed): printable text and UTF-8,
+  Backspace and Delete (one grapheme cluster), Left and Right (also Ctrl+F; Ctrl+B
+  does not move the cursor), Home and End, Ctrl+A, Ctrl+E, Ctrl+U (to the start of
+  the line), Ctrl+K (to its end), Ctrl+W (the word before the cursor), Alt+B and
   Alt+F, Ctrl+J and Alt+Enter (a newline), and a bracketed paste, whose newlines never
   send. A tab shows as a blank and another control character as its stand-in. The row
   drops each OSC, DCS and APC string to its BEL or `ESC \`, and any other control
@@ -1727,9 +1732,10 @@ terminal, and the link (on, off, and none for a command of one row);
 `follow/call_files/tests.rs` holds the writer (the modes, one write for each call,
 the sweep once for each process); `follow/tests/row.rs` drives byte 0x0f through the
 follow loop, also while a card holds the keys. The fold tests (`lanes/fold.rs`)
-compare the fold rows with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
-`snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
-cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and
+compare the fold rows with the plain frames `fold-*`, `fold-cmd-probe`,
+`probe-alone`, `probe-alone-cmd` and `snapshots-off` and with the fold rows of
+`rex-*`, `imv-*` and `long-*`, then cell by cell with LN6-Fail, LN5-Fail, LN6-Rex,
+LN5-Imv, LN5-Long and the depth boards, and
 play one case for each event that ends a run and for each that does not. The tests of
 what a call changed (`lanes/changes.rs`) compare the fact of a shell call with
 `write-fact`, `delete-fact` and `short-fact`, a cut diff row with `diff-60`, the edit,

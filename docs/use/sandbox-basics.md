@@ -144,9 +144,10 @@ asked for. `efr history -v` shows the risk and the reason of each answer. An all
 opens exactly that path, host, socket or device for one call. The reviewer judges
 each need alone, and a need that is wider than your request needs, such as the
 whole network for one URL, is a refusal. The agent reads which need was refused, and
-can ask again with a narrower one. The next call gets its own review, unless an always rule covers it. After 3
-refusals in a row, or 10 in one turn, the reviewer pauses: the model can finish the
-work that stays in the sandbox, and its next exit stops the turn.
+can ask again with a narrower one. The next call gets its own review, unless an
+always rule covers it. After 3 refusals in a row, or 10 in one turn, the reviewer
+pauses: the model can finish the work that stays in the sandbox, and its next exit
+stops the turn.
 
 Each review is one more request to your provider.
 `classifier.enabled = false` asks you about every exit instead.
