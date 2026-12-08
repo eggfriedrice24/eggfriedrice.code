@@ -881,6 +881,23 @@ pub(crate) fn wrap_words(
     Wrapped { rows, rest: false }
 }
 
+/// The columns that each next row of a dim line that wraps whole, such as the trace of
+/// the sandbox or a reason of the reviewer, stands further in than its first row.
+pub(crate) const DIM_HANG: usize = 2;
+
+/// All of `text` wrapped at its words in `room` columns ([`wrap_words`]), each next row
+/// after `hang` spaces, so it stands `hang` columns further in than the first row.
+pub(crate) fn wrap_hanging(
+    text: &str,
+    room: usize,
+    hang: usize,
+    method: WidthMethod,
+) -> Vec<String> {
+    let rows = wrap_words(text, room, hang, usize::MAX, method).rows.into_iter();
+    let spaces = " ".repeat(hang);
+    rows.enumerate().map(|(at, row)| if at == 0 { row } else { format!("{spaces}{row}") }).collect()
+}
+
 /// Each row of `rows` after `indent` spaces, such as the rows under a row of a lane;
 /// an empty row stays empty. A row that starts on a background, such as a row of a
 /// diff on its tint (`patch::push_tinted`), keeps it under the spaces too: the tint

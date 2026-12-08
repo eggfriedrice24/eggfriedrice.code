@@ -1244,9 +1244,9 @@ impl<'a> Transcript<'a> {
                 let rationale = self.rationales.remove(call_id);
                 for line in rationale.into_iter().chain(job.into_iter().flatten()) {
                     if rowed {
-                        let row =
-                            format!("{INDENT}{}\n", format::paint(&line, Tone::Dim, &self.inner));
-                        self.out.push_str(&format::lane_rows(&row, format::LANE));
+                        // NOTE: at the column of what stands under a row, and whole: it
+                        // wraps at its words in the lane.
+                        self.dim_line(&format!("{INDENT}{line}"));
                     } else {
                         self.note(&line);
                     }
@@ -2074,28 +2074,30 @@ impl<'a> Transcript<'a> {
     /// Dim rows that keep their indentation and all their words, unlike a note, which
     /// is cut to the screen: an exit's line and its facts must stay complete. On a
     /// terminal a line wider than the lane wraps at its words, each next row
-    /// [`DIM_HANG`] columns in from the line's own indent, so no row starts at column 0.
+    /// [`format::DIM_HANG`] columns in from the line's own indent, so no row starts at
+    /// column 0.
     fn dim_lines(&mut self, lines: &[String]) {
         self.out.push_str(self.spacing.before(Block::Row));
-        let room = format::lane_fit(self.options);
         for line in lines {
-            let text = line.trim_start();
-            let indent = &line[..line.len() - text.len()];
-            // NOTE: the indent is spaces, so its length is its width.
-            let wrapped = format::wrap_words(
-                text,
-                room.saturating_sub(indent.len()).max(1),
-                DIM_HANG,
-                usize::MAX,
-                self.options.width_method(),
-            );
-            // NOTE: a blank line stays a blank row.
-            let rows = if wrapped.rows.is_empty() { vec![String::new()] } else { wrapped.rows };
-            for (at, row) in rows.iter().enumerate() {
-                let hang = if at == 0 { "" } else { DIM_HANG_TEXT };
-                let row = format::paint(&format!("{indent}{hang}{row}"), Tone::Dim, self.options);
-                let _ = writeln!(self.out, "{INDENT}{row}");
-            }
+            self.dim_line(line);
+        }
+    }
+
+    /// The rows of one line of [`dim_lines`](Self::dim_lines), in the block that stands.
+    fn dim_line(&mut self, line: &str) {
+        // NOTE: the room of the lane, from the options of the lane: each row stands
+        // after `INDENT`.
+        let room = format::lane_fit(&self.inner);
+        let text = line.trim_start();
+        let indent = &line[..line.len() - text.len()];
+        // NOTE: the indent is spaces, so its length is its width.
+        let room = room.saturating_sub(indent.len()).max(1);
+        let rows = format::wrap_hanging(text, room, format::DIM_HANG, self.inner.width_method());
+        // NOTE: a blank line stays a blank row.
+        let rows = if rows.is_empty() { vec![String::new()] } else { rows };
+        for row in rows {
+            let row = format::paint(&format!("{indent}{row}"), Tone::Dim, self.options);
+            let _ = writeln!(self.out, "{INDENT}{row}");
         }
     }
 
@@ -2173,13 +2175,6 @@ struct Asked {
 
 /// The indent of the rows of a turn under its prompt.
 const INDENT: &str = "  ";
-
-/// The columns that each next row of a wrapped dim line stands in from the line's own
-/// indent ([`Transcript::dim_lines`]).
-const DIM_HANG: usize = 2;
-
-/// The spaces of [`DIM_HANG`].
-const DIM_HANG_TEXT: &str = "  ";
 
 /// The indent of what `--verbose` puts under a row of web search, after [`INDENT`]: 6
 /// columns in all (TM-Web 15).

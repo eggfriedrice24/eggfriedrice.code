@@ -238,10 +238,6 @@ const PASTE_OFF: &str = "\x1b[?2004l";
 #[cfg(test)]
 const RESENT: &str = "your steer";
 
-/// The columns that each next row of the wrapped trace of the sandbox stands further in
-/// than its first row.
-const TRACE_HANG: usize = 2;
-
 /// The note when the followed prompt was taken back before it ran.
 const WITHDRAWN: &str = "the prompt was taken back before it ran";
 
@@ -2767,16 +2763,7 @@ impl TurnView {
             let options = self.options_of(Block::Note, self.size);
             let lines: Vec<String> = if options.is_terminal() {
                 let room = format::lane_fit(&options);
-                let wrapped = format::wrap_words(
-                    &trace,
-                    room,
-                    TRACE_HANG,
-                    usize::MAX,
-                    options.width_method(),
-                );
-                let hang = " ".repeat(TRACE_HANG);
-                let rows = wrapped.rows.into_iter().enumerate();
-                rows.map(|(at, row)| if at == 0 { row } else { format!("{hang}{row}") }).collect()
+                format::wrap_hanging(&trace, room, format::DIM_HANG, options.width_method())
             } else {
                 vec![trace]
             };

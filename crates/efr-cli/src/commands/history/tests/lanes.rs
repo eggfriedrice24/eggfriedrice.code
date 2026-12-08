@@ -312,6 +312,32 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     assert!(!plain.contains(REX_RATIONALE), "{plain}");
 }
 
+/// The rows that `-v` adds (the reasons and the rationale of the reviewer, the needs,
+/// the usage) wrap in the lane: no such row is wider than the window, also below 98
+/// columns, where the room of the window and the room of the lane differ. The wrap
+/// keeps all the words.
+#[test]
+fn verbose_rows_fit_a_narrow_window() {
+    use unicode_width::UnicodeWidthStr as _;
+    for cols in [60_u16, 80] {
+        for script in [turns::imv_follow_up(), rex_refused()] {
+            let page = page_of(script, None);
+            let shown = bare(&history(&page, Depth::TrueColor, cols, false, true));
+            // NOTE: the rows of an answer are text that the terminal wraps, and the
+            // plain form shows them too.
+            let plain = bare(&history(&page, Depth::TrueColor, cols, false, false));
+            let plain: std::collections::HashSet<&str> = plain.lines().collect();
+            for row in shown.lines().filter(|row| !plain.contains(row)) {
+                assert!(row.width() < usize::from(cols), "{cols}: {row:?}\n{shown}");
+            }
+        }
+        let verbose =
+            bare(&history(&page_of(rex_refused(), None), Depth::NoColor, cols, false, true));
+        let words = verbose.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(words.contains(REX_RATIONALE), "{cols}: {verbose}");
+    }
+}
+
 /// A turn `turn_id` with `prompt`, one answer `text` and its end, as events.
 fn plain_turn(turn_id: efr_protocol::TurnId, prompt: &str, text: &str) -> Vec<Event> {
     let command_id: CommandId = "019a9b1c-3d00-7a10-8b20-0000000000c1".parse().unwrap();
