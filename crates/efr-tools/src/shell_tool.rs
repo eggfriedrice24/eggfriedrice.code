@@ -802,6 +802,9 @@ impl Tool for ShellTool {
         // command left running only for a flagged line that a person approved (DS52).
         let line = shell_words::split(&input.command);
         let flagged = interactive(&input, &line) || prompts::may_prompt(&line, &input.command);
+        // NOTE: `requirements` read the same line, but the `Tool` trait carries no state
+        // from it to `invoke`, which parses the input and splits the line again too. One
+        // scan of a command line costs microseconds against a run of a process.
         let probe = ProbeLine::of(&input.command, &line);
         let request = RunRequest::new(input.command, ctx.cwd.clone())
             .with_timeout(timeout)

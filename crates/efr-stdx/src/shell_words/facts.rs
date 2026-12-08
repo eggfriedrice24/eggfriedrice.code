@@ -117,17 +117,21 @@ pub enum MemberKind {
 /// `systemctl` whose first word that is no option starts with `is-`. A wrapper such as
 /// `sudo`, `env` or `timeout` is no probe.
 pub fn is_probe(stage: &Stage) -> bool {
-    let program = stage.program.rsplit('/').next().unwrap_or(&stage.program);
+    probes(&stage.program, &stage.args)
+}
+
+/// [`is_probe`] for the command `program` with `args`.
+fn probes(program: &str, args: &[String]) -> bool {
+    let program = program.rsplit('/').next().unwrap_or(program);
     match program {
         "rg" | "grep" | "which" | "type" | "test" | "[" | "[[" | "diff" | "cmp" | "pgrep"
         | "pidof" => true,
-        "command" => stage
-            .args
+        "command" => args
             .iter()
             .take_while(|arg| arg.starts_with('-') && !arg.starts_with("--"))
             .any(|arg| arg.contains('v')),
         "git" => {
-            let mut args = stage.args.iter();
+            let mut args = args.iter();
             while let Some(arg) = args.next() {
                 if GIT_VALUE_OPTIONS.contains(&arg.as_str()) {
                     args.next();
@@ -141,11 +145,9 @@ pub fn is_probe(stage: &Stage) -> bool {
             }
             false
         }
-        "systemctl" => stage
-            .args
-            .iter()
-            .find(|arg| !arg.starts_with('-'))
-            .is_some_and(|arg| arg.starts_with("is-")),
+        "systemctl" => {
+            args.iter().find(|arg| !arg.starts_with('-')).is_some_and(|arg| arg.starts_with("is-"))
+        }
         _ => false,
     }
 }
@@ -255,15 +257,26 @@ impl RawStage {
         self.words.is_empty() && !self.compound && self.redirects.is_empty()
     }
 
-    /// The simple command of the stage; `None` for a compound command and for a stage
-    /// of only assignments or redirections.
-    fn simple(&self) -> Option<Stage> {
+    /// The program and the arguments of the simple command of the stage, borrowed;
+    /// `None` for a compound command and for a stage of only assignments or
+    /// redirections.
+    fn command(&self) -> Option<(&str, &[String])> {
         if self.compound {
             return None;
         }
-        let mut words = self.words.iter().skip_while(|word| is_assignment(word));
-        let program = words.next()?.clone();
-        Some(Stage { program, args: words.cloned().collect() })
+        let at = self.words.iter().position(|word| !is_assignment(word))?;
+        Some((&self.words[at], &self.words[at + 1..]))
+    }
+
+    /// The program of the simple command of the stage ([`command`](Self::command)).
+    fn program(&self) -> Option<&str> {
+        self.command().map(|(program, _)| program)
+    }
+
+    /// The simple command of the stage, owned ([`command`](Self::command)).
+    fn simple(&self) -> Option<Stage> {
+        let (program, args) = self.command()?;
+        Some(Stage { program: program.to_owned(), args: args.to_vec() })
     }
 
     /// Where fd 2 goes after the redirections in order; fd 1 starts at the pipe when
@@ -315,12 +328,12 @@ impl Pipeline {
     }
 
     fn member(&self) -> Member {
-        let last = self.stages.last().and_then(RawStage::simple);
+        let last = self.stages.last().and_then(RawStage::command);
         let kind = match last {
             _ if self.negated => MemberKind::Other,
-            Some(stage) if is_probe(&stage) => MemberKind::Probe,
-            Some(stage)
-                if self.stages.len() == 1 && stage.program == "cd" && stage.args.len() <= 1 =>
+            Some((program, args)) if probes(program, args) => MemberKind::Probe,
+            Some((program, args))
+                if self.stages.len() == 1 && program == "cd" && args.len() <= 1 =>
             {
                 MemberKind::Cd
             }
@@ -949,8 +962,8 @@ impl<'l> Scanner<'l> {
         let mut programs: Vec<(String, usize)> = Vec::new();
         let mut index: HashMap<String, usize> = HashMap::new();
         for stage in self.pipelines.iter().flat_map(|pipeline| &pipeline.stages) {
-            let Some(stage) = stage.simple() else { continue };
-            let name = stage.program.rsplit('/').next().unwrap_or_default();
+            let Some(program) = stage.program() else { continue };
+            let name = program.rsplit('/').next().unwrap_or_default();
             // NOTE: a program that an expansion gives, such as `$(which rg)`, has no
             // name to show.
             if name.is_empty() || name.contains(['$', '`']) {
