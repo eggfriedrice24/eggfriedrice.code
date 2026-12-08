@@ -951,9 +951,6 @@ impl TurnView {
     pub(crate) fn with_look(mut self, look: Look) -> TurnView {
         self.look = look;
         self.kept.proof = Proof::new(self.options.is_terminal(), !look.full);
-        if let Some(input) = &mut self.input {
-            input.full = look.full;
-        }
         self
     }
 
@@ -966,9 +963,7 @@ impl TurnView {
     /// The same view with the input row, on a terminal: the follow loop reads its keys.
     pub(crate) fn with_input(mut self) -> TurnView {
         if self.terminal() {
-            let mut input = Input::default();
-            input.full = self.look.full;
-            self.input = Some(input);
+            self.input = Some(Input::default());
         }
         self
     }
@@ -1558,7 +1553,7 @@ impl TurnView {
             }
         }
         let tail = match input {
-            Some(input) => input.row(&options, effective_width(size)),
+            Some(input) => input.row(&options, effective_width(size), self.look.full),
             None => self
                 .question
                 .as_ref()

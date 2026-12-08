@@ -84,8 +84,6 @@ pub(crate) struct Input {
     pub(crate) paste: bool,
     /// A shell call of the turn runs that Ctrl+B can move: the hint says so.
     pub(crate) background: bool,
-    /// The calls show in full (`render.calls = "full"`): the hint does not name Ctrl+O.
-    pub(crate) full: bool,
 }
 
 impl Input {
@@ -199,8 +197,9 @@ impl Input {
     }
 
     /// The input row at `width`: `› ` and the text, or the hint one column after the
-    /// cursor while it is empty, and the cursor in it.
-    pub(crate) fn row(&self, options: &RenderOptions, width: u16) -> Tail {
+    /// cursor while it is empty, and the cursor in it. With `full` (`render.calls =
+    /// "full"`, `Look::full`) the hint does not name Ctrl+O.
+    pub(crate) fn row(&self, options: &RenderOptions, width: u16, full: bool) -> Tail {
         // The mark and its blank, and one column for the cursor after the last
         // character of a full row.
         let columns = usize::from(width).saturating_sub(3).max(1);
@@ -211,7 +210,7 @@ impl Input {
             // NOTE: one blank column stands between the cursor and the hint (TM-Live
             // 15). A block cursor next to the first letter of the hint looks like it
             // covers that letter, and the user keeps the cursor shape that they chose.
-            let hint = hint(self.background, self.full, glyphs);
+            let hint = hint(self.background, full, glyphs);
             let hint =
                 format::cut(&hint, columns.saturating_sub(2).max(1), options.glyphs().more, method);
             let text = format!("{mark}  {}\n", format::paint(&hint, Tone::Dim, options));

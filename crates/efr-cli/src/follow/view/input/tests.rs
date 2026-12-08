@@ -31,31 +31,31 @@ fn typed(text: &str) -> Input {
 #[test]
 fn the_hint_names_ctrl_b_only_while_a_call_can_move_and_the_row_is_empty() {
     let mut input = Input { background: true, ..Input::default() };
-    let tail = input.row(&plain(), 80);
+    let tail = input.row(&plain(), 80, false);
     assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(true, false, &Glyphs::UNICODE)));
     assert!(tail.text.starts_with("\u{203a}   ctrl+b background \u{b7} enter"), "{}", tail.text);
     input.background = false;
     assert_eq!(
-        input.row(&plain(), 60).text,
+        input.row(&plain(), 60, false).text,
         format!("\u{203a}   {}\n", hint(false, false, &Glyphs::UNICODE))
     );
     // With text in the row, no hint shows, but Ctrl+B still moves the call.
     let mut typed = typed("a");
     typed.background = true;
-    assert_eq!(typed.row(&plain(), 60).text, "\u{203a} a\n");
+    assert_eq!(typed.row(&plain(), 60, false).text, "\u{203a} a\n");
 }
 
 #[test]
 fn an_empty_row_shows_the_hint_and_waits_after_the_mark() {
-    let tail = Input::default().row(&plain(), 60);
+    let tail = Input::default().row(&plain(), 60, false);
     // The cursor waits on a blank cell and the hint starts one column after it, so a
     // block cursor covers no letter of the hint. Typed text starts at the cursor.
     assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(false, false, &Glyphs::UNICODE)));
     assert_eq!(tail.cursor, Some(Cursor { line: 0, column: 2 }));
     assert_eq!(tail.text.chars().nth(2), Some(' '), "the cell under the cursor is blank");
-    assert_eq!(typed("a").row(&plain(), 60).text, "\u{203a} a\n");
+    assert_eq!(typed("a").row(&plain(), 60, false).text, "\u{203a} a\n");
     // In colour, the mark is in the accent role and the hint muted.
-    let painted = Input::default().row(&RenderOptions::new(60), 60);
+    let painted = Input::default().row(&RenderOptions::new(60), 60, false);
     let hint = hint(false, false, &Glyphs::UNICODE);
     assert_eq!(readable(&painted.text), format!("\\e[33m\u{203a}\\e[0m   \\e[2m{hint}\\e[0m\n"));
 }
@@ -68,19 +68,19 @@ fn the_hint_names_ctrl_o_only_while_the_calls_fold() {
     let full = "enter steer \u{b7} tab queue \u{b7} esc interrupt";
     assert_eq!(hint(false, true, &Glyphs::UNICODE), full);
     assert_eq!(hint(true, true, &Glyphs::UNICODE), format!("ctrl+b background \u{b7} {full}"));
-    let input = Input { full: true, ..Input::default() };
-    assert_eq!(input.row(&plain(), 80).text, format!("\u{203a}   {full}\n"));
+    assert_eq!(Input::default().row(&plain(), 80, true).text, format!("\u{203a}   {full}\n"));
 }
 
 #[test]
 fn the_hint_is_cut_to_a_narrow_screen() {
-    let tail = Input::default().row(&plain(), 20);
+    let tail = Input::default().row(&plain(), 20, false);
     assert_eq!(tail.text, "\u{203a}   enter steer \u{b7} \u{2026}\n");
 }
 
 #[test]
 fn a_long_text_goes_on_in_the_next_rows_under_the_mark() {
-    let tail = typed("a prompt that is too long for one row of this screen").row(&plain(), 20);
+    let tail =
+        typed("a prompt that is too long for one row of this screen").row(&plain(), 20, false);
     assert_eq!(
         tail.text,
         "\u{203a} a prompt that is \n  too long for one \n  row of this scree\n  n\n"
@@ -92,7 +92,7 @@ fn a_long_text_goes_on_in_the_next_rows_under_the_mark() {
 fn at_most_five_rows_show_and_the_cursor_row_is_one_of_them() {
     let text = (1..=8).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n");
     let mut input = typed(&text);
-    let tail = input.row(&plain(), 40);
+    let tail = input.row(&plain(), 40, false);
     assert_eq!(tail.text.lines().count(), MAX_ROWS);
     assert_eq!(tail.text.lines().next(), Some("  line 4"), "the rows up to the cursor show");
     assert_eq!(tail.cursor, Some(Cursor { line: 4, column: 8 }));
@@ -104,7 +104,7 @@ fn at_most_five_rows_show_and_the_cursor_row_is_one_of_them() {
         }
     }
     input.line.key(Key::Byte(0x01));
-    let tail = input.row(&plain(), 40);
+    let tail = input.row(&plain(), 40, false);
     assert_eq!(tail.text.lines().next(), Some("\u{203a} line 1"));
     assert_eq!(tail.cursor, Some(Cursor { line: 0, column: 2 }));
 }
@@ -209,7 +209,7 @@ fn bench_perf_input_row() {
         let start = Instant::now();
         for _ in 0..DRAWS {
             let draw = Instant::now();
-            let tail = input.row(&options, 80);
+            let tail = input.row(&options, 80, false);
             draws.push(draw.elapsed());
             assert_eq!(tail.text.lines().count(), MAX_ROWS);
             if start.elapsed() > limit {
