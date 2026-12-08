@@ -40,7 +40,7 @@ use std::time::Duration;
 use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope};
 use efr_render::{RenderOptions, WidthMethod};
 
-use super::call::{MODEL_TEXT, plain_words};
+use super::call::{MODEL_TEXT, SHELL_TOOL, plain_words};
 use super::full::Full;
 use super::{
     Piece, Tone, cut_pieces, cut_pieces_at_words, cut_words, lane_room, paint, paint_pieces,
@@ -49,9 +49,6 @@ use super::{
 
 /// The tool whose calls fold as reads.
 pub(crate) const READ_TOOL: &str = "read_file";
-
-/// The tool whose calls fold as checks, when they prove that they changed nothing.
-const SHELL_TOOL: &str = "shell";
 
 /// The time from which a row of work names how long its calls ran.
 pub(crate) const ROW_TIME: Duration = Duration::from_secs(2);

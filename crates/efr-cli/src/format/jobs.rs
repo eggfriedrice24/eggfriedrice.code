@@ -103,7 +103,8 @@ pub(crate) fn command(command: &str, columns: usize) -> String {
     let first = one_line(parts.next().unwrap_or_default().trim());
     let more = parts.next().is_some();
     let shown = cut(&first, columns, Glyphs::UNICODE.more, WidthMethod::CodePoint);
-    if more && !shown.ends_with('\u{2026}') { format!("{shown} \u{2026}") } else { shown }
+    let mark = Glyphs::UNICODE.more;
+    if more && !shown.ends_with(mark) { format!("{shown} {mark}") } else { shown }
 }
 
 /// The row of a job's start under its call (TM-Calls frame 15): `job j3 started ·

@@ -34,8 +34,8 @@ pub(crate) const MODEL_TEXT: usize = 200;
 /// and a purpose or the programs are cut to it.
 pub(crate) const LABEL_COLUMNS: usize = 40;
 
-/// The name of the shell tool.
-const SHELL: &str = "shell";
+/// The name of the shell tool, for every row of the client that names it.
+pub(crate) const SHELL_TOOL: &str = "shell";
 
 /// `text`, words that a model wrote, as plain words on one line: its first `max`
 /// characters, with no escape sequence (CSI, OSC and the other strings, a lone ESC), no
@@ -94,11 +94,12 @@ fn skip_escape(chars: &mut std::iter::Peekable<impl Iterator<Item = char>>) {
 }
 
 /// The purpose of a call of the shell tool, from its `input`, as [`plain_words`] gives
-/// it, without a `$` and the spaces after it at its start: on every surface `$` means
+/// it, without the `$` marks and the spaces after them at its start: on every surface `$` means
 /// the real command. `None` when the input has none, or nothing is left.
 pub(crate) fn purpose(input: &Value) -> Option<String> {
     let words = plain_words(input.get("purpose")?.as_str()?, MODEL_TEXT);
-    let words = words.strip_prefix('$').map_or(words.as_str(), str::trim_start);
+    // NOTE: each `$` at the start goes, also of `$$ ls` and `$ $ ls`.
+    let words = words.trim_start_matches(|c: char| c == '$' || c.is_whitespace());
     (!words.is_empty()).then(|| words.to_owned())
 }
 
@@ -123,7 +124,7 @@ pub(crate) const EDIT_TOOL: &str = "edit";
 /// tool's name and a colon.
 fn call_name(tool: &str) -> String {
     match tool {
-        "shell" => "$".to_owned(),
+        SHELL_TOOL => "$".to_owned(),
         "read_file" => "read".to_owned(),
         "write_file" => "write".to_owned(),
         "settings" => "settings".to_owned(),
@@ -185,7 +186,7 @@ pub(crate) fn call_text(tool: &str, input: &Value) -> CallText {
         Some(text) => patch::files(text),
         None => Vec::new(),
     };
-    let shell = tool == SHELL;
+    let shell = tool == SHELL_TOOL;
     CallText {
         name: call_name(tool).trim_end_matches(':').to_owned(),
         lines,

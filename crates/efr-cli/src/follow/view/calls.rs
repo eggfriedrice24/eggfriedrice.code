@@ -8,9 +8,7 @@ use efr_protocol::{CallId, Event, FileChanges, Grant, Launch, looks_secret};
 use super::call::{Call, Outcome};
 use super::left::Left;
 use super::status::State;
-use super::{
-    About, Ask, Changed, MOVE_ENDED, NO, Running, Step, TurnView, call, last_line, open_line,
-};
+use super::{About, Ask, Changed, MOVE_ENDED, Running, Step, TurnView, call, last_line, open_line};
 use crate::format::changes::Piece;
 use crate::format::fold::Verdict;
 use crate::format::{self, Block, full, sandbox};
@@ -182,8 +180,9 @@ impl TurnView {
                     None => format::tool_result(tool, *is_error, *exit_code)
                         .filter(|_| !denied && setup.is_none() && !*left_running),
                 };
+                let no = self.options.glyphs().failed;
                 let mut all: Vec<String> =
-                    line.into_iter().map(|line| format!("{NO}{line}")).collect();
+                    line.into_iter().map(|line| format!("{no} {line}")).collect();
                 if *left_running && refusal.is_none() {
                     all.push(format!("{}: {}", format::one_line(tool), call::LEFT_RUNNING));
                 }

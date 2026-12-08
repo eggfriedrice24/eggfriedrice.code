@@ -148,6 +148,11 @@ fn a_purpose_loses_its_escape_sequences_and_control_characters() {
     // A purpose that starts with `$` is no command: the `$` goes.
     let input = json!({ "purpose": "$  rm -rf x", "command": REX_FIND });
     assert_eq!(purpose(&input).as_deref(), Some("rm -rf x"));
+    for marks in ["$$ ls", "$ $ ls", " $ls"] {
+        let input = json!({ "purpose": marks, "command": REX_FIND });
+        assert_eq!(purpose(&input).as_deref(), Some("ls"), "{marks:?}");
+    }
+    assert_eq!(purpose(&json!({ "purpose": "$ $", "command": REX_FIND })), None);
     assert_eq!(label(&shell(&input), &glyphs), Label::Purpose("rm -rf x".to_owned()));
     // Nothing left, or no text, is no purpose.
     assert_eq!(purpose(&json!({ "purpose": " \u{1b}[0m $ " })), None);

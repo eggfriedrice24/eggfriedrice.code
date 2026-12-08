@@ -192,7 +192,7 @@ use unicode_width::UnicodeWidthChar as _;
 use crate::format::card::{self, Card, Footer};
 use crate::format::changes::HomeChange;
 use crate::format::fold::{Form, Proof, Talk, note_row, whole_note};
-use crate::format::{self, Block, Spacing, Tone, jobs, sandbox};
+use crate::format::{self, Block, SHELL_TOOL, Spacing, Tone, jobs, sandbox};
 use crate::keys::Key;
 use crate::live::{Cursor, LiveZone, Tail, effective_width};
 use crate::notify::{self, Notices};
@@ -249,9 +249,6 @@ const WITHDRAWN: &str = "the prompt was taken back before it ran";
 /// behind.
 const BLOCKING: &str = "the running turn asks: ";
 
-/// The mark of a refusal or of a failure.
-const NO: &str = "\u{2717} ";
-
 /// How long a shell call runs before the empty input row names Ctrl+B: a short call
 /// ends before anyone could move it, so the hint would only flash.
 pub(crate) const BACKGROUND_AFTER: Duration = Duration::from_secs(2);
@@ -262,9 +259,6 @@ const MOVE_ENDED: &str = "the command ended; nothing moved";
 /// The answer line when the call began to wait for input while its move question
 /// waited: a call that waits for input cannot move.
 const MOVE_WAITS: &str = "the command waits for input; nothing moved";
-
-/// The name of the shell tool, whose running call the background key moves.
-const SHELL_TOOL: &str = "shell";
 
 /// How a turn ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
