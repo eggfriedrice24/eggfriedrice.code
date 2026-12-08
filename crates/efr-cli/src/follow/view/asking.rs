@@ -125,7 +125,7 @@ impl TurnView {
         // takes the place of the row that names the file, right under the title and the
         // line of full mode; why it asks follows it (TM-Questions 2).
         let file_tool =
-            matches!(tool, Some("write_file" | format::patch::TOOL | format::EDIT_TOOL));
+            matches!(tool, Some(format::WRITE_TOOL | format::patch::TOOL | format::EDIT_TOOL));
         if file_tool && !diff_rows.is_empty() {
             let first = usize::from(guarded);
             if card.rows.len() > first {

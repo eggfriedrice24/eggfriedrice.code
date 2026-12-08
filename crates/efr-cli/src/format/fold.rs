@@ -40,14 +40,12 @@ use std::time::Duration;
 use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope};
 use efr_render::{RenderOptions, WidthMethod};
 
+pub(crate) use super::call::READ_TOOL;
 use super::call::{MODEL_TEXT, SHELL_TOOL, plain_words};
 use super::{
     Piece, Tone, cut_pieces, cut_pieces_at_words, cut_words, lane_room, paint, paint_pieces,
     pieces_width,
 };
-
-/// The tool whose calls fold as reads.
-pub(crate) const READ_TOOL: &str = "read_file";
 
 /// The time from which a row of work names how long its calls ran.
 pub(crate) const ROW_TIME: Duration = Duration::from_secs(2);

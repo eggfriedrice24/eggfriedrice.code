@@ -37,6 +37,12 @@ pub(crate) const LABEL_COLUMNS: usize = 40;
 /// The name of the shell tool, for every row of the client that names it.
 pub(crate) const SHELL_TOOL: &str = "shell";
 
+/// The name of the tool that reads a file; its calls fold as reads (`format::fold`).
+pub(crate) const READ_TOOL: &str = "read_file";
+
+/// The name of the tool that writes a whole file.
+pub(crate) const WRITE_TOOL: &str = "write_file";
+
 /// `text`, words that a model wrote, as plain words on one line: its first `max`
 /// characters, with no escape sequence (CSI, OSC and the other strings, a lone ESC), no
 /// control character, no C1 control and no format character, and each run of white
@@ -125,8 +131,8 @@ pub(crate) const EDIT_TOOL: &str = "edit";
 fn call_name(tool: &str) -> String {
     match tool {
         SHELL_TOOL => "$".to_owned(),
-        "read_file" => "read".to_owned(),
-        "write_file" => "write".to_owned(),
+        READ_TOOL => "read".to_owned(),
+        WRITE_TOOL => "write".to_owned(),
         "settings" => "settings".to_owned(),
         patch::TOOL => patch::TOOL.to_owned(),
         EDIT_TOOL => EDIT_TOOL.to_owned(),

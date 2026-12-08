@@ -42,8 +42,9 @@ pub(crate) mod status;
 pub(crate) mod web;
 
 pub(crate) use call::{
-    CallText, CommandRow, EDIT_TOOL, Label, RowEnd, SHELL_TOOL, call_text, columns, command_line,
-    command_lines, numbered_lines, refused, run_heading, tool_result, wrap_command, wrap_spans,
+    CallText, CommandRow, EDIT_TOOL, Label, RowEnd, SHELL_TOOL, WRITE_TOOL, call_text, columns,
+    command_line, command_lines, numbered_lines, refused, run_heading, tool_result, wrap_command,
+    wrap_spans,
 };
 pub(crate) use ending::{CACHE_SHOWN_FROM, usage_line};
 pub(crate) use status::{
