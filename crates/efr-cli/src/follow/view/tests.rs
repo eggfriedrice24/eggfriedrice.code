@@ -505,11 +505,12 @@ fn a_failed_turn_commits_what_arrived_and_ends() {
     );
     assert_eq!(step.end, Some(TurnEnd::Failed(error)));
     // TM-Endings 21: the failure, then its reason 2 columns in; the command adds no
-    // message. In the Lanes build both stand in the lane, and one blank row follows.
+    // message. In the Lanes build both stand in the lane, and no blank row follows: the
+    // prompt theme gives the space above the next prompt.
     assert_eq!(
         readable(&step.out),
         "\\e[?2026h\\r\\e[2A\\e[J\n\\e[33m\u{25cf}\\e[0m Half a line\n\n  \\e[1;31m\u{2717}\\e[0m \\e[1;31mfailed\\e[0m\n    \
-         the provider is down\n\n\\e[?2026l"
+         the provider is down\n\\e[?2026l"
     );
 }
 

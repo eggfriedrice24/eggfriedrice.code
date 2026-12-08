@@ -133,7 +133,8 @@ Replies:
   and the output lines stand at column 4 and the command row at column 6. The answer,
   a steer, a question card and the answer line of a question stay at column 0. One
   blank row stands under the prompt line (`Spacing::under_prompt`, also after a
-  queued prompt), and one after the done row. A row of work that does not fit the
+  queued prompt), and none after the done row: the prompt theme of the shell sets
+  the space above the next prompt. A row of work that does not fit the
   window (at most 100 columns) is cut at `lane_room`, so a cut row ends 1 column
   before the window or at column 99: a label or a command after its last whole word,
   an output line, a verdict and a note at a character, with `…`. The body of a call
@@ -1722,7 +1723,7 @@ TM-Narrow 19 and 20, is its label and its cut command row. The Lanes tests
 (`follow/view/tests/layout/lanes.rs`) play the rex and imv turns of
 `efr_test_support::design::turns`: every way at 60, 100 and 140 columns, in colour, in
 `NO_COLOR` and through a pipe; the blank row under the prompt line, the call rows, the
-done row and the blank row after it, and the column of each row of work against
+done row as the last row, and the column of each row of work against
 `rex-100` and `rex-60`; those rows cell by cell against LN6-Rex and LN6-Depths in
 each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a window of
 140 columns a command row, an output line and a note of the reviewer cut at 99

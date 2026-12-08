@@ -39,7 +39,6 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   sandbox: writes in the project, $SCRATCH, private /tmp; no network
 
   ✓ done  41s · ctx 9%
-
 === rex at 60 columns
 
   ✗ find where rex gets started  exit 2 · 0.8s
@@ -84,7 +83,6 @@ The socket starts rex on the first connection. Or say "enable it on the session 
     network
 
   ✓ done  41s · ctx 9%
-
 === long at 100 columns
 
   ✓ read crates/efr-daemon/src/turn.rs
@@ -168,7 +166,6 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 
   1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
   ✓ done  4m 12s · ctx 46%
-
 === long at 60 columns
 
   ✓ read crates/efr-daemon/src/turn.rs

@@ -527,12 +527,9 @@ impl TurnView {
             step.out.push_str(&noted.out);
             step.err.push_str(&noted.err);
         }
-        // NOTE: on a terminal one blank row stands after the done row of the last turn,
-        // above the next prompt of the shell; a block after it adds none.
-        if next.is_none() && self.terminal() {
-            self.stage("\n");
-            self.spacing = format::Spacing::default();
-        }
+        // NOTE: the done row is the last row of the turn: efr writes no blank row after
+        // it. The prompt theme of the shell decides the space above the next prompt
+        // (starship `add_newline`), so a blank row of efr would make two.
         if let Some(input) = &mut self.input {
             // A prompt that never ran because the daemon restarted comes back to the
             // row; one that was taken back is already where it went.

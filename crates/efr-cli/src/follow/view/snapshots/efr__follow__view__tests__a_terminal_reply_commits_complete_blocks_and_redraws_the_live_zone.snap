@@ -36,5 +36,4 @@ First we check the logs.
 
 \e[2m-\e[0m one
 \e[2m-\e[0m two
-
 \e[?2026l

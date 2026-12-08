@@ -8,7 +8,6 @@ expression: "shown.join(\"\\n\")"
   4 files changed  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2ma.rs, a.rs, case.toml (+1 more)\e[0m
   \e[32m✓\e[0m done  \e[2m1s\e[0m
 
-
 === manual, not a terminal
 [end]
 stdout:
@@ -20,7 +19,6 @@ stderr:
 
   4 files changed  \e[32m+635\e[0m\e[2m \e[0m\e[31m-44\e[0m  \e[2ma.rs, a.rs, case.toml (+1 more)\e[0m
   \e[32m✓\e[0m done  \e[2m1s\e[0m
-
 
 === auto, not a terminal
 [end]

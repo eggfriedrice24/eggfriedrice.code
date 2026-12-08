@@ -13,7 +13,7 @@
 //! - the lines under a real error are muted, as its time is (LN6-Fail 9 and 10);
 //! - a call moved to a job says `moved to job j4` in the text role, and the row of its
 //!   job names its output only: `job j4 · $SCRATCH/jobs/j4.out` (LN5-Long 2);
-//! - one blank row stands under the prompt line and one after the done row;
+//! - one blank row stands under the prompt line, and none after the done row;
 //! - the last line of `efr history` names what `--verbose` adds in the Lanes build.
 //!
 //! The line of an answer of a TM board (`✓ allowed · network (github.com)`) is the `?`
@@ -112,8 +112,7 @@ pub(crate) fn lanes(
             continue;
         }
         let next = drawn.get(at);
-        // NOTE: a blank row of Lanes where the board draws a row: under the prompt
-        // line, after the done row.
+        // NOTE: a blank row of Lanes where the board draws a row: under the prompt line.
         if extra > 0 && text.is_empty() && next.is_none_or(|next| !next.text.trim().is_empty()) {
             extra -= 1;
             continue;

@@ -961,13 +961,12 @@ pub(crate) const NAMED: &str = "\u{1f}named\n";
 /// board draws the whole command on the row of the call. Each label row becomes
 /// [`NAMED`] and its command row goes, so each other row stands where the board has it.
 /// [`check_tm`] leaves the [`NAMED`] rows out of a check: the tests of naming own them.
-/// The blank rows that Lanes writes under the prompt line and after the done row go
-/// too, so the rows count from the first row of the turn to its last, as on a TM board.
-/// The mark of an answer (`● `, r016 T8), which no TM board draws, goes from the start
-/// of its row, and a row of the mark alone goes; the lanes frames check the mark.
+/// The blank row that Lanes writes under the prompt line goes too, so the rows count
+/// from the first row of the turn to its last, as on a TM board. The mark of an answer
+/// (`● `, r016 T8), which no TM board draws, goes from the start of its row, and a row
+/// of the mark alone goes; the lanes frames check the mark.
 pub(crate) fn tm_form(real: &str) -> String {
     let real = real.strip_prefix('\n').unwrap_or(real);
-    let real = if real.ends_with("\n\n") { &real[..real.len() - 1] } else { real };
     let rows: Vec<&str> = real.split_inclusive('\n').collect();
     let mut form = String::with_capacity(real.len());
     let mut index = 0;

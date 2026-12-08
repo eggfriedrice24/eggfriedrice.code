@@ -27,5 +27,4 @@ expression: "format!(\"[waiting]\\n{waiting}\\n\\n[running]\\n{running}\\n\\n[en
 › then update the docs
 
   ✓ done
-
 ▏

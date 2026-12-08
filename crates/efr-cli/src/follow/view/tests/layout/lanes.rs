@@ -88,7 +88,8 @@ fn the_imv_turn_every_way() {
 }
 
 /// `rex-100` and `rex-60`: the blank row under the prompt line, the rows of the calls,
-/// the done row and the blank row after it, and the column of each row of work.
+/// the done row as the last row, and the column of each row of work. The blank row
+/// that the frames draw after the done row comes from the prompt theme of the shell.
 #[test]
 fn the_rows_of_the_rex_turn_stand_where_its_frames_draw_them() {
     for cols in [100, 60] {
@@ -99,7 +100,7 @@ fn the_rows_of_the_rex_turn_stand_where_its_frames_draw_them() {
         assert_eq!(rows[refused], frame_row(&name, "! enable"), "{name}");
         let done = row_of(&rows, "\u{2713} done");
         assert_eq!(rows[done], frame_row(&name, "\u{2713} done"), "{name}");
-        assert_eq!(rows[done + 1..], [""], "{name}: one blank row after the done row");
+        assert_eq!(rows.len(), done + 1, "{name}: no blank row after the done row");
         // Each row of work stands at column 2, each command row at column 6; the answer
         // stands at column 0.
         let answer = row_of(&rows, "\u{25cf} rex is installed");
@@ -350,7 +351,8 @@ fn assert_part(frame: &Frame, range: Range<usize>, rows: Vec<String>) {
 
 /// The ranges of the rows of each turn of `frame`: the rows between two prompt lines. A
 /// prompt line starts at column 0 with `~`, and a long one goes on in the next rows up
-/// to the blank row under it.
+/// to the blank row under it. The blank row above the next prompt line is not efr's:
+/// the prompt theme of the shell writes it (starship `add_newline`).
 fn turns_of(frame: &Frame) -> Vec<Range<usize>> {
     let texts: Vec<&str> = frame.rows.iter().map(|row| row.text.as_str()).collect();
     let prompts: Vec<usize> = (0..texts.len()).filter(|at| texts[*at].starts_with('~')).collect();
@@ -358,7 +360,8 @@ fn turns_of(frame: &Frame) -> Vec<Range<usize>> {
         .windows(2)
         .map(|pair| {
             let blank = (pair[0]..pair[1]).find(|at| texts[*at].is_empty()).unwrap_or(pair[0] + 1);
-            blank..pair[1]
+            let end = if texts[pair[1] - 1].is_empty() { pair[1] - 1 } else { pair[1] };
+            blank..end
         })
         .collect()
 }

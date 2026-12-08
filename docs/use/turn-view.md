@@ -19,8 +19,9 @@ A turn has two columns:
   the lane, a diff and the lines of an output stand 4 columns in, and the command row
   of a call 6 columns in.
 
-One blank row stands under your prompt line, and one blank row after the last row of
-the turn:
+One blank row stands under your prompt line. The done row is the last row of the
+turn: efr writes no blank row after it. Your prompt theme sets the space above the
+next prompt, such as `add_newline` of starship:
 
 ```text
 ~/p/dots main ❯ , is imv in my installer?                              dots · auto
@@ -1028,6 +1029,6 @@ its rows itself (see [Ctrl+O and the full form](#ctrlo-and-the-full-form)). When
 the output is not a terminal, efr cuts nothing.
 
 For example, a long turn with 16 calls, a steer, a question of the model and an
-approval takes 45 rows at 100 columns and 48 rows at 60 columns, from the blank row
-under the prompt line to the blank row after the done row. Its folds and its lane
+approval takes 44 rows at 100 columns and 47 rows at 60 columns, from the blank row
+under the prompt line to the done row. Its folds and its lane
 notes keep it short.
