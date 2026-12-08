@@ -241,7 +241,9 @@ fn a_title_is_cut_then_dropped_and_a_url_never_cut() {
 
 /// TM-Web 13, rows 1 to 4 (row 0 is the line without searches, the foundation's
 /// example test): the count last on the cost line, `stored copy` after it, and the
-/// note under the line of the first such turn.
+/// note under the line of the first such turn. The done row of the Lanes build has no
+/// tokens (`efr history --verbose` adds them with the input), so the board's rows
+/// compare in that form (`testing::tm`).
 #[test]
 fn the_end_lines_with_searches_are_the_web_board() {
     let usage = |input: u64, cached: u64, output: u64| {
@@ -256,7 +258,7 @@ fn the_end_lines_with_searches_are_the_web_board() {
     };
     let line = |secs: u64, percent: u64, usage: efr_protocol::Usage, searches, stored| {
         let mut line =
-            done_line(Some(Duration::from_secs(secs)), Some(&usage), Some(&ctx(percent)), true, G);
+            done_line(Some(Duration::from_secs(secs)), Some(&usage), Some(&ctx(percent)), false, G);
         add_count(&mut line, &count(searches, stored).unwrap(), G);
         line
     };
@@ -270,7 +272,7 @@ fn the_end_lines_with_searches_are_the_web_board() {
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
         let out: String = lines.iter().map(|line| rows(line, 0, &options)).collect();
-        assert_rows(&frame, 1..=4, &out, depth);
+        crate::testing::assert_tm(&frame, 1..=4, &out, depth);
     }
 }
 

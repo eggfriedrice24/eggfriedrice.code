@@ -5,7 +5,8 @@ expression: text
 (no title) · 019a9b1c · 3 turns
 
 › fix the bug  12:00
-  steered: look at the logs first
+› look at the logs first
+
   ✗ $ cargo test  exit 130 · 0.0s
   ■ interrupted
 
@@ -24,4 +25,4 @@ expression: text
 › and the changelog  12:00
   withdrawn before it ran
 
-efr history --verbose adds the output tails and the tokens of each turn
+efr history --verbose adds the whole commands, the output lines, the diffs and the tokens

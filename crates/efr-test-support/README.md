@@ -68,7 +68,9 @@ directories, a store and provider traffic from one place and never from the mach
   "the fold row" and not a number. `assert_text(frame, range, real)` compares the
   text of a row range only; `assert_rows` does the same for a plain frame.
   `design::turns` gives the turns of the frames as scripts of events, each with the
-  time after the prompt at which efrd sends it: `rex()` for `rex-100` and `rex-60`,
+  time after the prompt at which efrd sends it: `rex()` for `rex-100` and `rex-60`
+  (and for `v-rex-100` and `v-rex-60` of `efr history -v`, with its thought row and the
+  output of its probe),
   `talk()` for `talk-100` and `talk-60` (the rex turn with a text before each call),
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
   (the second with the exit of its shell call and the allow of the reviewer, and
@@ -77,7 +79,8 @@ directories, a store and provider traffic from one place and never from the mach
   `steering_delivered`, whose seqs a player fills in), the model's question
   and its answer (`LONG_QUESTION`), the call that the user moves to job j4
   (`LONG_WORKSPACE`) and the push that the user allows (`LONG_PUSH`) of `long-100-*`
-  and `long-60-*`,
+  and `long-60-*`, which is also the turn of `last-100-*` and `last-60-*` (`,last`,
+  with `LONG_PROMPT`, its thought row, its output lines and the tokens of its done row),
   `probe()` for `fold-cmd-probe`, and the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn runs in
   `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that

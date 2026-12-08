@@ -342,7 +342,7 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-daemon/src/methods/question_respond.rs`; who can answer
   (`answers_questions`) in `crates/efr-daemon/src/methods/conversation_subscribe.rs`,
   `connections.rs` and `presence.rs`; the card and its end line in
-  `crates/efr-cli/src/format/card.rs` (`user_question`, `question_end`) and the keys
+  `crates/efr-cli/src/format/card.rs` (`user_question`, `question_answer`) and the keys
   in `crates/efr-cli/src/follow/view/asking.rs`; the phone in
   `app/src/features/conversation/`.
 - Who can act on a conversation (the row states): `status` and `attention` in

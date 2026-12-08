@@ -18,4 +18,4 @@ expression: text
 › on the plan alone  12:00
   gpt-6.1-sol medium · cautious
 
-efr history --verbose adds the output tails and the tokens of each turn
+efr history --verbose adds the whole commands, the output lines, the diffs and the tokens

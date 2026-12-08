@@ -8,15 +8,15 @@ expression: "format!(\"{plain}---\\n{verbose}\")"
   auto is not available here; this turn runs as cautious: Landlock ABI 6
   ✗ $ cargo add serde  exit 101 · 0.0s
   network: blocked index.crates.io:443 (not on the allow list)
-  approval needed: shell: run "sudo pacman -Syu"; runs outside the sandbox: sudo (you may need to type your password); the whole line runs with your full rights (files, secrets, network); programs: sudo /usr/bin/sudo; efr: only you can allow this
   question: the last command changed git settings that run programs: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
   no answer; the git change stays in quarantine
   efr: this turn changed files that run code later outside the sandbox:
     .cargo/config.toml (build.rustc-wrapper)
     check them before you run the project yourself
   sandbox unavailable: bubblewrap is not installed; auto turns run as cautious
+  approval needed: shell: run "sudo pacman -Syu"; runs outside the sandbox: sudo (you may need to type your password); the whole line runs with your full rights (files, secrets, network); programs: sudo /usr/bin/sudo; efr: only you can allow this
 
-efr history --verbose adds the output tails and the tokens of each turn
+efr history --verbose adds the whole commands, the output lines, the diffs and the tokens
 ---
 (no title) · 019a9b1c · 1 turn
 
@@ -30,7 +30,6 @@ efr history --verbose adds the output tails and the tokens of each turn
     program sudo /usr/bin/sudo
     refusals in a row: 1
     user messages: 1
-  approval needed: shell: run "sudo pacman -Syu"; runs outside the sandbox: sudo (you may need to type your password); the whole line runs with your full rights (files, secrets, network); programs: sudo /usr/bin/sudo; efr: only you can allow this
   exit allowed by the user
   question: the last command changed git settings that run programs: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
   no answer; the git change stays in quarantine
@@ -38,3 +37,4 @@ efr history --verbose adds the output tails and the tokens of each turn
     .cargo/config.toml (build.rustc-wrapper)
     check them before you run the project yourself
   sandbox unavailable: bubblewrap is not installed; auto turns run as cautious
+  approval needed: shell: run "sudo pacman -Syu"; runs outside the sandbox: sudo (you may need to type your password); the whole line runs with your full rights (files, secrets, network); programs: sudo /usr/bin/sudo; efr: only you can allow this

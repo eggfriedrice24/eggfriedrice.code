@@ -8,7 +8,9 @@ expression: "format!(\"{plain}---\\n{verbose}\")"
   changed ~/.zshrc · backup at ~/.local/share/efr/file-backups/c1/t1/1/.zshrc
   ! reviewer refused: git push: no message of yours names a push
   ! reviewer paused for this turn: 3 actions in a row were refused; the next action that needs it stops the turn
-  approval expired: nobody answered while you were away; the call did not run
+
+› no answer · you were away
+
   freed 52.0 MB in ~/.cache/go-build (1 path)
   away (efr away)
 ---
@@ -31,7 +33,9 @@ expression: "format!(\"{plain}---\\n{verbose}\")"
   exit denied by the reviewer: file edit
     model gpt-6-luna; the reviewer model; 1830 ms; skipped claude-haiku-5-5: missing
   ! reviewer paused for this turn: 3 actions in a row were refused; the next action that needs it stops the turn
-  approval expired: nobody answered while you were away; the call did not run
+
+› no answer · you were away
+
   exit denied by nobody, while you were away: file edit
     model gpt-6-luna; the reviewer model; 1830 ms; skipped claude-haiku-5-5: missing
   freed 52.0 MB in ~/.cache/go-build (1 path)

@@ -88,7 +88,7 @@ use crate::follow::since_then;
 use crate::format::changes::Piece;
 use crate::format::fold::{self, ROW_TIME};
 use crate::format::full;
-use crate::format::patch::{self, DiffFile, Op};
+use crate::format::patch::{self, DiffFile, DiffForm, Op};
 use crate::format::{self, CallText, Tone};
 
 /// The lines of output that a running call shows and a failed one keeps.
@@ -1140,22 +1140,27 @@ pub(crate) fn blocked_rows(
 /// its lines: a file in `edited` shows none, and each file that shows goes into it. A
 /// diff of several files, such as the one of an `apply_patch` call, shows one row for
 /// each file at 2 columns, the file with its counts, and the diff of each file that is
-/// new to `edited` at 4 columns.
+/// new to `edited` at 4 columns. With no `edited`, the full form (section 7 of the r016
+/// plan): every edit shows its whole diff, wrapped ([`DiffForm::Whole`]).
 pub(crate) fn diff(
     diff: &str,
     path: Option<&str>,
-    edited: &mut HashSet<String>,
+    mut edited: Option<&mut HashSet<String>>,
     changes: Option<&FileChanges>,
     options: &RenderOptions,
 ) -> String {
+    let form = if edited.is_some() { DiffForm::Cut } else { DiffForm::Whole };
+    // NOTE: a file shows its lines at its first edit of the turn, or always in full.
+    let mut shows =
+        |path: &str| edited.as_mut().is_none_or(|edited| edited.insert(path.to_owned()));
     let files = patch::file_diffs(diff);
     if files.len() < 2 {
         let named = path.or_else(|| files.first().and_then(|file| file.file.path()));
-        if named.is_some_and(|named| !edited.insert(named.to_owned())) {
+        if named.is_some_and(|named| !shows(named)) {
             return String::new();
         }
         let parts = format::changes::diff_parts(diff);
-        return patch::layout(&parts, path, INDENT, options);
+        return patch::layout(&parts, path, INDENT, form, options);
     }
     let inner = format!("{INDENT}{INDENT}");
     let mut out = String::new();
@@ -1184,10 +1189,10 @@ pub(crate) fn diff(
             out.push('\n');
             continue;
         }
-        if file.file.path().is_some_and(|path| !edited.insert(path.to_owned())) {
+        if file.file.path().is_some_and(|path| !shows(path)) {
             continue;
         }
-        out.push_str(&patch::layout(&file.parts, file.file.path(), &inner, options));
+        out.push_str(&patch::layout(&file.parts, file.file.path(), &inner, form, options));
     }
     out
 }

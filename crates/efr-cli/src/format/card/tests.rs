@@ -3,8 +3,8 @@ use efr_render::{ColourMode, Glyphs, RenderOptions, WidthMethod, display_width};
 use pretty_assertions::assert_eq;
 
 use super::{
-    ALLOW_KEYS, Asks, Card, Footer, QuestionEnd, Row, approval, footer_row, question_end,
-    user_question, user_question_footer,
+    ALLOW_KEYS, Asks, Card, Footer, Row, approval, footer_row, question_answer, user_question,
+    user_question_footer,
 };
 use crate::format::{CommandRow, RowEnd, Tone, WORD_MARK, WRAP_MARK, wrap_command, wrap_spans};
 use crate::testing::readable;
@@ -435,69 +435,28 @@ fn the_text_of_the_model_goes_through_one_line() {
     assert!(shown.contains("    2 e\n"), "{shown:?}");
 }
 
+mod design;
+
 #[test]
-fn the_end_of_the_question_says_how_it_ended_is_questions_0012_frame_5() {
+fn the_answer_row_of_a_question_names_the_answer_and_the_phone() {
     let labels: Vec<String> = databases().into_iter().map(|option| option.label).collect();
     let replied = |reply| UserAnswer::Replied { reply };
     let cases = [
+        (replied(QuestionReply::Option { index: 0 }), None, "Postgres 16", None),
+        (replied(QuestionReply::Option { index: 1 }), Some(Origin::Phone), "SQLite", Some("phone")),
         (
-            replied(QuestionReply::Option { index: 0 }),
-            None,
-            QuestionEnd::Answered,
-            "answered · Postgres 16",
-        ),
-        (
-            replied(QuestionReply::Text { text: "port\n5433".to_owned() }),
+            replied(QuestionReply::Text { text: "port 5433".to_owned() }),
             Some(Origin::Shell),
-            QuestionEnd::Answered,
-            "answered · \"port 5433\"",
-        ),
-        (
-            replied(QuestionReply::Option { index: 1 }),
-            Some(Origin::Phone),
-            QuestionEnd::Answered,
-            "answered on the phone · SQLite",
-        ),
-        (
-            replied(QuestionReply::Skipped),
-            Some(Origin::Shell),
-            QuestionEnd::Skipped,
-            "skipped · the model goes on with a choice that is safe and easy to undo",
-        ),
-        (
-            UserAnswer::Unanswered { away: false },
+            "port 5433",
             None,
-            QuestionEnd::Unanswered,
-            "nobody answered · the model goes on with a choice that is safe and easy to undo",
         ),
-        (
-            UserAnswer::Unanswered { away: true },
-            None,
-            QuestionEnd::Unanswered,
-            "nobody answered while you were away · the model goes on with a safe choice",
-        ),
-        (
-            UserAnswer::Interrupted,
-            None,
-            QuestionEnd::Interrupted,
-            "not answered · you interrupted the turn",
-        ),
+        (replied(QuestionReply::Skipped), None, "skipped", None),
+        (UserAnswer::Unanswered { away: true }, None, "no answer", None),
+        (UserAnswer::Interrupted, None, "no answer", None),
         // An index that the labels do not have names its number.
-        (
-            replied(QuestionReply::Option { index: 7 }),
-            None,
-            QuestionEnd::Answered,
-            "answered · option 8",
-        ),
+        (replied(QuestionReply::Option { index: 7 }), None, "option 8", None),
     ];
-    for (answer, origin, end, words) in cases {
-        assert_eq!(question_end(&answer, origin, &labels, "\u{b7}"), (end, words.to_owned()));
+    for (answer, origin, words, rest) in cases {
+        assert_eq!(question_answer(&answer, origin, &labels), (words.to_owned(), rest));
     }
-    let glyphs = Glyphs::UNICODE;
-    assert_eq!(QuestionEnd::Answered.mark(&glyphs), ("\u{2713}", Tone::Success));
-    assert_eq!(QuestionEnd::Skipped.mark(&glyphs), ("\u{b7}", Tone::Dim));
-    assert_eq!(QuestionEnd::Unanswered.mark(&glyphs), ("\u{2717}", Tone::Failure));
-    assert_eq!(QuestionEnd::Interrupted.mark(&glyphs), ("\u{25a0}", Tone::Attention));
 }
-
-mod design;

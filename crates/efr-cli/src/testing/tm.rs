@@ -5,12 +5,18 @@
 //! - a row of work stands 2 columns in (the spec row "Columns");
 //! - a row of work in the folded form shows no time under 2 s (the spec row "Times");
 //! - the done row shows no tokens (`efr history --verbose` does);
-//! - the changes row names the base names of the files;
+//! - the changes row names the base names of the files, also where the board names
+//!   none, as `efr history` names them now;
 //! - the row of a file tool shows its path muted, as its word is;
 //! - the lines under a real error are muted, as its time is (LN6-Fail 9 and 10);
 //! - a call moved to a job says `moved to job j4` in the text role, and the row of its
 //!   job names its output only: `job j4 · $SCRATCH/jobs/j4.out` (LN5-Long 2);
-//! - one blank row stands under the prompt line and one after the done row.
+//! - one blank row stands under the prompt line and one after the done row;
+//! - the last line of `efr history` names what `--verbose` adds in the Lanes build.
+//!
+//! The line of an answer of a TM board (`✓ allowed · network (github.com)`) is the `?`
+//! and `›` rows of the spec row "Questions" between blank rows, whose tests own them
+//! (`last-*`): this check leaves out the board's row with the two rows written for it.
 //!
 //! The undo line of a TM board (`changed 4 files ... · efr undo reverts this turn`)
 //! becomes the changes row, whose text the board cannot give: the tests of the changes
@@ -58,6 +64,8 @@ pub(crate) fn lanes(
     let mut at = 0;
     // The rows of reads that a fold row of the board stands for, still to leave out.
     let mut reads = 0;
+    // The `›` row of an answer whose `?` row stood for the board's line of the answer.
+    let mut answered = false;
     // True while the written rows are the lines under a real error. NOTE: a check that
     // starts at a plain line of output starts under the error that a board cut off
     // (TM-Legend 9, TM-Sequence 8).
@@ -83,6 +91,15 @@ pub(crate) fn lanes(
             reads = count - 1;
             continue;
         }
+        if answered && answer_row(text) {
+            answered = false;
+            continue;
+        }
+        if drawn.get(at).is_some_and(|next| answer_line(&next.text)) && question_row(text) {
+            at += 1;
+            answered = true;
+            continue;
+        }
         let next = drawn.get(at);
         // NOTE: a blank row of Lanes where the board draws a row: under the prompt
         // line, after the done row.
@@ -101,6 +118,8 @@ pub(crate) fn lanes(
         // NOTE: the lines under a real error are muted (LN6-Fail 9 and 10); the board
         // may draw them under the row of another frame, so the written rows tell.
         tail = (tail && under_error(text)) || error_row(text);
+        let named = with_names(next, text, muted_look(depth));
+        let next = named.as_ref().unwrap_or(next);
         if tail && under_error(text) {
             rows.push(lanes_row(&muted(next, muted_look(depth)), text));
         } else {
@@ -226,6 +245,41 @@ fn moved_job(row: &Row) -> Option<Row> {
     Some(joined(row))
 }
 
+/// True for the line of an answer of a TM board, `✓ allowed · network (github.com)`,
+/// which the `?` and `›` rows replace.
+fn answer_line(text: &str) -> bool {
+    let mut words = text.split_whitespace().skip(1);
+    matches!(words.next(), Some("allowed" | "denied" | "answered"))
+}
+
+/// True for the `?` row of a question that efr wrote, at column 0.
+fn question_row(text: &str) -> bool {
+    text.starts_with(&format!("{} ", Glyphs::UNICODE.question))
+        || text.starts_with(&format!("{} ", Glyphs::ASCII.question))
+}
+
+/// True for the `›` row of an answer that efr wrote, at column 0.
+fn answer_row(text: &str) -> bool {
+    text.starts_with(&format!("{} ", Glyphs::UNICODE.prompt))
+        || text.starts_with(&format!("{} ", Glyphs::ASCII.prompt))
+}
+
+/// The last line of `efr history` on a TM board in the words of the Lanes build;
+/// `None` for another row.
+fn verbose_adds(row: &Row) -> Option<Row> {
+    const BOARD: &str = "efr history --verbose adds the output tails and the tokens of each turn";
+    const LANES: &str =
+        "efr history --verbose adds the whole commands, the output lines, the diffs and the tokens";
+    if row.text.trim() != BOARD {
+        return None;
+    }
+    let mut row = row.clone();
+    for segment in &mut row.segments {
+        segment.text = segment.text.replacen(BOARD, LANES, 1);
+    }
+    Some(joined(row))
+}
+
 /// True for the undo line of a TM board, which the changes row replaces.
 fn undo_line(text: &str) -> bool {
     let text = text.trim_start();
@@ -240,7 +294,10 @@ fn lanes_row(row: &Row, text: &str) -> Row {
     // NOTE: a muted path, the words of a move and the row of a moved job are the only
     // form of their rows, so each form takes them.
     let row = &muted_path(row);
-    let row = &moved(row).or_else(|| moved_job(row)).unwrap_or_else(|| row.clone());
+    let row = &moved(row)
+        .or_else(|| moved_job(row))
+        .or_else(|| verbose_adds(row))
+        .unwrap_or_else(|| row.clone());
     let forms = [row.clone(), untimed(row), untokened(row), base_named(row, text)];
     let in_lane: Vec<Row> = forms.iter().map(laned).collect();
     // NOTE: a row of work cut at the room of the lane: the board's row, in the lane,
@@ -428,6 +485,22 @@ fn base_named(row: &Row, written: &str) -> Row {
         names.text = if more.is_empty() { list } else { format!("{list} (+{more}") };
     }
     joined(row)
+}
+
+/// `row`, a changes row of a TM board that names no file (`1 file changed  +5 -3`), with
+/// the names that efr wrote after its counts in `look`, the muted look; `None` for
+/// another row or when efr wrote no names.
+fn with_names(row: &Row, written: &str, look: Look) -> Option<Row> {
+    let text = row.text.trim_start();
+    let counted = text.split(' ').next().is_some_and(|count| count.parse::<u32>().is_ok());
+    if !counted || !text.contains(" changed  ") || text.split("  ").count() > 2 {
+        return None;
+    }
+    let names = written.trim_start().split("  ").nth(2)?;
+    let mut row = row.clone();
+    row.segments.push(Segment { text: "  ".to_owned(), look: Look::default() });
+    row.segments.push(Segment { text: names.to_owned(), look });
+    Some(joined(row))
 }
 
 /// The rows that a board draws for `depth` in the range of a check, as a number of rows.

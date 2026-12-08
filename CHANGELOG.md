@@ -41,6 +41,7 @@ into the GitHub release notes, and it stops when the section is missing.
   The status row and a running call stand 2 columns in. A running long command shows
   its command under its label, in 4 rows at most. A blank row stands above the input
   row.
+- `efr history -v` shows whole commands, output lines, diffs and the thought rows.
 
 ## [0.0.15] - 2026-12-07
 

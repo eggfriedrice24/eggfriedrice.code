@@ -26,7 +26,16 @@ static UTC: TimeZone = TimeZone::UTC;
 
 /// A transcript in `options`: not verbose, no home, in UTC, no head, with file links.
 fn shown_in(options: &RenderOptions) -> Shown<'_> {
-    Shown { options, verbose: false, home: None, zone: &UTC, head: None, file_links: true }
+    Shown {
+        options,
+        verbose: false,
+        last: false,
+        home: None,
+        zone: &UTC,
+        head: None,
+        file_links: true,
+        links: None,
+    }
 }
 
 /// The transcript of `page`, not verbose.
@@ -751,11 +760,12 @@ fn each_turn_shows_together_in_the_order_the_turns_started() {
     let at = |line: &str| text.find(line).unwrap_or_else(|| panic!("no {line:?} in {text}"));
     let order = [
         "\u{203a} fix the bug",
-        // NOTE: the row of a call shows at its end, as the view writes it.
-        "steered: look at the logs first",
+        // NOTE: the row of a call shows at its end, as the view writes it. The steer
+        // stands at column 0, as the prompt, with no time.
+        "\n\u{203a} look at the logs first\n",
         "$ cargo test",
         "interrupted",
-        "\u{203a} look at the logs first",
+        "\u{203a} look at the logs first  12:00",
         "The logs show a timeout.",
         "\u{203a} then update the docs",
         "Docs updated.",
@@ -1420,7 +1430,7 @@ fn history_shows_judge_always_with_the_rule() {
     let options = RenderOptions::new(80).with_terminal(false);
     let home = Some(Path::new("/home/user"));
     let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
-    assert!(plain.contains("\u{2713} allowed always\n"), "{plain}");
+    assert!(plain.contains("? allow write ~/notes\n\u{203a} allow always\n"), "{plain}");
     assert!(plain.contains("saved as sandbox.allow[2]: write under ~/notes\n"), "{plain}");
     assert!(
         plain.contains("allowed by your rule sandbox.allow[2]: write under ~/notes\n"),
@@ -1972,7 +1982,8 @@ fn history_verbose_shows_usage_per_turn() {
     ]);
 
     let verbose = plain(&page, true);
-    assert!(verbose.contains("18.2k in, 1.1k out, cache 91%, wrote 1.2k (1h)\n"), "{verbose}");
+    // NOTE: the tokens of a done turn stand on its done row.
+    assert!(verbose.contains("done  18.2k in \u{b7} 1.1k out \u{b7} cache 91%\n"), "{verbose}");
     assert!(verbose.contains("interrupted\n  900 in, 12 out\n"), "interrupted too: {verbose}");
     let quiet = plain(&page, false);
     assert!(!quiet.contains(" in, "), "only --verbose shows the tokens: {quiet}");
@@ -2112,7 +2123,7 @@ fn the_head_the_prompts_and_the_model_lines_of_a_transcript_are_the_design() {
         assert_rows(&frame, 1..=1, &row(0), depth);
         assert_rows(&frame, 3..=4, &format!("{}{}", row(2), row(3)), depth);
         assert_rows(&frame, 15..=16, &format!("{}{}", row(5), row(6)), depth);
-        assert_rows(&frame, 22..=22, &row(rows.len() - 1), depth);
+        crate::testing::assert_tm(&frame, 22..=22, &row(rows.len() - 1), depth);
     }
 }
 
@@ -2303,7 +2314,9 @@ fn the_calls_and_the_end_lines_of_a_transcript_are_the_design() {
         // "Naming") replace the TM row of the command; the tests of naming own them.
         let text = tm_form(&transcript(id, &first_turn_with_calls(), &shown));
         let rows: Vec<String> = text.lines().map(|row| format!("{row}\n")).collect();
-        check_tm(&frame, 3..=11, &rows[2..11].concat(), depth, |_, _| false).unwrap();
+        let done =
+            rows.iter().position(|row| crate::testing::bare(row).contains(" done ")).unwrap();
+        check_tm(&frame, 3..=11, &rows[2..=done].concat(), depth, |_, _| false).unwrap();
     }
 }
 
@@ -2457,10 +2470,11 @@ fn a_transcript_of_two_turns_is_the_design() {
     }
 }
 
-/// TM-Questions 0.0.12, frame 8: the question of the model, its options at the indent
-/// of a call's rows and the line of its answer, with no row of its call.
+/// The spec row "Questions" (it replaces TM-Questions 0.0.12, frame 8): the question of
+/// the model that was answered is two rows at column 0, `? <question>` and `› <answer>`,
+/// with no option rows and no row of its call.
 #[test]
-fn the_question_of_the_model_shows_its_options_and_its_answer() {
+fn the_question_of_the_model_shows_its_answer_under_it() {
     let question_id: QuestionId = "019a9b1c-3d00-7a10-8b20-0000000000e1".parse().unwrap();
     let option = |label: &str, description: &str| efr_protocol::QuestionOption {
         label: label.to_owned(),
@@ -2517,10 +2531,8 @@ fn the_question_of_the_model_shows_its_options_and_its_answer() {
     let (_, body) = shown.split_once("\n\n").unwrap();
     assert_eq!(
         body,
-        "  ? Which database should the tests use?
-    1 Postgres 16  the same as production; I recommend it
-    2 SQLite  fast and needs no server, but it has no JSONB
-  \u{2713} answered \u{b7} Postgres 16
+        "? Which database should the tests use?
+\u{203a} Postgres 16
 "
     );
 }
@@ -2582,4 +2594,5 @@ fn history_verbose_names_the_declared_needs_and_the_refusal_of_invalid_ones() {
 
 mod attach;
 mod fold;
+mod lanes;
 mod web;

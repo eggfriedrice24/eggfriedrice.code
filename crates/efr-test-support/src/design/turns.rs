@@ -2,8 +2,10 @@
 //! a client plays the same turn as the frame draws: each event with the time after the
 //! prompt at which efrd sends it.
 //!
-//! - [`rex`]: the turn of `rex-100` and `rex-60`. Two shell calls, the first a quiet
-//!   probe with exit 2, and a call that efr refused, then the answer. 41 s, `ctx 9%`.
+//! - [`rex`]: the turn of `rex-100` and `rex-60`, and of `v-rex-100` and `v-rex-60`
+//!   (`efr history -v`). The thought row, two shell calls, the first a quiet probe with
+//!   exit 2 and its output, and a call that efr refused, then the answer. 41 s, `ctx
+//!   9%`.
 //! - [`talk`]: the turn of `talk-100` and `talk-60`: the rex turn with a text of the
 //!   model before each of its three calls.
 //! - [`probe`]: the calls of `fold-cmd-probe`, a quiet probe with no purpose and two
@@ -17,9 +19,11 @@
 //!   (D44), the text before the first edit, the 4 edits of one file with their diffs
 //!   (only the first shows its lines), the failed test, two runs of 2
 //!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, then the
-//!   answer. 4m 12s, `ctx 46%`. The user typed the steer in the input row; the
-//!   `steering_delivered` that the next model call sends names no steer, so a player
-//!   puts in the sequence numbers that it gave the steers.
+//!   answer. 4m 12s, `ctx 46%`. It is also the turn of `last-100-*` and `last-60-*`
+//!   (`,last`): the thought row, the output lines of the `rg` call and of the daemon
+//!   tests, the purposes of the full form and the tokens of the done row. The user typed
+//!   the steer in the input row; the `steering_delivered` that the next model call sends
+//!   names no steer, so a player puts in the sequence numbers that it gave the steers.
 //!
 //! Each turn runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
@@ -109,10 +113,18 @@ pub fn rex() -> Vec<(i64, Event)> {
     let find = json!({ "purpose": REX_FIND_PURPOSE, "command": REX_FIND });
     let read = json!({ "purpose": REX_READ_PURPOSE, "command": REX_READ });
     let enable = json!({ "purpose": REX_ENABLE_PURPOSE, "command": REX_ENABLE });
+    let probe = End {
+        exit_code: Some(2),
+        proof: Some(CallProof::Unchanged),
+        quiet: true,
+        output: REX_FIND_OUTPUT,
+        ..End::default()
+    };
     vec![
         (0, turn_started("p/app")),
+        (950, thought(REX_THOUGHT, 3)),
         (1_000, started(1, "shell", find, true)),
-        (1_800, completed(1, 2, true)),
+        (1_800, ended(1, probe)),
         (2_000, started(2, "shell", read, true)),
         (2_200, completed(2, 0, false)),
         (3_000, started(3, "shell", enable, false)),
@@ -271,8 +283,31 @@ pub const LONG_TURN_RS: &str = "crates/efr-daemon/src/turn.rs";
 pub const LONG_FIND_PURPOSE: &str = "find where a steer meets the end";
 
 /// The command of the `rg` call of the first run of the long turn.
-pub const LONG_FIND: &str =
-    "rg -n 'fn finish|pending|try_recv' crates/efr-daemon/src/turn.rs crates/efr-daemon/src";
+pub const LONG_FIND: &str = "rg -n 'fn steer|fn finish|pending' crates/efr-daemon/src";
+
+/// The output of [`LONG_FIND`]: the lines that `,last` shows (`last-*`).
+pub const LONG_FIND_OUTPUT: &str =
+    "crates/efr-daemon/src/turn.rs:61:    pub fn steer(&mut self, text: String) {
+crates/efr-daemon/src/turn.rs:88:    pub fn finish(&mut self) -> usize {
+";
+
+/// The prompt of the long turn.
+pub const LONG_PROMPT: &str = "a steer sometimes lands after the turn ended. find the race";
+
+/// The title of the reasoning before the first call of the long turn (`thought_ended`),
+/// which `,last` shows.
+pub const LONG_THOUGHT: &str = "Looking at how a steer reaches the loop";
+
+/// The title of the reasoning before the first call of the rex turn, which `efr history
+/// -v` shows (`v-rex-*`).
+pub const REX_THOUGHT: &str = "Checking how rex gets started";
+
+/// The output of [`REX_FIND`], the quiet probe of the rex turn, which `efr history -v`
+/// shows (`v-rex-*`): its first line names the home directory as it is.
+pub const REX_FIND_OUTPUT: &str = "/home/u/.cargo/bin/rex
+rex.service                                disabled        enabled
+rex.socket                                 disabled        enabled
+";
 
 /// The test of the steer, which fails first and then passes.
 pub const LONG_TEST: &str = "cargo test -p efr-daemon steer";
@@ -283,6 +318,13 @@ pub const LONG_TEST_PURPOSE: &str = "run the steer tests";
 
 /// The tests of the daemon after the steer.
 pub const LONG_TESTS: &str = "cargo test -p efr-daemon";
+
+/// The purpose of [`LONG_TESTS`], which the full form names (`last-*`). The fold row
+/// names the short command.
+pub const LONG_TESTS_PURPOSE: &str = "run the daemon tests";
+
+/// The output of [`LONG_TESTS`]: the line that the full form shows (`last-*`).
+pub const LONG_TESTS_OUTPUT: &str = "test result: ok. 131 passed; 0 failed\n";
 
 /// The lint of the daemon.
 pub const LONG_LINT: &str = "cargo clippy -p efr-daemon --all-targets -- -D warnings";
@@ -300,8 +342,11 @@ pub const LONG_QUESTION: &str =
 /// The push at the end of the long turn, which the user allows.
 pub const LONG_PUSH: &str = "git push -u origin fix/steer-race";
 
+/// The purpose of [`LONG_PUSH`], which the full form names (`last-*`).
+pub const LONG_PUSH_PURPOSE: &str = "push the branch";
+
 /// The text of the model before the first edit of the long turn: a lane note (D2).
-pub const LONG_NOTE: &str = "The steer goes into `pending` while `finish()` already runs, so nothing drains it. I drain the channel before the turn ends.";
+pub const LONG_NOTE: &str = "The steer goes into `pending` while `finish()` already runs, so nothing drains it. I drain the channel before the end check, and add a test that steers during the last call.";
 
 /// The steer of the long turn.
 pub const LONG_STEER: &str = "use TurnState, not a new enum";
@@ -324,6 +369,8 @@ pub fn long() -> Vec<(i64, Event)> {
     let find = json!({ "purpose": LONG_FIND_PURPOSE, "command": LONG_FIND });
     let lint = json!({ "purpose": LONG_LINT_PURPOSE, "command": LONG_LINT });
     let test = json!({ "purpose": LONG_TEST_PURPOSE, "command": LONG_TEST });
+    let tests = json!({ "purpose": LONG_TESTS_PURPOSE, "command": LONG_TESTS });
+    let push = json!({ "purpose": LONG_PUSH_PURPOSE, "command": LONG_PUSH });
     let edit = |n: u8, added: u32, removed: u32, diff: &'static str| {
         let file = file(LONG_TURN_RS, ChangeKind::Modified, added, removed);
         let changes = Some(FileChanges::from_files(vec![file]));
@@ -340,12 +387,17 @@ pub fn long() -> Vec<(i64, Event)> {
     );
     let steer = Event::TurnSteered { turn_id: turn(), text: LONG_STEER.to_owned() };
     let all = FileChanges::from_files(vec![file(LONG_TURN_RS, ChangeKind::Modified, 13, 5)]);
+    let mut done = turn_completed(92_000, Some(all), None);
+    if let Event::TurnCompleted { usage, .. } = &mut done {
+        *usage = Some(Usage { cached_input_tokens: 80_300, ..Usage::new(88_200, 5_100) });
+    }
     vec![
         (0, turn_started("p/app")),
+        (950, thought(LONG_THOUGHT, 4)),
         (1_000, started(1, "read_file", read(LONG_TURN_RS), false)),
         (1_010, ended(1, End::default())),
         (1_100, started(2, "shell", find, true)),
-        (1_300, completed(2, 0, false)),
+        (1_200, passed(2, LONG_FIND_OUTPUT)),
         (1_400, started(3, "read_file", read("crates/efr-daemon/src/turn/tests.rs"), false)),
         (1_410, ended(3, End::default())),
         (1_500, started(4, "read_file", read("crates/efr-daemon/src/channel.rs"), false)),
@@ -353,7 +405,7 @@ pub fn long() -> Vec<(i64, Event)> {
         (9_000, answer(0, LONG_NOTE)),
         (10_000, started(5, "edit", edit_input(LONG_TURN_RS), false)),
         (10_010, edit(5, 4, 1, LONG_FIRST_DIFF)),
-        (11_000, started(7, "shell", shell(LONG_TEST), true)),
+        (11_000, started(7, "shell", test.clone(), true)),
         (52_000, failed),
         (60_000, started(8, "edit", edit_input(LONG_TURN_RS), false)),
         (60_010, edit(8, 1, 1, LONG_SECOND_DIFF)),
@@ -373,20 +425,25 @@ pub fn long() -> Vec<(i64, Event)> {
         (140_010, ended(20, End::default())),
         (150_000, started(13, "edit", edit_input(LONG_TURN_RS), false)),
         (150_010, edit(13, 6, 0, LONG_FOURTH_DIFF)),
-        (151_000, started(14, "shell", shell(LONG_TESTS), true)),
-        (203_000, completed(14, 0, false)),
+        (151_000, started(14, "shell", tests, true)),
+        (203_000, passed(14, LONG_TESTS_OUTPUT)),
         (203_100, started(15, "shell", lint, true)),
         (210_000, completed(15, 0, false)),
         (210_100, started(16, "shell", shell(LONG_WORKSPACE), true)),
         (252_100, moved(16, 4, LONG_WORKSPACE, 42)),
         (252_100, ended(16, End::default())),
-        (252_200, started(17, "shell", shell(LONG_PUSH), false)),
+        (252_200, started(17, "shell", push, false)),
         (252_210, push_asked(17)),
         (254_000, push_allowed(17)),
         (257_100, completed(17, 0, false)),
         (258_000, answer(1, LONG_ANSWER)),
-        (259_000, turn_completed(92_000, Some(all), None)),
+        (259_000, done),
     ]
+}
+
+/// The end of a phase of reasoning with `title` that ran `secs` seconds.
+fn thought(title: &str, secs: u64) -> Event {
+    Event::ThoughtEnded { turn_id: turn(), title: Some(title.to_owned()), words: None, secs }
 }
 
 /// The model's question of call `n` in the long turn (`ask_user`), with two options.
@@ -590,35 +647,37 @@ const LONG_FIRST_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +        self.state = State::Done;
 ";
 
-/// The diff of the second edit of the long turn.
+/// The diff of the second edit of the long turn, which `,last` shows (`last-*`).
 const LONG_SECOND_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
-@@ -131,1 +131,1 @@ fn steer
--        self.pending.push(msg);
-+        self.tx.send(msg)?;
+@@ -92,1 +92,1 @@ impl Turn {
+-        if self.pending.is_empty() {
++        if self.pending.is_empty() && self.rx.is_empty() {
 ";
 
 /// The diff of the third edit of the long turn, after the steer.
 const LONG_THIRD_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
-@@ -12,3 +12,2 @@ use
--enum Finish {
--    Drained,
--}
-+use crate::state::TurnState;
-+
+@@ -14,2 +14,1 @@ pub enum TurnState {
+-    Draining,
+     Done,
+@@ -89,2 +88,2 @@ impl Turn {
+-        self.state = State::Draining;
++        self.state = TurnState::Done;
+-    enum State { Running, Draining, Done }
++    use crate::TurnState;
 ";
 
 /// The diff of the last edit of the long turn, after the question.
 const LONG_FOURTH_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
-@@ -140,0 +140,6 @@ fn steer
-+        if self.state == TurnState::Done {
-+            self.next.push(msg);
-+            return Ok(());
+@@ -104,0 +104,6 @@ impl Turn {
++        if let Some(late) = self.rx.try_recv().ok() {
++            self.next = Some(Turn::from_steer(late));
 +        }
 +
-+        // NOTE: a steer after the last call starts the next turn.
++        // a steer after the last call starts the next turn
++        self.state = TurnState::Done;
 ";
 
 /// The diff of the edit of `packages/desktop.txt`.

@@ -1,0 +1,484 @@
+//! `efr history --last` and `-v` against the frames of the Lanes build (T11 of r016):
+//! `last-100-{variant}` and `last-60-{variant}` (LN6-Full 5 and 2), every row by text
+//! and cell by cell; `v-rex-100` and `v-rex-60` (LN6-Rules 1 and 2), their row range;
+//! and the rules of history that no frame draws.
+
+use std::path::Path;
+
+use efr_protocol::{
+    CommandId, ConversationHistoryResult, EffectiveSettings, Event, EventEnvelope, Origin, Seq,
+    TurnSettings,
+};
+use efr_test_support::design::{Depth, Frame, LANES_TALK, assert_text, check_rows_where, turns};
+use jiff::tz::TimeZone;
+
+use crate::commands::history::{Head, Shown, print};
+use crate::testing::{bare, design_options};
+
+/// The time zone of the tests.
+static UTC: TimeZone = TimeZone::UTC;
+
+/// The conversation of the frames: its short id is `019a9b11`.
+const CONVERSATION: &str = "019a9b11-3d00-7a10-8b20-000000000001";
+
+/// The head of the long turn: the fourth turn of its conversation.
+fn head() -> Head {
+    Head {
+        title: Some("fix steer race in turn loop".to_owned()),
+        place: "app".to_owned(),
+        turns: 4,
+    }
+}
+
+/// The settings of the turns of the frames: `auto` on the model of the account `work`,
+/// `work/claude-opus-5-5 high`, as the view tests give them.
+fn work() -> EffectiveSettings {
+    EffectiveSettings {
+        effort: Some("high".to_owned()),
+        provider: Some("anthropic-api.work".to_owned()),
+        ..turns::auto()
+    }
+}
+
+/// The page of `script` with `prompt` queued right before it, at 14:31 on the daemon's
+/// clock, the turn on the model of [`work`].
+fn page_of(script: Vec<(i64, Event)>, prompt: Option<&str>) -> ConversationHistoryResult {
+    let script = script.into_iter().map(|(millis, mut event)| {
+        if let Event::TurnStarted { settings, .. } = &mut event {
+            *settings = Some(work());
+        }
+        (millis, event)
+    });
+    let start: jiff::Timestamp = "2026-11-12T14:31:00Z".parse().unwrap();
+    let queued = prompt.map(|text| {
+        let command_id: CommandId = "019a9b1c-3d00-7a10-8b20-0000000000c1".parse().unwrap();
+        let event = Event::PromptQueued {
+            turn_id: turns::turn(),
+            command_id,
+            text: text.to_owned(),
+            origin: Origin::Shell,
+            context: None,
+            settings: TurnSettings::default(),
+            steers: Vec::new(),
+            attachments: Vec::new(),
+        };
+        (0, event)
+    });
+    let events = queued
+        .into_iter()
+        .chain(script)
+        .zip(1..)
+        .map(|((millis, event), seq)| EventEnvelope {
+            seq: Seq::new(seq),
+            conversation_id: None,
+            at: start + jiff::SignedDuration::from_millis(millis),
+            event,
+        })
+        .collect();
+    ConversationHistoryResult { events, next_cursor: None }
+}
+
+/// `efr history` of `page` at `cols` columns in `depth`: with `last`, `--last`; with
+/// `verbose`, `-v`.
+fn history(
+    page: &ConversationHistoryResult,
+    depth: Depth,
+    cols: u16,
+    last: bool,
+    verbose: bool,
+) -> String {
+    let options = design_options(depth, cols);
+    let head = head();
+    let shown = Shown {
+        options: &options,
+        verbose,
+        last,
+        home: Some(Path::new(turns::HOME)),
+        zone: &UTC,
+        head: Some(&head),
+        file_links: true,
+        links: None,
+    };
+    print(CONVERSATION.parse().unwrap(), page, &shown).text
+}
+
+/// The long turn of `,last` (`efr history --last -v`) at `cols` columns in `depth`.
+fn last(depth: Depth, cols: u16) -> String {
+    history(&page_of(turns::long(), Some(turns::LONG_PROMPT)), depth, cols, true, true)
+}
+
+/// The rows of a `,last` frame that efr writes: from the head to the blank row under
+/// the done row, without the shell's rows.
+fn written(frame: &Frame) -> std::ops::Range<usize> {
+    let done = frame.row("\u{2713} done").unwrap();
+    1..done + 2
+}
+
+/// `real` with the time of the done row that the frames draw: the script plays the turn
+/// in 4m 19s, the frames say 4m 12s (as `long-*`, whose test makes the same change).
+fn framed_time(real: &str) -> String {
+    real.replace("4m 19s", "4m 12s")
+}
+
+/// The rows of `range` of `frame` that hold the code of a diff, from 0 for the first
+/// row of the range: the rows after a hunk row whose column 4 is a sign or a space.
+fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
+    let mut code = Vec::new();
+    let mut in_diff = false;
+    for (at, row) in frame.rows[range].iter().enumerate() {
+        let text = &row.text;
+        if text.trim_start().starts_with("@@") {
+            in_diff = true;
+            continue;
+        }
+        let signed =
+            text.starts_with("    ") && matches!(text.chars().nth(4), Some('+' | '-' | ' '));
+        in_diff &= signed;
+        if in_diff {
+            code.push(at);
+        }
+    }
+    code
+}
+
+/// `,last` of the long turn: each row of `last-100-{variant}` and `last-60-{variant}` by
+/// text, and the rows of LN6-Full 5 and 2 cell by cell where the frame of the variant
+/// has the row of the board (the board draws the `answer` variant). The code of a diff
+/// compares by its text and its tint: its syntax colours are the code block's, whose
+/// tests own them.
+#[test]
+fn last_is_its_frames() {
+    for (cols, number) in [(100, 5), (60, 2)] {
+        let plain = Frame::talk(&format!("last-{cols}")).unwrap();
+        let real = framed_time(&last(Depth::TrueColor, cols));
+        let range = written(&plain);
+        assert_text(&plain, range.clone(), &bare(&real));
+        // NOTE: the rows that both variants share are the board's rows.
+        let board = Frame::load("LN6-Full", number).unwrap();
+        let shared = |frame: &Frame, from: &str, to: &str| {
+            let start = frame.row(from).unwrap();
+            start..frame.row(to).unwrap() + 1
+        };
+        let rows: Vec<&str> = real.split_inclusive('\n').collect();
+        let real_range = |from: &str, to: &str| {
+            let at = |start: &str| {
+                rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap()
+            };
+            rows[at(from)..=at(to)].concat()
+        };
+        for (from, to) in [
+            ("fix steer race", "\u{2713} read crates/efr-daemon/src/channel.rs"),
+            ("\u{2713} edit crates/efr-daemon/src/turn.rs  +4 -1", "\u{2713} done"),
+        ] {
+            let range = shared(&board, from, to);
+            let code = code_rows(&board, range.clone());
+            // NOTE: the spec table gives the label of a real error the text role (a
+            // purpose in italic, r016 section 0.4); LN6-Full draws it muted, so its cells
+            // compare by their text. LN6-Fail 9 and 10 draw it in the text role.
+            let failed = board.rows[range.clone()]
+                .iter()
+                .position(|row| row.text.trim_start().starts_with("\u{2717} run the steer"));
+            let label = 4..4 + "run the steer tests".len();
+            let text_only = |row: usize, col: usize| {
+                (code.contains(&row) && col >= 6) || (Some(row) == failed && label.contains(&col))
+            };
+            let real = real_range(from, to);
+            check_rows_where(&board, range, &real, Depth::TrueColor, text_only)
+                .unwrap_or_else(|problem| panic!("{cols}: {problem}"));
+        }
+    }
+    assert_eq!(LANES_TALK, "note", "the frames of the note variant are the test");
+}
+
+/// `efr history -v` of the rex turn: the rows of `v-rex-100` and `v-rex-60`, a fragment
+/// from the thought row into the command of the second call, by text and cell by cell
+/// against LN6-Rules 1 and 2.
+#[test]
+fn verbose_is_the_rex_frames() {
+    for (cols, number) in [(100, 1), (60, 2)] {
+        let plain = Frame::plain(&format!("v-rex-{cols}")).unwrap();
+        let real = history(&page_of(turns::rex(), None), Depth::TrueColor, cols, false, true);
+        let rows: Vec<&str> = real.split_inclusive('\n').collect();
+        let start =
+            rows.iter().position(|row| bare(row).trim_start().starts_with("\u{25b8}")).unwrap();
+        let real = rows[start..start + plain.rows.len()].concat();
+        assert_text(&plain, .., &bare(&real));
+        let board = Frame::load("LN6-Rules", number).unwrap();
+        let first = board.row("\u{25b8}").unwrap();
+        let range = first..first + plain.rows.len();
+        check_rows_where(&board, range, &real, Depth::TrueColor, |_, _| false)
+            .unwrap_or_else(|problem| panic!("{cols}: {problem}"));
+    }
+}
+
+/// The rex turn with the reviewer's refusal of its third call (an exit to the session
+/// bus) and the rationale of the reviewer.
+fn rex_refused() -> Vec<(i64, Event)> {
+    let mut script = turns::rex();
+    let judged = turns::imv_follow_up()
+        .into_iter()
+        .filter_map(|(_, event)| match event {
+            Event::ExitRequested { .. } | Event::ExitJudged { .. } => Some(event),
+            _ => None,
+        })
+        .map(|mut event| {
+            match &mut event {
+                Event::ExitRequested { call_id, .. } => *call_id = turns::call(3),
+                Event::ExitJudged { call_id, verdict, rationale, .. } => {
+                    *call_id = turns::call(3);
+                    *verdict = efr_protocol::Verdict::Deny;
+                    *rationale = Some(REX_RATIONALE.to_owned());
+                }
+                _ => {}
+            }
+            event
+        });
+    let at = script.iter().position(|(millis, _)| *millis == 3_010).unwrap();
+    for (n, event) in judged.enumerate() {
+        script.insert(at + n, (3_005, event));
+    }
+    script
+}
+
+/// Why the reviewer refused the third call of [`rex_refused`].
+const REX_RATIONALE: &str = "no message of yours asks to enable a unit on the session bus";
+
+/// T11: `-v` shows the reason and the risk of the reviewer's yes under the allowed row
+/// (the imv follow-up) and its rationale under a refusal (the rex turn); the plain form
+/// shows neither. `-v` puts the tokens on the done row; the plain form does not.
+#[test]
+fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
+    let shown = |script: Vec<(i64, Event)>, verbose: bool| {
+        bare(&history(&page_of(script, None), Depth::NoColor, 100, false, verbose))
+    };
+    let reason = "(low risk; you asked to make imv the default viewer)";
+    let verbose = shown(turns::imv_follow_up(), true);
+    let allowed = verbose.find("\u{2713} allowed \u{b7} write").expect(&verbose);
+    let reasoned = verbose.find(reason).expect(&verbose);
+    assert!(allowed < reasoned, "{verbose}");
+    assert!(
+        verbose.contains("\u{2713} done  19s \u{b7} ctx 7% \u{b7} 14k in \u{b7} 1.1k out"),
+        "{verbose}"
+    );
+    let plain = shown(turns::imv_follow_up(), false);
+    assert!(!plain.contains(reason) && !plain.contains(" in \u{b7} "), "{plain}");
+    assert!(plain.contains("\u{2713} done  19s \u{b7} ctx 7%\n"), "{plain}");
+
+    let verbose = shown(rex_refused(), true);
+    let refused = verbose.find("! enable rex and check that it runs").expect(&verbose);
+    let rationale = verbose.find(REX_RATIONALE).expect(&verbose);
+    assert!(refused < rationale, "the rationale stands under the refusal: {verbose}");
+    let plain = shown(rex_refused(), false);
+    assert!(!plain.contains(REX_RATIONALE), "{plain}");
+}
+
+/// A turn `turn_id` with `prompt`, one answer `text` and its end, as events.
+fn plain_turn(turn_id: efr_protocol::TurnId, prompt: &str, text: &str) -> Vec<Event> {
+    let command_id: CommandId = "019a9b1c-3d00-7a10-8b20-0000000000c1".parse().unwrap();
+    vec![
+        Event::PromptQueued {
+            turn_id,
+            command_id,
+            text: prompt.to_owned(),
+            origin: Origin::Shell,
+            context: None,
+            settings: TurnSettings::default(),
+            steers: Vec::new(),
+            attachments: Vec::new(),
+        },
+        Event::TurnStarted {
+            turn_id,
+            cwd: "/home/u".into(),
+            scope: efr_protocol::Scope::Machine,
+            settings: None,
+            unread_attachments: Vec::new(),
+        },
+        Event::AssistantMessageCompleted { turn_id, index: 0, text: text.to_owned() },
+        Event::TurnCompleted {
+            turn_id,
+            usage: None,
+            changes: None,
+            context: None,
+            stop: None,
+            undo: None,
+        },
+    ]
+}
+
+/// `efr history --last`: when the newest page does not hold the start of the last turn,
+/// efr asks for the page before it, and shows that turn alone, with no blank row under
+/// the head.
+#[tokio::test]
+async fn last_follows_the_cursor_to_the_start_of_the_last_turn() {
+    use efr_protocol::{Method, PageCursor};
+
+    use crate::error::Exit;
+    use crate::run;
+    use crate::testing::{TestEnv, capture, command, envelope};
+
+    let id = |n: u8| -> efr_protocol::TurnId {
+        format!("019a9b1c-3d00-7a10-8b20-0000000001{n:02x}").parse().unwrap()
+    };
+    let mut events: Vec<EventEnvelope> = plain_turn(id(1), "the first prompt", "The first answer.")
+        .into_iter()
+        .chain(plain_turn(id(2), "the last prompt", "The last answer."))
+        .zip(1..)
+        .map(|(event, seq)| envelope(seq, event))
+        .collect();
+    // NOTE: the newest page starts with the start of the last turn; its prompt is on the
+    // page before it.
+    let newest = events.split_off(5);
+    let env = TestEnv::new();
+    let daemon = env.listen();
+    let ctx = env.context();
+    let (mut out, captured) = capture();
+    let script = async {
+        let mut conn = daemon.accept().await;
+        let (request, method) = conn.request().await;
+        let Method::ConversationHistory(params) = method else { panic!("expected history") };
+        assert_eq!(params.cursor, None);
+        let next = Some(PageCursor::new("c-1"));
+        let page = ConversationHistoryResult { events: newest, next_cursor: next };
+        conn.reply(request, &page).await;
+        let (request, method) = conn.request().await;
+        let Method::ConversationHistory(params) = method else { panic!("expected history") };
+        assert_eq!(params.cursor, Some(PageCursor::new("c-1")));
+        let page = ConversationHistoryResult { events, next_cursor: None };
+        conn.reply(request, &page).await;
+        let (request, method) = conn.request().await;
+        assert!(matches!(method, Method::ConversationsRecent(_)), "{}", method.name());
+        conn.reply(request, &efr_protocol::ConversationsRecentResult::default()).await;
+        conn.until_closed().await;
+    };
+    let line = command(&["history", crate::testing::CONVERSATION, "--last"]);
+    let (exit, ()) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+    assert_eq!(exit, Exit::Success);
+    let shown = captured.stdout();
+    assert!(shown.starts_with("(no title) - 019a9b1c - last turn\n> the last prompt"), "{shown}");
+    assert!(shown.contains("The last answer."), "{shown}");
+    assert!(!shown.contains("first"), "{shown}");
+}
+
+/// D37 on both sides: a text of the model of 3 rows before a call is a lane note, one
+/// cut row in the plain form and whole with `-v`; a text of 30 rows before a call is an
+/// answer, whole in the plain form and one row with its count of rows with `--last`.
+#[test]
+fn a_short_text_before_a_call_is_a_note_and_a_tall_one_an_answer() {
+    let script = |text: &str| -> Vec<(i64, Event)> {
+        turns::rex()
+            .into_iter()
+            .map(|(millis, mut event)| {
+                if let Event::ThoughtEnded { .. } = event {
+                    event = Event::AssistantMessageCompleted {
+                        turn_id: turns::turn(),
+                        index: 0,
+                        text: text.to_owned(),
+                    };
+                }
+                (millis, event)
+            })
+            .collect()
+    };
+    let words = "I look at the units first and then at the files that start rex at login. ";
+    let short = words.repeat(3);
+    let rows = |last: bool, verbose: bool, text: &str| -> Vec<String> {
+        let real = history(&page_of(script(text), None), Depth::NoColor, 60, last, verbose);
+        bare(&real).lines().map(str::to_owned).collect()
+    };
+    // A note: one muted row in the lane, cut with `…`, or whole with `-v`.
+    let plain = rows(false, false, &short);
+    let note = plain.iter().find(|row| row.starts_with("  I look at")).expect("a note row");
+    assert!(note.ends_with('\u{2026}'), "{plain:#?}");
+    assert!(!plain.iter().any(|row| row.starts_with("\u{25cf} I look")), "{plain:#?}");
+    let verbose = rows(false, true, &short);
+    let at = verbose.iter().position(|row| row.starts_with("  I look at")).unwrap();
+    assert!(verbose[at + 1].starts_with("  "), "{verbose:#?}");
+    assert!(!verbose.iter().any(|row| row.starts_with("\u{25cf} I look")), "{verbose:#?}");
+    // An answer: whole at column 0 with its mark, or one row with `--last`.
+    let tall: String = (1..=30).map(|n| format!("- step {n}\n")).collect();
+    let plain = rows(false, false, &tall);
+    assert!(
+        plain.iter().any(|row| row == "\u{25cf} - step 1" || row == "\u{25cf} step 1"),
+        "{plain:#?}"
+    );
+    assert!(plain.iter().any(|row| row.ends_with("step 30")), "{plain:#?}");
+    let last = rows(true, true, &tall);
+    let row = last.iter().find(|row| row.starts_with("\u{25cf} ")).expect("the answer row");
+    assert!(row.ends_with(" (30 rows)"), "{last:#?}");
+    assert!(!last.iter().any(|row| row.ends_with("step 30")), "{last:#?}");
+}
+
+/// `-v` shows a line of output with the home directory as `~`; the command keeps the
+/// path that it ran with (D25). The rex turn names `/home/u/.cargo/bin/rex` in its
+/// output.
+#[test]
+fn verbose_shows_home_in_output_as_a_tilde_and_keeps_the_command() {
+    let mut script = turns::rex();
+    for (_, event) in &mut script {
+        if let Event::ToolCallStarted { input, .. } = event
+            && input["command"].as_str() == Some(turns::REX_READ)
+        {
+            input["command"] = serde_json::json!("cat /home/u/.config/rex.toml");
+        }
+    }
+    let real = bare(&history(&page_of(script, None), Depth::NoColor, 100, false, true));
+    assert!(real.contains("    ~/.cargo/bin/rex\n"), "{real}");
+    assert!(!real.contains("/home/u/.cargo"), "{real}");
+    assert!(real.contains("$ cat /home/u/.config/rex.toml"), "{real}");
+}
+
+/// An old log: no purpose, no `proof` and no `quiet` on its calls. No shell call folds,
+/// and no row is the muted row of a quiet probe.
+#[test]
+fn an_old_log_folds_no_shell_call_and_has_no_quiet_row() {
+    let script: Vec<(i64, Event)> = turns::rex()
+        .into_iter()
+        .map(|(millis, mut event)| {
+            match &mut event {
+                Event::ToolCallStarted { input, .. } => {
+                    if let Some(input) = input.as_object_mut() {
+                        input.remove("purpose");
+                    }
+                }
+                Event::ToolCallCompleted { proof, quiet, .. } => {
+                    *proof = None;
+                    *quiet = false;
+                }
+                _ => {}
+            }
+            (millis, event)
+        })
+        .collect();
+    let real = bare(&history(&page_of(script, None), Depth::NoColor, 100, false, false));
+    assert!(!real.contains(" checks "), "{real}");
+    // The probe with exit 2 is a real error now: its row has the time of an error.
+    assert!(real.contains("  exit 2 \u{b7} 0.8s"), "{real}");
+}
+
+/// With the directory of the links, `-v` names each call whose command it wrapped or
+/// split, with its whole command, for the caller to write into its file (D15); with no
+/// directory it names none.
+#[test]
+fn verbose_names_the_files_of_its_links() {
+    let page = page_of(turns::rex(), None);
+    let options = design_options(Depth::TrueColor, 100);
+    let head = head();
+    let dir = Path::new("/run/user/1000/efr/calls");
+    let shown = Shown {
+        options: &options,
+        verbose: true,
+        last: false,
+        home: Some(Path::new(turns::HOME)),
+        zone: &UTC,
+        head: Some(&head),
+        file_links: true,
+        links: Some(dir),
+    };
+    let printed = print(CONVERSATION.parse().unwrap(), &page, &shown);
+    let ids: Vec<_> = printed.files.iter().map(|(call_id, _)| *call_id).collect();
+    assert_eq!(ids, [turns::call(1), turns::call(2), turns::call(3)]);
+    assert_eq!(printed.files[0].1, turns::REX_FIND);
+    assert!(printed.text.contains(&format!("{}", dir.display())), "the rows link to the files");
+    let unlinked = print(CONVERSATION.parse().unwrap(), &page, &Shown { links: None, ..shown });
+    assert!(unlinked.files.is_empty());
+}

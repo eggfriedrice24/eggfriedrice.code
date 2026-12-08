@@ -1062,16 +1062,6 @@ pub(crate) fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
     true
 }
 
-/// The answer to an approval in a word.
-pub(crate) fn decision(decision: ApprovalDecision) -> &'static str {
-    match decision {
-        ApprovalDecision::Allow => "allowed",
-        ApprovalDecision::AllowAlways => "allowed always",
-        ApprovalDecision::Deny => "denied",
-        _ => "answered",
-    }
-}
-
 /// True when the answer runs the call: a "yes", also with an always rule.
 pub(crate) fn allows(decision: ApprovalDecision) -> bool {
     matches!(decision, ApprovalDecision::Allow | ApprovalDecision::AllowAlways)

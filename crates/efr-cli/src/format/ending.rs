@@ -30,11 +30,11 @@ pub(crate) const UNDER: usize = 2;
 pub(crate) const CACHE_SHOWN_FROM: u64 = 2_048;
 
 /// The outcome line of a completed turn: `✓ done  41s · ctx 9%` (the done row of the
-/// Lanes build). With `verbose` (`efr history --verbose`) the tokens follow, as
-/// TM-Endings 15 draws them: `✓ done  42s · ctx 43% · 1.1k out · cache 91%`. Each part
-/// of the cost is left out when it is not known, the cache share when the input is
-/// below [`CACHE_SHOWN_FROM`]. The input tokens and the size of the context are not on
-/// the line: `ctx 43%` says how full it is, and `efr context` tells more.
+/// Lanes build). With `verbose` (`efr history --verbose`) the tokens follow, as the
+/// spec row "The end of a turn" gives them: `✓ done  4m 12s · ctx 46% · 88.2k in ·
+/// 5.1k out · cache 91%`. Each part of the cost is left out when it is not known, the
+/// cache share when the input is below [`CACHE_SHOWN_FROM`]. The size of the context is
+/// not on the line: `ctx 46%` says how full it is, and `efr context` tells more.
 pub(crate) fn done_line(
     took: Option<Duration>,
     usage: Option<&Usage>,
@@ -46,6 +46,7 @@ pub(crate) fn done_line(
     cost.extend(shown_time(took));
     cost.extend(context.and_then(context::Gauge::of).map(context::Gauge::text));
     if let Some(usage) = usage.filter(|_| verbose) {
+        cost.push(format!("{} in", short(usage.input_tokens)));
         cost.push(format!("{} out", short(usage.output_tokens)));
         cost.extend(cache_share(usage));
     }

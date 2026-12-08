@@ -10,6 +10,9 @@ expression: "shown.join(\"\\n\")"
         systemctl list-unit-files | rg -i rex;
         rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway
         ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null
+    ~/.cargo/bin/rex
+    rex.service                                disabled        enabled
+    rex.socket                                 disabled        enabled
   ✓ read the status and the log of rex  0.2s
       $ systemctl --user status rex.socket rex.service --no-pager;
         systemctl --user cat rex.service rex.socket --no-pager;
@@ -46,6 +49,11 @@ The socket starts rex on the first connection. Or say "enable it on the session 
         rg -il rex ~/.config/systemd ~/.config/autostart
         ~/.config/hypr ~/.config/sway ~/.config/niri
         ~/.xinitrc ~/.zprofile 2>/dev/null
+    ~/.cargo/bin/rex
+    rex.service                                disabled
+    enabled
+    rex.socket                                 disabled
+    enabled
   ✓ read the status and the log of rex  0.2s
       $ systemctl --user status rex.socket rex.service
         --no-pager;
@@ -79,12 +87,14 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 === long at 100 columns
 
   ✓ read crates/efr-daemon/src/turn.rs
-  ✓ find where a steer meets the end  0.2s
-      $ rg -n 'fn finish|pending|try_recv' crates/efr-daemon/src/turn.rs crates/efr-daemon/src
+  ✓ find where a steer meets the end  0.1s
+      $ rg -n 'fn steer|fn finish|pending' crates/efr-daemon/src
+    crates/efr-daemon/src/turn.rs:61:    pub fn steer(&mut self, text: String) {
+    crates/efr-daemon/src/turn.rs:88:    pub fn finish(&mut self) -> usize {
   ✓ read crates/efr-daemon/src/turn/tests.rs
   ✓ read crates/efr-daemon/src/channel.rs
   The steer goes into pending while finish() already runs, so nothing drains it. I drain the channel
-  before the turn ends.
+  before the end check, and add a test that steers during the last call.
   ✓ edit crates/efr-daemon/src/turn.rs  +4 -1
     @@ 88 impl Turn
           pub fn finish(&mut self) -> usize {
@@ -93,16 +103,17 @@ The socket starts rex on the first connection. Or say "enable it on the session 
     +             self.pending.push(msg);
     +         }
     +         self.state = State::Done;
-  ✗ $ cargo test -p efr-daemon steer  exit 101 · 41s
+  ✗ run the steer tests  exit 101 · 41s
+      $ cargo test -p efr-daemon steer
     thread 'turn::tests::steer_during_last_call' panicked at
     crates/efr-daemon/src/turn/tests.rs:212:9:
     assertion `left == right` failed: the steer was lost
     test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in
     0.84s
   ✓ edit crates/efr-daemon/src/turn.rs  +1 -1
-    @@ 131 fn steer
-    -         self.pending.push(msg);
-    +         self.tx.send(msg)?;
+    @@ 92 impl Turn
+    -         if self.pending.is_empty() {
+    +         if self.pending.is_empty() && self.rx.is_empty() {
   ✓ run the steer tests  38s
       $ cargo test -p efr-daemon steer
     test result: ok. 12 passed; 0 failed
@@ -112,25 +123,29 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   steered: use TurnState, not a new enum
   ✓ read crates/efr-daemon/src/state.rs
   ✓ edit crates/efr-daemon/src/turn.rs  +2 -3
-    @@ 12 use
-    - enum Finish {
-    -     Drained,
-    - }
-    + use crate::state::TurnState;
-    +
+    @@ 14 pub enum TurnState
+    -     Draining,
+          Done,
+    @@ 88 impl Turn
+    -         self.state = State::Draining;
+    +         self.state = TurnState::Done;
+    -     enum State { Running, Draining, Done }
+    +     use crate::TurnState;
 
 ? A steer that comes after the last call: start a new turn with it, or drop it with a notice?
 › start a new turn
 
   ✓ edit crates/efr-daemon/src/turn.rs  +6
-    @@ 140 fn steer
-    +         if self.state == TurnState::Done {
-    +             self.next.push(msg);
-    +             return Ok(());
+    @@ 104 impl Turn
+    +         if let Some(late) = self.rx.try_recv().ok() {
+    +             self.next = Some(Turn::from_steer(late));
     +         }
     +
-    +         // NOTE: a steer after the last call starts the next turn.
-  ✓ $ cargo test -p efr-daemon  52s
+    +         // a steer after the last call starts the next turn
+    +         self.state = TurnState::Done;
+  ✓ run the daemon tests  52s
+      $ cargo test -p efr-daemon
+    test result: ok. 131 passed; 0 failed
   ✓ lint the daemon  6.9s
       $ cargo clippy -p efr-daemon --all-targets -- -D warnings
   → $ cargo test --workspace  moved to job j4 after 42s
@@ -139,7 +154,8 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 ? allow network (github.com) for git push
 › allow
 
-  ✓ $ git push -u origin fix/steer-race  3.1s
+  ✓ push the branch  3.1s
+      $ git push -u origin fix/steer-race
 
 ● Pushed. A steer that lands during the last call now starts the next turn instead of getting lost:
 
@@ -155,14 +171,18 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 === long at 60 columns
 
   ✓ read crates/efr-daemon/src/turn.rs
-  ✓ find where a steer meets the end  0.2s
-      $ rg -n 'fn finish|pending|try_recv'
-        crates/efr-daemon/src/turn.rs crates/efr-daemon/src
+  ✓ find where a steer meets the end  0.1s
+      $ rg -n 'fn steer|fn finish|pending'
+        crates/efr-daemon/src
+    crates/efr-daemon/src/turn.rs:61:    pub fn steer(&mut
+    self, text: String) {
+    crates/efr-daemon/src/turn.rs:88:    pub fn finish(&mut
+    self) -> usize {
   ✓ read crates/efr-daemon/src/turn/tests.rs
   ✓ read crates/efr-daemon/src/channel.rs
   The steer goes into pending while finish() already runs,
-  so nothing drains it. I drain the channel before the turn
-  ends.
+  so nothing drains it. I drain the channel before the end
+  check, and add a test that steers during the last call.
   ✓ edit crates/efr-daemon/src/turn.rs  +4 -1
     @@ 88 impl Turn
           pub fn finish(&mut self) -> usize {
@@ -171,16 +191,18 @@ The socket starts rex on the first connection. Or say "enable it on the session 
     +             self.pending.push(msg);
     +         }
     +         self.state = State::Done;
-  ✗ $ cargo test -p efr-daemon steer  exit 101 · 41s
+  ✗ run the steer tests  exit 101 · 41s
+      $ cargo test -p efr-daemon steer
     thread 'turn::tests::steer_during_last_call' panicked at
     crates/efr-daemon/src/turn/tests.rs:212:9:
     assertion `left == right` failed: the steer was lost
     test result: FAILED. 11 passed; 1 failed; 0 ignored; 0
     measured; 0 filtered out; finished in 0.84s
   ✓ edit crates/efr-daemon/src/turn.rs  +1 -1
-    @@ 131 fn steer
-    -         self.pending.push(msg);
-    +         self.tx.send(msg)?;
+    @@ 92 impl Turn
+    -         if self.pending.is_empty() {
+    +         if self.pending.is_empty() &&
+      self.rx.is_empty() {
   ✓ run the steer tests  38s
       $ cargo test -p efr-daemon steer
     test result: ok. 12 passed; 0 failed
@@ -192,25 +214,31 @@ The socket starts rex on the first connection. Or say "enable it on the session 
   steered: use TurnState, not a new enum
   ✓ read crates/efr-daemon/src/state.rs
   ✓ edit crates/efr-daemon/src/turn.rs  +2 -3
-    @@ 12 use
-    - enum Finish {
-    -     Drained,
-    - }
-    + use crate::state::TurnState;
-    +
+    @@ 14 pub enum TurnState
+    -     Draining,
+          Done,
+    @@ 88 impl Turn
+    -         self.state = State::Draining;
+    +         self.state = TurnState::Done;
+    -     enum State { Running, Draining, Done }
+    +     use crate::TurnState;
 
-? A steer that comes after the last call: start a new turn with it, or drop it with a notice?
+? A steer that comes after the last call: start a new turn
+  with it, or drop it with a notice?
 › start a new turn
 
   ✓ edit crates/efr-daemon/src/turn.rs  +6
-    @@ 140 fn steer
-    +         if self.state == TurnState::Done {
-    +             self.next.push(msg);
-    +             return Ok(());
+    @@ 104 impl Turn
+    +         if let Some(late) = self.rx.try_recv().ok() {
+    +             self.next = Some(Turn::from_steer(late));
     +         }
     +
-    +         // NOTE: a steer after the last call starts …
-  ✓ $ cargo test -p efr-daemon  52s
+    +         // a steer after the last call starts the next
+      turn
+    +         self.state = TurnState::Done;
+  ✓ run the daemon tests  52s
+      $ cargo test -p efr-daemon
+    test result: ok. 131 passed; 0 failed
   ✓ lint the daemon  6.9s
       $ cargo clippy -p efr-daemon --all-targets -- -D
         warnings
@@ -220,7 +248,8 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 ? allow network (github.com) for git push
 › allow
 
-  ✓ $ git push -u origin fix/steer-race  3.1s
+  ✓ push the branch  3.1s
+      $ git push -u origin fix/steer-race
 
 ● Pushed. A steer that lands during the last call now starts the next turn instead of getting lost:
 

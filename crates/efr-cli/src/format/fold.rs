@@ -412,7 +412,7 @@ pub(crate) enum Form {
 }
 
 /// The most rows that a held text has: past them it is an answer (D4).
-const TALK_ROWS: usize = 10;
+pub(crate) const TALK_ROWS: usize = 10;
 
 /// The form of a text that a work call follows (D2: the user's answer 1 is a lane
 /// note). A change of the answer is a change of this constant.
@@ -519,7 +519,7 @@ pub(crate) fn whole_note(text: &str, home: Option<&Path>, options: &RenderOption
 
 /// The words of `text`, a text of the model, for a lane note: its first `max`
 /// characters as one plain line, with each path under `home` from `~`.
-fn note_words(text: &str, max: usize, home: Option<&Path>) -> String {
+pub(crate) fn note_words(text: &str, max: usize, home: Option<&Path>) -> String {
     let words = plain_words(&super::markdown_words(text, true, false), max);
     match home {
         Some(home) => super::tilde_in(&words, home),

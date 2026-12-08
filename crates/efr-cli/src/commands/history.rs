@@ -17,12 +17,22 @@
 //! prints the streamed text first: the completion of the same text then prints nothing,
 //! so the partial answer shows once.
 //!
-//! `--verbose` adds one muted line of tokens at the end of each turn that carries its
-//! usage, also an interrupted or failed one, such as `18.2k in, 1.1k out, cache 91%,
-//! wrote 1.2k (1h)` (`format::usage_line`), and says when the reviewer asked its model
-//! again because it wrote no real reason. It also adds one muted line under each shell
-//! call that names `needs`: the members with their words, such as `needs: network, view
-//! network`, so a view, which has no record, shows too.
+//! `--verbose` (`-v`) shows each call in its full form (r016 T11, LN6-Full and
+//! LN6-Rules): the whole command, the last output lines and the whole diff, wrapped
+//! under its text; a call that efr holds in full also writes its file (`CallFiles`,
+//! with file links on, not over SSH). It adds the thought rows (`▸ <title>  thought
+//! 4s`), a text before a call in full, the reasons of the reviewer under the row of its
+//! call, and the tokens on the done row of a completed turn. An interrupted or failed
+//! turn keeps one muted line of tokens, such as `18.2k in, 1.1k out, cache 91%, wrote
+//! 1.2k (1h)` (`format::usage_line`). It says when the reviewer asked its model again
+//! because it wrote no real reason, and adds one muted line under each shell call that
+//! names `needs`: the members with their words, such as `needs: network, view network`,
+//! so a view, which has no record, shows too.
+//!
+//! `--last` shows only the last turn: it reads pages back from the newest until it has
+//! the start of that turn. Its head is `turn 4 of 4`, with no blank row under it. On a
+//! terminal each answer is one row, `● <first words>… (12 rows)`. `,last` of the zsh
+//! plugin and Ctrl+O on an empty line run `efr history --last -v`.
 //!
 //! Background jobs show as the view shows them: a job's start, its end, a line that
 //! matched its `watch` pattern, a notice that did not start a turn and a port that efr
@@ -49,10 +59,10 @@ use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
     ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, ExitKind, FileChanges,
-    JudgeKind, Launch, Method, Origin, PageCursor, QuestionId, Seq, StoredCopyReason,
-    SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
+    JudgeKind, Launch, Method, Origin, PageCursor, QuestionId, QuestionOption, Seq,
+    StoredCopyReason, SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
-use efr_render::{Glyphs, RenderOptions, render, render_trace};
+use efr_render::{Glyphs, RenderOptions, render, render_trace, text_width};
 use efr_transport::client::Client;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -60,17 +70,21 @@ use jiff::tz::TimeZone;
 use crate::cli::HistoryArgs;
 use crate::context::Context;
 use crate::error::CliError;
-use crate::follow::{Call, Outcome, plain_marks};
+use crate::follow::call_files::{self, CallFiles};
+use crate::follow::{
+    Approval, Call, CallEdit, Outcome, answered_rows, approval_card, approval_question, call_diff,
+    decision_words, expired_words, output_lines, plain_marks,
+};
 use crate::format::changes::HomeChange;
 use crate::format::ending::UNDER;
-use crate::format::fold::{self, Proof, Verdict};
+use crate::format::fold::{self, Form, Proof, Talk, Verdict};
 use crate::format::route::Pieces;
 use crate::format::web::{self, End, Ended, Fit};
 use crate::format::{
-    self, Block, Spacing, Tone, accounts, attach, card, changes, context, ending, jobs, resume,
-    sandbox,
+    self, Block, Spacing, Tone, accounts, attach, card, changes, context, ending, full, jobs,
+    resume, sandbox,
 };
-use crate::live::effective_width;
+use crate::live::{effective_width, rows_of};
 use crate::output::Output;
 
 /// What `--verbose` adds to the reviewer's line when it asked its model again (DV42).
@@ -80,6 +94,8 @@ const REASKED: &str = "asked again for a real reason";
 const PAGE: u32 = 100;
 /// Pages read at most while matching.
 const MAX_PAGES: usize = 10;
+/// Pages read at most to find the start of the last turn (`--last`).
+const LAST_PAGES: usize = 50;
 /// The shortest start of an id that is matched; shorter would match nearly all.
 pub(crate) const MIN_PREFIX: usize = 4;
 
@@ -103,29 +119,94 @@ pub(crate) async fn run(
     let Some((conversation_id, picked)) = chosen else {
         return out.out("no conversations yet\n");
     };
-    let method = Method::ConversationHistory(ConversationHistory {
-        conversation_id,
-        cursor,
-        limit: args.limit,
-    });
-    let page: ConversationHistoryResult = client.call(method).await?;
+    let page = if args.last {
+        last_turn(&client, conversation_id, args.limit).await?
+    } else {
+        let method = Method::ConversationHistory(ConversationHistory {
+            conversation_id,
+            cursor,
+            limit: args.limit,
+        });
+        client.call(method).await?
+    };
     let size = ctx.screen.size();
     let options = ctx.render_options(effective_width(size));
     let head = head_of(&client, conversation_id, options.glyphs()).await;
+    // NOTE: the files behind the link of a long command are in the runtime dir, which
+    // no sandboxed command can write (D15); over SSH no file link goes out.
+    let links = (!ctx.term.ssh).then(|| call_files::dir_in(ctx.dirs.runtime()));
     let shown = Shown {
         options: &options,
         verbose: args.verbose,
+        last: args.last,
         home: ctx.home.as_deref(),
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
+        links: links.as_deref(),
     };
     let mut text = String::new();
     if let Some(picked) = Picked::said(picked) {
         text.push_str(&picked.note("efr history --list lists them all", &options));
     }
-    text.push_str(&transcript(conversation_id, &page, &shown));
+    let printed = print(conversation_id, &page, &shown);
+    text.push_str(&printed.text);
+    if let Some(dir) = links {
+        CallFiles::new(dir).write(&printed.files, std::time::SystemTime::from(ctx.clock.now()));
+    }
     out.out(&text)
+}
+
+/// The events of the last turn of `conversation` that started: the newest page, and the
+/// pages before it until one holds the start of that turn, at most [`LAST_PAGES`] pages
+/// of `limit` events. Only the events of that turn stay. An empty page when no turn
+/// started.
+async fn last_turn(
+    client: &Client,
+    conversation: ConversationId,
+    limit: Option<u32>,
+) -> Result<ConversationHistoryResult, CliError> {
+    let mut events: Vec<EventEnvelope> = Vec::new();
+    let mut cursor = None;
+    let mut turn = None;
+    for _ in 0..LAST_PAGES {
+        let method = Method::ConversationHistory(ConversationHistory {
+            conversation_id: conversation,
+            cursor: cursor.take(),
+            limit,
+        });
+        let page: ConversationHistoryResult = client.call(method).await?;
+        let mut older = page.events;
+        older.append(&mut events);
+        events = older;
+        turn = turn.or_else(|| last_started(&events));
+        // NOTE: the prompt of the turn comes before its start; a turn that a job notice
+        // started has no prompt, and its notice comes with its start.
+        let begun = turn.is_some_and(|turn| {
+            events.iter().any(|envelope| match &envelope.event {
+                Event::PromptQueued { turn_id, .. } => *turn_id == turn,
+                Event::JobNotice { turn_id, woke, .. } => *woke && *turn_id == turn,
+                _ => false,
+            })
+        });
+        match page.next_cursor {
+            Some(next) if !begun => cursor = Some(next),
+            _ => break,
+        }
+    }
+    let Some(turn) = turn else {
+        return Ok(ConversationHistoryResult::default());
+    };
+    events.retain(|envelope| envelope.event.turn_id() == Some(turn));
+    Ok(ConversationHistoryResult { events, next_cursor: None })
+}
+
+/// The turn of the last `turn_started` of `events`.
+fn last_started(events: &[EventEnvelope]) -> Option<TurnId> {
+    events.iter().rev().find_map(|envelope| match &envelope.event {
+        Event::TurnStarted { turn_id, .. } => Some(*turn_id),
+        _ => None,
+    })
 }
 
 /// The most conversations of `conversations.recent`, where the head of a transcript
@@ -235,8 +316,13 @@ pub(crate) async fn pick(
 /// How a transcript is shown.
 pub(crate) struct Shown<'a> {
     pub(crate) options: &'a RenderOptions,
-    /// Also show the record of each exit and how it was judged.
+    /// The full form (`--verbose`): each call with its whole command and its last
+    /// lines, every diff whole, the thought rows, the tokens on the done row, and the
+    /// record of each exit and how it was judged.
     pub(crate) verbose: bool,
+    /// The last turn alone (`--last`): its head names the turn, and each answer is one
+    /// row.
+    pub(crate) last: bool,
     /// The home directory, which paths of the sandbox's lines start with as `~`.
     pub(crate) home: Option<&'a Path>,
     /// The time zone of the times of the prompts.
@@ -246,6 +332,19 @@ pub(crate) struct Shown<'a> {
     /// A `file://` link opens a file at this terminal: `efr` does not run over SSH, so
     /// the name in a chip row links to the copy of its file.
     pub(crate) file_links: bool,
+    /// The directory of the files behind the link of a long command of the full form
+    /// (D15); `None` when no such link goes out.
+    pub(crate) links: Option<&'a Path>,
+}
+
+/// A transcript and the files that its links need.
+#[derive(Debug, Default)]
+pub(crate) struct Printed {
+    /// The rows.
+    pub(crate) text: String,
+    /// The calls whose command the full form put behind a link, each with its whole
+    /// command: the caller writes each into its file (`follow::call_files`).
+    pub(crate) files: Vec<(CallId, String)>,
 }
 
 /// The conversation that `query` names: a whole id, or the start of exactly one
@@ -309,9 +408,21 @@ pub(crate) fn transcript(
     page: &ConversationHistoryResult,
     shown: &Shown<'_>,
 ) -> String {
+    print(conversation_id, page, shown).text
+}
+
+/// The [`transcript`] of `page` with the files that its links need.
+pub(crate) fn print(
+    conversation_id: ConversationId,
+    page: &ConversationHistoryResult,
+    shown: &Shown<'_>,
+) -> Printed {
     let options = shown.options;
     let mut out = head_line(conversation_id, page, shown);
-    out.push('\n');
+    // NOTE: the prompt of the last turn follows its head with no blank row.
+    if !shown.last {
+        out.push('\n');
+    }
     if let Some(cursor) = &page.next_cursor {
         let earlier = format!(
             "earlier events: efr history {conversation_id} --cursor {}",
@@ -323,23 +434,27 @@ pub(crate) fn transcript(
     for group in in_turn_order(&page.events) {
         transcript.home_changes(&group);
         transcript.web_group(&group);
-        for envelope in group {
-            transcript.event(envelope);
+        for (at, envelope) in group.iter().enumerate() {
+            transcript.event(envelope, group.get(at + 1..).unwrap_or_default());
         }
         transcript.end_group();
     }
     let turns = transcript.turns;
-    let mut out = transcript.finish();
+    let mut printed = transcript.finish();
     if turns > 0 && !shown.verbose {
-        let _ = write!(out, "\n{}\n", format::paint(VERBOSE_ADDS, Tone::Dim, options));
+        let footer = format::paint(VERBOSE_ADDS, Tone::Dim, options);
+        let _ = write!(printed.text, "\n{footer}\n");
+    } else if turns > 0 && options.is_terminal() {
+        // NOTE: one blank row stands between the done row and the next prompt, as after
+        // a turn that the view follows.
+        printed.text.push('\n');
     }
-    out
+    printed
 }
 
-/// The last line of a transcript without `--verbose`. The reasoning and the tokens of
-/// each call are in no event, so `--verbose` cannot add them (TM-Commands frame 4).
+/// The last line of a transcript without `--verbose`.
 const VERBOSE_ADDS: &str =
-    "efr history --verbose adds the output tails and the tokens of each turn";
+    "efr history --verbose adds the whole commands, the output lines, the diffs and the tokens";
 
 /// The first line of a transcript: the title in `text` bold, then, `muted`, its place,
 /// the start of its id and its prompt turns, such as `fix steer race in turn loop · app
@@ -367,7 +482,19 @@ fn head_line(
         let _ = write!(rest, "{}{dot}", head.place);
     }
     let word = if turns == 1 { "turn" } else { "turns" };
-    let _ = write!(rest, "{short}{dot}{turns} {word}");
+    match shown.head.filter(|_| shown.last) {
+        // NOTE: the last turn of a conversation is its turn N of N.
+        Some(_) => {
+            let _ = write!(rest, "{short}{dot}turn {turns} of {turns}");
+        }
+        // NOTE: with no head the page knows only that it is the last turn.
+        None if shown.last => {
+            let _ = write!(rest, "{short}{dot}last turn");
+        }
+        None => {
+            let _ = write!(rest, "{short}{dot}{turns} {word}");
+        }
+    }
     format!(
         "{} {}\n",
         format::paint(&title, Tone::TextBold, options),
@@ -503,6 +630,10 @@ struct Transcript<'a> {
     /// The calls that the reviewer or efr's floor refused, with the words after
     /// `refused · ` on their row, as in the view.
     refusals: HashMap<CallId, String>,
+    /// With `--verbose`, the line of the reviewer's refusal of each call of
+    /// [`refusals`](Self::refusals) with its rationale, which stands under the row of the
+    /// call.
+    rationales: HashMap<CallId, String>,
     /// The calls of `calls` in the order that they started.
     order: Vec<CallId>,
     /// The files of a patch of several files with their counts, such as `src/a.rs +1 -1,
@@ -520,9 +651,9 @@ struct Transcript<'a> {
     /// the line of its answer, which takes the place of the question; and the lines of
     /// the question, which show when the page holds no answer.
     asked: HashMap<CallId, Asked>,
-    /// The labels of the options of each question of the model that has no end yet,
-    /// for the line of its answer.
-    questions: HashMap<QuestionId, Vec<String>>,
+    /// Each question of the model that has no end yet, with its options, for the rows
+    /// of its answer.
+    questions: HashMap<QuestionId, (String, Vec<QuestionOption>)>,
     /// The steps of web search of the current group and its report.
     web: Box<WebSteps>,
     /// The attachments of each prompt on the page, until its turn starts: its chip row
@@ -538,7 +669,26 @@ struct Transcript<'a> {
     /// The run of folded calls that waits for what is written next, with what the
     /// spacing put before it when its first call joined.
     fold: (&'static str, Vec<fold::Item>),
+    /// Each answer is one row (`--last`).
+    last: bool,
+    /// The directory of the files behind the link of a long command ([`Shown::links`]).
+    links: Option<&'a Path>,
+    /// The calls whose command the full form put behind a link, with the command.
+    files: Vec<(CallId, String)>,
+    /// The paths that the calls of the turn changed, in the order of the calls, for
+    /// the changes row at its end.
+    changed: Vec<String>,
+    /// A shell call of the turn changed a file: the changes row names `efr undo`.
+    shell_changed: bool,
 }
+
+/// The rows that a text of the model has to be a lane note in a transcript (D37): a
+/// transcript knows no screen, so it takes the most rows that a held text has.
+const NOTE_ROWS: usize = fold::TALK_ROWS;
+
+/// The widest count of rows after the first words of an answer of `--last`, whose room
+/// the cut of its words leaves.
+const WIDE_COUNT: &str = " (99 rows)";
 
 /// What a transcript keeps of the steps of web search of one turn (`format::web`).
 #[derive(Debug, Default)]
@@ -594,6 +744,7 @@ impl<'a> Transcript<'a> {
             denied: HashSet::new(),
             lined: HashSet::new(),
             refusals: HashMap::new(),
+            rationales: HashMap::new(),
             order: Vec::new(),
             patches: HashMap::new(),
             needs: HashMap::new(),
@@ -607,6 +758,11 @@ impl<'a> Transcript<'a> {
             // NOTE: `--verbose` shows each call in full (D13), so nothing folds there.
             proof: Proof::new(shown.options.is_terminal(), !shown.verbose),
             fold: ("", Vec::new()),
+            last: shown.last,
+            links: shown.links,
+            files: Vec::new(),
+            changed: Vec::new(),
+            shell_changed: false,
         }
     }
 
@@ -719,17 +875,19 @@ impl<'a> Transcript<'a> {
 
     /// Takes one event. The run of folded calls before it, when it holds any, stands
     /// before what the event writes.
-    fn event(&mut self, envelope: &EventEnvelope) {
+    /// `after` holds the events of the group that follow it, which decide what a text of
+    /// the model is (D37).
+    fn event(&mut self, envelope: &EventEnvelope, after: &[&EventEnvelope]) {
         let mark = self.out.len();
         self.proof.event(&envelope.event);
-        self.take_event(envelope);
+        self.take_event(envelope, after);
         if self.out.len() > mark {
             let run = self.fold_row();
             self.out.insert_str(mark, &run);
         }
     }
 
-    fn take_event(&mut self, envelope: &EventEnvelope) {
+    fn take_event(&mut self, envelope: &EventEnvelope, after: &[&EventEnvelope]) {
         if !matches!(envelope.event, Event::ConversationCompacted(_)) {
             self.release_switch(None);
         }
@@ -757,7 +915,7 @@ impl<'a> Transcript<'a> {
                     (t, i) == (*turn_id, *index) && printed == *text
                 });
                 if !shown {
-                    self.message(text);
+                    self.text(text, after);
                 }
             }
             other => {
@@ -767,39 +925,33 @@ impl<'a> Transcript<'a> {
         }
     }
 
-    /// The model's question as the view leaves it (TM-Questions 0.0.12): the question
-    /// with its options under it, then the line of its end.
+    /// The model's question as the view leaves it (the spec row "Questions"): when it
+    /// ended, two rows at column 0, `? <question>` and `› <answer>`. A question whose end
+    /// the page does not hold shows as it asked, with its options under it
+    /// ([`flush_calls`](Self::flush_calls)).
     fn user_question(&mut self, event: &Event) {
         match event {
             Event::UserQuestionRequested { question_id, question, options, .. } => {
-                let card = card::user_question(question, options, card::Asks::Elsewhere);
-                self.pieces(&vec![
-                    (self.options.glyphs().question.to_owned(), Tone::Attention),
-                    (" ".to_owned(), Tone::Plain),
-                    (card.title, Tone::Text),
-                ]);
-                for row in &card.rows {
-                    if let card::Row::Text(pieces) = row {
-                        let rows = ending::rows(pieces, UNDER, &self.inner);
-                        self.out.push_str(&format::lane_rows(&rows, format::LANE));
-                    }
-                }
-                let labels = options.iter().map(|option| option.label.clone()).collect();
-                self.questions.insert(*question_id, labels);
+                self.questions.insert(*question_id, (question.clone(), options.clone()));
             }
             Event::UserQuestionAnswered { question_id, answer, origin, .. } => {
-                let labels = self.questions.remove(question_id).unwrap_or_default();
-                let glyphs = self.options.glyphs();
-                let (end, words) = card::question_end(answer, *origin, &labels, glyphs.separator);
-                let (mark, tone) = end.mark(glyphs);
-                self.pieces(&vec![
-                    (mark.to_owned(), tone),
-                    (" ".to_owned(), Tone::Plain),
-                    (words, Tone::Dim),
-                ]);
+                let (question, options) = self.questions.remove(question_id).unwrap_or_default();
+                let labels: Vec<String> = options.into_iter().map(|option| option.label).collect();
+                let (words, rest) = card::question_answer(answer, *origin, &labels);
+                let question = card::user_question(&question, &[], card::Asks::Elsewhere).title;
+                self.answered(Some(&question), &words, rest);
             }
             _ => {}
         }
+    }
+
+    /// The rows of a question that was answered (the spec row "Questions"), at column 0
+    /// between blank rows: `? <question>` when the page holds the question, then
+    /// `› <answer>`, with `rest` muted after ` · `, such as `› allow · phone`.
+    fn answered(&mut self, question: Option<&str>, answer: &str, rest: Option<&str>) {
+        self.out.push_str(self.spacing.before(Block::Steer));
+        let question = question.filter(|question| !question.trim().is_empty());
+        self.out.push_str(&answered_rows(question, answer, rest, self.verbose, self.options));
     }
 
     fn other(&mut self, event: &Event) {
@@ -955,6 +1107,7 @@ impl<'a> Transcript<'a> {
             }
             Event::ToolCallCompleted {
                 call_id,
+                output,
                 is_error,
                 exit_code,
                 sandbox: summary,
@@ -974,6 +1127,9 @@ impl<'a> Transcript<'a> {
                 let (job, moved) = self.jobs.remove(call_id).unzip();
                 let moved = moved.flatten();
                 self.order.retain(|started| started != call_id);
+                // NOTE: the lines of a job stand under the row of its call, as the view
+                // writes them.
+                let mut rowed = false;
                 if self.lined.remove(call_id) {
                     // NOTE: the `!` row named the line, and the floor's text that a
                     // refusal of the floor holds: a refusal is one row.
@@ -1010,11 +1166,41 @@ impl<'a> Transcript<'a> {
                         self.fold.1.push(item);
                         return;
                     }
+                    // NOTE: the changes row at the end of the turn names the files in the
+                    // order of the calls, and a shell call that changed one adds the hint
+                    // of `efr undo`, as the view's does.
+                    if let Some(changes) =
+                        changes.as_ref().filter(|changes| !changes.files.is_empty())
+                    {
+                        for file in &changes.files {
+                            if !self.changed.contains(&file.path) {
+                                self.changed.push(file.path.clone());
+                            }
+                        }
+                        self.shell_changed |= call.shell();
+                    }
                     let edit = call.edit(changes.as_ref(), diff.as_deref());
-                    let row = call.row(self.at, outcome, edit.as_ref(), &self.inner);
+                    let row = if self.verbose {
+                        let patch =
+                            self.tools.get(call_id).is_some_and(|tool| tool == format::patch::TOOL);
+                        self.full_call(
+                            &call,
+                            outcome,
+                            edit.as_ref(),
+                            output,
+                            diff.as_deref(),
+                            changes.as_ref(),
+                            patch,
+                        )
+                    } else {
+                        call.row(self.at, outcome, edit.as_ref(), &self.inner)
+                    };
                     self.out.push_str(self.spacing.before(Block::Row));
                     self.out.push_str(&format::lane_rows(&row, format::LANE));
-                    if let Some(files) = self.patches.remove(call_id) {
+                    rowed = true;
+                    // NOTE: the whole diff of the full form names each file of a patch.
+                    let named = self.verbose && diff.is_some();
+                    if let Some(files) = self.patches.remove(call_id).filter(|_| !named) {
                         self.note(&files);
                     }
                 } else if let Some(reason) = refusal {
@@ -1032,8 +1218,15 @@ impl<'a> Transcript<'a> {
                 if let Some(line) = self.needs.remove(call_id) {
                     self.dim_lines(&[line]);
                 }
-                for line in job.into_iter().flatten() {
-                    self.note(&line);
+                let rationale = self.rationales.remove(call_id);
+                for line in rationale.into_iter().chain(job.into_iter().flatten()) {
+                    if rowed {
+                        let row =
+                            format!("{INDENT}{}\n", format::paint(&line, Tone::Dim, &self.inner));
+                        self.out.push_str(&format::lane_rows(&row, format::LANE));
+                    } else {
+                        self.note(&line);
+                    }
                 }
                 if let Some(summary) = summary {
                     for line in sandbox::blocked_lines(&summary.blocked, summary.blocked_more) {
@@ -1093,22 +1286,42 @@ impl<'a> Transcript<'a> {
                     ));
                 }
             }
-            Event::ApprovalRequested { call_id, summary, exit: Some(exit), .. } => {
-                let record = self.exits.get(call_id).map(|exit| &exit.record);
-                let heading = sandbox::exit_heading(record)
-                    .unwrap_or_else(|| vec![format::approval_summary(summary).0]);
-                let lines = sandbox::exit_summary(exit, record, self.home);
-                self.approval(heading, &lines, true);
-            }
-            // NOTE: as in the view, the line of the answer takes the place of the
-            // question (TM-Commands frame 4: `✓ allowed · network (github.com)`).
-            Event::ApprovalRequested { call_id, summary, .. } => {
+            // NOTE: as in the view, the rows of the answer take the place of the question
+            // (the spec row "Questions"): `? allow network (github.com) for git push`,
+            // then `› allow`. A question whose answer the page does not hold shows as
+            // it asked ([`flush_calls`](Self::flush_calls)).
+            Event::ApprovalRequested { call_id, summary, exit, reason, .. } => {
                 let tool = self.tools.get(call_id).map(String::as_str);
                 let command = self.commands.get(call_id).map(String::as_str);
-                let subject = card::approval(summary, tool, command).subject();
-                let (heading, asking) = format::approval_heading(summary, tool.zip(command));
-                let rest = asking.unwrap_or_default();
-                self.asked.insert(*call_id, Asked { subject, heading, rest });
+                let record = self.exits.get(call_id).map(|exit| &exit.record);
+                let approval = Approval {
+                    summary,
+                    tool,
+                    command,
+                    exit: exit.as_ref(),
+                    record,
+                    reviewed: None,
+                    reason: reason.as_deref(),
+                };
+                let card = approval_card(&approval, self.home, self.options.glyphs());
+                let question = approval_question(&card, command);
+                let asked = match exit {
+                    Some(exit) => Asked {
+                        question,
+                        heading: sandbox::exit_heading(record)
+                            .unwrap_or_else(|| vec![format::approval_summary(summary).0]),
+                        rest: sandbox::exit_summary(exit, record, self.home),
+                        whole: true,
+                        at: self.at,
+                    },
+                    None => {
+                        let (heading, asking) =
+                            format::approval_heading(summary, tool.zip(command));
+                        let rest = asking.unwrap_or_default();
+                        Asked { question, heading, rest, whole: false, at: self.at }
+                    }
+                };
+                self.asked.insert(*call_id, asked);
             }
             Event::ExitRequested { call_id, kinds, grants, source, record, .. } => {
                 if self.verbose {
@@ -1161,11 +1374,19 @@ impl<'a> Transcript<'a> {
                 let reason =
                     sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
                         .filter(|_| self.verbose && allowed);
-                // NOTE: `--verbose` keeps the `!` row of the refusal with its reason.
-                let row = words.is_none() || self.verbose;
+                // NOTE: with `--verbose` the reviewer's line of the refusal, with its
+                // rationale, stands under the row of the call that says it was refused.
+                let row = words.is_none();
                 let names_line = words.is_none() && sandbox::refusal_names_line(&judged, exit);
                 if let Some(words) = words {
                     self.refusals.insert(*call_id, words);
+                    let refused = *verdict == efr_protocol::Verdict::Deny;
+                    let line =
+                        sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
+                            .filter(|_| self.verbose && refused && *judge == JudgeKind::Classifier);
+                    if let Some(line) = line {
+                        self.rationales.insert(*call_id, line);
+                    }
                 }
                 if let Some(row) =
                     sandbox::judged_row(&judged, exit, self.home, &self.inner).filter(|_| row)
@@ -1230,33 +1451,30 @@ impl<'a> Transcript<'a> {
                 if *decision == efr_protocol::ApprovalDecision::Deny {
                     self.denied.insert(*call_id);
                 }
-                // NOTE: as the view says it: what the question asked about, and where the
-                // answer came from when it did not come from a terminal.
-                let subject = self.asked.remove(call_id).and_then(|asked| asked.subject);
-                let from =
-                    (*origin != Origin::Shell).then(|| format!("from {}", format::origin(*origin)));
-                let separator = format!(" {} ", self.options.glyphs().separator);
-                let line = [Some(format::decision(*decision).to_owned()), subject, from]
-                    .into_iter()
-                    .flatten()
-                    .collect::<Vec<_>>()
-                    .join(&separator);
-                let glyphs = self.options.glyphs();
-                let (mark, tone) = if format::allows(*decision) {
-                    (glyphs.ok, Tone::Success)
-                } else {
-                    (glyphs.failed, Tone::Failure)
-                };
-                self.pieces(&vec![
-                    (mark.to_owned(), tone),
-                    (" ".to_owned(), Tone::Plain),
-                    (line, Tone::Dim),
-                ]);
+                // NOTE: as in the view, an allowed call runs from the answer on.
+                if format::allows(*decision)
+                    && let Some(call) = self.calls.get_mut(call_id)
+                {
+                    call.approved(self.at);
+                }
+                // NOTE: as the view says it: what the question asked about, and the phone
+                // when the answer came from there.
+                let question = self.asked.remove(call_id).map(|asked| asked.question);
+                let (answer, rest) = decision_words(*decision, *origin);
+                self.answered(question.as_deref(), answer, rest);
             }
             Event::AlwaysRuleSaved { outcome, .. } => self.note(&format::always::saved(outcome)),
             Event::ApprovalExpired { call_id, away, .. } => {
                 self.denied.insert(*call_id);
-                self.note(if *away { sandbox::AWAY_EXPIRED } else { "the approval expired" });
+                let asked = self.asked.remove(call_id);
+                // NOTE: as the view says it: how long the question waited, or that the
+                // user was away.
+                let waited = asked.as_ref().and_then(|asked| asked.at).zip(self.at).and_then(
+                    |(from, to)| std::time::Duration::try_from(to.duration_since(from)).ok(),
+                );
+                let (answer, rest) = expired_words(*away, waited);
+                let question = asked.map(|asked| asked.question);
+                self.answered(question.as_deref(), answer, rest.as_deref());
             }
             Event::ClassifierPaused { reason, denials, .. } => {
                 self.pieces(&sandbox::paused_row(*reason, *denials, self.options.glyphs()));
@@ -1323,8 +1541,9 @@ impl<'a> Transcript<'a> {
             Event::PresenceChanged { presence, source, .. } => {
                 self.note(&sandbox::presence_changed(*presence, *source));
             }
-            Event::TurnSteered { text, .. } => {
-                self.note(&format!("steered: {}", format::one_line(text)));
+            Event::TurnSteered { text, .. } => self.steer(text),
+            Event::ThoughtEnded { title, words, secs, .. } if self.verbose => {
+                self.thought(title.as_deref(), words.as_deref(), *secs);
             }
             Event::ConversationCompacted(compaction) if self.switch.is_some() => {
                 self.release_switch(Some((compaction.tokens_before, compaction.tokens_after)));
@@ -1348,13 +1567,29 @@ impl<'a> Transcript<'a> {
                 if let Some(stop) = stop {
                     self.pieces(&ending::stop_line(stop, glyphs));
                 }
-                self.undo_lines(changes.as_ref(), undo.as_ref());
+                // NOTE: the changes row of the view takes the place of the undo line: the
+                // files in the order of the calls, and `efr undo` when a shell call
+                // changed one.
+                let undoable = undo.as_ref().is_some_and(|undo| undo.undoable);
+                let hint = undoable && std::mem::take(&mut self.shell_changed);
+                let order = std::mem::take(&mut self.changed);
+                let fit = format::lane_fit(&self.inner);
+                // NOTE: with no call of the turn on the page, the undo line counts the files.
+                let row = changes
+                    .as_ref()
+                    .filter(|_| !order.is_empty())
+                    .map(|changes| changes::turn_row(changes, &order, hint, fit, &self.inner))
+                    .filter(|pieces| !pieces.is_empty());
+                match row {
+                    Some(row) => self.pieces(&row),
+                    None => self.undo_lines(changes.as_ref(), undo.as_ref()),
+                }
+                // NOTE: with `--verbose` the tokens stand on the done row.
                 let took = self.took();
                 let verbose = self.verbose;
                 let line =
                     ending::done_line(took, usage.as_ref(), context.as_ref(), verbose, glyphs);
                 self.outcome(line);
-                self.usage(usage.as_ref());
             }
             Event::TurnInterrupted { changes, undo, usage, context, .. } => {
                 self.flush_calls();
@@ -1409,7 +1644,24 @@ impl<'a> Transcript<'a> {
         let mut waiting: Vec<(CallId, Asked)> = self.asked.drain().collect();
         waiting.sort_by_key(|(call_id, _)| *call_id);
         for (_, asked) in waiting {
-            self.approval(asked.heading, &asked.rest, false);
+            self.approval(asked.heading, &asked.rest, asked.whole);
+        }
+        let mut questions: Vec<(QuestionId, (String, Vec<QuestionOption>))> =
+            self.questions.drain().collect();
+        questions.sort_by_key(|(question_id, _)| *question_id);
+        for (_, (question, options)) in questions {
+            let card = card::user_question(&question, &options, card::Asks::Elsewhere);
+            self.pieces(&vec![
+                (self.options.glyphs().question.to_owned(), Tone::Attention),
+                (" ".to_owned(), Tone::Plain),
+                (card.title, Tone::Text),
+            ]);
+            for row in &card.rows {
+                if let card::Row::Text(pieces) = row {
+                    let rows = ending::rows(pieces, UNDER, &self.inner);
+                    self.out.push_str(&format::lane_rows(&rows, format::LANE));
+                }
+            }
         }
         for call_id in std::mem::take(&mut self.order) {
             let Some(call) = self.calls.remove(&call_id) else { continue };
@@ -1529,16 +1781,27 @@ impl<'a> Transcript<'a> {
     /// columns, bold.
     fn prompt(&mut self, text: &str) {
         self.out.push_str(self.spacing.before(Block::Prompt));
-        let mark = format::paint(self.options.glyphs().prompt, Tone::Accent, self.options);
+        let glyphs = self.options.glyphs();
         let time = self.at.map(|at| short_time(at, self.zone));
         for (at, line) in format::lines(text).lines().enumerate() {
             if at == 0 {
-                let _ =
-                    write!(self.out, "{mark} {}", format::paint(line, Tone::Bold, self.options));
+                let mut pieces = vec![
+                    (glyphs.prompt.to_owned(), Tone::Accent),
+                    (" ".to_owned(), Tone::Plain),
+                    (line.to_owned(), Tone::Bold),
+                ];
                 if let Some(time) = &time {
-                    let _ = write!(self.out, "  {}", format::paint(time, Tone::Dim, self.options));
+                    pieces.push(("  ".to_owned(), Tone::Plain));
+                    pieces.push((time.clone(), Tone::Dim));
                 }
-                self.out.push('\n');
+                // NOTE: in the full form the line wraps under its text (section 7); else
+                // the terminal wraps it.
+                if self.verbose {
+                    let hang = text_width(glyphs.prompt, self.options.width_method()) + 1;
+                    self.out.push_str(&full::hung_rows(&pieces, hang, self.options));
+                } else {
+                    self.out.push_str(&format::own_line(&pieces, self.options));
+                }
             } else {
                 let _ = writeln!(self.out, "  {}", format::paint(line, Tone::Bold, self.options));
             }
@@ -1563,6 +1826,11 @@ impl<'a> Transcript<'a> {
         let _ = write!(line, "{dot}{}", settings.mode);
         self.out.push_str(self.spacing.before(Block::Row));
         let _ = writeln!(self.out, "{INDENT}{}", format::paint(&line, Tone::Dim, self.options));
+        // NOTE: on a terminal one blank row stands under the lines of the prompt, as the
+        // view writes it (the Lanes build).
+        if self.options.is_terminal() {
+            self.spacing = Spacing::under_prompt();
+        }
     }
 
     /// The line of a switch of model between two turns (TM-Commands frame 4) that waits,
@@ -1605,6 +1873,129 @@ impl<'a> Transcript<'a> {
                 self.out.push_str(&line);
             }
         }
+    }
+
+    /// The rows of `call` in the full form (`--verbose`, D13): its row with nothing cut,
+    /// the whole command of a shell call and the last lines of its `output`, then the
+    /// whole `diff` of a file write, wrapped (section 7 of the r016 plan). A long command
+    /// links to its file (D15).
+    #[expect(clippy::too_many_arguments, reason = "the facts of one call's end")]
+    fn full_call(
+        &mut self,
+        call: &Call,
+        outcome: Outcome<'_>,
+        edit: Option<&CallEdit>,
+        output: &str,
+        diff: Option<&str>,
+        changes: Option<&FileChanges>,
+        patch: bool,
+    ) -> String {
+        let lines = output_lines(output);
+        let full = call.full(self.at, outcome, edit, &lines, &self.inner);
+        let written = full::full_call(&full, self.home, self.links, &self.inner);
+        self.files.extend(written.files);
+        let mut rows = written.rows;
+        let deleted = edit.is_some_and(CallEdit::deleted) && outcome == Outcome::Ran;
+        if deleted {
+            rows.push_str(&crate::follow::call_deleted(&self.inner));
+        } else if let Some(diff) = diff.filter(|diff| !diff.trim().is_empty()) {
+            // NOTE: a patch's diff names each of its files; the row of an `edit` call
+            // names its one file and gives the diff its syntax.
+            let path = if patch { None } else { call.subject() };
+            rows.push_str(&call_diff(diff, path, None, changes, &self.inner));
+        }
+        rows
+    }
+
+    /// A text of the model, written in the form that the events of `after` give it (D37):
+    /// on a terminal, a text that a work call follows is a lane note when it takes 10
+    /// rows or less at the width of the print (`format::fold::Talk`), else an answer.
+    /// Off a terminal every text is an answer.
+    fn text(&mut self, text: &str, after: &[&EventEnvelope]) {
+        if !self.options.is_terminal() {
+            self.message(text);
+            return;
+        }
+        let answer = self.options.clone().with_answer_mark(true);
+        let rendered = render(text, &answer);
+        let rows = rows_of(&rendered, self.options.width(), self.options.width_method());
+        let talk = Talk::new(rows, NOTE_ROWS);
+        let form = after
+            .iter()
+            .find_map(|envelope| talk.next(Some(&envelope.event)))
+            .or_else(|| talk.next(None));
+        match form {
+            Some(Form::Note) => {
+                let note = if self.verbose {
+                    fold::whole_note(text, self.home, &self.inner)
+                } else {
+                    fold::note_row(text, self.home, &self.inner)
+                };
+                if !note.is_empty() {
+                    self.out.push_str(self.spacing.before(Block::Row));
+                    self.out.push_str(&format::lane_rows(&note, format::LANE));
+                }
+            }
+            Some(Form::Answer) | None => self.answer(text, &rendered, rows),
+        }
+    }
+
+    /// An answer on a terminal: `rendered`, its `rows` rows with the mark of an answer
+    /// before its first block, at column 0. With `--last`, one row: the mark, its first
+    /// words cut after a whole word, and how many rows it has, such as `● Pushed. A
+    /// steer that lands… (5 rows)`.
+    fn answer(&mut self, text: &str, rendered: &str, rows: usize) {
+        self.out.push_str(self.spacing.before(Block::Message));
+        if !self.last {
+            self.out.push_str(rendered);
+            if !rendered.ends_with('\n') {
+                self.out.push('\n');
+            }
+            return;
+        }
+        let glyphs = self.options.glyphs();
+        let method = self.options.width_method();
+        let count = if rows == 1 { " (1 row)".to_owned() } else { format!(" ({rows} rows)") };
+        // NOTE: the cut leaves room for a count of 2 digits, so the words of an answer
+        // do not depend on its count.
+        let room = format::lane_room(self.options)
+            .saturating_sub(text_width(glyphs.answer, method) + 1)
+            .saturating_sub(text_width(&count, method).max(text_width(WIDE_COUNT, method)));
+        let words = fold::note_words(text, text.len(), self.home);
+        let words = format::cut_words(&words, room, glyphs.more, method);
+        let row = vec![
+            (glyphs.answer.to_owned(), Tone::Accent),
+            (" ".to_owned(), Tone::Plain),
+            (words, Tone::Text),
+            (count, Tone::Dim),
+        ];
+        self.out.push_str(&format::own_line(&row, self.options));
+    }
+
+    /// The row of a phase of reasoning that ran `secs` seconds (`--verbose`, the spec row
+    /// "Thought"): `▸ <title>  thought 4s` at the lane, the title in italic, all muted;
+    /// a phase with no title shows its first words.
+    fn thought(&mut self, title: Option<&str>, words: Option<&str>, secs: u64) {
+        let Some(label) = title.or(words) else { return };
+        let label = fold::note_words(label, label.len(), self.home);
+        let took = format::elapsed(std::time::Duration::from_secs(secs));
+        self.pieces(&vec![
+            (format!("{} ", self.options.glyphs().thought), Tone::Dim),
+            (label, Tone::DimItalic),
+            (format!("  thought {took}"), Tone::Dim),
+        ]);
+    }
+
+    /// The user's steer after the model read it, at column 0 between blank rows, as the
+    /// prompt: `› use TurnState, not a new enum`.
+    fn steer(&mut self, text: &str) {
+        self.out.push_str(self.spacing.before(Block::Steer));
+        let pieces = [
+            (self.options.glyphs().prompt.to_owned(), Tone::Accent),
+            (" ".to_owned(), Tone::Plain),
+            (format::one_line(text), Tone::TextBold),
+        ];
+        self.out.push_str(&format::own_line(&pieces, self.options));
     }
 
     /// The text of an answer at 2 columns under its prompt, as the rows of the turn, so
@@ -1652,19 +2043,20 @@ impl<'a> Transcript<'a> {
     /// before it ([`event`](Self::event)).
     fn flush(&mut self) {
         if let Some((turn, index, text)) = self.partial.take() {
-            self.message(&text);
+            // NOTE: a text that the turn never completed is an answer.
+            self.text(&text, &[]);
             self.printed = Some((turn, index, text));
         }
     }
 
-    fn finish(mut self) -> String {
+    fn finish(mut self) -> Printed {
         let mark = self.out.len();
         self.release_switch(None);
         self.flush_calls();
         let run = self.fold_row();
         self.out.insert_str(mark, &run);
         self.flush();
-        self.out
+        Printed { text: self.out, files: self.files }
     }
 
     /// The row of the run of folded calls with the separator that it took when its
@@ -1686,11 +2078,16 @@ type Switched = (TurnId, SwitchedModel, SwitchedModel, Option<Timestamp>);
 
 /// A question of a call that waits for its answer in the transcript.
 struct Asked {
-    /// What it asked about, such as `network (github.com)`.
-    subject: Option<String>,
-    /// Its heading and what asks, as `approval needed:` lines.
+    /// The text of its `?` row, such as `allow network (github.com) for git push`.
+    question: String,
+    /// Its heading and what asks, as `approval needed:` lines, for a question whose
+    /// answer the page does not hold.
     heading: Vec<String>,
     rest: String,
+    /// Those lines stay whole: the lines of an exit.
+    whole: bool,
+    /// When it asked.
+    at: Option<Timestamp>,
 }
 
 /// The indent of the rows of a turn under its prompt.

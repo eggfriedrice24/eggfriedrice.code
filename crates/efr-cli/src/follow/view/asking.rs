@@ -8,7 +8,7 @@ use efr_protocol::{
     ApprovalDecision, CallId, ExitKind, JobId, JobInfo, JudgeKind, Launch, Origin, QuestionId,
     QuestionOption, QuestionReply, Risk, SurfaceChange, UserAnswer, Verdict,
 };
-use efr_render::text_width;
+use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
 
 use super::status::State;
@@ -64,65 +64,18 @@ impl TurnView {
         let before = self.finish_message();
         let tool = self.tools.get(&call_id).map(String::as_str);
         let command = self.commands.get(&call_id).map(String::as_str);
-        let mut card = card::approval(request.summary, tool, command);
-        // A question that full mode still asks has the line that says why first.
         let wake = card::strip_wake(request.summary);
         let guarded = format::full_guard(wake.unwrap_or(request.summary)).is_some();
-        // NOTE: an exit shows the whole line from its record, never a shortened summary.
-        if let Some(exit) = request.exit {
-            let record = self.exits.get(&call_id).map(|exit| &exit.record);
-            let reviewed = self.reviewed.get(&call_id).map(String::as_str);
-            // A question that full mode still asks keeps the line that says why first.
-            let guard = format::full_guard(wake.unwrap_or(request.summary)).map(|(guard, _)| guard);
-            let skip = usize::from(guard.is_some());
-            // NOTE: the exit's card says why on its own row, so the subject is only what
-            // runs: the lines of the command, else the summary's first row.
-            let commands: Vec<card::Row> = card
-                .rows
-                .iter()
-                .filter(|row| matches!(row, card::Row::Command(_)))
-                .cloned()
-                .collect();
-            let subject = if commands.is_empty() {
-                card.rows.into_iter().skip(skip).take(1).collect()
-            } else {
-                commands
-            };
-            let glyphs = self.options.glyphs();
-            card =
-                sandbox::exit_card(exit, record, self.home.as_deref(), subject, reviewed, glyphs);
-            if let Some(guard) = guard {
-                card.rows.insert(0, card::guard_row(guard));
-            }
-            if wake.is_some() {
-                card::mark_wake(&mut card);
-            }
-        }
-        // NOTE: a question with no exit and no `why` row of its summary says why the
-        // mode asks in the daemon's words, after what runs (TM-Questions 6, TM-Live 20:
-        // `why` in a plain approval).
-        if request.exit.is_none()
-            && !card.rows.iter().any(|row| row.value_of(card::WHY).is_some())
-            && let Some(reason) = request.reason.map(format::one_line)
-            && !reason.trim().is_empty()
-        {
-            let at = card.rows.iter().rposition(|row| matches!(row, card::Row::Command(_)));
-            let at = at.map_or(card.rows.len().min(1), |at| at + 1);
-            let reason = reason.trim().trim_end_matches('.').to_owned();
-            card.rows.insert(at, card::Row::labelled(card::WHY, reason));
-        }
-        // The why row names a path below the home directory with `~`, as the rows of
-        // the calls do. The line of the answer takes its subject from this row.
-        if let Some(home) = self.home.as_deref() {
-            for row in &mut card.rows {
-                if let Some(value) = row.value_of(card::WHY) {
-                    let short = format::tilde_in(&value, home);
-                    if short != value {
-                        *row = card::Row::labelled(card::WHY, short);
-                    }
-                }
-            }
-        }
+        let asked = Approval {
+            summary: request.summary,
+            tool,
+            command,
+            exit: request.exit,
+            record: self.exits.get(&call_id).map(|exit| &exit.record),
+            reviewed: self.reviewed.get(&call_id).map(String::as_str),
+            reason: request.reason,
+        };
+        let mut card = approval_card(&asked, self.home.as_deref(), self.options.glyphs());
         // NOTE: a call that may ask for a password says so, but never one in the sandbox,
         // where efr types no secret, and a privilege exit says it in its why row.
         let privilege = request.exit.is_some_and(|exit| exit.kinds.contains(&ExitKind::Privilege));
@@ -211,11 +164,9 @@ impl TurnView {
         // NOTE: the `?` row of an approval names what it asks for and the call by its
         // short name (the spec row "Questions"); another question is its title.
         let question = match about {
-            About::Approval(call_id) => card::approval_question(
-                card.subject().as_deref(),
-                self.commands.get(&call_id).map(String::as_str),
-                card.title.strip_prefix(BLOCKING).unwrap_or(&card.title),
-            ),
+            About::Approval(call_id) => {
+                approval_question(&card, self.commands.get(&call_id).map(String::as_str))
+            }
             _ => card.title.clone(),
         };
         self.kept.asked = Some(Asked { about, question, at: self.event_at });
@@ -322,36 +273,9 @@ impl TurnView {
         size: Size,
     ) -> Step {
         let options = self.options_at(size);
-        let glyphs = options.glyphs();
-        let method = options.width_method();
-        let mut text = String::new();
         let question = self.kept.asked.as_ref().filter(|asked| asked.about == about);
-        if let Some(asked) = question.filter(|_| self.terminal()) {
-            let pieces = [
-                (glyphs.question.to_owned(), Tone::Accent),
-                (" ".to_owned(), Tone::Plain),
-                (format::one_line(&asked.question), Tone::Text),
-            ];
-            text.push_str(&piece_rows(&pieces, &options));
-        }
-        let rest = rest.map(|rest| format!(" {} {}", glyphs.separator, format::one_line(rest)));
-        let mut answer = format::one_line(answer);
-        if self.terminal() {
-            let used = text_width(glyphs.prompt, method)
-                + 1
-                + rest.as_deref().map_or(0, |rest| text_width(rest, method));
-            let room = usize::from(options.width()).saturating_sub(used).max(1);
-            answer = format::cut(&answer, room, glyphs.more, method);
-        }
-        let mut pieces = vec![
-            (glyphs.prompt.to_owned(), Tone::Accent),
-            (" ".to_owned(), Tone::Plain),
-            (answer, Tone::TextBold),
-        ];
-        if let Some(rest) = rest {
-            pieces.push((rest, Tone::Dim));
-        }
-        text.push_str(&piece_rows(&pieces, &options));
+        let question = question.filter(|_| self.terminal()).map(|asked| asked.question.as_str());
+        let text = answered_rows(question, answer, rest, self.look.full, &options);
         self.settled_line(about, text, true, size)
     }
 
@@ -413,20 +337,15 @@ impl TurnView {
             return Step::default();
         }
         let settled = self.settle(call_id);
-        // NOTE: an answer from another terminal of the user reads as one from here; one
-        // from the phone says so.
-        let rest = (origin == Origin::Phone).then(|| PHONE.to_owned());
+        let (answer, rest) = decision_words(decision, origin);
         if decision == ApprovalDecision::AllowAlways {
             self.saving = Some(call_id);
-            if let Some(step) = self.hold_answer(About::Approval(call_id), rest.clone()) {
+            if let Some(step) = self.hold_answer(About::Approval(call_id), rest.map(str::to_owned))
+            {
                 return Step { settled, ..step };
             }
         }
-        let answer = decision_answer(decision);
-        Step {
-            settled,
-            ..self.answer_rows(About::Approval(call_id), answer, rest.as_deref(), size)
-        }
+        Step { settled, ..self.answer_rows(About::Approval(call_id), answer, rest, size) }
     }
 
     /// The reviewer judged the exit of call `call_id`. An allow is one row, `✓ allowed ·
@@ -621,12 +540,8 @@ impl TurnView {
             .zip(self.event_at)
             .and_then(|(asked, now)| std::time::Duration::try_from(now.duration_since(asked)).ok());
         // NOTE: the row of the call that follows says that it did not run.
-        let rest = match (away, waited) {
-            (true, _) => Some(EXPIRED_AWAY.to_owned()),
-            (false, Some(waited)) => Some(format!("after {}", minutes(waited))),
-            (false, None) => None,
-        };
-        let step = self.answer_rows(About::Approval(call_id), NO_ANSWER, rest.as_deref(), size);
+        let (answer, rest) = expired_words(away, waited);
+        let step = self.answer_rows(About::Approval(call_id), answer, rest.as_deref(), size);
         Step { settled, ..step }
     }
 
@@ -1085,7 +1000,7 @@ fn minutes(time: std::time::Duration) -> String {
 /// The line that takes the place of a question: the mark of `good` or not in the
 /// `success` or the `error` role, a space, and `line` muted, with its newline; a row
 /// wider than the screen goes on in the next one.
-pub(super) fn answer_text(good: bool, line: &str, options: &efr_render::RenderOptions) -> String {
+pub(super) fn answer_text(good: bool, line: &str, options: &RenderOptions) -> String {
     let glyphs = options.glyphs();
     let (mark, tone) =
         if good { (glyphs.ok, Tone::Success) } else { (glyphs.failed, Tone::Failure) };
@@ -1095,4 +1010,164 @@ pub(super) fn answer_text(good: bool, line: &str, options: &efr_render::RenderOp
         (format::one_line(line), Tone::Dim),
     ];
     piece_rows(&pieces, options)
+}
+
+/// What an approval asks, as the view and `efr history` know it when it comes.
+pub(crate) struct Approval<'a> {
+    /// The summary of the `approval_requested` event.
+    pub(crate) summary: &'a str,
+    /// The tool of the call.
+    pub(crate) tool: Option<&'a str>,
+    /// The command of a shell call.
+    pub(crate) command: Option<&'a str>,
+    /// What the call would do outside the sandbox, for an exit.
+    pub(crate) exit: Option<&'a efr_protocol::ExitInfo>,
+    /// The record of the exit, from its `exit_requested` event.
+    pub(crate) record: Option<&'a efr_protocol::ExitRecord>,
+    /// What the reviewer said of the exit, for its card.
+    pub(crate) reviewed: Option<&'a str>,
+    /// Why the turn's mode asks, in the daemon's words.
+    pub(crate) reason: Option<&'a str>,
+}
+
+/// The card of the approval `asked`, with what decides its `?` row
+/// ([`card::approval_question`]): the rows of its summary, or of its exit with the
+/// whole line from the record and never a shortened summary; the `why` row in the
+/// daemon's words when it has none; each path below `home` in the `why` row from `~`.
+pub(crate) fn approval_card(
+    asked: &Approval<'_>,
+    home: Option<&std::path::Path>,
+    glyphs: &efr_render::Glyphs,
+) -> Card {
+    let mut card = card::approval(asked.summary, asked.tool, asked.command);
+    let wake = card::strip_wake(asked.summary);
+    if let Some(exit) = asked.exit {
+        // A question that full mode still asks keeps the line that says why first.
+        let guard = format::full_guard(wake.unwrap_or(asked.summary)).map(|(guard, _)| guard);
+        let skip = usize::from(guard.is_some());
+        // NOTE: the exit's card says why on its own row, so the subject is only what
+        // runs: the lines of the command, else the summary's first row.
+        let commands: Vec<card::Row> =
+            card.rows.iter().filter(|row| matches!(row, card::Row::Command(_))).cloned().collect();
+        let subject = if commands.is_empty() {
+            card.rows.into_iter().skip(skip).take(1).collect()
+        } else {
+            commands
+        };
+        card = sandbox::exit_card(exit, asked.record, home, subject, asked.reviewed, glyphs);
+        if let Some(guard) = guard {
+            card.rows.insert(0, card::guard_row(guard));
+        }
+        if wake.is_some() {
+            card::mark_wake(&mut card);
+        }
+    }
+    // NOTE: a question with no exit and no `why` row of its summary says why the mode
+    // asks in the daemon's words, after what runs (TM-Questions 6, TM-Live 20: `why` in
+    // a plain approval).
+    if asked.exit.is_none()
+        && !card.rows.iter().any(|row| row.value_of(card::WHY).is_some())
+        && let Some(reason) = asked.reason.map(format::one_line)
+        && !reason.trim().is_empty()
+    {
+        let at = card.rows.iter().rposition(|row| matches!(row, card::Row::Command(_)));
+        let at = at.map_or(card.rows.len().min(1), |at| at + 1);
+        let reason = reason.trim().trim_end_matches('.').to_owned();
+        card.rows.insert(at, card::Row::labelled(card::WHY, reason));
+    }
+    // The why row names a path below the home directory with `~`, as the rows of the
+    // calls do. The `?` row takes its subject from this row.
+    if let Some(home) = home {
+        for row in &mut card.rows {
+            if let Some(value) = row.value_of(card::WHY) {
+                let short = format::tilde_in(&value, home);
+                if short != value {
+                    *row = card::Row::labelled(card::WHY, short);
+                }
+            }
+        }
+    }
+    card
+}
+
+/// The text of the `?` row of an approval of `command` with `card` (the spec row
+/// "Questions"): what it asks for and the call by its short name, such as `allow network
+/// (github.com) for git push`; with no subject, the title of the card.
+pub(crate) fn approval_question(card: &Card, command: Option<&str>) -> String {
+    let title = card.title.strip_prefix(BLOCKING).unwrap_or(&card.title);
+    card::approval_question(card.subject().as_deref(), command, title)
+}
+
+/// The words of the `›` row of an approval that was answered with `decision`, and
+/// `phone` after ` · ` when the answer came from the phone; an answer from another
+/// terminal reads like one from here.
+pub(crate) fn decision_words(
+    decision: ApprovalDecision,
+    origin: Origin,
+) -> (&'static str, Option<&'static str>) {
+    (decision_answer(decision), (origin == Origin::Phone).then_some(PHONE))
+}
+
+/// The words of the `›` row of an approval that expired after `waited`: `no answer`,
+/// with `you were away` when it expired because the user was away, else with how long
+/// it waited, such as `after 10 min`.
+pub(crate) fn expired_words(
+    away: bool,
+    waited: Option<std::time::Duration>,
+) -> (&'static str, Option<String>) {
+    let rest = match (away, waited) {
+        (true, _) => Some(EXPIRED_AWAY.to_owned()),
+        (false, Some(waited)) => Some(format!("after {}", minutes(waited))),
+        (false, None) => None,
+    };
+    (NO_ANSWER, rest)
+}
+
+/// The rows of a question that was answered (the spec row "Questions"), with their
+/// newlines, at column 0: `? <question>` in the text role when `question` is known, then
+/// `› <answer>` bold, with `rest` muted after ` · `, such as `› allow · phone`. On a
+/// terminal the answer is cut to the width of the screen. In the `full` form a long
+/// question wraps under its text (section 7); else the terminal wraps it.
+pub(crate) fn answered_rows(
+    question: Option<&str>,
+    answer: &str,
+    rest: Option<&str>,
+    full: bool,
+    options: &RenderOptions,
+) -> String {
+    let glyphs = options.glyphs();
+    let method = options.width_method();
+    let mut text = String::new();
+    if let Some(question) = question {
+        let pieces = [
+            (glyphs.question.to_owned(), Tone::Accent),
+            (" ".to_owned(), Tone::Plain),
+            (format::one_line(question), Tone::Text),
+        ];
+        if full {
+            let hang = text_width(glyphs.question, method) + 1;
+            text.push_str(&format::full::hung_rows(&pieces, hang, options));
+        } else {
+            text.push_str(&piece_rows(&pieces, options));
+        }
+    }
+    let rest = rest.map(|rest| format!(" {} {}", glyphs.separator, format::one_line(rest)));
+    let mut answer = format::one_line(answer);
+    if options.is_terminal() {
+        let used = text_width(glyphs.prompt, method)
+            + 1
+            + rest.as_deref().map_or(0, |rest| text_width(rest, method));
+        let room = usize::from(options.width()).saturating_sub(used).max(1);
+        answer = format::cut(&answer, room, glyphs.more, method);
+    }
+    let mut pieces = vec![
+        (glyphs.prompt.to_owned(), Tone::Accent),
+        (" ".to_owned(), Tone::Plain),
+        (answer, Tone::TextBold),
+    ];
+    if let Some(rest) = rest {
+        pieces.push((rest, Tone::Dim));
+    }
+    text.push_str(&piece_rows(&pieces, options));
+    text
 }

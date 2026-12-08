@@ -174,8 +174,8 @@ fn the_rows_of_a_turn_that_searched_are_the_web_board() {
     let frame = Frame::load("TM-Web", 14).unwrap();
     for depth in Depth::ALL {
         let rows = shown(&page, depth, false);
-        assert_rows(&frame, 6..=11, &rows[4..10].concat(), depth);
-        assert_rows(&frame, 13..=13, &rows[10], depth);
+        assert_rows(&frame, 6..=11, &rows[5..11].concat(), depth);
+        assert_rows(&frame, 13..=13, &rows[11], depth);
     }
 }
 
@@ -211,14 +211,14 @@ fn verbose_shows_the_results_and_the_finds_as_the_web_board() {
     let frame = Frame::load("TM-Web", 15).unwrap();
     for depth in Depth::ALL {
         let rows = shown(&page, depth, true);
-        assert_rows(&frame, 0..=6, &rows[4..11].concat(), depth);
+        assert_rows(&frame, 0..=6, &rows[5..12].concat(), depth);
     }
     // Without `--verbose` the finds and the results stay out, and the list of sources
     // follows the rows after one blank row.
     let rows = shown(&page, Depth::NoColor, false);
     let text: Vec<String> = rows.iter().map(|row| bare(row)).collect();
     assert_eq!(
-        text[4..9],
+        text[5..10],
         [
             "  \u{2713} web \"ROB RUN\" areweanticheatyet  8 results \u{b7} 4s\n",
             "  \u{2713} web open areweanticheatyet.com/game/rob-run  2s\n",
@@ -251,7 +251,7 @@ fn steps_named_only_at_their_end_keep_their_finds_under_their_open() {
     let frame = Frame::load("TM-Web", 15).unwrap();
     for depth in Depth::ALL {
         let rows = shown(&page, depth, true);
-        assert_rows(&frame, 5..=6, &rows[4..6].concat(), depth);
+        assert_rows(&frame, 5..=6, &rows[5..7].concat(), depth);
     }
 }
 

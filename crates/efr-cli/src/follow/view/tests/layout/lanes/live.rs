@@ -208,8 +208,8 @@ fn the_thought_stands_above_the_status_row() {
     };
     live.draft(100, part).tick(4_100);
     assert_eq!(live.last(4), frame("thought-live", 0));
-    // The call that follows ends the thought: nothing of it is written.
-    live.script(turns::rex().into_iter().skip(1).take(1).collect(), 4_200);
+    // The end of the thought and the call that follows it: nothing of it is written.
+    live.script(turns::rex().into_iter().skip(1).take(2).collect(), 4_200);
     assert!(!live.screen.lines().iter().any(|row| row.contains('\u{25b8}')));
 }
 

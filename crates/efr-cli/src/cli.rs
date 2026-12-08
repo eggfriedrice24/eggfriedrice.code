@@ -455,9 +455,16 @@ pub(crate) struct HistoryArgs {
     #[arg(long, value_name = "CURSOR")]
     pub(crate) cursor: Option<String>,
 
-    /// Also show the facts that efr recorded for each exit from the auto sandbox.
+    /// Show each call in full: its whole command, its last output lines and its whole
+    /// diff, the thought rows, the tokens of each turn, and the facts that efr recorded
+    /// for each exit from the auto sandbox.
     #[arg(long, short = 'v')]
     pub(crate) verbose: bool,
+
+    /// Show only the last turn, with each answer as one row. `,last` runs `efr history
+    /// --last -v`.
+    #[arg(long, conflicts_with_all = ["list", "cursor"])]
+    pub(crate) last: bool,
 }
 
 /// The arguments of `efr resume`.

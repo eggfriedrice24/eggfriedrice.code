@@ -442,13 +442,21 @@ fn changed_line(line: &str) -> bool {
 /// - On a terminal a line wider than the room of the lane is cut there with `…` at a
 ///   character (D22, D23), and keeps its tint; it never wraps. Elsewhere each line is
 ///   one row, whole and without colour.
+///
+/// [`DiffForm::Whole`] is the form of the full form (section 7 of the r016 plan): every
+/// line of the diff shows, and on a terminal a line wider than the window wraps at its
+/// spaces (D24), each next row under the code after the sign, on the tint of its kind.
 pub(crate) fn layout(
     parts: &DiffParts<'_>,
     path: Option<&str>,
     indent: &str,
+    form: DiffForm,
     options: &RenderOptions,
 ) -> String {
-    let shown = shown_lines(&parts.body);
+    let shown = match form {
+        DiffForm::Cut => shown_lines(&parts.body),
+        DiffForm::Whole => parts.body.len(),
+    };
     let hidden = parts.body.len() - shown + parts.cut;
     let mut source: Vec<String> = parts.head.iter().map(|line| (*line).to_owned()).collect();
     if let Some(path) = path.filter(|_| !parts.head.iter().any(|line| line.starts_with("--- "))) {
@@ -474,6 +482,13 @@ pub(crate) fn layout(
     let fit = super::lane_fit(options).saturating_sub(indent_width + 2);
     let room = super::lane_room(options).saturating_sub(indent_width + 2);
     let more_width = text_width(glyphs.more, method);
+    // NOTE: the next rows of a wrapped line stand under its code, after the sign and
+    // its space.
+    let wrap = match form {
+        DiffForm::Cut => None,
+        DiffForm::Whole => super::full::room(options).map(|room| room.saturating_sub(indent_width)),
+    };
+    let hang = " ".repeat(indent_width + 2);
     let mut out = String::new();
     for (at, (line, source)) in
         diff_lines(&text, &whole).into_iter().skip(head).zip(body).enumerate()
@@ -496,7 +511,29 @@ pub(crate) fn layout(
                 let sign = parts.next().filter(|sign| !bare(sign).is_empty());
                 let sign = sign.unwrap_or_else(|| " ".to_owned());
                 let mut content = parts.next().unwrap_or_default();
-                if text_width(&bare(&content), method) > fit {
+                if let Some(room) = wrap {
+                    let rows = wrap_painted(&format!("{sign} {content}"), room, 2, method);
+                    for (at, row) in rows.iter().enumerate() {
+                        let lead = if at == 0 { painted_indent.as_str() } else { hang.as_str() };
+                        let body = format!("{lead}{row}");
+                        let body =
+                            if line.fill.is_none() { body.trim_end().to_owned() } else { body };
+                        // NOTE: a row that fills the window has no column left for the
+                        // tint after its text: the tint ends at the edge.
+                        let fills =
+                            text_width(bare(&body).trim_end(), method) >= room + indent_width;
+                        if fills && let Some(fill) = line.fill.as_deref() {
+                            let on = format!("\x1b[{fill}m");
+                            let body =
+                                body.trim_end_matches(' ').replace(RESET, &format!("{RESET}{on}"));
+                            out.push_str(&format!("{on}{body}{RESET}\n"));
+                        } else {
+                            push_tinted(&mut out, &body, line.fill.as_deref());
+                        }
+                    }
+                    continue;
+                }
+                if form == DiffForm::Cut && text_width(&bare(&content), method) > fit {
                     let room = room.saturating_sub(more_width);
                     content = split_painted(&content, room, usize::MAX, method)
                         .into_iter()
@@ -632,6 +669,93 @@ fn split_painted(painted: &str, first: usize, rest: usize, method: WidthMethod) 
         open = !active.is_empty();
         row.push(c);
         used += width;
+    }
+    row.push_str(&pending);
+    rows.push(row);
+    rows
+}
+
+/// The form of the rows of a diff ([`layout`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum DiffForm {
+    /// The rows of a turn: 4 changed lines when that saves rows (D20), each row cut to
+    /// the lane.
+    Cut,
+    /// The full form: every line, each wrapped at its spaces.
+    Whole,
+}
+
+/// `painted`, a text with SGR sequences, wrapped at its spaces as [`super::wrap_words`]
+/// wraps its plain text: the first row has `room` columns, each next row `room - hang`
+/// and comes without the `hang` columns before it. Each row starts with the SGR that
+/// runs at its start and ends with a reset when any runs at its end. A text that fits
+/// is one row, as it is.
+fn wrap_painted(painted: &str, room: usize, hang: usize, method: WidthMethod) -> Vec<String> {
+    let plain = bare(painted);
+    let wrapped = super::wrap_words(&plain, room, hang, usize::MAX, method).rows;
+    if wrapped.len() < 2 {
+        return vec![painted.to_owned()];
+    }
+    // NOTE: each row is a part of the plain text; only spaces stand between two rows.
+    let mut ranges = Vec::with_capacity(wrapped.len());
+    let mut at = 0;
+    for (index, row) in wrapped.iter().enumerate() {
+        if index > 0 {
+            at = plain.len() - plain[at..].trim_start_matches(' ').len();
+        }
+        ranges.push(at..at + row.len());
+        at += row.len();
+    }
+    let mut rows: Vec<String> = Vec::with_capacity(ranges.len());
+    let mut row = String::new();
+    let mut current = 0;
+    let mut next = 0;
+    let mut active: Vec<String> = Vec::new();
+    let mut pending = String::new();
+    let mut open = false;
+    let mut offset = 0;
+    let mut chars = painted.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '\x1b' && chars.peek() == Some(&'[') {
+            let mut sequence = String::from("\x1b");
+            for c in chars.by_ref() {
+                sequence.push(c);
+                if ('\x40'..='\x7e').contains(&c) && c != '[' {
+                    break;
+                }
+            }
+            if sequence.ends_with('m') {
+                if sequence == RESET || sequence == "\x1b[m" {
+                    active.clear();
+                } else {
+                    active.push(sequence.clone());
+                }
+            }
+            pending.push_str(&sequence);
+            continue;
+        }
+        let here = offset;
+        offset += c.len_utf8();
+        // NOTE: the ranges come in order, so the one at `here` is never before `next`.
+        while ranges.get(next).is_some_and(|range| here >= range.end) {
+            next += 1;
+        }
+        let index = next;
+        if !ranges.get(index).is_some_and(|range| range.contains(&here)) {
+            // A space at a break goes.
+            continue;
+        }
+        if index > current {
+            if open {
+                row.push_str(RESET);
+            }
+            rows.push(std::mem::replace(&mut row, active.concat()));
+            pending.clear();
+            current = index;
+        }
+        row.push_str(&std::mem::take(&mut pending));
+        open = !active.is_empty();
+        row.push(c);
     }
     row.push_str(&pending);
     rows.push(row);

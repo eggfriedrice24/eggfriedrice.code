@@ -167,7 +167,7 @@ fn render_calls_full_folds_nothing_and_shows_each_call_in_full() {
             // NOTE: the lane note of the long turn shows whole, its end too.
             if name == "long" {
                 let text = rows.iter().map(|row| row.trim()).collect::<Vec<_>>().join(" ");
-                assert!(text.contains("the turn ends."), "{rows:#?}");
+                assert!(text.contains("steers during the last call."), "{rows:#?}");
             }
             // NOTE: Ctrl+O at the end of each call changes nothing.
             let mut pressed = Vec::new();

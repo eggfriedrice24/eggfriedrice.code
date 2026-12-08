@@ -159,10 +159,33 @@ pub(crate) fn full_call(
 
 /// The columns that a row of the full form can take in the lane on a terminal: the
 /// width of the window up to [`ROW_MAX`]; `None` off a terminal, where nothing wraps.
-fn room(options: &RenderOptions) -> Option<usize> {
+pub(crate) fn room(options: &RenderOptions) -> Option<usize> {
     options
         .is_terminal()
         .then(|| usize::from(options.width()).clamp(COMMAND_HANG + 1, ROW_MAX - LANE))
+}
+
+/// `pieces` as rows at column 0 of the screen, with their newlines: on a terminal
+/// wrapped at its spaces at the width of the window, at most [`ROW_MAX`] columns, each
+/// next row `hang` columns in, under the text after a mark (section 7: the `›` prompt
+/// of the `,last` head and a `?` question). Off a terminal it is one row.
+pub(crate) fn hung_rows(pieces: &[Piece], hang: usize, options: &RenderOptions) -> String {
+    let mut out = String::new();
+    if !options.is_terminal() {
+        paint_pieces(&mut out, pieces, options);
+        out.push('\n');
+        return out;
+    }
+    let room = usize::from(options.width()).clamp(hang + 1, ROW_MAX);
+    let rows = super::wrap_spans(pieces, room, room - hang, options.width_method());
+    for (at, row) in rows.iter().enumerate() {
+        if at > 0 {
+            out.push_str(&" ".repeat(hang));
+        }
+        paint_pieces(&mut out, row, options);
+        out.push('\n');
+    }
+    out
 }
 
 /// The rows of `command`, the command of call `call_id`, muted: `$ ` and its first part

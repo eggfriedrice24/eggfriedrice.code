@@ -1320,11 +1320,6 @@ pub(crate) fn paused(reason: PauseReason, denials: u8) -> String {
     )
 }
 
-/// The answer line of a question that nobody answered while the user was away
-/// (`approval_expired` with `away`). efr does not know how long the daemon waited.
-pub(crate) const AWAY_EXPIRED: &str =
-    "approval expired: nobody answered while you were away; the call did not run";
-
 /// The row of a question's card for a call outside the sandbox that may wait for a
 /// password at the terminal (the hard or the soft flag), when its exits do not say so
 /// already: `rsync` over ssh, `scp` or `git` over the network.

@@ -367,10 +367,12 @@ async fn print(
     let shown = Shown {
         options: &options,
         verbose: false,
+        last: false,
         home: ctx.home.as_deref(),
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
+        links: None,
     };
     out.out(&history::transcript(id, &page, &shown))
 }

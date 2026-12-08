@@ -16,9 +16,6 @@ use crate::testing::design_options;
 
 const G: &Glyphs = &Glyphs::UNICODE;
 
-/// Lines of the end of a turn with their indents.
-type Lines = Vec<(usize, Pieces)>;
-
 fn secs(seconds: u64) -> Option<Duration> {
     Some(Duration::from_secs(seconds))
 }
@@ -51,40 +48,22 @@ fn endings(number: u32, range: std::ops::RangeInclusive<usize>, lines: &[(usize,
     }
 }
 
-/// TM-Endings 15 to 17: the outcome line of a completed turn, `✓` in `success`,
-/// `done` in `text`, the cost muted after two spaces, the gauge muted too.
+/// The done row of `efr history --verbose` (the spec row "The end of a turn", LN6-Full 5
+/// and 2): `✓` in `success`, `done` in `text`, then the time, the context and the
+/// tokens muted after two spaces, in the lane. It replaces the done rows of TM-Endings
+/// 15 to 19, TM-Web 13, TM-Legend 35, TM-BeforeAfter 3 and 4, TM-Sequence 13,
+/// TM-LongTurn 3 and TM-Scope 21, which have no input tokens.
 #[test]
-fn a_done_turn_is_the_endings_board() {
-    let done = |took, percent, usage| {
-        (0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), true, G))
-    };
-    endings(15, 4..=4, &[done(42, 43, usage(12_000, 10_920, 1_100))]);
-    endings(16, 3..=3, &[done(3, 6, usage(1_900, 0, 212))]);
-    endings(17, 5..=5, &[done(130, 51, usage(20_000, 18_000, 6_300))]);
-    endings(18, 4..=4, &[done(242, 88, usage(100_000, 93_000, 32_000))]);
-}
-
-/// TM-Web 13, row 0 (after the correction of the xtask, which drops today's line): the
-/// end line of a turn that ran no search is `main`'s line, with nothing about the web.
-/// The board draws it in truecolor only; `assert_rows` derives the 16 colours and
-/// `NO_COLOR` from it. A slice of web search checks its rows of TM-Web the same way:
-/// load the frame, write the real rows in each depth, and compare a range of rows.
-#[test]
-fn the_end_line_without_searches_is_the_web_board() {
-    let frame = Frame::load("TM-Web", 13).unwrap();
-    let line = done_line(secs(42), Some(&usage(12_000, 10_920, 1_100)), Some(&ctx(43)), true, G);
-    for depth in Depth::ALL {
-        assert_rows(&frame, 0..=0, &written(&[(0, line.clone())], depth, frame.cols), depth);
-    }
-}
-
-/// TM-Legend 35 at its 44 columns.
-#[test]
-fn the_outcome_line_is_the_legend() {
-    let line = done_line(secs(42), Some(&usage(1_500, 0, 1_100)), Some(&ctx(43)), true, G);
-    let frame = Frame::load("TM-Legend", 35).unwrap();
-    for depth in Depth::ALL {
-        assert_rows(&frame, .., &written(&[(0, line.clone())], depth, frame.cols), depth);
+fn a_done_turn_is_the_lanes_board() {
+    let tokens = usage(88_200, 80_300, 5_100);
+    let line = done_line(secs(252), Some(&tokens), Some(&ctx(46)), true, G);
+    for (number, cols) in [(5, 100), (2, 60)] {
+        let frame = Frame::load("LN6-Full", number).unwrap();
+        let row = frame.row("\u{2713} done").unwrap();
+        for depth in Depth::ALL {
+            let written = written(&[(UNDER, line.clone())], depth, cols);
+            assert_rows(&frame, row..=row, &written, depth);
+        }
     }
 }
 
@@ -92,32 +71,8 @@ fn the_outcome_line_is_the_legend() {
 /// in `warning`, the sentence in `text`, the reason muted.
 #[test]
 fn a_stopped_answer_is_the_endings_board() {
-    let usage_19 = usage(1_200, 0, 0);
-    endings(
-        18,
-        3..=4,
-        &[
-            (0, stop_line(&stop(StopReason::MaxTokens), G)),
-            (
-                0,
-                done_line(
-                    secs(242),
-                    Some(&usage(100_000, 93_000, 32_000)),
-                    Some(&ctx(88)),
-                    true,
-                    G,
-                ),
-            ),
-        ],
-    );
-    endings(
-        19,
-        1..=2,
-        &[
-            (0, stop_line(&stop(StopReason::Refusal), G)),
-            (0, done_line(secs(2), Some(&usage_19), Some(&ctx(4)), true, G)),
-        ],
-    );
+    endings(18, 3..=3, &[(0, stop_line(&stop(StopReason::MaxTokens), G))]);
+    endings(19, 1..=1, &[(0, stop_line(&stop(StopReason::Refusal), G))]);
 }
 
 /// TM-Endings 20: `■` in `warning`, `interrupted` in `text`, then what goes again, 2
@@ -176,7 +131,7 @@ fn the_cost_leaves_out_what_is_not_known() {
     assert_eq!(plain(&done_line(secs(64), None, None, true, G)), "✓ done  1m 04s");
     assert_eq!(
         plain(&done_line(None, Some(&usage(900, 0, 1_234)), None, true, &Glyphs::ASCII)),
-        "+ done  1.2k out"
+        "+ done  900 in - 1.2k out"
     );
     assert_eq!(plain(&interrupted_line(None, None, G)), "■ interrupted");
     assert_eq!(plain(&interrupted_line(None, None, &Glyphs::ASCII)), "# interrupted");
@@ -185,7 +140,7 @@ fn the_cost_leaves_out_what_is_not_known() {
     let big = usage(10_000, 0, 32_050);
     assert_eq!(
         plain(&done_line(None, Some(&big), None, true, G)),
-        "✓ done  32k out \u{b7} cache 0%"
+        "✓ done  10k in \u{b7} 32k out \u{b7} cache 0%"
     );
 }
 
@@ -197,14 +152,17 @@ fn the_done_row_shows_the_time_and_the_context_and_no_tokens() {
     let row = done_line(secs(41), Some(&tokens), Some(&ctx(9)), false, G);
     assert_eq!(plain(&row), "✓ done  41s \u{b7} ctx 9%");
     let verbose = done_line(secs(41), Some(&tokens), Some(&ctx(9)), true, G);
-    assert_eq!(plain(&verbose), "✓ done  41s \u{b7} ctx 9% \u{b7} 1.1k out \u{b7} cache 88%");
+    assert_eq!(
+        plain(&verbose),
+        "✓ done  41s \u{b7} ctx 9% \u{b7} 18k in \u{b7} 1.1k out \u{b7} cache 88%"
+    );
 }
 
 #[test]
 fn the_cache_share_shows_from_a_large_enough_input_and_is_rounded_down() {
     let share = |input, cached| {
         let line = plain(&done_line(None, Some(&usage(input, cached, 1_100)), None, true, G));
-        line.strip_prefix("✓ done  1.1k out").unwrap().to_owned()
+        line.split_once("1.1k out").unwrap().1.to_owned()
     };
     assert_eq!(share(18_250, 16_700), " \u{b7} cache 91%");
     // Rounded down, never up to a full cache.
@@ -220,7 +178,7 @@ fn the_cache_share_shows_from_a_large_enough_input_and_is_rounded_down() {
     written.cache_write_tokens = 18_000;
     assert_eq!(
         plain(&done_line(None, Some(&written), None, true, G)),
-        "✓ done  1.1k out \u{b7} cache 0%"
+        "✓ done  18.2k in \u{b7} 1.1k out \u{b7} cache 0%"
     );
 }
 
@@ -261,31 +219,6 @@ fn the_tokens_of_history_keep_their_form() {
     usage.cache_write_tokens = 1_200;
     usage.cache_write_1h_tokens = 1_200;
     assert_eq!(usage_line(&usage), "18.2k in, 1.1k out, cache 91%, wrote 1.2k (1h)");
-}
-
-/// The outcome lines of the other boards: TM-BeforeAfter 3 and 4, TM-Sequence 13,
-/// TM-LongTurn 3 and the four turns of TM-Scope 21.
-#[test]
-fn the_outcome_lines_of_the_other_boards() {
-    let done = |took, percent, usage: Usage| {
-        vec![(0, done_line(secs(took), Some(&usage), Some(&ctx(percent)), true, G))]
-    };
-    let cases: [(&str, u32, usize, Lines); 8] = [
-        ("TM-BeforeAfter", 3, 4, done(3, 6, usage(1_500, 0, 212))),
-        ("TM-BeforeAfter", 4, 35, done(102, 43, usage(80_000, 72_800, 4_200))),
-        ("TM-Sequence", 13, 6, done(102, 43, usage(80_000, 72_800, 4_200))),
-        ("TM-LongTurn", 3, 76, done(372, 71, usage(150_000, 132_000, 18_400))),
-        ("TM-Scope", 21, 6, done(14, 9, usage(1_500, 0, 640))),
-        ("TM-Scope", 21, 14, done(6, 14, usage(1_500, 0, 180))),
-        ("TM-Scope", 21, 22, done(5, 16, usage(1_500, 0, 120))),
-        ("TM-Scope", 21, 30, done(19, 7, usage(1_500, 0, 820))),
-    ];
-    for (board, number, row, lines) in cases {
-        let frame = Frame::load(board, number).unwrap();
-        for depth in Depth::ALL {
-            assert_rows(&frame, row..=row, &written(&lines, depth, frame.cols), depth);
-        }
-    }
 }
 
 /// TM-Endings 17, row 4: a file at home that undo reverts has its own muted line, its

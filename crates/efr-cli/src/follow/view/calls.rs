@@ -260,9 +260,8 @@ impl TurnView {
             let patch =
                 self.tools.get(&call.call_id).is_some_and(|tool| tool == format::patch::TOOL);
             let path = if patch { None } else { call.subject() };
-            // NOTE: in the full form a later edit of a file shows its diff too.
-            let mut fresh = std::collections::HashSet::new();
-            let edited = if self.look.full { &mut fresh } else { &mut self.kept.edited };
+            // NOTE: in the full form every edit of a file shows its whole diff.
+            let edited = (!self.look.full).then_some(&mut self.kept.edited);
             block.push_str(&call::diff(diff, path, edited, changed.changes, &options));
         }
         block.push_str(&call::notes(notes, &options));

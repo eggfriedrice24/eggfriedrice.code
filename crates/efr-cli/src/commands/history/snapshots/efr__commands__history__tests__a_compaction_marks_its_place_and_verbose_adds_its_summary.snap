@@ -8,7 +8,7 @@ expression: "shown.join(\"\\n\")"
 \e[33m›\e[0m \e[1mrun the tests\e[0m  \e[2m12:00\e[0m
   \e[2mcontext compacted (auto): 231k → 24k tokens · kept 3 turns · summary 3.2k\e[0m
 
-  The tests pass.
+\e[33m●\e[0m The tests pass.
 
   \e[2mcontext compacted (efr compact): 231k → 19k tokens · kept 3 turns · summary 3.2k\e[0m
 
@@ -20,7 +20,7 @@ expression: "shown.join(\"\\n\")"
   \e[2m  summary:\e[0m
   \e[2m    ## Task and state\e[0m
 
-  The tests pass.
+\e[33m●\e[0m The tests pass.
 
   \e[2mcontext compacted (efr compact): 231k → 19k tokens · kept 3 turns · summary 3.2k\e[0m
   \e[2m  focus: the failing test␛[2J\e[0m

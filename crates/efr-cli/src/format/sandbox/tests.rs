@@ -12,11 +12,11 @@ use efr_render::RenderOptions;
 use pretty_assertions::assert_eq;
 
 use super::{
-    AWAY_EXPIRED, Requested, TraceNetwork, background_stopped, blocked, blocked_joined,
-    blocked_lines, bus_refused_lines, cache_freed, check, contained_trace, exit_card, exit_heading,
-    exit_judged, exit_lines, exit_parts, exit_record, exit_summary, explain, fallback_note,
-    fallback_warning, full_let_through, home_changed, judge_details, network_words, no_answer_row,
-    paused, presence_changed, reviewed, reviewer_row, reviewing, setup_failed, surface_answered,
+    Requested, TraceNetwork, background_stopped, blocked, blocked_joined, blocked_lines,
+    bus_refused_lines, cache_freed, check, contained_trace, exit_card, exit_heading, exit_judged,
+    exit_lines, exit_parts, exit_record, exit_summary, explain, fallback_note, fallback_warning,
+    full_let_through, home_changed, judge_details, network_words, no_answer_row, paused,
+    presence_changed, reviewed, reviewer_row, reviewing, setup_failed, surface_answered,
     surface_change, surface_report, surface_rows, survivors, tilde,
 };
 use crate::format::Tone;
@@ -1113,10 +1113,6 @@ fn the_paused_reviewer_and_the_away_expiry_say_what_happens_next() {
         paused(PauseReason::PerTurn, 10),
         "reviewer paused for this turn: 10 actions of this turn were refused; the next action \
          that needs it stops the turn"
-    );
-    assert_eq!(
-        AWAY_EXPIRED,
-        "approval expired: nobody answered while you were away; the call did not run"
     );
     assert_eq!(presence_changed(Presence::Away, PresenceSource::User), "away (efr away)");
     assert_eq!(

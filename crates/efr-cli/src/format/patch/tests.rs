@@ -3,8 +3,8 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::{
-    DiffFile, Op, PatchFile, count, file_diffs, files, layout, short_hunk, split_painted, summary,
-    text,
+    DiffFile, DiffForm, Op, PatchFile, count, file_diffs, files, layout, short_hunk, split_painted,
+    summary, text, wrap_painted,
 };
 use crate::format::{Tone, call_text};
 use crate::testing::readable;
@@ -218,13 +218,13 @@ fn a_short_diff_shows_every_row_and_counts_what_the_daemon_cut() {
     let diffs = file_diffs(DIFF);
     let options = RenderOptions::new(40).with_colour(ColourMode::None).with_terminal(false);
     // NOTE: a first hunk with no function context has no row (TM-Diffs 1).
-    let first = layout(&diffs[0].parts, None, "  ", &options);
+    let first = layout(&diffs[0].parts, None, "  ", DiffForm::Cut, &options);
     assert_eq!(
         first,
         "    fn main() {\n  -     old();\n  +     new();\n  +     more();\n        done();\n"
     );
     // No hint of `efr diff` (D17).
-    let last = layout(&diffs[4].parts, None, "  ", &options);
+    let last = layout(&diffs[4].parts, None, "  ", DiffForm::Cut, &options);
     assert!(
         last.ends_with("  +     let a = 2;\n  \u{2026} 12 more lines\n"),
         "{}",
@@ -247,7 +247,7 @@ fn a_diff_shows_4_changed_lines_only_when_the_cut_saves_2_rows() {
     for (changed, more) in [(5, None), (6, None), (7, Some(3)), (12, Some(8))] {
         let diff = diff_of(changed);
         let parts = crate::format::changes::diff_parts(&diff);
-        let out = layout(&parts, Some("src/turn.rs"), "  ", &options);
+        let out = layout(&parts, Some("src/turn.rs"), "  ", DiffForm::Cut, &options);
         let rows: Vec<&str> = out.lines().collect();
         match more {
             None => {
@@ -270,13 +270,13 @@ fn a_row_of_a_diff_is_its_sign_a_space_and_its_text() {
     let diff = "@@ -88,4 +88,5 @@ impl Turn {\n     keep();\n-    old();\n+    new();\n+\n";
     let parts = crate::format::changes::diff_parts(diff);
     assert_eq!(
-        layout(&parts, Some("src/turn.rs"), "  ", &options),
+        layout(&parts, Some("src/turn.rs"), "  ", DiffForm::Cut, &options),
         "  @@ 88 impl Turn\n        keep();\n  -     old();\n  +     new();\n  +\n"
     );
     // A new file starts at its first line: its hunk says nothing.
     let new =
         crate::format::changes::diff_parts("--- /dev/null\n+++ b/n.md\n@@ -0,0 +1,1 @@\n+# N\n");
-    assert_eq!(layout(&new, None, "  ", &options), "  + # N\n");
+    assert_eq!(layout(&new, None, "  ", DiffForm::Cut, &options), "  + # N\n");
     assert_eq!(count(diff), (2, 1));
 }
 
@@ -305,7 +305,7 @@ fn a_wide_row_of_a_diff_is_cut_with_its_tint_under_its_text() {
     let line = "+        while let Ok(msg) = self.rx.try_recv() {";
     let diff = format!("@@ -1,1 +1,1 @@\n{line}\n");
     let parts = crate::format::changes::diff_parts(&diff);
-    let out = layout(&parts, Some("src/turn.rs"), "  ", &options);
+    let out = layout(&parts, Some("src/turn.rs"), "  ", DiffForm::Cut, &options);
     assert!(!out.contains("\x1b[K"), "{}", readable(&out));
     assert!(!out.contains('\u{21a9}'), "{}", readable(&out));
     assert_eq!(out.matches('\n').count(), 1, "{}", readable(&out));
@@ -315,10 +315,59 @@ fn a_wide_row_of_a_diff_is_cut_with_its_tint_under_its_text() {
     let shown = crate::testing::bare(&out);
     assert_eq!(display_width(shown.trim_end(), WidthMethod::CodePoint), 29, "{shown:?}");
     let piped = options.clone().with_terminal(false);
-    let whole = crate::testing::bare(&layout(&parts, Some("src/turn.rs"), "  ", &piped));
+    let whole =
+        crate::testing::bare(&layout(&parts, Some("src/turn.rs"), "  ", DiffForm::Cut, &piped));
     assert!(whole.contains("try_recv() {"), "{whole}");
     // The sign splits from the paint after it.
     let painted = split_painted("\x1b[33mabcdef\x1b[0mgh", 4, 4, WidthMethod::CodePoint);
     assert_eq!(painted, ["\x1b[33mabcd\x1b[0m", "\x1b[33mef\x1b[0mgh"]);
     assert_eq!(display_width(&painted[0], WidthMethod::CodePoint), 4);
+}
+
+/// The full form (D13, section 7 of the r016 plan): every changed line shows, and on a
+/// terminal a wide row wraps at a word with its tint, the next rows under the code
+/// after the sign and its space.
+#[test]
+fn a_whole_diff_shows_every_line_and_wraps_a_wide_row_under_its_code() {
+    let mut palette = efr_render::Palette::new();
+    palette.set(efr_render::Role::DiffAddBg, efr_render::Colour::Rgb(25, 44, 23));
+    palette.set(efr_render::Role::DiffRemoveBg, efr_render::Colour::Rgb(57, 29, 30));
+    let options = RenderOptions::new(30).with_colour(ColourMode::TrueColor).with_palette(palette);
+    let mut diff = "@@ -1,1 +1,13 @@\n".to_owned();
+    for n in 1..=12 {
+        diff.push_str(&format!("+step({n});\n"));
+    }
+    diff.push_str("+let first = self.rx.try_recv() and more;\n");
+    let parts = crate::format::changes::diff_parts(&diff);
+    let out = layout(&parts, Some("src/turn.rs"), "  ", DiffForm::Whole, &options);
+    let shown = crate::testing::bare(&out);
+    let rows: Vec<&str> = shown.lines().map(str::trim_end).collect();
+    assert!(!shown.contains('\u{2026}'), "{shown}");
+    assert!(rows.contains(&"  + step(12);"), "{shown}");
+    let wide = rows.iter().position(|row| row.starts_with("  + let first")).expect("the wide row");
+    assert_eq!(
+        rows[wide..],
+        ["  + let first =", "    self.rx.try_recv() and", "    more;"],
+        "{shown}"
+    );
+    // Each row of the wrap keeps the tint of its line.
+    let tint = "\x1b[48;2;25;44;23m";
+    let painted: Vec<&str> = out.lines().collect();
+    let at = painted.len() - 3;
+    for row in &painted[at..] {
+        assert!(row.contains(tint), "{}", readable(row));
+    }
+}
+
+#[test]
+fn a_painted_row_wraps_at_a_word_and_keeps_its_paint() {
+    let rows = wrap_painted("\x1b[33mabc def\x1b[0m ghi", 7, 2, WidthMethod::CodePoint);
+    let shown: Vec<String> = rows.iter().map(|row| crate::testing::bare(row)).collect();
+    assert_eq!(shown, ["abc def", "ghi"]);
+    assert!(rows[0].starts_with("\x1b[33m"), "{rows:?}");
+    // A row that fits stays as it is.
+    assert_eq!(
+        wrap_painted("\x1b[33mabc\x1b[0m", 7, 2, WidthMethod::CodePoint),
+        ["\x1b[33mabc\x1b[0m"]
+    );
 }
