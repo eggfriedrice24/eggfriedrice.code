@@ -368,7 +368,7 @@ fn text(items: &[Item], cols: u16, ascii: bool) -> String {
 
 /// The width of `text` in columns.
 fn width(text: &str) -> usize {
-    efr_render::display_width(text, efr_render::WidthMethod::CodePoint)
+    efr_render::display_width(text, WidthMethod::CodePoint)
 }
 
 #[test]
