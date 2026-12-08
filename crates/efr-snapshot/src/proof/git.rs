@@ -95,7 +95,7 @@ impl GitStamp {
             }
             let n = taken.len();
             taken.push(dir);
-            let key = |name: &str| format!("{n}:{name}");
+            let key = |name: &str| part_key(n, name);
             if let Some(part) = small_file(&dir.join("HEAD")) {
                 parts.insert(key("HEAD"), part);
             }
@@ -110,7 +110,7 @@ impl GitStamp {
             if let Some(part) = small_file(&dir.join(TABLES_LIST)) {
                 parts.insert(key(TABLES_LIST), part);
             }
-            let mut walk = Walk { parts: &mut parts, seen: &mut seen, key: &key };
+            let mut walk = Walk { parts: &mut parts, seen: &mut seen, dir: n };
             if !walk.dir(&dir.join("refs"), "refs", 0)
                 || !walk.dir(&dir.join(REFTABLE), REFTABLE, 0)
             {
@@ -121,14 +121,22 @@ impl GitStamp {
     }
 }
 
-/// The walk of a `refs/` dir into the parts of a stamp.
-struct Walk<'a, K: Fn(&str) -> String> {
-    parts: &'a mut BTreeMap<String, Part>,
-    seen: &'a mut usize,
-    key: &'a K,
+/// The key of the part `name` of the `dir`th git dir of a stamp: `0` for the git dir,
+/// `1` for the common dir of a linked work tree.
+fn part_key(dir: usize, name: &str) -> String {
+    format!("{dir}:{name}")
 }
 
-impl<K: Fn(&str) -> String> Walk<'_, K> {
+/// The walk of a `refs/` dir into the parts of a stamp.
+struct Walk<'a> {
+    parts: &'a mut BTreeMap<String, Part>,
+    /// The entries seen so far in all the walks of the stamp.
+    seen: &'a mut usize,
+    /// Which git dir of the stamp the walk is in ([`part_key`]).
+    dir: usize,
+}
+
+impl Walk<'_> {
     /// Adds the `lstat` of each entry below `dir`, named `name/...`. False when there
     /// are too many entries or the dirs go too deep.
     fn dir(&mut self, dir: &Path, name: &str, depth: usize) -> bool {
@@ -151,7 +159,7 @@ impl<K: Fn(&str) -> String> Walk<'_, K> {
                 }
                 Ok(metadata) => {
                     self.parts.insert(
-                        (self.key)(&child),
+                        part_key(self.dir, &child),
                         Part::File(FileStamp::from_metadata(&metadata)),
                     );
                 }
@@ -206,7 +214,11 @@ impl IndexDigests {
         {
             return Some(Part::Index(digest));
         }
-        let mut bytes = Vec::new();
+        // NOTE: the read holds the whole index in memory, at most `MAX_INDEX_BYTES`, and
+        // only when its `fstat` changed since the last read: the index of a very large
+        // repository has tens of megabytes. A larger index counts by its `lstat`, which
+        // only makes a call prove less.
+        let mut bytes = Vec::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
         if file.take(MAX_INDEX_BYTES).read_to_end(&mut bytes).is_err() {
             return Some(Part::File(stamp));
         }
@@ -259,6 +271,8 @@ fn entries_digest(bytes: &[u8], id_len: usize) -> Option<u64> {
     let count = usize::try_from(u32::from_be_bytes(header[8..12].try_into().ok()?)).ok()?;
     let mut hasher = DefaultHasher::new();
     let mut at = 12;
+    // The path of the entry before, from which a path of version 4 starts: one buffer
+    // for all the entries. A path of version 2 or 3 is a slice of `bytes`.
     let mut previous: Vec<u8> = Vec::new();
     for _ in 0..count {
         let fixed = bytes.get(at..at + BEFORE_ID + id_len + 2)?;
@@ -275,24 +289,23 @@ fn entries_digest(bytes: &[u8], id_len: usize) -> Option<u64> {
             extended = u16::from_be_bytes([word[0], word[1]]);
             next += 2;
         }
-        let path = if version == 4 {
+        let path: &[u8] = if version == 4 {
             let (strip, used) = varint(bytes.get(next..)?)?;
             next += used;
             let rest = bytes.get(next..)?;
             let end = rest.iter().position(|byte| *byte == 0)?;
             let keep = previous.len().checked_sub(strip)?;
-            let mut path = previous[..keep].to_vec();
-            path.extend_from_slice(&rest[..end]);
+            previous.truncate(keep);
+            previous.extend_from_slice(&rest[..end]);
             next += end + 1;
-            path
+            &previous
         } else {
             let rest = bytes.get(next..)?;
             let end = rest.iter().position(|byte| *byte == 0)?;
-            let path = rest[..end].to_vec();
             // NOTE: an entry of version 2 or 3 ends with 1 to 8 NUL bytes, so its
             // length is a multiple of 8.
             next = at + ((next - at + end + 8) & !7);
-            path
+            &rest[..end]
         };
         if usize::from(flags & 0x0fff) != path.len().min(0x0fff) {
             return None;
@@ -301,9 +314,8 @@ fn entries_digest(bytes: &[u8], id_len: usize) -> Option<u64> {
         hasher.write(id);
         hasher.write_u16(flags & !0x0fff);
         hasher.write_u16(extended);
-        hasher.write(&path);
+        hasher.write(path);
         hasher.write_u8(0);
-        previous = path;
         at = next;
     }
     // NOTE: the extensions are caches (the cache tree, the untracked cache, the
