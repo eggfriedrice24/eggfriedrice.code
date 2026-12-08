@@ -39,6 +39,8 @@ fn work() -> EffectiveSettings {
 pub(super) struct Live {
     pub(super) view: TurnView,
     pub(super) screen: Grid,
+    /// The same writes with their paint, for a check of the cells.
+    painted: super::super::Screen,
     size: Size,
     seq: u64,
     now: i64,
@@ -61,7 +63,21 @@ impl Live {
         view.start();
         view.show_row(true);
         let size = Size { cols, rows: 60 };
-        Live { view, screen: Grid::new(cols), size, seq: 10, now: 0, steers: Vec::new() }
+        Live {
+            view,
+            screen: Grid::new(cols),
+            painted: super::super::Screen::new(cols),
+            size,
+            seq: 10,
+            now: 0,
+            steers: Vec::new(),
+        }
+    }
+
+    /// Writes `text` on both screens.
+    fn write(&mut self, text: &str) {
+        self.screen.write(text);
+        self.painted.write(text);
     }
 
     /// The user presses a key in the input row at `millis`, which sends `byte`; the
@@ -69,7 +85,7 @@ impl Live {
     pub(super) fn key(&mut self, millis: i64, byte: u8) -> &mut Live {
         if self.view.row_key(crate::keys::Key::Byte(byte)) == crate::row::Action::Full {
             let step = self.view.print_fold(self.size);
-            self.screen.write(&step.out);
+            self.write(&step.out);
         }
         self.tick(millis)
     }
@@ -110,7 +126,7 @@ impl Live {
         let envelope =
             EventEnvelope { seq: Seq::new(self.seq), conversation_id: None, at: at(millis), event };
         let step = self.view.envelope(&envelope, self.size, true);
-        self.screen.write(&step.out);
+        self.write(&step.out);
         self.tick(millis)
     }
 
@@ -129,8 +145,17 @@ impl Live {
     pub(super) fn tick(&mut self, millis: i64) -> &mut Live {
         self.now = millis;
         let frame = self.view.frame(self.size, at(millis));
-        self.screen.write(&frame);
+        self.write(&frame);
         self
+    }
+
+    /// `n` rows of the painted screen from the last row that holds `text`, each with its
+    /// paint and its newline.
+    fn painted_from(&self, text: &str, n: usize) -> String {
+        let rows = &self.painted.rows;
+        let at = rows.iter().rposition(|row| super::super::bare(row).contains(text));
+        let at = at.unwrap_or_else(|| panic!("no row holds {text:?}: {rows:#?}"));
+        rows[at..(at + n).min(rows.len())].iter().map(|row| format!("{row}\n")).collect()
     }
 
     /// The last `n` rows of the screen, as text, with the spinner as one glyph.
@@ -209,7 +234,9 @@ fn the_thought_stands_above_the_status_row() {
 
 /// `live-command` (F1, F6): the label of a long command with its time and gauge, the
 /// command under it in 4 rows at most, the 4th ending with ` …`, then the tail of the
-/// output with `~` for the home directory.
+/// output with `~` for the home directory. The rows of the call cell by cell against
+/// LN6-Rules 3: the purpose in italic, the time, the gauge, the command and the tail
+/// muted; the spinner compares by its place only.
 #[test]
 fn a_running_command_shows_its_label_its_command_and_its_tail() {
     let mut live = Live::new(60);
@@ -218,6 +245,22 @@ fn a_running_command_shows_its_label_its_command_and_its_tail() {
     let expected = frame("live-command", 0);
     let rows = live.last(expected.len());
     assert_eq!(rows[..rows.len() - 1], expected[..expected.len() - 1]);
+    let board = Frame::load("LN6-Rules", 3).unwrap();
+    let call = 0..board.row("~/.cargo/bin/rex").unwrap() + 1;
+    // NOTE: with no motion the spinner is its still glyph; the board draws one frame.
+    let still = efr_render::Glyphs::UNICODE.still;
+    let real =
+        live.painted_from("find where rex gets started", call.len()).replacen(still, "\u{2839}", 1);
+    // NOTE: the board draws the spinner in the text colour and the gauge muted. The
+    // view paints them as the status row does (TM-Live 16): the spinner in the accent,
+    // the gauge in the colour of its level. No decision of r016 changes that, so these
+    // cells compare by their text; the report of the gap round asks the user.
+    let head = board.rows[0].text.trim_end();
+    let columns = |text: &str| text.chars().count();
+    let gauge = columns(&head[..head.find("ctx").unwrap()])..columns(head);
+    let status = |row: usize, col: usize| row == 0 && (col == 2 || gauge.contains(&col));
+    efr_test_support::design::check_rows_where(&board, call, &real, Depth::TrueColor, status)
+        .unwrap_or_else(|problem| panic!("{problem}"));
     assert_background_hint(&rows[rows.len() - 1], 60);
 }
 

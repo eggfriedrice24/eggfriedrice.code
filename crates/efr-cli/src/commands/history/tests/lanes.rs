@@ -196,6 +196,44 @@ fn last_is_its_frames() {
     assert_eq!(LANES_TALK, "note", "the frames of the note variant are the test");
 }
 
+/// `,last` of the long turn at 60 columns in 16 colours and with `NO_COLOR`, cell by
+/// cell against LN6-Depths 4 and 5: the rows from the head to the last read, and the
+/// first 4 rows of the edit with its diff (the board cuts the turn there). The answer
+/// row between them is the board's `answer` variant, which the `note` variant does not
+/// have. The code of a diff compares by its text, as in [`last_is_its_frames`].
+#[test]
+fn last_is_its_frames_in_16_colours_and_without_colour() {
+    for (depth, number) in [(Depth::Ansi16, 4), (Depth::NoColor, 5)] {
+        let board = Frame::load("LN6-Depths", number).unwrap();
+        let real = framed_time(&last(depth, 60));
+        let rows: Vec<&str> = real.split_inclusive('\n').collect();
+        let at = |start: &str| {
+            rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap()
+        };
+        let edit = "\u{2713} edit crates/efr-daemon/src/turn.rs  +4 -1";
+        let parts = [
+            (board.row("fix steer race").unwrap(), at("fix steer race"), {
+                let last = "\u{2713} read crates/efr-daemon/src/channel.rs";
+                board.row(last).unwrap() + 1 - board.row("fix steer race").unwrap()
+            }),
+            (board.row(edit).unwrap(), at(edit), 4),
+        ];
+        for (start, real_start, count) in parts {
+            let range = start..start + count;
+            let code = code_rows(&board, range.clone());
+            // NOTE: with no colour the board dims the whole row of a removed line, its
+            // bold sign too. D33 of r016 keeps a mark bold and never dim (bold and dim
+            // on one cell cancel on most terminals), as TM-Diffs 3 draws it, so the sign
+            // compares by its text.
+            let sign = |col: usize| depth == Depth::NoColor && col == 4;
+            let text_only = |row: usize, col: usize| code.contains(&row) && (col >= 6 || sign(col));
+            let real = rows[real_start..real_start + count].concat();
+            check_rows_where(&board, range, &real, depth, text_only)
+                .unwrap_or_else(|problem| panic!("{depth:?}: {problem}"));
+        }
+    }
+}
+
 /// `efr history -v` of the rex turn: the rows of `v-rex-100` and `v-rex-60`, a fragment
 /// from the thought row into the command of the second call, by text and cell by cell
 /// against LN6-Rules 1 and 2.
