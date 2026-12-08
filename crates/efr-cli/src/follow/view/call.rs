@@ -488,9 +488,14 @@ impl Call {
         if let Some(command) = &self.text.command {
             return format::card::short_name(command);
         }
+        Some(self.name_and_what())
+    }
+
+    /// The name of the call and the first line of what it does, such as `read README`.
+    fn name_and_what(&self) -> String {
         let (name, lines) = self.named();
         let what = lines.first().map_or("", String::as_str);
-        Some(format!("{name} {what}").trim_end().to_owned())
+        format!("{name} {what}").trim_end().to_owned()
     }
 
     /// What a question about the call asks for by the call's own needs, when its card
@@ -618,18 +623,11 @@ impl Call {
     fn label_pieces(&self, label: Option<&format::Label>) -> Vec<(String, Tone)> {
         let work = format::Piece::Work.tone();
         match label {
-            Some(format::Label::Command(command)) => vec![(format!("$ {command}"), work)],
-            Some(format::Label::Purpose(text)) => {
-                vec![(text.clone(), format::Piece::Purpose.tone())]
+            Some(label @ format::Label::Purpose(_)) => {
+                vec![(label.text(), format::Piece::Purpose.tone())]
             }
-            Some(format::Label::Programs(text) | format::Label::Start(text)) => {
-                vec![(text.clone(), work)]
-            }
-            None => {
-                let (name, lines) = self.named();
-                let what = lines.first().map_or("", String::as_str);
-                vec![(format!("{name} {what}").trim_end().to_owned(), work)]
-            }
+            Some(label) => vec![(label.text(), work)],
+            None => vec![(self.name_and_what(), work)],
         }
     }
 
@@ -921,12 +919,8 @@ impl Call {
             // NOTE: a quiet probe is a check: all of its row is muted, and its time shows
             // as the time of a check does (LN6-Fail 11, LN6-Rules 1).
             Outcome::Quiet(code) => {
-                let mut words = format!("exit {code}");
-                if let Some(took) = took.filter(|took| *took >= from) {
-                    words.push_str(&format!(" {separator} {}", format::row_time(took)));
-                }
-                suffix.push((GAP.to_owned(), Tone::Plain));
-                suffix.push((words, format::Piece::Probe.tone()));
+                let took = took.filter(|took| *took >= from);
+                suffix.extend(fold::exit_pieces(code, took, separator));
             }
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
                 suffix = refused_suffix(refusal_reason(outcome).as_deref(), options);
@@ -1185,15 +1179,9 @@ fn fact_suffix(
         return suffix.to_vec();
     }
     let method = options.width_method();
-    let named = match label {
-        format::Label::Command(command) => format!("$ {command}"),
-        format::Label::Purpose(text)
-        | format::Label::Programs(text)
-        | format::Label::Start(text) => text.clone(),
-    };
     let taken = format::pieces_width(std::slice::from_ref(mark), method)
         + 1
-        + text_width(&named, method)
+        + text_width(&label.text(), method)
         + text_width(GAP, method)
         + format::pieces_width(suffix, method);
     let mut out = vec![(GAP.to_owned(), Tone::Plain)];

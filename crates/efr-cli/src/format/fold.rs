@@ -290,6 +290,21 @@ pub(crate) fn row(items: &[Item], options: &RenderOptions) -> String {
     out
 }
 
+/// What follows the label on the row of a quiet probe: two spaces, then `exit N` and,
+/// when `took` is given, ` · ` and the time, all muted as a probe is (LN6-Fail 11). A
+/// caller gives `took` only from the time at which its row shows one.
+pub(crate) fn exit_pieces(
+    code: i32,
+    took: Option<Duration>,
+    separator: &str,
+) -> [(String, Tone); 2] {
+    let mut words = format!("exit {code}");
+    if let Some(took) = took {
+        words.push_str(&format!(" {separator} {}", super::row_time(took)));
+    }
+    [(GAP.to_owned(), Tone::Plain), (words, Piece::Probe.tone())]
+}
+
 /// The row of one folded call, as pieces.
 fn alone(item: &Item, options: &RenderOptions) -> Vec<(String, Tone)> {
     let glyphs = options.glyphs();
@@ -305,14 +320,7 @@ fn alone(item: &Item, options: &RenderOptions) -> Vec<(String, Tone)> {
     }
     let time = item.took.filter(|took| *took >= ROW_TIME && item.kind == Kind::Check);
     match item.code {
-        Some(code) => {
-            end.push((GAP.to_owned(), Tone::Plain));
-            let mut words = format!("exit {code}");
-            if let Some(took) = time {
-                words.push_str(&format!(" {} {}", glyphs.separator, super::row_time(took)));
-            }
-            end.push((words, Piece::Probe.tone()));
-        }
+        Some(code) => end.extend(exit_pieces(code, time, glyphs.separator)),
         None => {
             if let Some(took) = time {
                 end.push((GAP.to_owned(), Tone::Plain));

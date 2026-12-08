@@ -231,6 +231,14 @@ impl Label {
     pub(crate) fn long(&self) -> bool {
         !matches!(self, Label::Command(_))
     }
+
+    /// The text of the label as a row shows it: `$ cmd` for a command, else its text.
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Label::Command(command) => format!("$ {command}"),
+            Label::Purpose(text) | Label::Programs(text) | Label::Start(text) => text.clone(),
+        }
+    }
 }
 
 impl CallText {
