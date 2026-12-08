@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Attachment } from "@/lib/protocol/generated";
 import { CALL, fixtureEvent, item, rawEvent, rawItem, TURN } from "@/lib/protocol/testing";
-import type { DraftPart, Event, EventEnvelope, SubscribeItem } from "@/lib/protocol/wire";
+import type { DraftPart, Event, EventEnvelope, EventOf, SubscribeItem } from "@/lib/protocol/wire";
 import {
   EMPTY_STREAM,
   findApproval,
@@ -857,6 +857,96 @@ describe("the history cursor", () => {
     expect(reduce(EMPTY_STREAM, snapshotItem(CONVERSATION, "idle", [], 0)).historyCursor).toBe(
       null,
     );
+  });
+});
+
+/** The `tool_call_completed` event of fixture `events/<name>.json`, as the app decodes it. */
+function callEnd(name: string, overrides: object = {}): EventOf<"tool_call_completed"> {
+  const decoded = fixtureEvent(name, 3, overrides).event;
+  if (decoded.kind !== "tool_call_completed") {
+    throw new Error(`fixture ${name} decodes as ${decoded.kind}`);
+  }
+  return decoded;
+}
+
+// The members that the terminal's lanes read (0.0.16). The app shows none of them yet:
+// it reads each event as before and keeps its cursor.
+describe("the members of the lanes", () => {
+  const started = [event(1, turnStarted(TURN)), event(2, toolCallStarted(TURN, CALL, "shell"))];
+
+  it("ends a call whose end carries a proof and a quiet probe", () => {
+    const quiet = callEnd("tool_call_completed_quiet");
+    expect(quiet.proof).toBe("unchanged");
+    expect(quiet.quiet).toBe(true);
+    const state = run([...started, event(3, quiet)]);
+    // A quiet probe stays an error with its exit code.
+    expect(state.turns.get(TURN)?.tools.get(CALL)).toMatchObject({
+      done: true,
+      isError: true,
+      exitCode: 1,
+      output: "",
+    });
+    expect(state.lastSeq).toBe(3);
+
+    const unchanged = callEnd("tool_call_completed_unchanged");
+    expect(unchanged.proof).toBe("unchanged");
+    expect(unchanged.quiet).toBeUndefined();
+    expect(
+      run([...started, event(3, unchanged)])
+        .turns.get(TURN)
+        ?.tools.get(CALL),
+    ).toMatchObject({ done: true, isError: false, exitCode: 0 });
+  });
+
+  it("reads a proof that it does not know as unknown and still ends the call", () => {
+    const future = callEnd("tool_call_completed_unchanged", { proof: "a_later_reason" });
+    expect(future.proof).toBe("unknown");
+    const state = run([...started, event(3, future)]);
+    expect(state.turns.get(TURN)?.tools.get(CALL)?.done).toBe(true);
+  });
+
+  it("reads an uncounted file in the changes of a call and of a turn", () => {
+    const call = callEnd("tool_call_completed");
+    expect(call.changes?.files).toContainEqual({
+      path: "~/.config/app/settings.ini",
+      kind: "modified",
+      added: 0,
+      removed: 0,
+      uncounted: true,
+    });
+    const state = run([...started, event(3, call), item(rawEvent("turn_completed", 4))]);
+    const turn = state.turns.get(TURN);
+    expect(turn?.tools.get(CALL)?.done).toBe(true);
+    expect(turn?.end?.outcome).toBe("completed");
+    expect(state.lastSeq).toBe(4);
+  });
+
+  it("names a shell call by its command when its input holds a purpose", () => {
+    expect(fixtureEvent("tool_call_started", 2).event).toMatchObject({
+      input: { purpose: "find what fills /var/log" },
+    });
+    const state = run([event(1, turnStarted(TURN)), item(rawEvent("tool_call_started", 2))]);
+    expect(state.turns.get(TURN)?.tools.get(CALL)?.summary).toBe("du -sh /var/log/*");
+    expect(inputSummary("shell", { command: "rg -n steer", purpose: "find the steer code" })).toBe(
+      "rg -n steer",
+    );
+  });
+
+  it("skips a thought_ended with no error and keeps its turn", () => {
+    const thinking = run([
+      event(1, turnStarted(TURN)),
+      draft(1, { kind: "reasoning", offset: 0, delta: "**Reading the journal sizes**\n" }),
+    ]);
+    let state = thinking;
+    let seq = 1;
+    for (const name of ["thought_ended", "thought_ended_words"]) {
+      seq += 1;
+      expect(fixtureEvent(name, seq).event.kind).toBe("thought_ended");
+      state = reduce(state, item(rawEvent(name, seq)));
+      expect(state.lastSeq).toBe(seq);
+    }
+    expect(state.turns).toBe(thinking.turns);
+    expect(state.turns.get(TURN)?.thoughtEndedAt).toBeUndefined();
   });
 });
 
