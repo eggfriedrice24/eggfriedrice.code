@@ -215,8 +215,9 @@ with no question. One row names the command and says why, such as `! efr: echo x
 
 A delete in the write roots, such as `git reset --hard` or `rm -r build`, runs at
 once with no review. The sandbox holds it to the write roots, and `efr undo` brings
-the files back. At the end, the turn says `changed 4 files (+12 -3) in <project>; efr
-undo reverts this turn`. Undo cannot bring back everything: `shred`, `git clean -x`,
+the files back. At the end, the turn says `4 files changed  +12 -3  turn.rs, steer.rs,
+Makefile (+1 more) · efr undo reverts them`. Undo cannot bring back everything:
+`shred`, `git clean -x`,
 `git gc --prune`, a file that the snapshot left out, the deletes of a background job,
 and every delete while `undo.enabled = false`. With undo off, efr warns you at start
 and in `efr status`. `sandbox.ask_destructive` has no effect since 0.0.15. See

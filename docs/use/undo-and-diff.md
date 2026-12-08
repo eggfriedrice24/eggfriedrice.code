@@ -172,7 +172,7 @@ names it. In `manual` and `cautious`, efr makes no copy. After a copy, the turn 
 with a line such as:
 
 ```text
-changed ~/.zshrc · efr undo reverts it
+  1 file changed  +1  ~/.zshrc · efr undo reverts it
 ```
 
 When a call can write a whole directory outside the project, efr copies the directory
@@ -182,7 +182,8 @@ first, up to `snapshot.home_max_files` (2000) files and `snapshot.home_max_mib`
 ## Undo in each mode
 
 Undo works for a turn of every mode that has a snapshot. The hint `efr undo reverts
-this turn` shows only after an `auto` turn.
+them` shows only after an `auto` turn in which a shell call changed a file. After an
+interrupted or failed `auto` turn, the row says `efr undo reverts this turn`.
 
 In `manual` and `cautious`, a command runs in your own shell, and its writes outside
 the project are not covered. The preview of such a turn says so.
@@ -192,7 +193,7 @@ with no question when efr's snapshot holds every file that it can touch, because
 `efr undo` brings them back. The turn then says:
 
 ```text
-changed 4 files  +12 -3  in <project> · efr undo reverts this turn
+  4 files changed  +12 -3  turn.rs, steer.rs, Makefile (+1 more) · efr undo reverts them
 ```
 
 `shred`, `git clean -x` and a file that the snapshot left out still go to the

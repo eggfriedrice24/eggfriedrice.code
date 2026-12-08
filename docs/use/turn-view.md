@@ -233,8 +233,10 @@ When a call ends, one row stays in the lane. The first column tells how it ended
 - `✓ allowed · write <path> · reviewer`: the reviewer let the next call out of the
   sandbox for this one call. A path that does not fit is cut in its middle.
 - `→`: the command runs on as a background job (Ctrl+B), or in the hidden shell. A
-  call that you moved with Ctrl+B gets the row of its job under it. A job that the
-  model started has rows of its own: [Background jobs](jobs.md) tells more.
+  call that you moved with Ctrl+B gets the row of its job under it: the job and its
+  output file. A job that the model started keeps the row of its call, with the row
+  `job j3 started · output $SCRATCH/jobs/j3.out · ends in 180 min` under it, because
+  the model chose its time limit. [Background jobs](jobs.md) tells more.
 
 A path below your home directory shows as `~` in the rows of efr, in the output
 lines, in a purpose and in a lane note. The text after `$ ` stays as the model wrote
@@ -398,11 +400,12 @@ of a question keeps three lines, because you judge that change before it happens
 ```text
   ✓ edit src/turn.rs  +5 -1
     @@ 88 impl Turn
+          pub fn finish(&mut self) -> usize {
     -         self.state = State::Done;
     +         while let Ok(msg) = self.rx.try_recv() {
     +             self.pending.push(msg);
     +         }
-    … 14 more lines
+    … 3 more lines
 ```
 
 A diff shows its lines up to the 4th changed line and `… n more lines` when that

@@ -394,7 +394,7 @@ with it, the model reads what moved and tells you, and you set such a setting yo
 with `git config` if you want it:
 
 ```
-✓ $ ./scripts/setup-dev.sh  1.4s
+✓ $ ./scripts/setup-dev.sh
   .git/config (core.fsmonitor); moved to quarantine
   .envrc (a new agent or editor config); left in place
 ```
@@ -734,7 +734,7 @@ provider. Within a turn, the same exit gets the same verdict without a second re
 ```
 reviewing: ./scripts/gen.sh                                (status row)
 ✓ allowed · write ~/.local/share/app · reviewer
-✓ $ ./scripts/gen.sh  1.4s
+✓ $ ./scripts/gen.sh
 ```
 
 - While it works, the status row shows `reviewing: <command>`.
