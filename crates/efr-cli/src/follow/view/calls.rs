@@ -316,48 +316,36 @@ impl TurnView {
     /// changed since they were made, so a frame that changes neither builds nothing.
     pub(super) fn fit_fold_view(&mut self, size: Size) {
         let width = effective_width(size);
-        if !self.kept.fold.is_open() || self.kept.fold.rows(width).is_some() {
+        if !self.kept.fold.is_open() || self.kept.fold.made(width) {
             return;
         }
         let options = self.options_of(Block::Row, size);
         let rows = full::fold_block(self.kept.fold.calls(), self.home.as_deref(), &options);
         let rows = self.laned(Block::Row, &rows);
-        self.kept.fold.keep_rows(width, rows);
+        self.kept.fold.keep_rows(width, rows, self.options.width_method());
     }
 
-    /// The rows of the open view of Ctrl+O, `shown`, in the live zone of `size` when
-    /// the other rows of the zone take `others` rows; `None` when the whole view fits.
-    /// The zone is one row smaller than the screen (`live::max_rows`), and the rows
-    /// that it needs anyway keep their place: the view takes the rest. A view that does
-    /// not fit shows its last rows under one row that counts the rows above them
-    /// (`full::more_rows`); with no room it shows nothing.
-    pub(super) fn fold_view_fit(&self, shown: &str, others: usize, size: Size) -> Option<String> {
-        let max = live::max_rows(size)?;
-        let width = effective_width(size);
-        let method = self.options.width_method();
-        let total = live::rows_of(shown, width, method);
-        let room = max.saturating_sub(others);
-        if total <= room {
-            return None;
-        }
-        if room == 0 {
-            return Some(String::new());
-        }
-        // NOTE: the last rows that fit under the row that counts the rest.
-        let mut kept = 0;
-        let mut start = shown.len();
-        for row in shown.split_inclusive('\n').rev() {
-            let rows = live::rows_of(row, width, method);
-            if kept + rows > room - 1 {
-                break;
-            }
-            kept += rows;
-            start -= row.len();
-        }
-        let options = self.options_of(Block::Row, size);
-        let mut fitted = self.laned(Block::Row, &full::more_rows(total - kept, &options));
-        fitted.push_str(&shown[start..]);
-        Some(fitted)
+    /// The open view of Ctrl+O as it shows in the live zone of `size` when the other
+    /// rows of the zone take `others` rows: the row that counts the rows that do not
+    /// show, if any, and the rows that show. The zone is one row smaller than the
+    /// screen (`live::max_rows`), and the rows that it needs anyway keep their place.
+    /// The view takes the rest, but at most half of the screen rows: a window that
+    /// gets smaller pushes the top rows of the zone into the scrollback, where no
+    /// cursor move reaches them (`live`), so the zone leaves rows of the scrollback
+    /// above it to go first. A view that does not fit shows its last rows under one row
+    /// that counts the rows above them (`full::more_rows`); with no room it shows
+    /// nothing.
+    pub(super) fn fold_view_fit(&self, others: usize, size: Size) -> (Option<String>, &str) {
+        let room = live::max_rows(size)
+            .map_or(usize::MAX, |max| max.saturating_sub(others).min(usize::from(size.rows) / 2));
+        let Some((rows, hidden)) = self.kept.fold.shown(effective_width(size), room) else {
+            return (None, "");
+        };
+        let more = (hidden > 0).then(|| {
+            let options = self.options_of(Block::Row, size);
+            self.laned(Block::Row, &full::more_rows(hidden, &options))
+        });
+        (more, rows)
     }
 
     /// The commands that the full form put behind a link since the last call, each with

@@ -2,8 +2,9 @@
 //! folded calls in full in the live zone (`ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100`,
 //! `ctrl-o-one-60`, LN6-Full 6, 3, 7 and 4), by text and cell by cell; the key on a
 //! view with the input row: with no fold, pressed again, on a newer fold, on a short
-//! screen, at the end of the turn and before a queued prompt, with nothing in the
-//! scrollback; and `render.calls = "full"`, which folds nothing.
+//! screen, on a tall one where it takes half of the rows, at the end of the turn and
+//! before a queued prompt, with nothing in the scrollback; and `render.calls = "full"`,
+//! which folds nothing.
 
 use efr_protocol::{Event, TurnId};
 use efr_render::{ColourMode, RenderOptions};
@@ -151,6 +152,28 @@ fn a_view_taller_than_its_room_shows_its_last_rows() {
     assert!(rows[0].starts_with("  \u{2713} 2 checks"), "{rows:#?}");
     assert!(rows[1].starts_with("  ctrl+o \u{b7} the 2 checks in full"), "{rows:#?}");
     assert!(!rows.iter().any(|row| row.contains("more rows")), "{rows:#?}");
+}
+
+/// The view of Ctrl+O takes at most half of the screen rows, also when the rest of the
+/// live zone leaves more: a window that gets smaller then pushes rows of the scrollback
+/// out first, not the top of the live zone. At 60 columns the view of the two checks
+/// is 9 rows, and on a screen of 16 rows the zone leaves it 9, but it takes 8.
+#[test]
+fn the_view_takes_at_most_half_of_the_screen() {
+    let mut live = Live::with_look(60, LOOK);
+    live.script(turns::long(), 106_900).rows(16).key(106_950, CTRL_O);
+    // NOTE: the fold row, 8 rows of the view, a blank row, the unread steer, the status
+    // row, a blank row and the input row.
+    let rows = live.last(14);
+    assert!(rows[0].starts_with("  \u{2713} 2 checks"), "{rows:#?}");
+    assert_eq!(rows[1], "  \u{2026} 2 more rows \u{b7} ,last shows all", "{rows:#?}");
+    assert!(rows[2].starts_with("      $ cargo test -p efr-daemon steer"), "{rows:#?}");
+    assert_eq!(rows[9], "", "{rows:#?}");
+    assert!(rows[10].starts_with("\u{21b3} steer"), "{rows:#?}");
+    assert!(rows[13].ends_with("ctrl+o less"), "{rows:#?}");
+    live.rows(18).tick(106_960);
+    let rows = live.last(15);
+    assert!(rows[1].starts_with("  ctrl+o \u{b7} the 2 checks in full"), "{rows:#?}");
 }
 
 /// A prompt that the view queued runs after the long turn: Ctrl+O between the end of

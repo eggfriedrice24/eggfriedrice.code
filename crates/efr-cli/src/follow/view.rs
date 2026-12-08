@@ -177,7 +177,6 @@ mod web;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
-use std::ops::Range;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -195,7 +194,7 @@ use crate::format::changes::HomeChange;
 use crate::format::fold::{Form, Proof, Talk, note_row, whole_note};
 use crate::format::{self, Block, SHELL_TOOL, Spacing, Tone, jobs, sandbox};
 use crate::keys::Key;
-use crate::live::{Cursor, LiveZone, Tail, effective_width};
+use crate::live::{Cursor, LiveZone, Tail, effective_width, rows_of};
 use crate::notify::{self, Notices};
 use crate::progress;
 use crate::row::Action;
@@ -1565,16 +1564,17 @@ impl TurnView {
         // NOTE: the open view of Ctrl+O takes the room that the rest of the live zone
         // leaves, so the status row, the running call and the input row keep their
         // place.
-        if let Some(shown) = fold_view {
+        if let Some(at) = fold_view {
             let width = effective_width(size);
             let method = options.width_method();
-            let rows = |text: &str| crate::live::rows_of(text, width, method);
-            let others = rows(&body[..shown.start])
-                + rows(&body[shown.end..])
-                + rows(&row)
-                + rows(&tail.text);
-            if let Some(fitted) = self.fold_view_fit(&body[shown.clone()], others, size) {
-                body.replace_range(shown, &fitted);
+            let others = [body.as_str(), &row, &tail.text]
+                .into_iter()
+                .map(|text| rows_of(text, width, method))
+                .sum();
+            let (more, rows) = self.fold_view_fit(others, size);
+            body.insert_str(at, rows);
+            if let Some(more) = more {
+                body.insert_str(at, &more);
             }
         }
         let hide = self.ticks() && !asking && input.is_none();
@@ -3132,9 +3132,10 @@ impl TurnView {
     /// The live zone above the status row at `now`: the current message's live text,
     /// the row of the run of folded calls and the open view of Ctrl+O, the running
     /// call's line, the last lines of its output and the input it waits for, then the
-    /// question when one is pending. With it the bytes of the open view of Ctrl+O in
-    /// it, which [`draw`](Self::draw) fits to the room that the rest leaves.
-    fn live_body(&self, size: Size, now: Timestamp) -> (String, Option<Range<usize>>) {
+    /// question when one is pending. Also gives the byte where the rows of the open
+    /// view of Ctrl+O go, which [`draw`](Self::draw) inserts as the room that the rest
+    /// leaves lets them.
+    fn live_body(&self, size: Size, now: Timestamp) -> (String, Option<usize>) {
         let options = self.options_at(size);
         // NOTE: the rows of work stand in the lane, rendered in its options (`laned`).
         let lane = self.options_of(Block::Row, size);
@@ -3179,21 +3180,19 @@ impl TurnView {
         // NOTE: the open view of Ctrl+O stands under the row of the run that it opens,
         // and hides while a card shows: the card is the last thing on the screen.
         let card = self.question.as_ref().is_some_and(|shown| !shown.committed);
-        let opened = self.kept.fold.rows(effective_width(size)).filter(|_| !self.ended && !card);
-        let fold_view = opened.map(|rows| {
+        let opened = self.kept.fold.made(effective_width(size)) && !self.ended && !card;
+        let fold_view = opened.then(|| {
             if prose_end == Some(live.len()) {
                 live.push('\n');
             } else if !last_row {
                 live.push_str(self.spacing.peek(Block::Row));
             }
-            let start = live.len();
-            live.push_str(rows);
-            let shown = start..live.len();
+            let at = live.len();
             // NOTE: a blank row under the view sets it apart from the running call and
             // the status row (frames `ctrl-o-*`).
             live.push('\n');
             last_row = true;
-            shown
+            at
         });
         // NOTE: the unread steers and the queued prompts stand above the call row or the
         // status row, whichever the live zone shows (the rules of TM-Live).

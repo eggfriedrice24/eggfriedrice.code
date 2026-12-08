@@ -543,20 +543,28 @@ Replies:
   in the full form (`full::fold_block`), with no link and no file, and a blank row
   under it. It stands under the row of the run when the run still grows. The newest
   run is the run that grows, else the newest run that was written (`Fold::calls`); a
-  new turn forgets it. Nothing of the view goes to the scrollback, and the run goes on
-  as it was. An open view follows the newest run: a call that joins or a new run shows
-  at once, with no frame without the view, so it never flickers. While the view is
-  open, the hint says `ctrl+o less`. A press before the first run does nothing, and
-  so does a press while a card or an answer line holds the keys and with
-  `render.calls = "full"`. The view hides while a card shows and closes at the end of
-  the turn: the rows in the scrollback stay folded, and `,last` shows them in full.
-  `Fold` keeps the rows of the view for one width, so a frame builds them only after
-  a change or a resize. The room: the live zone takes at most the rows of the screen
-  less one (`live::max_rows`), and the view takes what the other rows of the zone
-  leave (`TurnView::fold_view_fit`). A view taller than that shows its last rows under
-  `… n more rows · ,last shows all` at column 2, muted (`full::more_rows`), so the
-  status row, a running call and the input row keep their place; with no room it
-  shows nothing. A resize measures the room again.
+  new turn and the end of a turn forget it (`Fold::forget`), so a press before a
+  queued prompt's turn opens nothing. Nothing of the view goes to the scrollback, and
+  the run goes on as it was. An open view follows the newest run: a call that joins or
+  a new run shows at once, with no frame without the view, so it never flickers.
+  While the view is open, the hint says `ctrl+o less`. A press before the first run
+  does nothing, and so does a press while a card or an answer line holds the keys and
+  with `render.calls = "full"`. The view hides while a card shows and closes at the
+  end of the turn: the rows in the scrollback stay folded, and `,last` shows them in
+  full.
+  `Fold` keeps the rows of the view for one width with the rows that each line takes,
+  so a frame builds and measures them only after a change or a resize, and inserts
+  only the rows that show. The room: the live zone takes at most the rows of the
+  screen less one (`live::max_rows`), and the view takes what the other rows of the
+  zone leave, but at most half of the screen rows (`TurnView::fold_view_fit`). A
+  window that gets smaller pushes the top rows of the live zone into the scrollback,
+  where no cursor move reaches them; with the half, a window that loses fewer rows
+  than the screen rows above the zone pushes out only rows of the scrollback. A
+  window that loses more can leave rows of the view in the scrollback: that is the
+  limit of a live zone inline in the shell. A view taller than its room shows its last
+  rows under `… n more rows · ,last shows all` at column 2, muted
+  (`full::more_rows`), so the status row, a running call and the input row keep their
+  place; with no room it shows nothing. A resize measures the room again.
 - The full form (`format/full.rs`, section 7 of the r016 plan) is one pure builder,
   `full_call`: the mark, then what names the call with nothing cut (a shell call names
   its whole purpose, `CallText::full_label`), then how it ended, with the time from

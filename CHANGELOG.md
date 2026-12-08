@@ -14,8 +14,9 @@ into the GitHub release notes, and it stops when the section is missing.
 
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
 - Ctrl+O while a turn runs shows the newest folded row in full in the live zone. A
-  second Ctrl+O folds it again. Nothing of it goes to the scrollback. When the calls
-  do not fit the screen, their last rows show under `… n more rows · ,last shows all`.
+  second Ctrl+O folds it again. Nothing of it goes to the scrollback. The calls take
+  at most half of the screen. When they do not fit, their last rows show under
+  `… n more rows · ,last shows all`.
 - `render.calls = "full"` shows each call in full, with no fold.
 - `,last` and `efr history --last` show the last turn. `,last` shows its work in full.
   It leaves out the rows that only record a call: the snapshots, the needs of a call

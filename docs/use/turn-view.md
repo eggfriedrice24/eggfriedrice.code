@@ -719,9 +719,13 @@ and each call of the row follows in the full form. The hint of the input row say
   a call joins the row or a new row starts, the calls in full show it at once.
 - A fold of one call gets the head `ctrl+o · the check in full`, then that call.
 - The calls in full take the rows of the screen that the rest of the live zone does
-  not use: the status row, a running call, the input row and the other rows keep
-  their place. When the calls do not fit, their last rows show under one dim row,
-  such as `… 12 more rows · ,last shows all`. After a resize efr measures again.
+  not use, but at most half of the rows of the screen. The status row, a running
+  call, the input row and the other rows keep their place. When the calls do not fit,
+  their last rows show under one dim row, such as
+  `… 12 more rows · ,last shows all`. After a resize efr measures again.
+- When you make the window much shorter while the calls in full show, the terminal
+  can push some of their rows into the scrollback. efr cannot erase rows there. Press
+  Ctrl+O to close the calls in full before you make the window shorter.
 - The calls in full hide while a question shows. At the end of the turn they go, and
   the rows in the scrollback stay folded. `,last` shows them in full.
 - Ctrl+O does nothing before the first row of folded calls, while a question holds

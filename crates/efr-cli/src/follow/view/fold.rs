@@ -13,13 +13,14 @@
 //! user decision of 2026-12-08 after the Lanes build): the run that grows, else the
 //! newest run that was written. While the view is open it follows the newest run, so a
 //! call that joins or a new run shows at once, and nothing of it goes to the
-//! scrollback. The rows of the open view are kept for one width, so a frame does not
-//! build them again.
+//! scrollback. The rows of the open view are kept for one width with the rows that each
+//! line takes, so a frame neither builds nor measures them again.
 
-use efr_render::RenderOptions;
+use efr_render::{RenderOptions, WidthMethod};
 
 use crate::format::fold::{Item, Run};
 use crate::format::full::Full;
+use crate::live::rows_of;
 
 /// The calls that fold into one row.
 #[derive(Debug, Default)]
@@ -32,9 +33,19 @@ pub(super) struct Fold {
     newest: Vec<Full>,
     /// Ctrl+O shows the calls of the newest run in full in the live zone.
     open: bool,
-    /// The rows of the open view and the width they were made for; `None` when the
-    /// calls changed since.
-    rows: Option<(u16, String)>,
+    /// The rows of the open view; `None` when the calls changed since.
+    view: Option<View>,
+}
+
+/// The rows of the open view of Ctrl+O, made for one width.
+#[derive(Debug)]
+struct View {
+    width: u16,
+    /// The rows, each line with its newline.
+    text: String,
+    /// For each line of `text`: the byte where it ends, and the rows of `text` from
+    /// its start to there at `width`.
+    ends: Vec<(usize, usize)>,
 }
 
 impl Fold {
@@ -53,7 +64,7 @@ impl Fold {
     ) {
         self.run.push(item, separator);
         self.full.push(full);
-        self.rows = None;
+        self.view = None;
     }
 
     /// The live row of the run, with its separator and its newline, at the width of
@@ -81,7 +92,8 @@ impl Fold {
     /// view changed.
     pub(super) fn toggle(&mut self) -> bool {
         if self.open {
-            self.close();
+            self.open = false;
+            self.view = None;
             return true;
         }
         self.open = !self.calls().is_empty();
@@ -93,24 +105,49 @@ impl Fold {
         self.open
     }
 
-    /// Closes the view, such as at the end of the turn.
-    pub(super) fn close(&mut self) {
-        self.open = false;
-        self.rows = None;
+    /// The open view of Ctrl+O at `width`: its rows are made for `width`
+    /// ([`keep_rows`](Self::keep_rows)).
+    fn view_at(&self, width: u16) -> Option<&View> {
+        self.view.as_ref().filter(|view| self.open && view.width == width)
     }
 
-    /// The rows of the open view made for `width`; `None` while the view is closed or
-    /// when they must be made again ([`keep_rows`](Self::keep_rows)).
-    pub(super) fn rows(&self, width: u16) -> Option<&str> {
-        match &self.rows {
-            Some((at, rows)) if self.open && *at == width => Some(rows),
-            _ => None,
+    /// True when the view is open and its rows are made for `width`.
+    pub(super) fn made(&self, width: u16) -> bool {
+        self.view_at(width).is_some()
+    }
+
+    /// Keeps `text` as the rows of the open view at `width`, with the rows that each of
+    /// its lines takes when the terminal counts widths by `method`.
+    pub(super) fn keep_rows(&mut self, width: u16, text: String, method: WidthMethod) {
+        let mut ends = Vec::new();
+        let (mut end, mut rows) = (0, 0);
+        for line in text.split_inclusive('\n') {
+            end += line.len();
+            rows += rows_of(line, width, method);
+            ends.push((end, rows));
         }
+        self.view = Some(View { width, text, ends });
     }
 
-    /// Keeps `rows` as the rows of the open view at `width`.
-    pub(super) fn keep_rows(&mut self, width: u16, rows: String) {
-        self.rows = Some((width, rows));
+    /// The last rows of the open view at `width` that fit in `room` rows, and how many
+    /// rows of it stand above them and do not show. A cut view leaves one row of the
+    /// room for the row that counts them. The whole view with 0 when it fits, and
+    /// nothing when the room has no row. `None` while the view is closed or its rows
+    /// are not made for `width`.
+    pub(super) fn shown(&self, width: u16, room: usize) -> Option<(&str, usize)> {
+        let view = self.view_at(width)?;
+        let total = view.ends.last().map_or(0, |(_, rows)| *rows);
+        if total <= room {
+            return Some((&view.text, 0));
+        }
+        if room == 0 {
+            return Some(("", 0));
+        }
+        // NOTE: the first line under which at most `room - 1` rows stand; the last line
+        // has none, so there is always one.
+        let cut = view.ends.partition_point(|(_, rows)| total - rows > room - 1);
+        let (start, hidden) = view.ends[cut];
+        Some((&view.text[start..], hidden))
     }
 
     /// The turn ends or a new one starts: the view closes, and no run of the turn
@@ -118,6 +155,6 @@ impl Fold {
     pub(super) fn forget(&mut self) {
         self.open = false;
         self.newest.clear();
-        self.rows = None;
+        self.view = None;
     }
 }
