@@ -33,6 +33,8 @@ enum Act {
     Drafted(DraftPart),
     /// The snapshot shows the screen now, under this name.
     Look(&'static str),
+    /// The user presses Ctrl+O (`TurnView::print_fold`).
+    CtrlO,
 }
 
 use Act::{Drafted, Event as Sent, Key, Look as Shot};
@@ -246,7 +248,7 @@ fn play(options: RenderOptions, size: Size, acts: &[Act]) -> String {
 }
 
 /// The look of the cases: no motion and the end-of-turn line.
-const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
 
 /// [`play`] with `look`.
 fn play_with(look: Look, options: RenderOptions, size: Size, acts: &[Act]) -> String {
@@ -316,6 +318,7 @@ fn played_at(
                 view.envelope(&envelope, size, true)
             }
             Key(n, decision) => view.answered(id(*n), *decision, size),
+            Act::CtrlO => view.print_fold(size),
             Drafted(part) => {
                 let draft = Draft { turn_id: turn, after_seq: Seq::new(seq), draft: part.clone() };
                 view.draft(&draft, size)

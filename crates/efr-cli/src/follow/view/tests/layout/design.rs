@@ -29,7 +29,8 @@ use crate::terminal::Size;
 use crate::testing::{check_tm, design_fixed, design_options, tm_form, turn};
 
 /// The look of the frames: no motion.
-const LOOK: Look = Look { motion: false, summary: false, progress: false, bell: false };
+const LOOK: Look =
+    Look { motion: false, summary: false, progress: false, bell: false, full: false };
 
 /// A turn played on a view and the screen of a terminal `cols` wide.
 struct Play {

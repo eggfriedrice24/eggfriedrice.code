@@ -169,6 +169,9 @@ pub(crate) struct CallText {
     /// The facts of the command of a shell call (`efr_stdx::shell_words::facts`): its
     /// programs, its commands, its here-documents.
     pub(crate) facts: Option<LineFacts>,
+    /// The whole command of a shell call as the model wrote it, which the offsets of
+    /// `facts` point into. Not safe to print as it is.
+    pub(crate) command: Option<String>,
 }
 
 /// The text of a call of `tool` with `input`, such as `$` and `cargo test -p app`.
@@ -186,6 +189,7 @@ pub(crate) fn call_text(tool: &str, input: &Value) -> CallText {
         files,
         purpose: if shell { purpose(input) } else { None },
         facts: shell.then(|| shell_words::facts(&detail)),
+        command: shell.then_some(detail),
     }
 }
 
@@ -243,6 +247,41 @@ impl CallText {
             return Some(Label::Programs(cut(&programs.join(", "))));
         }
         Some(Label::Start(cut(&format!("$ {first}"))))
+    }
+
+    /// The label of a shell call in the full form (section 7 of the r016 plan): the
+    /// whole purpose when the call has one, also over a short command, because the
+    /// command stands under it; else [`CallText::label`]. `None` for a call of another
+    /// tool.
+    pub(crate) fn full_label(&self, glyphs: &Glyphs, method: WidthMethod) -> Option<Label> {
+        self.facts.as_ref()?;
+        match &self.purpose {
+            Some(purpose) => Some(Label::Purpose(purpose.clone())),
+            None => self.label(glyphs, method),
+        }
+    }
+
+    /// The command of a shell call as the rows of the full form, before they wrap: one
+    /// command for each row, cut after each top-level `;`, `&&`, `||` and line break
+    /// (`LineFacts::breaks`), so the operator ends its row and a pipe stays in it. Each
+    /// line of a command of several lines, such as a here-document, is a row too. Each
+    /// row is the text of the model without the blanks at its ends, safe to print and
+    /// never rewritten (D25). Empty for a call of another tool.
+    pub(crate) fn command_parts(&self) -> Vec<String> {
+        let (Some(command), Some(facts)) = (&self.command, &self.facts) else {
+            return Vec::new();
+        };
+        let mut rows = Vec::new();
+        let mut start = 0;
+        let ends = facts.breaks.iter().copied().chain(std::iter::once(command.len()));
+        for end in ends {
+            let Some(part) = command.get(start..end).map(str::trim) else { continue };
+            start = end;
+            if !part.is_empty() {
+                rows.extend(part.split('\n').map(|line| command_line(line.trim_end())));
+            }
+        }
+        rows
     }
 
     /// The command row under the label of a long shell command, as pieces in `room`

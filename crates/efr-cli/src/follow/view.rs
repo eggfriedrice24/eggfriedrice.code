@@ -191,7 +191,7 @@ use unicode_width::UnicodeWidthChar as _;
 
 use crate::format::card::{self, Card, Footer};
 use crate::format::changes::HomeChange;
-use crate::format::fold::{Form, Proof, Talk, note_row};
+use crate::format::fold::{Form, Proof, Talk, note_row, whole_note};
 use crate::format::{self, Block, Spacing, Tone, jobs, sandbox};
 use crate::keys::Key;
 use crate::live::{Cursor, LiveZone, Tail, effective_width};
@@ -531,6 +531,12 @@ struct Kept {
     /// Running calls that the reviewer or efr's floor refused, with the words after
     /// `refused · ` on their row (`format::sandbox::refusal_words`).
     refusals: HashMap<CallId, String>,
+    /// The directory of the files behind the link of a long command in the full form
+    /// (D15): `None` when no file link goes out.
+    links: Option<PathBuf>,
+    /// The commands that the full form put behind a link and whose file the follow
+    /// loop did not write yet ([`TurnView::take_call_files`]).
+    files: Vec<(CallId, String)>,
 }
 
 /// The tool call whose output is arriving now.
@@ -614,6 +620,9 @@ pub(crate) struct Look {
     pub(crate) progress: bool,
     /// One BEL with the frame that first shows a question card (`render.bell`).
     pub(crate) bell: bool,
+    /// Each call shows in full when it ends and nothing folds (`render.calls =
+    /// "full"`): Ctrl+O does nothing, and a lane note shows whole.
+    pub(crate) full: bool,
 }
 
 impl Look {
@@ -621,7 +630,13 @@ impl Look {
     /// checked against the terminal). `render.diff_lines` and `render.diff_lines_long`
     /// have no effect: the cut rule of a diff is fixed (`format::patch::layout`).
     pub(crate) fn of(render: &efr_config::RenderSettings, progress: bool) -> Look {
-        Look { motion: render.motion, summary: render.turn_summary, progress, bell: render.bell }
+        Look {
+            motion: render.motion,
+            summary: render.turn_summary,
+            progress,
+            bell: render.bell,
+            full: render.calls == efr_config::CallsView::Full,
+        }
     }
 }
 
@@ -840,7 +855,7 @@ pub(crate) struct TurnView {
 impl TurnView {
     /// A view of turn `turn` rendered with `options`.
     pub(crate) fn new(turn: TurnId, options: RenderOptions) -> TurnView {
-        // NOTE: the calls show folded until `render.calls` comes (S11).
+        // NOTE: the calls fold until `with_look` says `render.calls = "full"`.
         let proof = Proof::new(options.is_terminal(), true);
         TurnView {
             turn,
@@ -922,6 +937,10 @@ impl TurnView {
     /// The same view with `look`.
     pub(crate) fn with_look(mut self, look: Look) -> TurnView {
         self.look = look;
+        self.kept.proof = Proof::new(self.options.is_terminal(), !look.full);
+        if let Some(input) = &mut self.input {
+            input.full = look.full;
+        }
         self
     }
 
@@ -934,7 +953,9 @@ impl TurnView {
     /// The same view with the input row, on a terminal: the follow loop reads its keys.
     pub(crate) fn with_input(mut self) -> TurnView {
         if self.terminal() {
-            self.input = Some(Input::default());
+            let mut input = Input::default();
+            input.full = self.look.full;
+            self.input = Some(input);
         }
         self
     }
@@ -2810,7 +2831,7 @@ impl TurnView {
         self.next_index = message.index.saturating_add(1);
         self.kept.noting = false;
         let options = self.options_of(Block::Row, self.size);
-        let row = note_row(message.received(), self.home.as_deref(), &options);
+        let row = self.lane_note(message.received(), &options);
         if !row.is_empty() {
             self.pending.push_str(self.spacing.before(Block::Row));
             self.pending.push_str(&self.laned(Block::Row, &row));
@@ -2818,6 +2839,17 @@ impl TurnView {
         let after = self.after_held();
         self.pending.push_str(&after);
         self.dirty = true;
+    }
+
+    /// The rows of a lane note of `text` in the options of the lane: one row cut after a
+    /// whole word (`format::fold::note_row`), or the whole text in the full form
+    /// (`render.calls = "full"`, `format::fold::whole_note`).
+    fn lane_note(&self, text: &str, lane: &RenderOptions) -> String {
+        if self.look.full {
+            whole_note(text, self.home.as_deref(), lane)
+        } else {
+            note_row(text, self.home.as_deref(), lane)
+        }
     }
 
     /// Gives the held text its form when `event` decides it (`format::fold::Talk`).
@@ -3008,7 +3040,7 @@ impl TurnView {
                 live.push_str(&message.live());
             } else if self.kept.noting {
                 // NOTE: the form that the text gets when the call starts (LN4-Talk).
-                let row = note_row(message.received(), self.home.as_deref(), &lane);
+                let row = self.lane_note(message.received(), &lane);
                 if !row.is_empty() {
                     live.push_str(self.spacing.peek(Block::Row));
                     live.push_str(&self.laned(Block::Row, &row));

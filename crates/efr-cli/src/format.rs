@@ -29,6 +29,7 @@ pub(crate) mod context_report;
 pub(crate) mod delete;
 pub(crate) mod ending;
 pub(crate) mod fold;
+pub(crate) mod full;
 pub(crate) mod groups;
 pub(crate) mod hidden_shell;
 pub(crate) mod jobs;

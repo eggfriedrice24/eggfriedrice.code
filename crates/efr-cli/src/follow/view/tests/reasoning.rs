@@ -13,7 +13,8 @@ use crate::terminal::Size;
 use crate::testing::{Grid, readable, turn};
 
 /// No motion and no progress bar, so the screen is the same at every frame.
-const LOOK: Look = Look { motion: false, summary: false, progress: false, bell: false };
+const LOOK: Look =
+    Look { motion: false, summary: false, progress: false, bell: false, full: false };
 
 /// A started view on a screen `cols` wide, with `colour`, and the screen it draws on.
 fn view_of(cols: u16, colour: ColourMode) -> (TurnView, Grid, Size) {

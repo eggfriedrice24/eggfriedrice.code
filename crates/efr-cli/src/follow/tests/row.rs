@@ -2168,3 +2168,113 @@ async fn a_file_that_cannot_attach_keeps_the_text_of_tab_in_the_row() {
     // The steer that no model call read goes back too, before the text of the row.
     assert_eq!(setup.handed_back(), Some(format!("{text}\n{text}")));
 }
+
+/// The start of the followed turn in `auto` mode, whose reads fold.
+fn started_auto() -> Event {
+    let settings = efr_protocol::EffectiveSettings {
+        mode: Mode::Auto,
+        model: "claude-opus-5-5".to_owned(),
+        effort: None,
+        provider: None,
+        many_accounts: false,
+        overridden: efr_protocol::OverriddenSettings::default(),
+        fallback: None,
+        default_effort: None,
+    };
+    let mut event = started(turn());
+    if let Event::TurnStarted { settings: slot, .. } = &mut event {
+        *slot = Some(settings);
+    }
+    event
+}
+
+/// The read of `path` as call `n` of the followed turn, started and ended: a call that
+/// folds.
+fn read(n: u8, path: &str) -> [Event; 2] {
+    let call_id: efr_protocol::CallId =
+        format!("019a9b1c-3d00-7a10-8b20-0000000002{n:02x}").parse().unwrap();
+    let started = Event::ToolCallStarted {
+        turn_id: turn(),
+        call_id,
+        tool: "read_file".to_owned(),
+        input: serde_json::json!({ "path": format!("/home/user/project/{path}") }),
+        manual_input: false,
+        launch: None,
+        freeform: false,
+    };
+    let ended = Event::ToolCallCompleted {
+        turn_id: turn(),
+        call_id,
+        output: String::new(),
+        truncated: false,
+        is_error: false,
+        exit_code: None,
+        sandbox: None,
+        refusal: None,
+        changes: None,
+        diff: None,
+        proof: None,
+        quiet: false,
+        left_running: false,
+        attachments: Vec::new(),
+    };
+    [started, ended]
+}
+
+/// Ctrl+O (byte 0x0f) in the input row prints the newest run of folded calls in full,
+/// once: a press with no run prints nothing, a second press prints nothing, and a press
+/// while a card holds the keys goes to the card, which ignores it. A newer run prints on
+/// the next press of the row (D11, D12).
+#[tokio::test]
+async fn ctrl_o_prints_the_newest_fold_once_and_a_card_keeps_the_key() {
+    const HEAD: &str = "ctrl+o \u{b7} the check in full";
+    let setup = Setup::new();
+    let ctx = setup.context(true);
+    let keys = Arc::clone(&setup.keys);
+    let (result, out, _) = run_row(&setup, &ctx, |mut conn, seen| async move {
+        let sub = subscribed(&mut conn, 10).await;
+        conn.item(sub, &item(11, started_auto())).await;
+        shows(&seen, "enter steer").await;
+        // No run yet: the key prints nothing, and the row takes the next key.
+        keys.press(0x0f).await;
+        keys.type_bytes(b"a").await;
+        shows(&seen, "\u{203a} a").await;
+        keys.press(0x7f).await;
+        let [started, ended] = read(1, "src/a.rs");
+        conn.item(sub, &item(12, started)).await;
+        conn.item(sub, &item(13, ended)).await;
+        shows(&seen, "\u{2713} read src/a.rs").await;
+        keys.press(0x0f).await;
+        shows(&seen, HEAD).await;
+        keys.press(0x0f).await;
+        keys.type_bytes(b"b").await;
+        shows(&seen, "\u{203a} b").await;
+        keys.press(0x7f).await;
+        // A newer run, then a card: the key goes to the card, which ignores it.
+        let [started, ended] = read(2, "src/b.rs");
+        conn.item(sub, &item(14, started)).await;
+        conn.item(sub, &item(15, ended)).await;
+        shows(&seen, "\u{2713} read src/b.rs").await;
+        conn.item(sub, &item(16, approval())).await;
+        shows(&seen, "y allow").await;
+        keys.press(0x0f).await;
+        keys.press(b'y').await;
+        approval_answer(&mut conn, ApprovalDecision::Allow).await;
+        shows(&seen, "\u{203a} allow").await;
+        keys.press(0x0f).await;
+        shows_where(&seen, |shown| shown.matches(HEAD).count() == 2).await;
+        conn.item(sub, &item(17, turn_completed())).await;
+        conn.until_closed().await;
+    })
+    .await;
+    result.unwrap();
+    assert_eq!(out.matches(HEAD).count(), 2, "{}", readable(&out));
+    let first = out.find(HEAD).unwrap();
+    assert!(out[..first].contains("\u{2713} read src/a.rs"), "{}", readable(&out));
+    // NOTE: the press while the card held the keys printed nothing before the answer.
+    let card = after(&out, "y allow");
+    let answered = card.find("\u{203a} allow").unwrap();
+    assert!(!card[..answered].contains(HEAD), "{}", readable(&out));
+    assert!(card[answered..].contains("\u{2713} read src/b.rs"), "{}", readable(&out));
+    assert_eq!(setup.handed_back(), None);
+}

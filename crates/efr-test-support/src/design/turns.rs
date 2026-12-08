@@ -277,6 +277,10 @@ pub const LONG_FIND: &str =
 /// The test of the steer, which fails first and then passes.
 pub const LONG_TEST: &str = "cargo test -p efr-daemon steer";
 
+/// The purpose of the second run of [`LONG_TEST`], which passes: Ctrl+O names it
+/// (`ctrl-o-*`). The fold row names the short command.
+pub const LONG_TEST_PURPOSE: &str = "run the steer tests";
+
 /// The tests of the daemon after the steer.
 pub const LONG_TESTS: &str = "cargo test -p efr-daemon";
 
@@ -319,6 +323,7 @@ pub fn long() -> Vec<(i64, Event)> {
     let shell = |command: &str| json!({ "command": command });
     let find = json!({ "purpose": LONG_FIND_PURPOSE, "command": LONG_FIND });
     let lint = json!({ "purpose": LONG_LINT_PURPOSE, "command": LONG_LINT });
+    let test = json!({ "purpose": LONG_TEST_PURPOSE, "command": LONG_TEST });
     let edit = |n: u8, added: u32, removed: u32, diff: &'static str| {
         let file = file(LONG_TURN_RS, ChangeKind::Modified, added, removed);
         let changes = Some(FileChanges::from_files(vec![file]));
@@ -352,10 +357,10 @@ pub fn long() -> Vec<(i64, Event)> {
         (52_000, failed),
         (60_000, started(8, "edit", edit_input(LONG_TURN_RS), false)),
         (60_010, edit(8, 1, 1, LONG_SECOND_DIFF)),
-        (61_000, started(9, "shell", shell(LONG_TEST), true)),
-        (99_000, completed(9, 0, false)),
+        (61_000, started(9, "shell", test, true)),
+        (99_000, passed(9, LONG_PASSED_OUTPUT)),
         (99_100, started(10, "shell", lint.clone(), true)),
-        (106_900, completed(10, 0, false)),
+        (106_900, passed(10, LONG_LINT_OUTPUT)),
         (107_000, steer),
         (109_000, Event::SteeringDelivered { turn_id: turn(), steers: Vec::new() }),
         (110_000, started(11, "read_file", read("crates/efr-daemon/src/state.rs"), false)),
@@ -564,6 +569,15 @@ assertion `left == right` failed: the steer was lost
 test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.84s
 ";
 
+/// The output of the test of the steer when it passes: the line that Ctrl+O shows
+/// (`ctrl-o-*`).
+pub const LONG_PASSED_OUTPUT: &str = "test result: ok. 12 passed; 0 failed\n";
+
+/// The output of the lint of the daemon: the line that Ctrl+O shows (`ctrl-o-*`), with
+/// the spaces that cargo puts before it.
+pub const LONG_LINT_OUTPUT: &str =
+    "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s\n";
+
 /// The diff of the first edit of the long turn: the only one that shows its lines.
 const LONG_FIRST_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
@@ -701,6 +715,12 @@ fn completed(n: u8, exit_code: i32, quiet: bool) -> Event {
             ..End::default()
         },
     )
+}
+
+/// A shell call that changed nothing and ended well with `output`.
+fn passed(n: u8, output: &'static str) -> Event {
+    let proof = Some(CallProof::Unchanged);
+    ended(n, End { exit_code: Some(0), proof, output, ..End::default() })
 }
 
 fn refused(n: u8, reason: &'static str) -> Event {

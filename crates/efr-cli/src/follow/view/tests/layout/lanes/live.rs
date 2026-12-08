@@ -18,7 +18,7 @@ use crate::terminal::Size;
 use crate::testing::{Grid, design_options};
 
 /// No motion: the spinner is one glyph, which [`plain`] makes the same as the frames'.
-const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
 
 /// The model of the frames' status rows: `work/claude-opus-5-5 high`.
 fn work() -> EffectiveSettings {
@@ -36,9 +36,9 @@ fn work() -> EffectiveSettings {
 
 /// A turn of `efr_test_support::design::turns` played on a view with an input row, on
 /// the screen of a terminal.
-struct Live {
-    view: TurnView,
-    screen: Grid,
+pub(super) struct Live {
+    pub(super) view: TurnView,
+    pub(super) screen: Grid,
     size: Size,
     seq: u64,
     now: i64,
@@ -48,8 +48,13 @@ struct Live {
 
 impl Live {
     fn new(cols: u16) -> Live {
+        Live::with_look(cols, LOOK)
+    }
+
+    /// [`Live::new`] with `look`.
+    pub(super) fn with_look(cols: u16, look: Look) -> Live {
         let mut view = TurnView::new(turns::turn(), design_options(Depth::TrueColor, cols))
-            .with_look(LOOK)
+            .with_look(look)
             .with_home(Some(PathBuf::from(turns::HOME)))
             .with_model(Some(&work()))
             .with_input();
@@ -59,9 +64,30 @@ impl Live {
         Live { view, screen: Grid::new(cols), size, seq: 10, now: 0, steers: Vec::new() }
     }
 
+    /// The user presses a key in the input row at `millis`, which sends `byte`; the
+    /// follow loop acts on what the row says, as `Follower::row_key` does for Ctrl+O.
+    pub(super) fn key(&mut self, millis: i64, byte: u8) -> &mut Live {
+        if self.view.row_key(crate::keys::Key::Byte(byte)) == crate::row::Action::Full {
+            let step = self.view.print_fold(self.size);
+            self.screen.write(&step.out);
+        }
+        self.tick(millis)
+    }
+
+    /// Plays the events of `script` from `from` up to `until` (both included).
+    pub(super) fn between(
+        &mut self,
+        script: Vec<(i64, Event)>,
+        from: i64,
+        until: i64,
+    ) -> &mut Live {
+        let part = script.into_iter().filter(|(millis, _)| *millis >= from).collect();
+        self.script(part, until)
+    }
+
     /// Plays the events of `script` up to `millis`, the turn's start with the model of
     /// the frames.
-    fn script(&mut self, script: Vec<(i64, Event)>, until: i64) -> &mut Live {
+    pub(super) fn script(&mut self, script: Vec<(i64, Event)>, until: i64) -> &mut Live {
         for (millis, mut event) in script.into_iter().filter(|(millis, _)| *millis <= until) {
             if let Event::TurnStarted { settings, .. } = &mut event {
                 *settings = Some(work());
@@ -106,7 +132,7 @@ impl Live {
         self.draft(millis, DraftPart::Context(context))
     }
 
-    fn tick(&mut self, millis: i64) -> &mut Live {
+    pub(super) fn tick(&mut self, millis: i64) -> &mut Live {
         self.now = millis;
         let frame = self.view.frame(self.size, at(millis));
         self.screen.write(&frame);
@@ -114,7 +140,7 @@ impl Live {
     }
 
     /// The last `n` rows of the screen, as text, with the spinner as one glyph.
-    fn last(&self, n: usize) -> Vec<String> {
+    pub(super) fn last(&self, n: usize) -> Vec<String> {
         let rows = self.screen.lines();
         rows[rows.len().saturating_sub(n)..].iter().map(|row| plain(row)).collect()
     }

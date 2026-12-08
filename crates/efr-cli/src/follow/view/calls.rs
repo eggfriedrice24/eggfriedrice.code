@@ -13,7 +13,7 @@ use super::{
 };
 use crate::format::changes::Piece;
 use crate::format::fold::Verdict;
-use crate::format::{self, Block, sandbox};
+use crate::format::{self, Block, full, sandbox};
 use crate::terminal::Size;
 
 impl TurnView {
@@ -216,7 +216,7 @@ impl TurnView {
         let Ended { outcome, verdict } = ended;
         let options = self.options_of(Block::Row, size);
         if let Verdict::Joins(kind) = verdict {
-            let item = call.fold_item(self.event_at, outcome, kind, &options);
+            let item = call.fold_item(self.event_at, outcome, kind, lines, &options);
             let spacing = &mut self.spacing;
             self.kept.fold.push(item, || spacing.before(Block::Row));
             self.dirty = true;
@@ -234,12 +234,23 @@ impl TurnView {
         }
         let diff = changed.diff.filter(|diff| !diff.trim().is_empty());
         let edit = call.edit(changed.changes, changed.diff);
-        let mut block = call.row(self.event_at, outcome, edit.as_ref(), &options);
-        if outcome.failed() {
-            block.push_str(&call::failed_tail(lines, self.home.as_deref(), &options));
-        } else if outcome.keeps_tail() {
-            block.push_str(&call::tail(lines, self.home.as_deref(), &options));
-        }
+        let mut block = if self.look.full {
+            // NOTE: `render.calls = "full"`: the call in the full form, with its whole
+            // command and its last lines, whatever its end (T10).
+            let full = call.full(self.event_at, outcome, edit.as_ref(), lines, &options);
+            let home = self.home.as_deref();
+            let written = full::full_call(&full, home, self.kept.links.as_deref(), &options);
+            self.kept.files.extend(written.files);
+            written.rows
+        } else {
+            let mut block = call.row(self.event_at, outcome, edit.as_ref(), &options);
+            if outcome.failed() {
+                block.push_str(&call::failed_tail(lines, self.home.as_deref(), &options));
+            } else if outcome.keeps_tail() {
+                block.push_str(&call::tail(lines, self.home.as_deref(), &options));
+            }
+            block
+        };
         let deleted = edit.as_ref().is_some_and(|edit| edit.deleted()) && outcome == Outcome::Ran;
         if deleted {
             block.push_str(&call::deleted(&options));
@@ -249,7 +260,9 @@ impl TurnView {
             let patch =
                 self.tools.get(&call.call_id).is_some_and(|tool| tool == format::patch::TOOL);
             let path = if patch { None } else { call.subject() };
-            let edited = &mut self.kept.edited;
+            // NOTE: in the full form a later edit of a file shows its diff too.
+            let mut fresh = std::collections::HashSet::new();
+            let edited = if self.look.full { &mut fresh } else { &mut self.kept.edited };
             block.push_str(&call::diff(diff, path, edited, changed.changes, &options));
         }
         block.push_str(&call::notes(notes, &options));
@@ -279,6 +292,52 @@ impl TurnView {
         let written = self.laned(Block::Row, &written);
         self.pending.push_str(&written);
         self.dirty = true;
+    }
+
+    /// Ctrl+O (D11, D12): prints the calls of the newest run of folded calls in full,
+    /// once, under a muted head row, as a block of rows: `ctrl+o · the 2 checks in
+    /// full`, then each call with its whole command and its last lines. A run that
+    /// still grows is written first, and its run ends. Nothing happens when no run was
+    /// written since the last print, in the full form (`render.calls = "full"`), or
+    /// when stdout is not a terminal.
+    pub(crate) fn print_fold(&mut self, size: Size) -> Step {
+        if !self.terminal() || self.look.full || self.ended {
+            return Step::default();
+        }
+        self.flush_fold();
+        let calls = self.kept.fold.take_newest();
+        if calls.is_empty() {
+            return self.commit(String::new());
+        }
+        let options = self.options_of(Block::Row, size);
+        let links = self.kept.links.as_deref();
+        let written = full::fold_block(&calls, self.home.as_deref(), links, &options);
+        self.kept.files.extend(written.files);
+        let block = self.laned(Block::Row, &written.rows);
+        // NOTE: the key asks for the rows now: while the text of the model is held,
+        // they stand after the run, as the run does, and the text gets its form later.
+        if self.message.as_ref().is_some_and(super::Message::held) {
+            let before = self.spacing.before(Block::Row);
+            self.pending.push_str(before);
+            self.pending.push_str(&block);
+            self.dirty = true;
+        } else {
+            self.spaced(Block::Row, block);
+        }
+        Step::default()
+    }
+
+    /// The commands that the full form put behind a link since the last call, each with
+    /// its call: the follow loop writes each into its file (D15).
+    pub(crate) fn take_call_files(&mut self) -> Vec<(CallId, String)> {
+        std::mem::take(&mut self.kept.files)
+    }
+
+    /// The same view, whose full form links a long command to its file in `dir`
+    /// (D15); `None` when no file link goes out, such as over SSH.
+    pub(crate) fn with_call_files(mut self, dir: Option<std::path::PathBuf>) -> TurnView {
+        self.kept.links = dir;
+        self
     }
 
     /// The output of call `call_id` grew and now ends in `tail`. With the input row,

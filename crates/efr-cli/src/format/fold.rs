@@ -41,6 +41,7 @@ use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope
 use efr_render::RenderOptions;
 
 use super::call::{MODEL_TEXT, plain_words};
+use super::full::Full;
 use super::{
     Piece, Tone, cut_pieces, cut_pieces_at_words, cut_words, lane_room, paint, paint_pieces,
     pieces_width,
@@ -222,6 +223,8 @@ pub(crate) struct Item {
     pub(crate) took: Option<Duration>,
     /// The size of the image that a read took, such as `image 1920x1080` (D38).
     pub(crate) image: Option<String>,
+    /// The call in the full form, which Ctrl+O prints (`format::full`).
+    pub(crate) full: Full,
 }
 
 /// The spaces between the fields of a row of work.
@@ -480,11 +483,7 @@ impl Talk {
 /// to print, `plain_words`; a path under `home` from `~`), in `DimItalic`, cut after a
 /// whole word at [`lane_room`]. Empty when the text has no words.
 pub(crate) fn note_row(text: &str, home: Option<&Path>, options: &RenderOptions) -> String {
-    let words = plain_words(&super::markdown_words(text, true, false), MODEL_TEXT);
-    let words = match home {
-        Some(home) => super::tilde_in(&words, home),
-        None => words,
-    };
+    let words = note_words(text, MODEL_TEXT, home);
     if words.is_empty() {
         return String::new();
     }
@@ -493,6 +492,39 @@ pub(crate) fn note_row(text: &str, home: Option<&Path>, options: &RenderOptions)
     let mut row = paint(&cut, Tone::DimItalic, options);
     row.push('\n');
     row
+}
+
+/// The rows of a lane note in the full form (`render.calls = "full"`), each with its
+/// newline: the whole text as [`note_row`] reads it, wrapped at its spaces at the width
+/// of the lane, at most [`super::ROW_MAX`] columns (D24); off a terminal one row. Empty
+/// when the text has no words.
+pub(crate) fn whole_note(text: &str, home: Option<&Path>, options: &RenderOptions) -> String {
+    let words = note_words(text, text.len(), home);
+    if words.is_empty() {
+        return String::new();
+    }
+    let rows = if options.is_terminal() {
+        let room = usize::from(options.width()).min(super::ROW_MAX - super::LANE);
+        super::wrap_words(&words, room, 0, usize::MAX, options.width_method()).rows
+    } else {
+        vec![words]
+    };
+    let mut out = String::new();
+    for row in rows {
+        out.push_str(&paint(&row, Tone::DimItalic, options));
+        out.push('\n');
+    }
+    out
+}
+
+/// The words of `text`, a text of the model, for a lane note: its first `max`
+/// characters as one plain line, with each path under `home` from `~`.
+fn note_words(text: &str, max: usize, home: Option<&Path>) -> String {
+    let words = plain_words(&super::markdown_words(text, true, false), max);
+    match home {
+        Some(home) => super::tilde_in(&words, home),
+        None => words,
+    }
 }
 
 #[cfg(test)]

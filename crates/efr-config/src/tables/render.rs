@@ -108,6 +108,32 @@ const DEFAULT_THEME_LIGHT: &str = "catppuccin-latte";
 /// The names of the 16 colours, in the order of their ANSI slots from 0.
 const NAMES: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
 
+/// How a running turn shows its calls (`render.calls`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+#[non_exhaustive]
+pub enum CallsView {
+    /// Calls that changed nothing fold into one row, and Ctrl+O prints the newest of
+    /// these rows in full.
+    #[default]
+    Folded,
+    /// Nothing folds: each call shows in full when it ends.
+    Full,
+}
+
+impl CallsView {
+    /// Every choice, in the order the docs list them.
+    pub const ALL: [CallsView; 2] = [CallsView::Folded, CallsView::Full];
+
+    /// The name in the file, such as `folded`.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            CallsView::Folded => "folded",
+            CallsView::Full => "full",
+        }
+    }
+}
+
 /// `[render]`: how `efr` shows replies. Only the client reads it; the daemon accepts it
 /// so one file serves both.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -160,6 +186,12 @@ pub struct RenderSettings {
     /// One bell (BEL) when a question appears while a turn runs, so a terminal can
     /// mark the tab or the window.
     pub bell: bool,
+    /// How a running turn shows its calls. `folded` puts the calls that changed
+    /// nothing into one row, and Ctrl+O prints the newest of these rows in full.
+    /// `full` folds nothing: each call shows in full when it ends, with its whole
+    /// command and the last lines of its output. This key is not the permission mode
+    /// `full`.
+    pub calls: CallsView,
     /// The colour of each role. A role set here wins over the palette file, and the
     /// palette file over the terminal's 16 colours.
     pub colors: RenderColors,
@@ -179,6 +211,7 @@ impl Default for RenderSettings {
             progress: AutoOnOff::Auto,
             turn_input: true,
             bell: false,
+            calls: CallsView::Folded,
             colors: RenderColors::default(),
         }
     }

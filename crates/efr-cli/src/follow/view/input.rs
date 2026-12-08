@@ -25,7 +25,12 @@ use crate::row::RowLine;
 pub(crate) const MAX_ROWS: usize = 5;
 
 /// The keys of the hint in an empty input row, with what they do.
-pub(crate) const HINT: &[&str] = &["enter steer", "tab queue", "esc interrupt", "ctrl+o all"];
+pub(crate) const HINT: &[&str] = &["enter steer", "tab queue", "esc interrupt"];
+
+/// What the hint ends with while the calls fold: Ctrl+O prints the newest run of folded
+/// calls in full (D11). In the full form (`render.calls = "full"`) nothing folds, and
+/// the hint does not name the key.
+pub(crate) const FOLD_HINT: &str = "ctrl+o all";
 
 /// What the hint starts with while a shell call of the turn runs that Ctrl+B can move:
 /// first, so a narrow screen still shows it.
@@ -79,6 +84,8 @@ pub(crate) struct Input {
     pub(crate) paste: bool,
     /// A shell call of the turn runs that Ctrl+B can move: the hint says so.
     pub(crate) background: bool,
+    /// The calls show in full (`render.calls = "full"`): the hint does not name Ctrl+O.
+    pub(crate) full: bool,
 }
 
 impl Input {
@@ -204,7 +211,7 @@ impl Input {
             // NOTE: one blank column stands between the cursor and the hint (TM-Live
             // 15). A block cursor next to the first letter of the hint looks like it
             // covers that letter, and the user keeps the cursor shape that they chose.
-            let hint = hint(self.background, glyphs);
+            let hint = hint(self.background, self.full, glyphs);
             let hint =
                 format::cut(&hint, columns.saturating_sub(2).max(1), options.glyphs().more, method);
             let text = format!("{mark}  {}\n", format::paint(&hint, Tone::Dim, options));
@@ -223,11 +230,15 @@ impl Input {
     }
 }
 
-/// The hint of an empty input row, with Ctrl+B first when `background`: the keys apart
-/// by the separator of `glyphs`.
-pub(crate) fn hint(background: bool, glyphs: &Glyphs) -> String {
+/// The hint of an empty input row, with Ctrl+B first when `background` and without
+/// Ctrl+O when `full`: the keys apart by the separator of `glyphs`.
+pub(crate) fn hint(background: bool, full: bool, glyphs: &Glyphs) -> String {
     let separator = format!(" {} ", glyphs.separator);
-    let keys = background.then_some(BACKGROUND_HINT).into_iter().chain(HINT.iter().copied());
+    let keys = background
+        .then_some(BACKGROUND_HINT)
+        .into_iter()
+        .chain(HINT.iter().copied())
+        .chain((!full).then_some(FOLD_HINT));
     keys.collect::<Vec<_>>().join(&separator)
 }
 

@@ -32,7 +32,7 @@ use crate::testing::{
 
 /// The look of the frames: no motion, the end line, 20 lines of a diff, 8 in a long
 /// turn.
-const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
 
 /// A terminal's screen with the paint of each cell: the cursor moves (`CSI A`, `B`,
 /// `C`, `D`), the erases (`CSI J`, `K`, `2K`) and the paint (`CSI m`) act, a row

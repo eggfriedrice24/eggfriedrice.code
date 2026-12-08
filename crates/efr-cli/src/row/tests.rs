@@ -81,6 +81,19 @@ fn ctrl_b_asks_to_move_the_call_whatever_the_line_holds() {
 }
 
 #[test]
+fn ctrl_o_asks_for_the_newest_fold_in_full_whatever_the_line_holds() {
+    let mut line = RowLine::default();
+    assert_eq!(line.key(Key::Byte(0x0f)), Action::Full, "an empty line");
+    let mut line = typed(b"fix it");
+    assert_eq!(line.key(Key::Byte(0x0f)), Action::Full, "a line with text");
+    assert_eq!((line.text(), line.cursor()), ("fix it", "fix it".len()), "the line stays");
+    // NOTE: the other control bytes near it still change nothing.
+    assert_eq!(line.key(Key::Byte(0x0e)), Action::None);
+    assert_eq!(line.key(Key::Byte(0x10)), Action::None);
+    assert_eq!(line.text(), "fix it");
+}
+
+#[test]
 fn left_still_moves_the_cursor_back_without_ctrl_b() {
     let mut line = typed(b"ab");
     feed(&mut line, b"\x1b[DX");

@@ -45,6 +45,56 @@ fn frame_row(name: &str, start: &str) -> String {
     frame.rows[at].text.trim_end().to_owned()
 }
 
+/// The full form (T10, section 7): the command is cut after each top-level `;`, `&&`,
+/// `||` and line break, the operator ends its row, a pipe and a quoted `;` stay in
+/// theirs, the blanks at the ends of each row go, and the text is never rewritten.
+#[test]
+fn the_full_form_cuts_the_command_at_its_top_level_operators() {
+    assert_eq!(
+        command(REX_FIND).command_parts(),
+        [
+            "which rex;",
+            "systemctl --user list-unit-files | rg -i rex;",
+            "systemctl list-unit-files | rg -i rex;",
+            "rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway \
+             ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null",
+        ]
+    );
+    assert_eq!(
+        command("make  &&  make test || echo 'a; b'\ncd /home/u/src").command_parts(),
+        ["make  &&", "make test ||", "echo 'a; b'", "cd /home/u/src"]
+    );
+    assert_eq!(
+        command("cargo test -p efr-daemon steer").command_parts(),
+        ["cargo test -p efr-daemon steer"]
+    );
+    assert_eq!(
+        call_text("read_file", &json!({ "path": "a.rs" })).command_parts(),
+        Vec::<String>::new()
+    );
+}
+
+/// The full form names a shell call by its whole purpose, also over a short command,
+/// and else as its row does.
+#[test]
+fn the_full_form_names_a_call_by_its_whole_purpose() {
+    let glyphs = Glyphs::UNICODE;
+    let long_purpose = "run the tests of the daemon and of the cli, then read the log";
+    assert!(long_purpose.len() > LABEL_COLUMNS);
+    let short = shell(&json!({ "command": "cargo test", "purpose": long_purpose }));
+    assert_eq!(short.full_label(&glyphs, METHOD), Some(Label::Purpose(long_purpose.to_owned())));
+    let bare = command("cargo test");
+    assert_eq!(bare.full_label(&glyphs, METHOD), Some(Label::Command("cargo test".to_owned())));
+    assert_eq!(
+        command(REX_FIND).full_label(&glyphs, METHOD),
+        command(REX_FIND).label(&glyphs, METHOD)
+    );
+    assert_eq!(
+        call_text("read_file", &json!({ "path": "a.rs" })).full_label(&glyphs, METHOD),
+        None
+    );
+}
+
 #[test]
 fn a_short_command_of_one_line_is_its_own_label() {
     let glyphs = Glyphs::UNICODE;

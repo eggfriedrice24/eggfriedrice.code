@@ -129,6 +129,7 @@ render.diff_lines_long = 8  # default
 render.progress = "auto"  # default
 render.turn_input = true  # default
 render.bell = false  # default
+render.calls = "folded"  # default
 render.colors.text = (unset)  # default
 render.colors.muted = (unset)  # default
 render.colors.accent = (unset)  # default

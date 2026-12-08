@@ -15,7 +15,7 @@
 //!   [`RemoteSettings`],
 //!   [`ResumeSettings`] with [`ResumePicker`],
 //!   [`DiffSettings`] with [`DiffGroups`], [`RenderSettings`] with [`RenderColors`] and
-//!   [`DiffColors`], and [`AutoOnOff`], the choice of `render.progress`,
+//!   [`DiffColors`] and [`CallsView`], and [`AutoOnOff`], the choice of `render.progress`,
 //!   `notify.terminal` and `attachments.paste`): every key with its
 //!   default, read with
 //!   unknown keys refused,
@@ -96,7 +96,8 @@ pub use tables::presence::PresenceSettings;
 pub use tables::recording::RecordingSettings;
 pub use tables::remote::RemoteSettings;
 pub use tables::render::{
-    AUTO_THEME, COLOR_ROLES, ColorValue, DiffColors, RenderColors, RenderSettings, RoleColor,
+    AUTO_THEME, COLOR_ROLES, CallsView, ColorValue, DiffColors, RenderColors, RenderSettings,
+    RoleColor,
 };
 pub use tables::resume::{ResumePicker, ResumeSettings};
 pub use tables::sandbox::{

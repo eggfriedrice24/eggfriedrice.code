@@ -523,6 +523,35 @@ Replies:
   the turn. A thought, a status and a draft break nothing: a thought shows only in
   the live zone (T9 of r016). Off a
   terminal and with `efr history --verbose` nothing folds (D13).
+- Ctrl+O in the input row (byte 0x0f, `Action::Full`) prints the calls of the newest
+  run in full, once (D11, D12, T10 of r016): a run that still grows is written first
+  and ends, then a muted head row `ctrl+o · the 2 checks in full` (`the check in full`
+  for one call), then each call in the full form. A second press with no newer run
+  prints nothing; so does a press before the first run, while a card or an answer line
+  holds the keys, and with `render.calls = "full"`. The calls after the block fold
+  into a new run. `TurnView::print_fold` keeps the newest written run (`Fold::take`);
+  a new turn forgets it.
+- The full form (`format/full.rs`, section 7 of the r016 plan) is one pure builder,
+  `full_call`: the mark, then what names the call with nothing cut (a shell call names
+  its whole purpose, `CallText::full_label`), then how it ended, with the time from
+  100 ms. Under a shell call whose head is not its command stands the command at
+  column 6 of the screen: `$ ` and one command for each row, cut after each top-level
+  `;`, `&&`, `||` and line break (`CallText::command_parts`); the command text is never
+  rewritten. Under it at column 4 stand the last 3 lines of output, each with the home
+  as `~`. On a terminal each row wraps at its spaces at the window width, at most 100
+  columns (D24): a command under the text after `$ ` (column 8), an output line under
+  its first character; no `\` and no mark. Off a terminal nothing wraps. A command of
+  more than one row is an OSC 8 link to `<runtime dir>/calls/<call id>.txt`, which
+  holds the whole command (D15), with file links on (not over SSH). The builder writes
+  no file: it names those calls in `Written::files`, and the follow loop writes them
+  through `follow/call_files.rs` (`CallFiles`): mode 0600 in a dir of mode 0700, only
+  when the file does not exist yet, and one sweep of files older than 7 days for each
+  process.
+- `render.calls = "full"` (`Look::full`) folds nothing: each call is written in the
+  full form when it ends, a lane note shows whole (`format::fold::whole_note`), a later
+  edit of a file shows its diff too, and the hint does not name Ctrl+O. The rows of a
+  diff are still cut (the whole diff with its wrap comes with `efr history -v`).
+  `efr history` does not read the key.
 - A quiet probe (`quiet: true`: a nonzero exit with a silent stderr, such as `rg` that
   finds nothing) that does not fold is no error row: `Outcome::Quiet` gives the dim
   `✗ label  exit N`, with its time from 2 s, and keeps its command row.
@@ -1026,7 +1055,8 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   Esc. Bracketed paste is on while the row exists (`CSI ? 2004 h`)
   and off on every way out, a panic and SIGQUIT included (`TurnView::restore`).
 - The row is `› ` and the text, or the muted hint `enter steer · tab queue · esc
-  interrupt · ctrl+o all` while it is empty (D43 of r016). A blank row stands above
+  interrupt · ctrl+o all` while it is empty (D43 of r016); with `render.calls =
+  "full"` it ends at `esc interrupt`. A blank row stands above
   it. While a shell call of the followed turn that Ctrl+B can
   move has shown for 2 s (a short call never makes it flash), the hint starts with
   `ctrl+b background · `, so a narrow screen still shows it. The hint starts one column after the cursor, so the
@@ -1036,8 +1066,8 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   five rows show, the ones around the cursor. The cursor waits in the row where the
   next character goes (`live::Cursor`); the next frame starts there and moves up only
   over the rows above it.
-- `row.rs` edits the line (Ctrl+X and Ctrl+B only say that the stop key or the
-  background key was pressed): printable text and UTF-8, Backspace and Delete (one
+- `row.rs` edits the line (Ctrl+X, Ctrl+B and Ctrl+O only say that the stop key, the
+  background key or the key of the full form was pressed): printable text and UTF-8, Backspace and Delete (one
   grapheme cluster), Left and Right (also Ctrl+F; Ctrl+B does not move the cursor), Home and End, Ctrl+A, Ctrl+E, Ctrl+U (to the start
   of the line), Ctrl+K (to its end), Ctrl+W (the word before the cursor), Alt+B and
   Alt+F, Ctrl+J and Alt+Enter (a newline), and a bracketed paste, whose newlines never
@@ -1667,7 +1697,17 @@ row of efr in the rex turn or the long turn holds a byte past ASCII. The live te
 `thought-live`, `live-command`, `live-fold`, `live-edit`, `note-live-1` and
 `note-live-2`; the frames `live-command` and `live-fold` show the hint without `ctrl+b
 background`, which the rule of the hint puts first after 2 s, so the tests check the
-hint on its own. The fold tests (`lanes/fold.rs`) compare the fold rows
+hint on its own. The tests of the full form (`lanes/full.rs`) press Ctrl+O in the long
+turn and compare the block with `ctrl-o-100`, `ctrl-o-60`, `ctrl-o-one-100` and
+`ctrl-o-one-60`, cell by cell with LN6-Full 6, 3, 7 and 4; they press it again, before
+the first run and on a newer run, check that the rows after the block are the rows
+without the key, and play the rex turn and the long turn with `render.calls = "full"`
+at 60 and 100 columns (a snapshot), where the key prints nothing and the hint does not
+name it. `format/full/tests.rs` holds the builder alone: the wrap, the rows off a
+terminal, and the link (on, off, and none for a command of one row);
+`follow/call_files/tests.rs` holds the writer (the modes, one write for each call,
+the sweep once for each process); `follow/tests/row.rs` drives byte 0x0f through the
+follow loop, also while a card holds the keys. The fold tests (`lanes/fold.rs`) compare the fold rows
 with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
 `snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
 cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and

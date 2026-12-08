@@ -32,12 +32,12 @@ fn typed(text: &str) -> Input {
 fn the_hint_names_ctrl_b_only_while_a_call_can_move_and_the_row_is_empty() {
     let mut input = Input { background: true, ..Input::default() };
     let tail = input.row(&plain(), 80);
-    assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(true, &Glyphs::UNICODE)));
+    assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(true, false, &Glyphs::UNICODE)));
     assert!(tail.text.starts_with("\u{203a}   ctrl+b background \u{b7} enter"), "{}", tail.text);
     input.background = false;
     assert_eq!(
         input.row(&plain(), 60).text,
-        format!("\u{203a}   {}\n", hint(false, &Glyphs::UNICODE))
+        format!("\u{203a}   {}\n", hint(false, false, &Glyphs::UNICODE))
     );
     // With text in the row, no hint shows, but Ctrl+B still moves the call.
     let mut typed = typed("a");
@@ -50,14 +50,26 @@ fn an_empty_row_shows_the_hint_and_waits_after_the_mark() {
     let tail = Input::default().row(&plain(), 60);
     // The cursor waits on a blank cell and the hint starts one column after it, so a
     // block cursor covers no letter of the hint. Typed text starts at the cursor.
-    assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(false, &Glyphs::UNICODE)));
+    assert_eq!(tail.text, format!("\u{203a}   {}\n", hint(false, false, &Glyphs::UNICODE)));
     assert_eq!(tail.cursor, Some(Cursor { line: 0, column: 2 }));
     assert_eq!(tail.text.chars().nth(2), Some(' '), "the cell under the cursor is blank");
     assert_eq!(typed("a").row(&plain(), 60).text, "\u{203a} a\n");
     // In colour, the mark is in the accent role and the hint muted.
     let painted = Input::default().row(&RenderOptions::new(60), 60);
-    let hint = hint(false, &Glyphs::UNICODE);
+    let hint = hint(false, false, &Glyphs::UNICODE);
     assert_eq!(readable(&painted.text), format!("\\e[33m\u{203a}\\e[0m   \\e[2m{hint}\\e[0m\n"));
+}
+
+#[test]
+fn the_hint_names_ctrl_o_only_while_the_calls_fold() {
+    let folded = "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o all";
+    assert_eq!(hint(false, false, &Glyphs::UNICODE), folded);
+    // NOTE: `render.calls = "full"` folds nothing, so Ctrl+O has nothing to print.
+    let full = "enter steer \u{b7} tab queue \u{b7} esc interrupt";
+    assert_eq!(hint(false, true, &Glyphs::UNICODE), full);
+    assert_eq!(hint(true, true, &Glyphs::UNICODE), format!("ctrl+b background \u{b7} {full}"));
+    let input = Input { full: true, ..Input::default() };
+    assert_eq!(input.row(&plain(), 80).text, format!("\u{203a}   {full}\n"));
 }
 
 #[test]

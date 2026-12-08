@@ -273,7 +273,8 @@ async fn send_and_follow(
         .with_settings(result.settings.clone())
         .with_model(result.settings.as_ref())
         .with_zone(ctx.time_zone.clone())
-        .with_file_links(!ctx.term.ssh);
+        .with_file_links(!ctx.term.ssh)
+        .with_call_files((!ctx.term.ssh).then(|| follow::call_files::dir_in(ctx.dirs.runtime())));
     if reader.is_some() {
         view = view.with_input();
     }

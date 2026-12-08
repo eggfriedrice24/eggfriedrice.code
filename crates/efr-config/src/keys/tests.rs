@@ -58,6 +58,7 @@ fn the_render_keys_hold_one_colour_key_per_role() {
         "progress",
         "turn_input",
         "bell",
+        "calls",
     ]
     .map(|key| format!("render.{key}"))
     .into();

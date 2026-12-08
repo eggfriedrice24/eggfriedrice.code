@@ -15,7 +15,8 @@ use crate::terminal::Size;
 use crate::testing::{Grid, turn};
 
 /// No motion and no progress bar, so the screen is the same at every frame.
-const LOOK: Look = Look { motion: false, summary: false, progress: false, bell: false };
+const LOOK: Look =
+    Look { motion: false, summary: false, progress: false, bell: false, full: false };
 
 /// 20 rows: the room of a held text is 6 rows, a third of the screen.
 const SIZE: Size = Size { cols: 40, rows: 20 };

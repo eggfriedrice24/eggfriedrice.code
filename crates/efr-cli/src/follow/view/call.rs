@@ -87,6 +87,7 @@ use super::status::{FULL, gauge_room};
 use crate::follow::since_then;
 use crate::format::changes::Piece;
 use crate::format::fold::{self, ROW_TIME};
+use crate::format::full;
 use crate::format::patch::{self, DiffFile, Op};
 use crate::format::{self, CallText, Tone};
 
@@ -435,6 +436,7 @@ impl Call {
         end: Option<Timestamp>,
         outcome: Outcome<'_>,
         kind: fold::Kind,
+        lines: &[String],
         options: &RenderOptions,
     ) -> fold::Item {
         let label =
@@ -443,7 +445,105 @@ impl Call {
             Outcome::Quiet(code) => Some(code),
             _ => None,
         };
-        fold::Item { kind, label, code, took: self.took(end), image: self.image.clone() }
+        let full = self.full(end, outcome, None, lines, options);
+        fold::Item { kind, label, code, took: self.took(end), image: self.image.clone(), full }
+    }
+
+    /// The call in the full form (`format::full`), when it ended at `end` on the
+    /// daemon's clock as `outcome` says, with `lines`, the last lines of its output, and
+    /// what it wrote (`edit`) for a file write that went well. The head is the row of
+    /// the call with nothing cut: a shell call names its whole purpose, else its
+    /// command or its programs, and the time shows from 100 ms. A shell call whose head
+    /// is not its command has the command under it, and a shell call that ran keeps its
+    /// last lines. A call that moved to a job keeps its row (D35).
+    pub(crate) fn full(
+        &self,
+        end: Option<Timestamp>,
+        outcome: Outcome<'_>,
+        edit: Option<&Edit>,
+        lines: &[String],
+        options: &RenderOptions,
+    ) -> full::Full {
+        let glyphs = options.glyphs();
+        let method = options.width_method();
+        let mark = outcome.mark(options);
+        let hang = text_width(&mark.0, method) + 1;
+        let suffix = self.suffix(end, outcome, full::FULL_TIME, options);
+        let tone = outcome.text_tone();
+        let mut head = vec![vec![mark, (" ".to_owned(), Tone::Plain)]];
+        let mut command = None;
+        let label = self.text.full_label(glyphs, method);
+        match (edit.filter(|_| outcome == Outcome::Ran), label) {
+            (Some(edit), _) => {
+                head[0].push((edit.word.to_owned(), Tone::Dim));
+                head[0].push((" ".to_owned(), Tone::Plain));
+                head[0].extend(edit_pieces(edit, options));
+            }
+            // NOTE: the row of a call that moved to a job is the same in both forms.
+            (None, Some(_)) if matches!(outcome, Outcome::Moved(_)) => {
+                let first = self.text.lines.first().map_or("", String::as_str);
+                let room = format::lane_room(options)
+                    .saturating_sub(4 + format::pieces_width(&suffix, method));
+                head[0].push(("$".to_owned(), Tone::Dim));
+                head[0].push((" ".to_owned(), Tone::Plain));
+                head[0].push((format::cut_words(first, room, glyphs.more, method), tone));
+            }
+            (None, Some(label)) => {
+                match &label {
+                    format::Label::Command(text) => {
+                        head[0].push(("$".to_owned(), Tone::Dim));
+                        head[0].push((" ".to_owned(), Tone::Plain));
+                        head[0].push((text.clone(), tone));
+                    }
+                    format::Label::Purpose(text) => {
+                        let italic =
+                            if outcome.failed() { Tone::TextItalic } else { Tone::DimItalic };
+                        head[0].push((text.clone(), italic));
+                    }
+                    format::Label::Programs(text) | format::Label::Start(text) => {
+                        head[0].push((text.clone(), tone));
+                    }
+                }
+                if let Some(fact) = self.fact.as_ref().filter(|_| outcome.ran()) {
+                    head[0].push((GAP.to_owned(), Tone::Plain));
+                    head[0].extend(format::changes::call_fact(fact, options));
+                }
+                if label.long()
+                    && let Some(whole) = &self.text.command
+                {
+                    let parts = self.text.command_parts();
+                    command = Some(full::Command { parts, whole: whole.clone() });
+                }
+            }
+            (None, None) => {
+                let (name, rows) = self.named();
+                head[0].push((name.clone(), Tone::Dim));
+                match rows.as_slice() {
+                    [] => {}
+                    [from, to] if name == "move" => head[0].extend([
+                        (" ".to_owned(), Tone::Plain),
+                        (from.clone(), tone),
+                        (format!(" {} ", glyphs.arrow), Tone::Dim),
+                        (to.clone(), tone),
+                    ]),
+                    [first, rest @ ..] => {
+                        head[0].push((" ".to_owned(), Tone::Plain));
+                        head[0].push((first.clone(), tone));
+                        // NOTE: the next lines of what the call does stand under its text.
+                        let column = name.chars().count() + 1;
+                        head.extend(rest.iter().map(|row| {
+                            vec![(" ".repeat(column), Tone::Plain), (row.clone(), tone)]
+                        }));
+                    }
+                }
+            }
+        }
+        if let Some(last) = head.last_mut() {
+            last.extend(suffix);
+        }
+        let ran = self.shell() && outcome.ran();
+        let lines = if ran { lines.to_vec() } else { Vec::new() };
+        full::Full { call_id: self.call_id, head, hang, command, lines }
     }
 
     /// The label `label` of the call as pieces, as its folded row shows it: `$ cmd`, the
@@ -672,6 +772,49 @@ impl Call {
     ) -> String {
         let (name, lines) = self.named();
         let tone = outcome.text_tone();
+        let suffix = self.suffix(end, outcome, ROW_TIME, options);
+        let mark = outcome.mark(options);
+        if let Some(edit) = edit.filter(|_| outcome == Outcome::Ran) {
+            return layout(
+                mark,
+                edit.word,
+                Body::Spans(edit_pieces(edit, options)),
+                suffix,
+                options,
+            );
+        }
+        // NOTE: what a shell call changed stands right after its label, before how it
+        // ended: `✓ write the imv desktop file  new imv.desktop +6`.
+        let fact = match self.fact.as_ref().filter(|_| outcome.ran()) {
+            Some(fact) => format::changes::call_fact(fact, options),
+            None => Vec::new(),
+        };
+        if let Some(rows) = self.shell_rows(mark.clone(), outcome, &fact, &suffix, options) {
+            return rows;
+        }
+        let body = match lines.as_slice() {
+            // NOTE: a moved file reads `move a → b`, with the arrow muted.
+            [from, to] if name == "move" => Body::Spans(vec![
+                (from.clone(), tone),
+                (format!(" {} ", options.glyphs().arrow), Tone::Dim),
+                (to.clone(), tone),
+            ]),
+            _ => Body::Command { lines: &lines, tone },
+        };
+        layout(mark, &name, body, suffix, options)
+    }
+
+    /// What follows the label of the row of a call that ended at `end` as `outcome`
+    /// says: how it ended, its image, its time, as pieces after the gap. The time of a
+    /// call that went well, and of a quiet probe, shows from `from`: [`ROW_TIME`] in
+    /// the folded form, `format::full::FULL_TIME` in the full form.
+    fn suffix(
+        &self,
+        end: Option<Timestamp>,
+        outcome: Outcome<'_>,
+        from: Duration,
+        options: &RenderOptions,
+    ) -> Vec<Piece> {
         let mut suffix: Vec<Piece> = Vec::new();
         let took = self.took(end);
         let separator = options.glyphs().separator;
@@ -681,7 +824,7 @@ impl Call {
                     suffix.push((GAP.to_owned(), Tone::Plain));
                     suffix.push((image.clone(), Tone::Dim));
                 }
-                if let Some(took) = took.filter(|took| *took >= ROW_TIME && !self.file_tool()) {
+                if let Some(took) = took.filter(|took| *took >= from && !self.file_tool()) {
                     suffix.push((GAP.to_owned(), Tone::Plain));
                     suffix.push((format::row_time(took), Tone::Dim));
                 }
@@ -703,10 +846,10 @@ impl Call {
                 }
             }
             // NOTE: a quiet probe is a check: all of its row is muted, and its time shows
-            // from 2 s, as the time of a check does (LN6-Fail 11).
+            // as the time of a check does (LN6-Fail 11, LN6-Rules 1).
             Outcome::Quiet(code) => {
                 let mut words = format!("exit {code}");
-                if let Some(took) = took.filter(|took| *took >= ROW_TIME) {
+                if let Some(took) = took.filter(|took| *took >= from) {
                     words.push_str(&format!(" {separator} {}", format::row_time(took)));
                 }
                 suffix.push((GAP.to_owned(), Tone::Plain));
@@ -746,35 +889,7 @@ impl Call {
                 suffix.push((LEFT_RUNNING.to_owned(), Tone::Dim));
             }
         }
-        let mark = outcome.mark(options);
-        if let Some(edit) = edit.filter(|_| outcome == Outcome::Ran) {
-            return layout(
-                mark,
-                edit.word,
-                Body::Spans(edit_pieces(edit, options)),
-                suffix,
-                options,
-            );
-        }
-        // NOTE: what a shell call changed stands right after its label, before how it
-        // ended: `✓ write the imv desktop file  new imv.desktop +6`.
-        let fact = match self.fact.as_ref().filter(|_| outcome.ran()) {
-            Some(fact) => format::changes::call_fact(fact, options),
-            None => Vec::new(),
-        };
-        if let Some(rows) = self.shell_rows(mark.clone(), outcome, &fact, &suffix, options) {
-            return rows;
-        }
-        let body = match lines.as_slice() {
-            // NOTE: a moved file reads `move a → b`, with the arrow muted.
-            [from, to] if name == "move" => Body::Spans(vec![
-                (from.clone(), tone),
-                (format!(" {} ", options.glyphs().arrow), Tone::Dim),
-                (to.clone(), tone),
-            ]),
-            _ => Body::Command { lines: &lines, tone },
-        };
-        layout(mark, &name, body, suffix, options)
+        suffix
     }
 
     /// The rows of a shell call that ended as `outcome`, with `mark`, `fact` (what it

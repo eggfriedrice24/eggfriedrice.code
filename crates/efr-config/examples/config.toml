@@ -637,6 +637,12 @@
 # the tab or the window.
 # bell = false
 
+# How a running turn shows its calls. folded puts the calls that changed nothing into
+# one row, and Ctrl+O prints the newest of these rows in full. full folds nothing:
+# each call shows in full when it ends, with its whole command and the last lines of
+# its output. This key is not the permission mode full.
+# calls = "folded"
+
 [render.colors]
 # The colour of each role: "#rrggbb", an ANSI slot from 0 to 15, or one of the 16
 # names, such as "yellow" or "bright-blue". A role set here wins over the palette file,

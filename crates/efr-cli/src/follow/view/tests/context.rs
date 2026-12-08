@@ -25,7 +25,7 @@ use crate::testing::{Grid, assert_tm, bare, call, compaction, design_options, re
 const SIZE: Size = Size { cols: 80, rows: 20 };
 
 /// No motion and no progress bar, so a frame shows the same at every tick.
-const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
 
 /// The limit of the tests: 76% of a window of 272k.
 const LIMIT: u64 = 206_720;

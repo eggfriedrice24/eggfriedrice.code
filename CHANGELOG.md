@@ -13,6 +13,8 @@ into the GitHub release notes, and it stops when the section is missing.
 ### Added
 
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
+- Ctrl+O while a turn runs prints the newest folded row in full, once.
+- `render.calls = "full"` shows each call in full, with no fold.
 
 ### Changed
 

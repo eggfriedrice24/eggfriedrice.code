@@ -17,7 +17,7 @@ use crate::terminal::Size;
 use crate::testing::{bare, design_options, tm_form, turn};
 
 /// The look of the frames: no motion, and the line at the end of a turn.
-const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false };
+const LOOK: Look = Look { motion: false, summary: true, progress: false, bell: false, full: false };
 
 /// Asserts that row `at` of `shown` is the prose of rows `board` of `frame` as one line.
 /// NOTE: TM-Web breaks the prose of an answer at words, at the width of the frame;

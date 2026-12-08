@@ -6,8 +6,8 @@ use efr_stdx::env::Var;
 use pretty_assertions::assert_eq;
 
 use crate::{
-    AutoOnOff, CacheTtlChoice, CompactionSettings, ConfigError, Location, ModelEntry, ModelLimits,
-    ResumePicker, ScreenChoice, Settings, Source, SudoCache, WebSocketChoice,
+    AutoOnOff, CacheTtlChoice, CallsView, CompactionSettings, ConfigError, Location, ModelEntry,
+    ModelLimits, ResumePicker, ScreenChoice, Settings, Source, SudoCache, WebSocketChoice,
 };
 
 const PATH: &str = "/home/u/.config/efr/config.toml";
@@ -332,6 +332,28 @@ fn the_resume_picker_is_auto_until_the_file_says_list() {
         Some(crate::Kind::Choice(ResumePicker::ALL.map(|c| c.as_str().to_owned()).to_vec()))
     );
     assert_eq!(crate::Applies::of("resume.picker"), crate::Applies::Client);
+}
+
+#[test]
+fn the_calls_of_a_turn_fold_until_the_file_says_full() {
+    let settings = parse("").unwrap();
+    assert_eq!(settings.render.calls, CallsView::Folded);
+    assert_eq!(settings.source("render.calls"), Source::Default);
+    for (name, choice) in [("folded", CallsView::Folded), ("full", CallsView::Full)] {
+        let settings = parse(&format!("[render]\ncalls = \"{name}\"\n")).unwrap();
+        assert_eq!(settings.render.calls, choice);
+        assert_eq!(settings.source("render.calls"), Source::File);
+        assert_eq!(choice.as_str(), name);
+    }
+    for bad in ["\"all\"", "\"Full\"", "true", "1"] {
+        let error = parse(&format!("[render]\ncalls = {bad}\n")).unwrap_err();
+        assert_eq!(error.key().as_deref(), Some("render.calls"), "{bad}");
+    }
+    assert_eq!(
+        crate::kind("render.calls"),
+        Some(crate::Kind::Choice(CallsView::ALL.map(|c| c.as_str().to_owned()).to_vec()))
+    );
+    assert_eq!(crate::Applies::of("render.calls"), crate::Applies::Client);
 }
 
 #[test]

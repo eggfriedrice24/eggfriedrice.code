@@ -48,6 +48,7 @@ impl TurnView {
         self.queued = false;
         self.kept.cwd = Some(cwd.clone());
         self.kept.web = super::web::Web::default();
+        self.kept.fold.forget();
         self.started_at = self.event_at;
         self.reasoning = Reasoning::default();
         let full = settings.as_ref().is_some_and(|settings| settings.mode == Mode::Full);

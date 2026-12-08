@@ -1003,7 +1003,7 @@ impl<'a> Transcript<'a> {
                     let noted = job.as_ref().is_some_and(|lines| !lines.is_empty())
                         || self.needs.contains_key(call_id);
                     if let Verdict::Joins(kind) = self.proof.verdict(event, noted) {
-                        let item = call.fold_item(self.at, outcome, kind, &self.inner);
+                        let item = call.fold_item(self.at, outcome, kind, &[], &self.inner);
                         if self.fold.1.is_empty() {
                             self.fold.0 = self.spacing.before(Block::Row);
                         }

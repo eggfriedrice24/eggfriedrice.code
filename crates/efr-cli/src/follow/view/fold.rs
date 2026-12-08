@@ -8,10 +8,15 @@
 //! The run takes its place in the spacing of the turn when its first call joins it, as
 //! a row: what follows it is spaced as after a row, whether the run is written yet or
 //! not. When stdout is not a terminal nothing folds: each call is a row of its own.
+//!
+//! The calls of the newest run that was written stay until Ctrl+O prints them in full
+//! (T10, D11): a newer run takes their place, and a print takes them away, so a second
+//! Ctrl+O with no newer run prints nothing.
 
 use efr_render::RenderOptions;
 
 use crate::format::fold::{self, Item};
+use crate::format::full::Full;
 
 /// The calls that fold into one row.
 #[derive(Debug, Default)]
@@ -20,6 +25,9 @@ pub(super) struct Fold {
     separator: &'static str,
     /// The calls of the run, in order.
     items: Vec<Item>,
+    /// The calls of the newest run that was written and that Ctrl+O did not print yet,
+    /// in the full form.
+    newest: Vec<Full>,
 }
 
 impl Fold {
@@ -47,10 +55,23 @@ impl Fold {
         format!("{}{}", self.separator, fold::row(&self.items, options))
     }
 
-    /// The run as it is written once, and an empty run in its place.
+    /// The run as it is written once, and an empty run in its place. Its calls become
+    /// the newest run, which Ctrl+O prints.
     pub(super) fn take(&mut self, options: &RenderOptions) -> String {
         let written = self.live(options);
-        *self = Fold::default();
+        self.separator = "";
+        self.newest = std::mem::take(&mut self.items).into_iter().map(|item| item.full).collect();
         written
+    }
+
+    /// The calls of the newest run that was written, in the full form, which Ctrl+O
+    /// prints once: empty when none was written since the last print.
+    pub(super) fn take_newest(&mut self) -> Vec<Full> {
+        std::mem::take(&mut self.newest)
+    }
+
+    /// A new turn starts: no run of the turn before it is the newest any more.
+    pub(super) fn forget(&mut self) {
+        self.newest.clear();
     }
 }

@@ -99,7 +99,12 @@
 //! recorded, within a few seconds, so the loop waits for that answer at most
 //! [`MOVE_WAIT`]. With no such call, a note says so. The key also acts while efr holds
 //! the keys for the call, and after the question they go back to the call.
+//!
+//! Ctrl+O in the input row prints the newest run of folded calls in full, once
+//! (`TurnView::print_fold`). The full form puts a long command behind an OSC 8 link to
+//! a file of its own; the loop writes those files ([`call_files`]).
 
+pub(crate) mod call_files;
 mod view;
 
 use std::pin::Pin;
@@ -374,6 +379,8 @@ pub(crate) async fn follow(
         stopping: None,
         lingering: None,
         fence_lines: FenceLines::default(),
+        call_files: (!ctx.term.ssh)
+            .then(|| call_files::CallFiles::new(call_files::dir_in(ctx.dirs.runtime()))),
     };
     // The first frame shows the status row and the notes before the first event.
     let result = match follower.paint(out, view, false) {
@@ -538,6 +545,9 @@ struct Follower<'a> {
     /// call left running in the hidden shell waits for an answer here
     /// ([`TurnView::lingers`]).
     lingering: Option<TurnEnd>,
+    /// The writer of the files behind the link of a long command in the full form;
+    /// `None` when no file link goes out, such as over SSH (D15).
+    call_files: Option<call_files::CallFiles>,
     fence_lines: FenceLines,
 }
 
@@ -1267,6 +1277,10 @@ impl Follower<'_> {
         paced: bool,
     ) -> Result<Option<TurnEnd>, CliError> {
         write(out, &step)?;
+        let files = view.take_call_files();
+        if let Some(writer) = &mut self.call_files {
+            writer.write(&files, std::time::SystemTime::from(self.ctx.clock.now()));
+        }
         let urgent = !paced || step.ask.is_some() || step.settled || step.end.is_some();
         let stops = step.ask.is_none() && step.end.is_some();
         match step.ask {
@@ -1654,6 +1668,10 @@ impl Follower<'_> {
             Action::Withdraw => self.withdraw(out, view).await,
             Action::StopJob => Box::pin(self.stop_key(out, view)).await,
             Action::Background => Box::pin(self.background_key(out, view)).await,
+            Action::Full => {
+                let step = view.print_fold(self.ctx.screen.size());
+                self.apply(step, out, view, false).await.map(drop)
+            }
         }
     }
 

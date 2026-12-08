@@ -335,7 +335,8 @@ fn after_proof_off_or_too_large_no_call_of_the_turn_folds() {
 
 /// An item of `kind` named `label` in `tone`.
 fn item(kind: Kind, label: &str, tone: Tone) -> Item {
-    Item { kind, label: vec![(label.to_owned(), tone)], code: None, took: None, image: None }
+    let full = Full { call_id: id(1), head: Vec::new(), hang: 2, command: None, lines: Vec::new() };
+    Item { kind, label: vec![(label.to_owned(), tone)], code: None, took: None, image: None, full }
 }
 
 fn check(label: &str) -> Item {
