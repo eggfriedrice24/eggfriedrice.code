@@ -210,9 +210,11 @@ fn an_allow_of_the_reviewer_is_one_row_with_what_it_opens() {
 }
 
 /// A call that efr refused itself (the `refusal` member, no reviewer) keeps its label
-/// whole: the reason is cut after its last whole word to the room that is left, and
-/// at 60 columns the row ends at `refused` when no word of the reason fits. Through a
-/// pipe the reason stays whole (smoke fail C of r016).
+/// whole. On a terminal the reason is its short words (plan T6 of r016): a need that efr
+/// cannot serve is its member and its words, `write ~/.local/share/...`. A path in it
+/// is cut in its middle when that fits, else the reason is cut after its last whole
+/// word to the room that is left. Through a pipe the reason stays whole (smoke fail C
+/// of r016).
 #[test]
 fn a_refusal_of_efr_keeps_the_label_and_cuts_the_reason() {
     let purpose = "write the imv desktop file";
@@ -227,10 +229,17 @@ fn a_refusal_of_efr_keeps_the_label_and_cuts_the_reason() {
         (
             write,
             100,
-            "  ! write the imv desktop file  refused \u{b7} needs.write \
-             ~/.local/share/applications/imv.desktop: efr\u{2026}",
+            "  ! write the imv desktop file  refused \u{b7} write \
+             ~/.local/share/applications/imv.desktop",
         ),
-        (write, 60, "  ! write the imv desktop file  refused \u{b7} needs.write\u{2026}"),
+        (
+            write,
+            80,
+            "  ! write the imv desktop file  refused \u{b7} write \
+             ~/\u{2026}/applications/imv.desktop",
+        ),
+        (write, 72, "  ! write the imv desktop file  refused \u{b7} write ~/\u{2026}/imv.desktop"),
+        (write, 60, "  ! write the imv desktop file  refused \u{b7} write\u{2026}"),
         (outside, 60, "  ! write the imv desktop file  refused \u{b7} a command that\u{2026}"),
     ] {
         let acts = [
