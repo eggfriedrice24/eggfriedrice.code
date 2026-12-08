@@ -146,8 +146,9 @@ impl CallSnapshot {
     }
 
     /// The canonical paths that the snapshots compare: each root and the trusted git
-    /// dirs whose stamp it takes. A path that a call can write and that lies below
-    /// none of them is outside the proof.
+    /// dirs whose stamp it takes, sorted, each once: two work trees of one repository
+    /// share their common dir. A path that a call can write and that lies below none
+    /// of them is outside the proof.
     pub fn compared(&self) -> Vec<PathBuf> {
         let mut paths: Vec<PathBuf> = Vec::new();
         for (root, _, _) in &self.before {
@@ -157,6 +158,7 @@ impl CallSnapshot {
                 paths.push(dirs.common_dir.clone());
             }
         }
+        paths.sort_unstable();
         paths.dedup();
         paths
     }

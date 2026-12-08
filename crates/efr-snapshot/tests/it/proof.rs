@@ -332,12 +332,19 @@ async fn the_compared_paths_are_the_roots_and_their_git_dirs() {
     let world = World::new();
     let dir = project(&world, "repo").await;
     let plain = world.dir("plain");
-    let roots = vec![git_root(&dir), root(&plain)];
+    // A linked work tree of the same repository shares its common dir: it is
+    // compared once.
+    let linked = world.home().join("linked");
+    let home = world.home();
+    git(&dir, &home, &[], &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()]).await;
+    let linked_dirs =
+        GitDirs { git_dir: dir.join(".git/worktrees/linked"), common_dir: dir.join(".git") };
+    let roots =
+        vec![git_root(&dir), root(&plain), Root::new(&linked, "").with_git(Some(linked_dirs))];
     let before = world.snapshots.before_call(conversation(1), turn(1), roots, limits()).await;
-    let mut compared = before.compared();
-    compared.sort();
-    let mut expected = vec![dir.clone(), dir.join(".git"), plain];
+    let mut expected =
+        vec![dir.clone(), dir.join(".git"), dir.join(".git/worktrees/linked"), linked, plain];
     expected.sort();
-    assert_eq!(compared, expected);
+    assert_eq!(before.compared(), expected);
     before.discard();
 }
