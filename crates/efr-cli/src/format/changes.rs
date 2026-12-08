@@ -167,13 +167,13 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
         }
     }
     let mut pieces: Vec<Painted> = Vec::new();
-    for (at, kind) in words.iter().enumerate() {
+    for (at, kind_word) in words.iter().enumerate() {
         if at > 0 {
             pieces.push((join.clone(), Tone::Dim));
         }
-        pieces.push(((*kind).to_owned(), Tone::Dim));
+        pieces.push(((*kind_word).to_owned(), Tone::Dim));
         let files: Vec<&FileChange> =
-            changes.files.iter().filter(|file| word(file.kind) == *kind).collect();
+            changes.files.iter().filter(|file| word(file.kind) == *kind_word).collect();
         if files.len() > FACT_FILES {
             pieces.push((format!(" {}", self::files(files.len())), Tone::Text));
             continue;
@@ -453,7 +453,11 @@ pub(crate) fn undo_line(
         return Vec::new();
     }
     let separator = options.glyphs().separator;
-    let in_roots: usize = undo.roots.iter().map(|root| root.files as usize).sum();
+    let in_roots = undo
+        .roots
+        .iter()
+        .map(|root| usize::try_from(root.files).unwrap_or(usize::MAX))
+        .fold(0, usize::saturating_add);
     let outside = changes.map_or(0, |changes| changes.files.len().saturating_sub(in_roots));
     let count = changes.map_or(0, file_count).saturating_sub(outside);
     let home = usize::try_from(undo.home_files).unwrap_or(usize::MAX);
