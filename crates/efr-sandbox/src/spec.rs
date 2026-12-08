@@ -156,8 +156,8 @@ pub struct SandboxSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub owned_copies: Vec<PathBuf>,
     /// True when efrd asks for the count of the call's stderr (version 5): the line ends
-    /// in a probe, and a command of the probe's list writes its stderr to the terminal.
-    /// The inner stage then gets the write end of a pipe as the terminal, and the
+    /// in a probe, also when each stage hides its stderr, because an error of zsh itself
+    /// still writes to the stderr of the call. The inner stage then gets the write end of a pipe as the terminal, and the
     /// launcher copies each byte to its own stderr and counts it
     /// ([`SandboxResult::stderr_bytes`](crate::SandboxResult::stderr_bytes)). The child's
     /// stderr is then no terminal. A job and the exit child ignore it.

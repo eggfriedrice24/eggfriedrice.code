@@ -242,8 +242,10 @@ pub struct ToolRequirements {
 /// call's spec; a job and a call outside the sandbox get neither.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProbeAsk {
-    /// Count the bytes that the call writes to its stderr: a command of the probe's
-    /// list writes its stderr to the terminal.
+    /// Count the bytes that the call writes to its stderr. Every line that ends in a
+    /// probe asks for it, also when each stage hides its stderr: an error of zsh itself,
+    /// such as a glob that matches nothing, still writes to the stderr of the call, and
+    /// only the count shows it. False (the default) for a line that ends in no probe.
     pub count_stderr: bool,
     /// Say whether the child shell starts with `errexit`, `errreturn` or `pipefail` on:
     /// one of these options could give the line the exit code of another command.

@@ -1194,8 +1194,10 @@ impl SandboxService {
         };
         spec.owned_copies = drop_ins.iter().map(|(target, _)| target.clone()).collect();
         // NOTE: only the launcher of a contained foreground call counts its stderr and
-        // reads the options of the child shell (efr's r016 plan, D9): a job's stderr is
-        // its output file, and the exit child runs with the user's full rights anyway.
+        // reads the options of the child shell, and only for a line that ends in a probe,
+        // whatever its stages do with their stderr (`ProbeAsk`; the build widened D9 of
+        // efr's r016 plan): a job's stderr is its output file, and the exit child runs
+        // with the user's full rights anyway.
         if spec.launch == SpecLaunch::Contained && job.is_none() {
             spec.count_stderr = input.probe.count_stderr;
             spec.check_options = input.probe.check_options;
