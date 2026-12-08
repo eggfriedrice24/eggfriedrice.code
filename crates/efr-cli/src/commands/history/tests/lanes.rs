@@ -64,15 +64,21 @@ fn page_of(script: Vec<(i64, Event)>, prompt: Option<&str>) -> ConversationHisto
         };
         (0, event)
     });
+    // NOTE: a `steering_delivered` of a script that names no steer names the steers so
+    // far, as the view tests read it.
+    let mut steers = Vec::new();
     let events = queued
         .into_iter()
         .chain(script)
         .zip(1..)
-        .map(|((millis, event), seq)| EventEnvelope {
-            seq: Seq::new(seq),
-            conversation_id: None,
-            at: start + jiff::SignedDuration::from_millis(millis),
-            event,
+        .map(|((millis, mut event), seq)| {
+            turns::read_steers(&mut event, Seq::new(seq), &mut steers);
+            EventEnvelope {
+                seq: Seq::new(seq),
+                conversation_id: None,
+                at: start + jiff::SignedDuration::from_millis(millis),
+                event,
+            }
         })
         .collect();
     ConversationHistoryResult { events, next_cursor: None }

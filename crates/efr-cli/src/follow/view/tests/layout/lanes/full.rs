@@ -125,7 +125,8 @@ fn the_rows_after_the_block_are_the_rows_without_the_key() {
     let acts = |press: bool| {
         let mut acts = Vec::new();
         for (millis, event) in script.clone() {
-            if press && millis == 107_000 {
+            // NOTE: the run of the two checks grows until the model reads the steer.
+            if press && millis == 109_000 {
                 acts.push(Act::CtrlO);
             }
             acts.push(Sent(millis, event));

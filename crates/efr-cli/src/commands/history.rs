@@ -590,6 +590,10 @@ struct Transcript<'a> {
     root_sockets: Option<bool>,
     /// The command of each shell call, whose approval shows each of its lines.
     commands: HashMap<CallId, String>,
+    /// The steers of the turn that no model call read yet, by their `turn_steered`:
+    /// a steer row stands where the model read it (`steering_delivered`), as in the
+    /// view, so a steer typed while a call ran stands after the row of that call.
+    steers: Vec<(Seq, String)>,
     /// The newest text of a message that has not completed, which a turn that ended
     /// early never completes.
     partial: Option<(TurnId, u32, String)>,
@@ -728,6 +732,7 @@ impl<'a> Transcript<'a> {
             exits: HashMap::new(),
             root_sockets: None,
             commands: HashMap::new(),
+            steers: Vec::new(),
             partial: None,
             printed: None,
             woken: HashSet::new(),
@@ -918,6 +923,9 @@ impl<'a> Transcript<'a> {
                     self.text(text, after);
                 }
             }
+            // NOTE: a steer row stands where the model read the steer, as in the view
+            // (`steering_delivered`): a steer typed while a call ran stands after it.
+            Event::TurnSteered { text, .. } => self.steers.push((envelope.seq, text.clone())),
             other => {
                 self.flush();
                 self.other(other);
@@ -1542,7 +1550,14 @@ impl<'a> Transcript<'a> {
             Event::PresenceChanged { presence, source, .. } => {
                 self.note(&sandbox::presence_changed(*presence, *source));
             }
-            Event::TurnSteered { text, .. } => self.steer(text),
+            Event::SteeringDelivered { steers, .. } => {
+                for seq in steers {
+                    if let Some(at) = self.steers.iter().position(|(steer, _)| steer == seq) {
+                        let (_, text) = self.steers.remove(at);
+                        self.steer(&text);
+                    }
+                }
+            }
             Event::ThoughtEnded { title, words, secs, .. } if self.verbose => {
                 self.thought(title.as_deref(), words.as_deref(), *secs);
             }
@@ -1564,6 +1579,7 @@ impl<'a> Transcript<'a> {
             // reason, what the turn changed, then how it ended.
             Event::TurnCompleted { stop, changes, undo, usage, context, .. } => {
                 self.flush_calls();
+                self.unread_steers();
                 let glyphs = self.options.glyphs();
                 if let Some(stop) = stop {
                     self.pieces(&ending::stop_line(stop, glyphs));
@@ -1594,6 +1610,10 @@ impl<'a> Transcript<'a> {
             }
             Event::TurnInterrupted { changes, undo, usage, context, .. } => {
                 self.flush_calls();
+                // NOTE: an interrupt sends the steers that the model did not read again
+                // as the next prompt, or the user takes them back: that prompt or the
+                // note of `steering_withdrawn` shows them.
+                self.steers.clear();
                 self.undo_lines(changes.as_ref(), undo.as_ref());
                 let line =
                     ending::interrupted_line(self.took(), context.as_ref(), self.options.glyphs());
@@ -1602,6 +1622,7 @@ impl<'a> Transcript<'a> {
             }
             Event::TurnFailed { error, changes, undo, usage, account_out, .. } => {
                 self.flush_calls();
+                self.unread_steers();
                 self.undo_lines(changes.as_ref(), undo.as_ref());
                 let failed = ending::failed_line(self.took(), self.options.glyphs());
                 // NOTE: an account that was out keeps its reason on the row of the
@@ -1624,9 +1645,13 @@ impl<'a> Transcript<'a> {
                 self.stored_copy_note(note);
                 self.usage(usage.as_ref());
             }
-            Event::TurnCancelled { .. } => self.note("cancelled when the daemon restarted"),
+            Event::TurnCancelled { .. } => {
+                self.unread_steers();
+                self.note("cancelled when the daemon restarted");
+            }
             Event::PromptWithdrawn { .. } => self.note("withdrawn before it ran"),
             Event::SteeringWithdrawn { steers, .. } => {
+                self.steers.retain(|(seq, _)| !steers.contains(seq));
                 let what = if steers.len() == 1 { "a steer" } else { "steers" };
                 self.note(&format!("took back {what} that the model did not read"));
             }
@@ -1997,6 +2022,14 @@ impl<'a> Transcript<'a> {
             (format::one_line(text), Tone::TextBold),
         ];
         self.out.push_str(&format::own_line(&pieces, self.options));
+    }
+
+    /// The steers of a turn that ended with no model call that read them, before the
+    /// rows of its end, so no steer of the page goes unseen.
+    fn unread_steers(&mut self) {
+        for (_, text) in std::mem::take(&mut self.steers) {
+            self.steer(&text);
+        }
     }
 
     /// The text of an answer at 2 columns under its prompt, as the rows of the turn, so

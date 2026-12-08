@@ -103,16 +103,10 @@ impl Live {
     fn event(&mut self, millis: i64, mut event: Event) -> &mut Live {
         self.now = millis;
         self.seq += 1;
-        match &mut event {
-            Event::TurnSteered { text, .. } => {
-                self.view.steered(Seq::new(self.seq), text.clone());
-                self.steers.push(Seq::new(self.seq));
-            }
-            Event::SteeringDelivered { steers, .. } if steers.is_empty() => {
-                *steers = std::mem::take(&mut self.steers);
-            }
-            _ => {}
+        if let Event::TurnSteered { text, .. } = &event {
+            self.view.steered(Seq::new(self.seq), text.clone());
         }
+        turns::read_steers(&mut event, Seq::new(self.seq), &mut self.steers);
         let envelope =
             EventEnvelope { seq: Seq::new(self.seq), conversation_id: None, at: at(millis), event };
         let step = self.view.envelope(&envelope, self.size, true);

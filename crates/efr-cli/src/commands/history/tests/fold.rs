@@ -12,10 +12,12 @@ use crate::testing::{bare, conversation, envelope, now};
 
 /// A page of `script`, each event at its time after [`now`].
 fn page(script: Vec<(i64, Event)>) -> ConversationHistoryResult {
+    let mut steers = Vec::new();
     let events = script
         .into_iter()
         .zip(1..)
-        .map(|((millis, event), seq)| {
+        .map(|((millis, mut event), seq)| {
+            turns::read_steers(&mut event, Seq::new(seq), &mut steers);
             let mut envelope = envelope(seq, event);
             envelope.seq = Seq::new(seq);
             envelope.at = now() + SignedDuration::from_millis(millis);

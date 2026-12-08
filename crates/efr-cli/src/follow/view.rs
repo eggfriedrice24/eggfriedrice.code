@@ -293,6 +293,17 @@ pub(crate) struct Step {
     pub(crate) end: Option<TurnEnd>,
 }
 
+/// The step of `first` and then of `then`: the text of both, and what the later one
+/// asks or ends.
+fn joined(mut first: Step, then: Step) -> Step {
+    first.out.push_str(&then.out);
+    first.err.push_str(&then.err);
+    first.ask = then.ask.or(first.ask);
+    first.settled |= then.settled;
+    first.end = then.end.or(first.end);
+    first
+}
+
 /// How an answer line is read and sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum AnswerKind {
@@ -847,6 +858,10 @@ pub(crate) struct TurnView {
     event_seq: Option<Seq>,
     /// The input row, on a terminal whose keys the follow loop reads for it.
     input: Option<Input>,
+    /// The steers of another client that no model call read yet, by their
+    /// `turn_steered`: the note of each stands where the model read it
+    /// (`steering_delivered`), so a steer sent while a call ran stands after its row.
+    others_steers: Vec<(Seq, String)>,
     /// This view asked to interrupt the followed turn (Esc).
     interrupting: bool,
     /// The interrupt of this view sent its unread steers again: the note that says so
@@ -925,6 +940,7 @@ impl TurnView {
             draft_boundary: None,
             event_seq: None,
             input: None,
+            others_steers: Vec::new(),
             interrupting: false,
             resent_note: false,
         }
@@ -2067,24 +2083,28 @@ impl TurnView {
             {
                 Step::default()
             }
-            Event::TurnSteered { text, .. } => {
-                self.note(&format!("steered: {}", format::one_line(text)), size)
+            // NOTE: the note of a steer of another client stands where the model read it,
+            // as the row of a steer of this view does.
+            Event::TurnSteered { text, .. } => match self.event_seq {
+                Some(seq) => {
+                    self.others_steers.push((seq, text.clone()));
+                    Step::default()
+                }
+                None => self.steered_note(text, size),
+            },
+            Event::SteeringWithdrawn { steers, .. } => {
+                self.others_steers.retain(|(seq, _)| !steers.contains(seq));
+                Step::default()
             }
             Event::SteeringDelivered { steers, .. } => {
-                let texts = self.input.as_mut().map(|input| input.delivered(steers));
-                let options = self.options_at(size);
-                let mut committed = String::new();
-                for text in texts.unwrap_or_default() {
-                    committed.push_str(self.spacing.before(Block::Steer));
-                    committed.push_str(&user_message(&text, &options));
-                    // NOTE: the blank line below a steer is written with it, so the live
-                    // zone stands one row below it at once (TM-Sequence 12); the block
-                    // after it then needs no blank line of its own.
-                    committed.push('\n');
-                    self.spacing = Spacing::default();
+                let mut step = self.delivered(steers, size);
+                for seq in steers {
+                    let at = self.others_steers.iter().position(|(steer, _)| steer == seq);
+                    if let Some((_, text)) = at.map(|at| self.others_steers.remove(at)) {
+                        step = joined(step, self.steered_note(&text, size));
+                    }
                 }
-                self.dirty = true;
-                self.commit(committed)
+                step
             }
             Event::PromptWithdrawn { .. } => self.withdrawn_end(size),
             Event::TurnInterruptRequested { .. } if self.interrupting => Step::default(),
@@ -2092,12 +2112,59 @@ impl TurnView {
                 self.note(&format!("interrupt requested from {}", format::origin(*origin)), size)
             }
             Event::ConversationCompacted { .. } => self.compacted(event, size),
-            Event::TurnCompleted { .. } => self.turn_completed(event, size),
-            Event::TurnFailed { .. } => self.turn_failed(event, size),
-            Event::TurnInterrupted { .. } => self.turn_interrupted(event, size),
-            Event::TurnCancelled { .. } => self.turn_cancelled(size),
+            Event::TurnCompleted { .. } => {
+                let step = self.others_unread(size);
+                joined(step, self.turn_completed(event, size))
+            }
+            Event::TurnFailed { .. } => {
+                let step = self.others_unread(size);
+                joined(step, self.turn_failed(event, size))
+            }
+            // NOTE: an interrupt sends the steers that the model did not read again as the
+            // next prompt, or the user takes them back.
+            Event::TurnInterrupted { .. } => {
+                self.others_steers.clear();
+                self.turn_interrupted(event, size)
+            }
+            Event::TurnCancelled { .. } => {
+                let step = self.others_unread(size);
+                joined(step, self.turn_cancelled(size))
+            }
             _ => Step::default(),
         }
+    }
+
+    /// The note of a steer of another client: `steered: use TurnState`.
+    fn steered_note(&mut self, text: &str, size: Size) -> Step {
+        self.note(&format!("steered: {}", format::one_line(text)), size)
+    }
+
+    /// The notes of the steers of other clients that no model call read, before the
+    /// rows of the end of the turn, so no steer goes unseen.
+    fn others_unread(&mut self, size: Size) -> Step {
+        let mut step = Step::default();
+        for (_, text) in std::mem::take(&mut self.others_steers) {
+            step = joined(step, self.steered_note(&text, size));
+        }
+        step
+    }
+
+    /// The rows of the steers of this view among `steers`, which a model call read.
+    fn delivered(&mut self, steers: &[Seq], size: Size) -> Step {
+        let texts = self.input.as_mut().map(|input| input.delivered(steers));
+        let options = self.options_at(size);
+        let mut committed = String::new();
+        for text in texts.unwrap_or_default() {
+            committed.push_str(self.spacing.before(Block::Steer));
+            committed.push_str(&user_message(&text, &options));
+            // NOTE: the blank line below a steer is written with it, so the live zone
+            // stands one row below it at once (TM-Sequence 12); the block after it then
+            // needs no blank line of its own.
+            committed.push('\n');
+            self.spacing = Spacing::default();
+        }
+        self.dirty = true;
+        self.commit(committed)
     }
 
     /// An event of another turn: only the approvals of the turn this one waits behind

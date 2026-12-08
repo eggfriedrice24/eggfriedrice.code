@@ -43,6 +43,20 @@ use serde_json::{Value, json};
 /// The home directory of the user of the frames.
 pub const HOME: &str = "/home/u";
 
+/// Gives the sequence numbers of the steers to the `steering_delivered` of a script,
+/// which names no steer: a player calls it for each `event` with the sequence number
+/// `seq` that it gives the event, and `steers` holds the steers so far that no model
+/// call read.
+pub fn read_steers(event: &mut Event, seq: efr_protocol::Seq, steers: &mut Vec<efr_protocol::Seq>) {
+    match event {
+        Event::TurnSteered { .. } => steers.push(seq),
+        Event::SteeringDelivered { steers: read, .. } if read.is_empty() => {
+            *read = std::mem::take(steers);
+        }
+        _ => {}
+    }
+}
+
 /// The turn of every script.
 pub fn turn() -> TurnId {
     parse("019a9b1c-3d00-7a10-8b20-0000000000f1")
@@ -470,8 +484,10 @@ pub fn long() -> Vec<(i64, Event)> {
         (61_000, started(9, "shell", test, true)),
         (99_000, passed(9, LONG_PASSED_OUTPUT)),
         (99_100, started(10, "shell", lint.clone(), true)),
+        // NOTE: the user types the steer while the lint runs; the model reads it after
+        // the lint, so its row stands after the row of the lint (smoke fail D of r016).
+        (105_000, steer),
         (106_900, passed(10, LONG_LINT_OUTPUT)),
-        (107_000, steer),
         (109_000, Event::SteeringDelivered { turn_id: turn(), steers: Vec::new() }),
         (110_000, started(11, "read_file", read("crates/efr-daemon/src/state.rs"), false)),
         (110_010, ended(11, End::default())),

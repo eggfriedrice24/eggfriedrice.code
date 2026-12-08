@@ -546,7 +546,13 @@ fn a_call_that_changed_something_or_has_something_to_say_breaks_the_run() {
 fn a_row_between_two_checks_ends_the_run() {
     let turn = turns::turn();
     let cases: Vec<(&str, Vec<Event>)> = vec![
-        ("steer", vec![Event::TurnSteered { turn_id: turn, text: "use x".to_owned() }]),
+        (
+            "steer",
+            vec![
+                Event::TurnSteered { turn_id: turn, text: "use x".to_owned() },
+                Event::SteeringDelivered { turn_id: turn, steers: Vec::new() },
+            ],
+        ),
         (
             "answer",
             vec![Event::AssistantMessageCompleted {

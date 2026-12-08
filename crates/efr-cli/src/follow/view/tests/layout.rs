@@ -304,17 +304,20 @@ fn played_at(
     let mut shots = Vec::new();
     let mut now = 0;
     let mut seq = 10;
+    let mut steers = Vec::new();
     for act in acts {
         let step = match act {
             Sent(millis, event) => {
                 now = *millis;
                 seq += 1;
-                let envelope = EventEnvelope {
-                    seq: Seq::new(seq),
-                    conversation_id: None,
-                    at: at(now),
-                    event: event.clone(),
-                };
+                let mut event = event.clone();
+                efr_test_support::design::turns::read_steers(
+                    &mut event,
+                    Seq::new(seq),
+                    &mut steers,
+                );
+                let envelope =
+                    EventEnvelope { seq: Seq::new(seq), conversation_id: None, at: at(now), event };
                 view.envelope(&envelope, size, true)
             }
             Key(n, decision) => view.answered(id(*n), *decision, size),

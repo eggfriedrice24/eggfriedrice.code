@@ -760,9 +760,9 @@ fn each_turn_shows_together_in_the_order_the_turns_started() {
     let at = |line: &str| text.find(line).unwrap_or_else(|| panic!("no {line:?} in {text}"));
     let order = [
         "\u{203a} fix the bug",
-        // NOTE: the row of a call shows at its end, as the view writes it. The steer
-        // stands at column 0, as the prompt, with no time.
-        "\n\u{203a} look at the logs first\n",
+        // NOTE: the row of a call shows at its end, as the view writes it. No model call
+        // read the steer, so it has no row of its own: the interrupt sent it again as
+        // the next prompt, which shows it.
         "$ cargo test",
         "interrupted",
         "\u{203a} look at the logs first  12:00",
