@@ -27,8 +27,9 @@
 //! When the call ends, one row takes the place of the live rows:
 //!
 //! - A call that went well: `✓` in `success`, the rest `muted`, the time after two
-//!   spaces from a tenth of a second on. A file tool shows no time; a read of an image
-//!   names its pixels there: `✓ read docs/shot.png  image 1920x1080`.
+//!   spaces from 2 s on ([`ROW_TIME`], the spec row "Times"); the full form shows it
+//!   from a tenth of a second on. A file tool shows no time; a read of an image names
+//!   its pixels there: `✓ read docs/shot.png  image 1920x1080`.
 //! - A failed call: a bold `✗` in `error`, the name `muted`, what it ran in `text`, then
 //!   `exit 2` or `failed` in `error` and ` · ` and the time, which always shows. The last
 //!   lines of its output follow, 4 columns in, in `text`.
@@ -42,10 +43,11 @@
 //!   `moved to job j4 after 42s`. A call whose command still runs in the hidden shell
 //!   has the same mark and says so.
 //!
-//! A command of several lines shows each line, the next ones under the first. A
-//! finished row does not depend on the width of the window (TM-Narrow): efr cuts no
-//! line of it, so a line wider than the screen wraps where the terminal wraps it, at
-//! column 0, and a copy gives the command as it ran. The time follows the last line.
+//! A command of several lines shows each line, the next ones under the first. The time
+//! follows the last line. On a terminal efr cuts each row of a finished call at the
+//! room of the lane (`format::lane_room`, D22), so no row reaches the last column of
+//! the window; off a terminal efr cuts nothing (D18), so a copy gives the command as it
+//! ran.
 //!
 //! A file write names its file, muted, and the lines that it added (`success`) and
 //! removed (`error`). The first edit of a file in a turn shows its diff under it
