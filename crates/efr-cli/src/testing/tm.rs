@@ -7,6 +7,8 @@
 //! - the done row shows no tokens (`efr history --verbose` does);
 //! - the changes row names the base names of the files, also where the board names
 //!   none, as `efr history` names them now;
+//! - a row that does not fit is cut at the room of the lane or at the width of the
+//!   window, never at another column;
 //! - the row of a file tool shows its path muted, as its word is;
 //! - the lines under a real error are muted, as its time is (LN6-Fail 9 and 10);
 //! - a call moved to a job says `moved to job j4` in the text role, and the row of its
@@ -34,6 +36,14 @@ use super::bare;
 /// The mark of a cut row.
 const MORE: &str = Glyphs::UNICODE.more;
 
+/// The widths at which a written row of a frame `cols` wide can end with a cut: a row
+/// of work at the room of the lane after the lane (`format::lane_room`, D22), and a
+/// row of the live zone or a notice at the width of the window.
+fn cut_widths(cols: u16, depth: Depth) -> [usize; 2] {
+    let lane = crate::format::lane_options(&super::design_options(depth, cols));
+    [crate::format::lane_room(&lane).saturating_add(crate::format::LANE), usize::from(cols)]
+}
+
 /// What [`lanes`] gives: the rows of the board in the Lanes form, the rows of `real`
 /// that stand for them, and for each the number of its row in `real`.
 pub(crate) struct Lanes {
@@ -53,6 +63,7 @@ pub(crate) fn lanes(
     depth: Depth,
 ) -> Result<Lanes, String> {
     let board = expect(frame, depth).map_err(|error| error.to_string())?;
+    let cuts = cut_widths(frame.cols, depth);
     let drawn: Vec<&Row> =
         board.rows.get(start..end).ok_or("the range is not in the frame")?.iter().collect();
     let written: Vec<&str> = real.split_inclusive('\n').collect();
@@ -121,9 +132,9 @@ pub(crate) fn lanes(
         let named = with_names(next, text, muted_look(depth));
         let next = named.as_ref().unwrap_or(next);
         if tail && under_error(text) {
-            rows.push(lanes_row(&muted(next, muted_look(depth)), text));
+            rows.push(lanes_row(&muted(next, muted_look(depth)), text, cuts));
         } else {
-            rows.push(lanes_row(next, text));
+            rows.push(lanes_row(next, text, cuts));
         }
         kept.push_str(row);
         numbers.push(number);
@@ -289,8 +300,8 @@ fn undo_line(text: &str) -> bool {
 
 /// `row` of the board in the form whose text is `text`, the row that efr wrote: the
 /// first of the forms that Lanes can give it; the row as drawn, or in the lane when
-/// `text` stands there, when none is.
-fn lanes_row(row: &Row, text: &str) -> Row {
+/// `text` stands there, when none is. `cuts` are the widths of [`cut_widths`].
+fn lanes_row(row: &Row, text: &str, cuts: [usize; 2]) -> Row {
     // NOTE: a muted path, the words of a move and the row of a moved job are the only
     // form of their rows, so each form takes them.
     let row = &muted_path(row);
@@ -300,15 +311,22 @@ fn lanes_row(row: &Row, text: &str) -> Row {
         .unwrap_or_else(|| row.clone());
     let forms = [row.clone(), untimed(row), untokened(row), base_named(row, text)];
     let in_lane: Vec<Row> = forms.iter().map(laned).collect();
-    // NOTE: a row of work cut at the room of the lane: the board's row, in the lane,
-    // cut where the written row ends with `…`.
-    let columns = text.chars().count();
-    let cuts: Vec<Row> = in_lane
-        .iter()
-        .filter(|form| text.ends_with(MORE) && form.text.chars().count() >= columns)
-        .map(|form| cut(&unmarked(form), columns))
-        .collect();
-    let mut all = forms.iter().chain(in_lane.iter()).chain(cuts.iter());
+    // NOTE: a row cut at its room: the board's row, in the lane, cut at one of the
+    // widths of the test, never where the written row happens to end.
+    let cut_rows: Vec<Row> = if text.ends_with(MORE) {
+        in_lane
+            .iter()
+            .flat_map(|form| {
+                let wide = form.text.chars().count();
+                cuts.into_iter()
+                    .filter(move |&columns| wide >= columns)
+                    .map(move |columns| cut(&unmarked(form), columns))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
+    let mut all = forms.iter().chain(in_lane.iter()).chain(cut_rows.iter());
     if let Some(found) = all.find(|form| form.text.trim_end() == text) {
         return found.clone();
     }
@@ -464,9 +482,11 @@ fn untokened(row: &Row) -> Row {
 
 /// `row`, a line of the changed files of a turn, with the base names of its files. The
 /// changes row names them in the order of the calls that changed them, which a board
-/// does not know, so it can name other files first: when `written` names as many base
-/// names with the same count of the rest, the row takes its names. The tests of the
-/// changes row own the names and their order.
+/// does not know, so it can name other files first. The row takes the names of
+/// `written` only when they are the same files in another order: the same count, the
+/// same count of the rest, each name once, and no more names outside the board's list
+/// than the rest hides (with no rest, the same set). The tests of the changes row own
+/// the order.
 fn base_named(row: &Row, written: &str) -> Row {
     let text = row.text.trim_start();
     let counted = text.split(' ').next().is_some_and(|count| count.parse::<u32>().is_ok());
@@ -480,7 +500,15 @@ fn base_named(row: &Row, written: &str) -> Row {
             list.split(", ").map(|name| name.rsplit('/').next().unwrap_or(name)).collect();
         let shown = written.rsplit("  ").next().unwrap_or_default();
         let (shown, rest) = shown.split_once(" (+").unwrap_or((shown, ""));
-        let same = shown.split(", ").count() == base.len() && rest == more;
+        let named: Vec<&str> = shown.split(", ").collect();
+        let distinct: std::collections::HashSet<&str> = named.iter().copied().collect();
+        let hidden: usize =
+            more.split(' ').next().and_then(|count| count.parse().ok()).unwrap_or(0);
+        let outside = named.iter().filter(|name| !base.contains(name)).count();
+        let same = named.len() == base.len()
+            && distinct.len() == named.len()
+            && rest == more
+            && outside <= hidden;
         let list = if same { shown.to_owned() } else { base.join(", ") };
         names.text = if more.is_empty() { list } else { format!("{list} (+{more}") };
     }
