@@ -546,6 +546,13 @@ impl ToolOutcome {
         self
     }
 
+    /// Marks the call as a quiet probe (`quiet` of `tool_call_completed`).
+    #[must_use]
+    pub fn with_quiet(mut self, quiet: bool) -> Self {
+        self.quiet = quiet;
+        self
+    }
+
     /// Sets the image files that the call read.
     #[must_use]
     pub fn with_media(mut self, media: Vec<ToolImage>) -> Self {

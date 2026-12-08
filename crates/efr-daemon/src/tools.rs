@@ -2162,17 +2162,11 @@ pub(crate) fn busy_shell(left: efr_shell::LeftRunning) -> Option<efr_protocol::B
     })
 }
 
-/// `outcome` with the home files `files` that its call changed in its `changes`, but
-/// for a file that its own diff lists already, such as the target of `write_file`. A
-/// call with changes keeps only a proof that holds for the whole turn.
+/// `outcome` with the home files `files` that its call changed in its `changes`. The
+/// caller leaves out a file that the call's own diff lists already, such as the target
+/// of `write_file` ([`DaemonToolbox::count_home`]). A call with changes keeps only a proof
+/// that holds for the whole turn.
 fn with_home_files(mut outcome: ToolOutcome, files: Vec<FileChange>) -> ToolOutcome {
-    let listed: HashSet<&str> = outcome
-        .changes
-        .iter()
-        .flat_map(|changes| changes.files.iter().map(|file| file.path.as_str()))
-        .collect();
-    let files: Vec<FileChange> =
-        files.into_iter().filter(|file| !listed.contains(file.path.as_str())).collect();
     if files.is_empty() {
         return outcome;
     }
@@ -2192,14 +2186,12 @@ pub(crate) fn outcome(result: ToolResult) -> ToolOutcome {
     };
     let media =
         result.media.into_iter().map(|media| ToolImage { path: media.path, bytes: media.bytes });
-    let mut outcome = base
-        .with_truncated(result.truncated)
+    base.with_truncated(result.truncated)
         .with_exit_code(result.exit_code)
         .with_sandbox(result.sandbox)
         .with_left_running(result.left_running)
-        .with_media(media.collect());
-    outcome.quiet = result.quiet;
-    outcome
+        .with_media(media.collect())
+        .with_quiet(result.quiet)
 }
 
 /// A tool error with its causes, for the model: the reason a file could not be read
