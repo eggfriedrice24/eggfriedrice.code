@@ -1379,14 +1379,7 @@ pub(crate) fn tail(
     home: Option<&std::path::Path>,
     options: &RenderOptions,
 ) -> String {
-    match home {
-        Some(home) => {
-            let lines: Vec<String> =
-                lines.iter().map(|line| format::tilde_in(line, home)).collect();
-            tail_in(&lines, Tone::Dim, None, options)
-        }
-        None => tail_in(lines, Tone::Dim, None, options),
-    }
+    tail_in(lines, home, None, options)
 }
 
 /// The columns at the end of an error line that its cut keeps: the place of a panic or
@@ -1403,18 +1396,15 @@ pub(crate) fn failed_tail(
     home: Option<&std::path::Path>,
     options: &RenderOptions,
 ) -> String {
-    let lines: Vec<String> = match home {
-        Some(home) => lines.iter().map(|line| format::tilde_in(line, home)).collect(),
-        None => lines.to_vec(),
-    };
-    tail_in(&lines, Tone::Dim, Some(ERROR_END), options)
+    tail_in(lines, home, Some(ERROR_END), options)
 }
 
-/// [`tail`] in `tone`, the lines as they are, cut at the room of the lane: at its end,
-/// or in its middle with the last `keep_end` columns.
+/// The rows of [`tail`] and [`failed_tail`]: the lines muted, each path under `home`
+/// from `~`, cut at the room of the lane: at its end, or in its middle with the last
+/// `keep_end` columns.
 fn tail_in(
     lines: &[String],
-    tone: Tone,
+    home: Option<&std::path::Path>,
     keep_end: Option<usize>,
     options: &RenderOptions,
 ) -> String {
@@ -1424,14 +1414,18 @@ fn tail_in(
     let more = options.glyphs().more;
     let mut out = String::new();
     for line in lines {
+        let line = match home {
+            Some(home) => format::tilde_in(line, home),
+            None => line.clone(),
+        };
         // NOTE: elsewhere than on a terminal no screen sets a width, so nothing is cut.
         let line = match keep_end {
-            _ if !options.is_terminal() || format::fits(line, fit, method) => line.clone(),
-            Some(keep_end) => format::cut_middle(line, room, keep_end, more, method),
-            None => format::cut(line, room, more, method),
+            _ if !options.is_terminal() || format::fits(&line, fit, method) => line,
+            Some(keep_end) => format::cut_middle(&line, room, keep_end, more, method),
+            None => format::cut(&line, room, more, method),
         };
         out.push_str(TAIL_INDENT);
-        out.push_str(&format::paint(&line, tone, options));
+        out.push_str(&format::paint(&line, Tone::Dim, options));
         out.push('\n');
     }
     out
