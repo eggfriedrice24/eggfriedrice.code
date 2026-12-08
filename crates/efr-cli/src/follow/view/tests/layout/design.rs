@@ -1353,10 +1353,7 @@ fn the_legend_of_the_rows_under_a_call() {
 // --- the lines of the end of a turn and efr diff --stat -----------------------------
 
 /// `pieces` painted with `options`, as one row.
-fn painted(
-    pieces: &[crate::format::changes::Piece],
-    options: &efr_render::RenderOptions,
-) -> String {
+fn painted(pieces: &[crate::format::Painted], options: &efr_render::RenderOptions) -> String {
     let mut out: String =
         pieces.iter().map(|(text, tone)| crate::format::paint(text, *tone, options)).collect();
     out.push('\n');

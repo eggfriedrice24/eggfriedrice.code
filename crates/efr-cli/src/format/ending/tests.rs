@@ -10,8 +10,8 @@ use super::{
     stop_line, usage_line,
 };
 use crate::error::turn_failure;
+use crate::format::Pieces;
 use crate::format::Tone;
-use crate::format::route::Pieces;
 use crate::testing::design_options;
 
 const G: &Glyphs = &Glyphs::UNICODE;

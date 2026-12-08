@@ -21,7 +21,7 @@ use efr_protocol::{Attachment, AttachmentId, AttachmentKind, WithheldReason};
 use efr_render::{RenderOptions, file_url_exact};
 use efr_stdx::text::{MIB, byte_size};
 
-use super::route::Pieces;
+use super::Pieces;
 use super::{Tone, hyperlink, one_line, paint};
 
 /// The mark at the start of the chip row: the sign that the user types.

@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 use unicode_width::UnicodeWidthStr as _;
 
 use super::sandbox::{self, tilde};
-use super::{Tone, accounts, ago, one_line, paint};
+use super::{Pieces, Tone, accounts, ago, one_line, paint};
 use crate::error::login_command;
 
 /// Who can act on a conversation, from its `status` and its `attention`: the one rule of
@@ -98,9 +98,6 @@ pub(crate) struct StatusView<'a> {
 /// The narrowest column of labels: the longest label of most listings, `bus filter`,
 /// and two blanks. A rare longer label, such as `restart needed`, widens it.
 const LABEL: usize = 12;
-
-/// The pieces of a value, each with its tone.
-type Pieces = Vec<(String, Tone)>;
 
 /// Rows with a muted label in a left column and the value after it; `None` is a blank
 /// row between groups.

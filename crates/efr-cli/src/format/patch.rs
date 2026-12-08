@@ -28,8 +28,8 @@
 use efr_render::{DiffLineKind, Glyphs, RenderOptions, Role, WidthMethod, diff_lines, text_width};
 use serde_json::Value;
 
-use super::changes::{DiffParts, MINUS, Piece, more_lines};
-use super::{Tone, one_line, paint};
+use super::changes::{DiffParts, MINUS, more_lines};
+use super::{Painted, Tone, one_line, paint};
 
 /// The arrow between the two paths of a move (`Glyphs::arrow`), in a call's line.
 fn arrow() -> String {
@@ -192,7 +192,7 @@ impl DiffFile {
     /// diff without a name. In a question (`asking`) a delete and a move are in the
     /// `warning` role, as what a "yes" allows: `delete old.rs`, `move a.rs → b.rs`. Under
     /// a call that ran, the words say what happened, muted: `deleted old.rs`.
-    pub(crate) fn heading(&self, asking: bool) -> Vec<Piece> {
+    pub(crate) fn heading(&self, asking: bool) -> Vec<Painted> {
         let path_tone = if asking { Tone::Plain } else { Tone::Code };
         let marked = |word: &str, done: &str, what: String| {
             if asking {

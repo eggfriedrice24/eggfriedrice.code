@@ -32,7 +32,7 @@ use efr_protocol::{
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
 use super::groups::{self, GroupCount};
-use super::{Tone, one_line, paint};
+use super::{Painted, Tone, one_line, paint};
 
 /// A file outside the roots that the calls of a turn changed (`home_file_changed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -87,9 +87,6 @@ pub(crate) const MINUS: char = '-';
 /// The files of one kind that the fact of a call names; with more, it counts them.
 const FACT_FILES: usize = 2;
 
-/// A piece of text with its tone.
-pub(crate) type Piece = (String, Tone);
-
 /// The word of a kind of change, in a call's row and in the list.
 fn word(kind: ChangeKind) -> &'static str {
     match kind {
@@ -123,7 +120,7 @@ fn join(glyphs: &Glyphs) -> String {
 }
 
 /// `+3 -1` as pieces, a part left out when it is 0; nothing when both are.
-pub(crate) fn counts(added: u32, removed: u32) -> Vec<Piece> {
+pub(crate) fn counts(added: u32, removed: u32) -> Vec<Painted> {
     let mut pieces = Vec::new();
     if added > 0 {
         pieces.push((format!("+{added}"), Tone::Success));
@@ -140,7 +137,7 @@ pub(crate) fn counts(added: u32, removed: u32) -> Vec<Piece> {
 /// The counts of `file` after its name in the fact of a call, with a space before them:
 /// `+6`, `+1 -1`, `-212`. None for a binary file and for a file that efr could not
 /// count (`uncounted`).
-fn fact_counts(file: &FileChange) -> Vec<Piece> {
+fn fact_counts(file: &FileChange) -> Vec<Painted> {
     if file.binary || file.uncounted {
         return Vec::new();
     }
@@ -160,7 +157,7 @@ fn fact_counts(file: &FileChange) -> Vec<Piece> {
 /// else the count of its files. The word and ` · ` are muted, a name in `text`, the
 /// counts in colour. A rename names both sides. Files that the list of efrd leaves out
 /// end it as `(+2 more)`. Empty when nothing changed.
-pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<Piece> {
+pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<Painted> {
     let glyphs = options.glyphs();
     let join = join(glyphs);
     let mut words: Vec<&str> = Vec::new();
@@ -169,7 +166,7 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
             words.push(word(file.kind));
         }
     }
-    let mut pieces: Vec<Piece> = Vec::new();
+    let mut pieces: Vec<Painted> = Vec::new();
     for (at, kind) in words.iter().enumerate() {
         if at > 0 {
             pieces.push((join.clone(), Tone::Dim));
@@ -210,7 +207,7 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
 /// its counts: the items before the first ` · ` that does not fit, then ` …` muted, such
 /// as `changed Cargo.toml +1 …`. The fact as it is when it fits; the cut of
 /// [`super::cut_pieces`] when not even its first item fits.
-pub(crate) fn cut_fact(fact: &[Piece], room: usize, options: &RenderOptions) -> Vec<Piece> {
+pub(crate) fn cut_fact(fact: &[Painted], room: usize, options: &RenderOptions) -> Vec<Painted> {
     let method = options.width_method();
     if super::pieces_width(fact, method) <= room {
         return fact.to_vec();
@@ -252,7 +249,7 @@ const LINE_FILES: usize = 3;
 
 /// The count of the files and the lines, as the start of the line of a turn: `3 files
 /// changed` in `text`, two spaces, `+24 -7` in colour.
-fn total_pieces(count: &str, added: u32, removed: u32) -> Vec<Piece> {
+fn total_pieces(count: &str, added: u32, removed: u32) -> Vec<Painted> {
     let mut pieces = vec![(count.to_owned(), Tone::Text)];
     let counts = counts(added, removed);
     if !counts.is_empty() {
@@ -300,7 +297,7 @@ fn names(paths: &[String], hidden: usize, more: impl Fn(usize) -> String) -> Str
 /// -7  crates/app/src/turn.rs, tests/steer.rs, CHANGELOG.md (+1 more)`, the count in
 /// `text`, the counts in colour and the names muted (TM-Legend 34); empty when it
 /// changed none.
-pub(crate) fn turn_line(changes: &FileChanges, options: &RenderOptions) -> Vec<Piece> {
+pub(crate) fn turn_line(changes: &FileChanges, options: &RenderOptions) -> Vec<Painted> {
     let count = file_count(changes);
     if count == 0 {
         return Vec::new();
@@ -373,7 +370,7 @@ pub(crate) fn turn_row(
     undo_hint: bool,
     room: usize,
     options: &RenderOptions,
-) -> Vec<Piece> {
+) -> Vec<Painted> {
     let count = file_count(changes);
     if count == 0 {
         return Vec::new();
@@ -415,7 +412,7 @@ pub(crate) fn turn_row(
 
 /// [`turn_line`] without the names of the files: `1 file changed  +5 -3`, for
 /// `efr history`, whose rows of the calls name the files above it (TM-Commands 4).
-pub(crate) fn count_line(changes: &FileChanges) -> Vec<Piece> {
+pub(crate) fn count_line(changes: &FileChanges) -> Vec<Painted> {
     let count = file_count(changes);
     if count == 0 {
         return Vec::new();
@@ -424,7 +421,7 @@ pub(crate) fn count_line(changes: &FileChanges) -> Vec<Piece> {
 }
 
 /// [`turn_line`] as plain text, for a caller that prints it as one line.
-pub(crate) fn plain(pieces: &[Piece]) -> String {
+pub(crate) fn plain(pieces: &[Painted]) -> String {
     pieces.iter().map(|(text, _)| text.as_str()).collect()
 }
 
@@ -451,7 +448,7 @@ pub(crate) fn undo_line(
     changes: Option<&FileChanges>,
     undo: &TurnUndoInfo,
     options: &RenderOptions,
-) -> Vec<Piece> {
+) -> Vec<Painted> {
     if !undo.undoable {
         return Vec::new();
     }

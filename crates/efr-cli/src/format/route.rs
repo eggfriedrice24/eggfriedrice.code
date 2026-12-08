@@ -24,10 +24,7 @@ use jiff::Timestamp;
 
 use super::context::count;
 use super::sandbox::tilde;
-use super::{Tone, one_line};
-
-/// A line of efr's own as pieces of text, each with its tone.
-pub(crate) type Pieces = Vec<(String, Tone)>;
+use super::{Pieces, Tone, one_line};
 
 /// The `↪` line of a change of the terminal's conversation, for a prompt in `scope`
 /// (TM-Scope 19): the mark, the sentence, then the age or the reason in parentheses.

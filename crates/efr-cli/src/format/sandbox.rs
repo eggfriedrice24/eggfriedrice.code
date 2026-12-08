@@ -20,8 +20,8 @@ use efr_protocol::{
 
 use efr_render::{Glyphs, RenderOptions, text_width};
 
+use super::Pieces;
 use super::card::{self, Card, Row};
-use super::route::Pieces;
 use super::{Tone, command_line, numbered_lines, one_line, run_heading};
 
 /// The line under an unsandboxed exit: the exit child runs the whole line with every

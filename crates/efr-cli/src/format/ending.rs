@@ -16,7 +16,7 @@ use std::time::Duration;
 use efr_protocol::{ContextUse, StopReason, TurnStop, Usage};
 use efr_render::{Glyphs, RenderOptions};
 
-use super::route::Pieces;
+use super::Pieces;
 use super::{Tone, context, elapsed, one_line, tokens};
 use crate::error::Fix;
 

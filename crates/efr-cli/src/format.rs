@@ -103,6 +103,13 @@ pub(crate) enum Tone {
     DimItalic,
 }
 
+/// A piece of text with its tone, as a row is built before it is painted. Not the same
+/// thing as [`Piece`], which names a part of a row of the design.
+pub(crate) type Painted = (String, Tone);
+
+/// The painted pieces of a row or a line, in order.
+pub(crate) type Pieces = Vec<Painted>;
+
 impl Tone {
     /// The colour role of the tone and the attributes it adds to it, when it has a
     /// role.
@@ -1037,32 +1044,32 @@ fn cut_pieces_by(
 /// The pieces a terminal that counts by `method` gives a width each: code points, or
 /// grapheme clusters. They come one at a time, so a caller that stops at a full row
 /// does not cut the rest of the text.
-fn pieces(text: &str, method: WidthMethod) -> Pieces<'_> {
+fn pieces(text: &str, method: WidthMethod) -> TextPieces<'_> {
     match method {
-        WidthMethod::Grapheme => Pieces::Clusters(text.graphemes(true)),
-        _ => Pieces::CodePoints(text),
+        WidthMethod::Grapheme => TextPieces::Clusters(text.graphemes(true)),
+        _ => TextPieces::CodePoints(text),
     }
 }
 
 /// The iterator of [`pieces`].
-enum Pieces<'a> {
+enum TextPieces<'a> {
     /// The text that is left, cut one code point at a time.
     CodePoints(&'a str),
     Clusters(Graphemes<'a>),
 }
 
-impl<'a> Iterator for Pieces<'a> {
+impl<'a> Iterator for TextPieces<'a> {
     type Item = &'a str;
 
     fn next(&mut self) -> Option<&'a str> {
         match self {
-            Pieces::CodePoints(left) => {
+            TextPieces::CodePoints(left) => {
                 let c = left.chars().next()?;
                 let (piece, after) = left.split_at(c.len_utf8());
                 *left = after;
                 Some(piece)
             }
-            Pieces::Clusters(clusters) => clusters.next(),
+            TextPieces::Clusters(clusters) => clusters.next(),
         }
     }
 }

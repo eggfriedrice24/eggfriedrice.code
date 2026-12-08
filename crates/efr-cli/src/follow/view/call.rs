@@ -87,7 +87,7 @@ use jiff::Timestamp;
 
 use super::status::{FULL, gauge_room};
 use crate::follow::since_then;
-use crate::format::changes::Piece;
+use crate::format::Painted;
 use crate::format::fold::{self, ROW_TIME};
 use crate::format::full;
 use crate::format::patch::{self, DiffFile, DiffForm, Op};
@@ -161,7 +161,7 @@ fn refusal_reason(outcome: Outcome<'_>) -> Option<String> {
 }
 
 /// What follows the label of a refused call: `refused`, then ` · why` for a reason.
-fn refused_suffix(why: Option<&str>, options: &RenderOptions) -> Vec<Piece> {
+fn refused_suffix(why: Option<&str>, options: &RenderOptions) -> Vec<Painted> {
     let mut suffix = vec![(GAP.to_owned(), Tone::Plain), (REFUSED.to_owned(), Tone::Attention)];
     if let Some(why) = why {
         suffix.push((" ".to_owned(), Tone::Plain));
@@ -271,7 +271,7 @@ impl<'a> Outcome<'a> {
     }
 
     /// The mark of the scan column and its tone.
-    fn mark(self, options: &RenderOptions) -> Piece {
+    fn mark(self, options: &RenderOptions) -> Painted {
         let glyphs = options.glyphs();
         match self {
             Outcome::Ran => (glyphs.ok.to_owned(), Tone::Success),
@@ -885,8 +885,8 @@ impl Call {
         outcome: Outcome<'_>,
         from: Duration,
         options: &RenderOptions,
-    ) -> Vec<Piece> {
-        let mut suffix: Vec<Piece> = Vec::new();
+    ) -> Vec<Painted> {
+        let mut suffix: Vec<Painted> = Vec::new();
         let took = self.took(end);
         let separator = options.glyphs().separator;
         match outcome {
@@ -958,11 +958,11 @@ impl Call {
     /// keeps the whole reason.
     fn fit_reason(
         &self,
-        mark: &Piece,
+        mark: &Painted,
         why: Option<String>,
         short: bool,
         options: &RenderOptions,
-    ) -> Vec<Piece> {
+    ) -> Vec<Painted> {
         // NOTE: a pipe cuts nothing and keeps the whole reason (D18).
         let why = match why {
             Some(why) if options.is_terminal() => why,
@@ -1000,7 +1000,7 @@ impl Call {
     /// The first line of the command of a call that moved to a job, cut at its words to
     /// the room that its row leaves after `mark`, the `$` and `suffix` (D35). The row is
     /// the same in the folded and the full form.
-    fn moved_command(&self, mark: &Piece, suffix: &[Piece], options: &RenderOptions) -> String {
+    fn moved_command(&self, mark: &Painted, suffix: &[Painted], options: &RenderOptions) -> String {
         let method = options.width_method();
         let first = self.text.lines.first().map_or("", String::as_str);
         // NOTE: the space after the mark, then `$` and its space.
@@ -1018,10 +1018,10 @@ impl Call {
     /// `None` for a call of another tool.
     fn shell_rows(
         &self,
-        mark: Piece,
+        mark: Painted,
         outcome: Outcome<'_>,
-        fact: &[Piece],
-        suffix: &[Piece],
+        fact: &[Painted],
+        suffix: &[Painted],
         options: &RenderOptions,
     ) -> Option<String> {
         let glyphs = options.glyphs();
@@ -1073,7 +1073,7 @@ fn files_count(count: usize) -> String {
 /// The pieces of a file write after its word, muted as the rest of a row of work: the
 /// file (`a → b` for a move), `new` after a new file, then two spaces and the counts in
 /// colour: `✓ edit crates/efr-daemon/src/turn.rs  +4 -1` (LN5-Long).
-fn edit_pieces(edit: &Edit, options: &RenderOptions) -> Vec<Piece> {
+fn edit_pieces(edit: &Edit, options: &RenderOptions) -> Vec<Painted> {
     let mut pieces = vec![(edit.path.clone(), Tone::Dim)];
     if let Some(to) = &edit.to {
         pieces.push((format!(" {} ", options.glyphs().arrow), Tone::Dim));
@@ -1098,7 +1098,7 @@ enum Body<'a> {
     /// The lines of what the call does, in `tone`, each one row.
     Command { lines: &'a [String], tone: Tone },
     /// Pieces with their own tones, on one row.
-    Spans(Vec<Piece>),
+    Spans(Vec<Painted>),
 }
 
 /// The rows of a call in the options of the lane (`format::lane_options`): `mark`, a
@@ -1107,10 +1107,10 @@ enum Body<'a> {
 /// (`format::lane_room`, D22); off a terminal nothing is cut (D18). The next lines of a
 /// command of several lines stand under the first, at the column of its text.
 fn layout(
-    mark: Piece,
+    mark: Painted,
     name: &str,
     body: Body<'_>,
-    suffix: Vec<Piece>,
+    suffix: Vec<Painted>,
     options: &RenderOptions,
 ) -> String {
     let method = options.width_method();
@@ -1120,7 +1120,7 @@ fn layout(
         head.push((" ".to_owned(), Tone::Plain));
     }
     let column = format::pieces_width(&head, method);
-    let mut rows: Vec<Vec<Piece>> = match body {
+    let mut rows: Vec<Vec<Painted>> = match body {
         Body::Spans(pieces) if pieces.iter().all(|(text, _)| text.is_empty()) => {
             vec![Vec::new()]
         }
@@ -1143,7 +1143,7 @@ fn layout(
     let mut out = String::new();
     for (at, body) in rows.into_iter().enumerate() {
         let mut row = if at == 0 { head.clone() } else { vec![(" ".repeat(column), Tone::Plain)] };
-        let end: &[Piece] = if at == last { &suffix } else { &[] };
+        let end: &[Painted] = if at == last { &suffix } else { &[] };
         // NOTE: a row of work that does not fit the window is cut at the room of the
         // lane (D22): the body first, after its last whole word (D23), so the mark and
         // what follows the body stay; then the whole row, when those alone do not fit.
@@ -1170,11 +1170,11 @@ fn layout(
 /// The same `suffix` for no fact.
 fn fact_suffix(
     label: &format::Label,
-    mark: &Piece,
-    fact: &[Piece],
-    suffix: &[Piece],
+    mark: &Painted,
+    fact: &[Painted],
+    suffix: &[Painted],
     options: &RenderOptions,
-) -> Vec<Piece> {
+) -> Vec<Painted> {
     if fact.is_empty() {
         return suffix.to_vec();
     }
@@ -1208,19 +1208,19 @@ const BACKGROUND: &str = "(background)";
 
 /// Muted rows of notes about a call under its row, each 2 columns in, such as the line
 /// of the job it started.
-pub(crate) fn notes(lines: &[Vec<Piece>], options: &RenderOptions) -> String {
+pub(crate) fn notes(lines: &[Vec<Painted>], options: &RenderOptions) -> String {
     lines.iter().map(|pieces| indented_pieces(pieces, options)).collect()
 }
 
 /// A note as one muted piece.
-pub(crate) fn note(text: String) -> Vec<Piece> {
+pub(crate) fn note(text: String) -> Vec<Painted> {
     vec![(text, Tone::Dim)]
 }
 
 /// The row of a connection that efr's proxy blocked: `network: blocked
 /// registry.npmjs.org:443 (not on the allow list) · 3 times`, muted with the host in
 /// `warning`.
-pub(crate) fn blocked(blocked: &Blocked, options: &RenderOptions) -> Vec<Piece> {
+pub(crate) fn blocked(blocked: &Blocked, options: &RenderOptions) -> Vec<Painted> {
     let host = format!("{}:{}", format::one_line(&blocked.host), blocked.port);
     let mut rest = format!(" ({})", format::sandbox::block_reason(blocked.reason));
     if blocked.count > 1 {
@@ -1235,8 +1235,8 @@ pub(crate) fn blocked_rows(
     list: &[Blocked],
     more: u32,
     options: &RenderOptions,
-) -> Vec<Vec<Piece>> {
-    let mut rows: Vec<Vec<Piece>> = list.iter().map(|entry| blocked(entry, options)).collect();
+) -> Vec<Vec<Painted>> {
+    let mut rows: Vec<Vec<Painted>> = list.iter().map(|entry| blocked(entry, options)).collect();
     if more > 0 {
         rows.push(note(format!("network: and {more} more refused")));
     }
@@ -1320,7 +1320,7 @@ fn file_counts(changes: &FileChanges, path: &str) -> Option<(u32, u32)> {
 
 /// The row that names one file of a patch of several: the path in `text`, a muted
 /// `new` before a new file, `delete` before a deleted one, `move a → b` for a moved one.
-fn file_pieces(file: &DiffFile, options: &RenderOptions) -> Vec<Piece> {
+fn file_pieces(file: &DiffFile, options: &RenderOptions) -> Vec<Painted> {
     let arrow = options.glyphs().arrow;
     match file {
         DiffFile::Unknown => Vec::new(),
@@ -1343,7 +1343,7 @@ fn file_pieces(file: &DiffFile, options: &RenderOptions) -> Vec<Piece> {
 /// Pieces of text with their tones after [`INDENT`], as one row with its newline, cut
 /// at the room of the lane on a terminal when it does not fit the window
 /// (`format::lane_fit`, D22).
-fn indented_pieces(pieces: &[Piece], options: &RenderOptions) -> String {
+fn indented_pieces(pieces: &[Painted], options: &RenderOptions) -> String {
     let mut out = INDENT.to_owned();
     let room = format::lane_room(options).saturating_sub(INDENT.len());
     let fit = format::lane_fit(options).saturating_sub(INDENT.len());

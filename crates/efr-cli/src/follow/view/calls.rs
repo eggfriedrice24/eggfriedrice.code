@@ -9,7 +9,7 @@ use super::call::{Call, Outcome};
 use super::left::Left;
 use super::status::State;
 use super::{About, Ask, Changed, MOVE_ENDED, Running, Step, TurnView, call, last_line, open_line};
-use crate::format::changes::Piece;
+use crate::format::Painted;
 use crate::format::fold::Verdict;
 use crate::format::{self, Block, full, sandbox};
 use crate::terminal::Size;
@@ -135,7 +135,7 @@ impl TurnView {
         }
         // The job that the call started, first: it runs on after the call.
         let options = self.options_of(Block::Row, size);
-        let mut notes: Vec<Vec<Piece>> =
+        let mut notes: Vec<Vec<Painted>> =
             self.jobs.lines.remove(call_id).into_iter().map(call::note).collect();
         if let Some(summary) = summary {
             notes.extend(call::blocked_rows(&summary.blocked, summary.blocked_more, &options));
@@ -208,7 +208,7 @@ impl TurnView {
         call: &Call,
         ended: Ended<'_>,
         lines: &[String],
-        notes: &[Vec<Piece>],
+        notes: &[Vec<Painted>],
         changed: Changed<'_>,
         size: Size,
     ) -> Step {
@@ -268,7 +268,7 @@ impl TurnView {
     /// gave its place to the answer line, so this row follows that line and the
     /// scrollback keeps what did not run. When stdout is not a terminal, the row goes to
     /// stderr after the answer line, as on a terminal.
-    pub(super) fn denied_block(&mut self, call: &Call, notes: &[Vec<Piece>], size: Size) -> Step {
+    pub(super) fn denied_block(&mut self, call: &Call, notes: &[Vec<Painted>], size: Size) -> Step {
         let options = self.options_of(Block::Row, size);
         let mut block = call.row(self.event_at, Outcome::Denied, None, &options);
         block.push_str(&call::notes(notes, &options));

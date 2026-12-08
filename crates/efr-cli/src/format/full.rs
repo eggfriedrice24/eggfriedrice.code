@@ -34,10 +34,9 @@ use std::time::Duration;
 use efr_protocol::CallId;
 use efr_render::{RenderOptions, file_url_exact};
 
-use super::{COMMAND, DETAIL, LANE, ROW_MAX, Tone, hyperlink, paint, paint_pieces, tilde_in};
-
-/// A piece of a row with its tone.
-type Piece = (String, Tone);
+use super::{
+    COMMAND, DETAIL, LANE, Painted, ROW_MAX, Tone, hyperlink, paint, paint_pieces, tilde_in,
+};
 
 /// The time from which the full form names how long a call ran (section 7).
 pub(crate) const FULL_TIME: Duration = Duration::from_millis(100);
@@ -59,7 +58,7 @@ pub(crate) struct Full {
     pub(crate) call_id: CallId,
     /// The rows that name the call, each as pieces: the first starts with the mark and
     /// a space, a next row (a next line of what a tool does) stands at `hang`.
-    pub(crate) head: Vec<Vec<Piece>>,
+    pub(crate) head: Vec<Vec<Painted>>,
     /// The column where the text of the head starts, after the mark and its space.
     pub(crate) hang: usize,
     /// The command of a shell call whose head is not the command itself.
@@ -168,7 +167,7 @@ pub(crate) fn room(options: &RenderOptions) -> Option<usize> {
 /// wrapped at its spaces at the width of the window, at most [`ROW_MAX`] columns, each
 /// next row `hang` columns in, under the text after a mark (section 7: the `›` prompt
 /// of the `,last` head and a `?` question). Off a terminal it is one row.
-pub(crate) fn hung_rows(pieces: &[Piece], hang: usize, options: &RenderOptions) -> String {
+pub(crate) fn hung_rows(pieces: &[Painted], hang: usize, options: &RenderOptions) -> String {
     let mut out = String::new();
     if !options.is_terminal() {
         paint_pieces(&mut out, pieces, options);
