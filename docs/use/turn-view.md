@@ -286,8 +286,10 @@ Nothing folds in these cases, and each call is a row of its own:
 | `manual` or `cautious` outside a project | The calls run in the hidden shell with your rights. |
 | `snapshot.enabled = false`, or a project or `$SCRATCH` with more files than `snapshot.max_files` (20000) | efr takes no snapshot, so it cannot prove anything. This holds from the first call where efr knows it. |
 
-In `manual` and `cautious` in a project, reads fold. A shell call never folds there,
-because it runs in the hidden shell with your rights.
+In `cautious` in a project, reads fold. In `manual`, each read asks, and a call with a
+question is a row of its own, so a read folds only when one of your rules allows it. A
+shell call never folds in these modes, because it runs in the hidden shell with your
+rights.
 
 ### What efr proves before it folds a call
 
@@ -339,16 +341,17 @@ A call with an exit code other than 0 is a quiet probe when all of these are tru
 - Each command before the probe in the same `&&` or `||` list is a probe or a `cd`.
 - The exit code is from 1 to 125. The codes 126, 127 and 128 plus a signal are never
   a "no".
-- The probe wrote nothing to stderr: its stderr goes to `/dev/null`, or efr counted no
-  byte on it, or the call printed nothing at all.
+- The probe does not send its stderr to another place, such as `2>&1` or a file.
+- The call wrote nothing to stderr: efr counted no byte on it, or, with no count, the
+  call printed nothing at all. `2>/dev/null` is not enough: zsh writes its own errors,
+  such as `no matches found: *.nomatch`, past it.
 - No option of zsh (`errexit`, `errreturn`, `pipefail`) can give the line the exit
   code of another command.
 
 In `auto` the sandbox counts the bytes on the stderr of the whole call, also a line
 that the shell writes at its start. A probe that wrote to stderr, such as
 `rg: src: No such file or directory`, is a real error. In `manual` and `cautious` efr
-has no count. There a probe is quiet only when its stderr goes to `/dev/null` or the
-call printed nothing. So `diff`, `cmp` or `which` that print an answer are real errors
+has no count. There a probe is quiet only when the call printed nothing. So `diff`, `cmp` or `which` that print an answer are real errors
 there. [The stderr count of a check](../sandbox.md#the-stderr-count-of-a-check) tells
 more.
 

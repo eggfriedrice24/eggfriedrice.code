@@ -17,6 +17,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - `render.calls = "full"` shows each call in full, with no fold.
 - `,last` and `efr history --last` show the last turn. `,last` shows its work in full.
   Ctrl+O on an empty line runs `,last`.
+- One new protocol event, `thought_ended`, and the members `proof`, `quiet` and
+  `uncounted`. An older client skips them.
+- A wrapped command of the full form links to a file with the whole command in
+  `$XDG_RUNTIME_DIR/efr/calls/`.
 
 ### Changed
 
@@ -45,6 +49,15 @@ into the GitHub release notes, and it stops when the section is missing.
   its command under its label, in 4 rows at most. A blank row stands above the input
   row.
 - `efr history -v` shows whole commands, output lines, diffs and the thought rows.
+- `efr history` shows a turn as the turn showed it: folded calls, lane notes and the
+  answer with `●`.
+- The end of a turn names the changed files, such as `3 files changed  +11 -2  a, b,
+  c`. `efr undo reverts them` shows when a shell call changed a file. A changed file
+  in your home directory counts too.
+- A row of work wider than the window ends with `…`. A call that went well shows its
+  time from 2 s.
+- In a sandboxed call that ends in a check such as `rg`, stderr is a pipe, so
+  `[[ -t 2 ]]` is false. The text on the terminal is the same.
 - The `sandbox:` row at the end of a turn shows only with `render.calls = "full"` and
   through a pipe. On a terminal it wraps at its words in the lane.
 - On a terminal the head row of `efr history` is one row: a long title is cut after a

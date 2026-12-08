@@ -162,9 +162,9 @@ pub struct RenderSettings {
     /// the `text` role moves over the state in the `muted` role. `false` shows a still
     /// dot and no band; the time still counts.
     pub motion: bool,
-    /// The cost on the last line of each turn: how long it took, how full the context
-    /// is and the tokens that the model wrote, such as `✓ done  42s · ctx 43% · 1.1k
-    /// out`. `false` leaves out the time and the cost, and the line of a done turn.
+    /// The cost on the last line of each turn: how long it took and how full the
+    /// context is, such as `✓ done  42s · ctx 43%`. `efr history --verbose` adds the
+    /// tokens. `false` leaves out the time and the cost, and the line of a done turn.
     pub turn_summary: bool,
     /// No effect since 0.0.16: a diff shows 4 changed lines when that saves 2 rows or
     /// more, else all of its lines, and only the first edit of a file in a turn shows

@@ -3,9 +3,9 @@
 //!
 //! The table holds each glyph of the design's legend (`TM-Legend`), the mark of the
 //! thought row and the marks of the Lanes build (r016): the answer, the count of a
-//! program and the mark between calls. Each Unicode glyph is one cell wide, but the
-//! hunk mark and the mark between calls, and in every monospace font: no emoji and no
-//! Nerd Font glyph. The CLI picks the table from the locale
+//! program and the mark between calls. Each Unicode glyph is in every monospace font,
+//! with no emoji and no Nerd Font glyph. Each is one cell wide, except the hunk mark
+//! (`@@`) and the mark between calls (` · `). The CLI picks the table from the locale
 //! (`LC_ALL`, then `LC_CTYPE`, then `LANG`, as the zsh plugin does) and passes it in
 //! [`RenderOptions::with_glyphs`](crate::RenderOptions::with_glyphs); a line reads
 //! its marks from [`RenderOptions::glyphs`](crate::RenderOptions::glyphs). No other

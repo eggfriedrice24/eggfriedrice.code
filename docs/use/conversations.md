@@ -457,7 +457,8 @@ stands before your next prompt.
 ### The last turn
 
 `efr history --last` shows only the last turn of the conversation. Its head row ends
-with `turn 4 of 4`, or `last turn` when the conversation has no title. On a terminal
+with `turn 4 of 4`, or `last turn` when efrd does not know the conversation's head (it
+is not among the 50 newest). On a terminal
 each answer is one row: the mark, its first words and how many rows it has.
 
 `,last` runs `efr history --last -v`: the last turn with its work in full. It does
