@@ -74,8 +74,8 @@
 #                  sends `run make`; a `,word` command of the user's own still runs,
 #                  as does a line that defines one (`,mine() { ... }`),
 #                  `,!word` steers with `word`, and a typo of a plugin command such
-#                  as `,moed`, `,compcat`, `,contxet`, `,resmue`, `,aawy` or `,shlel` stays on
-#                  the line with a hint instead of running
+#                  as `,moed`, `,compcat`, `,contxet`, `,resmue`, `,aawy`, `,lsta`
+#                  or `,shlel` stays on the line with a hint instead of running
 #   , <word>       a `,` prompt that is one command word alone runs that command:
 #                  `, resume` runs `,resume`, and so do `new`, `compact`, `context`,
 #                  `last`, `away` and `shell`; `mode`, `model` and `effort` may have
@@ -1263,9 +1263,10 @@ _efr_one_edit() {
 # Sets REPLY to a hint when the first word of the line $1 is a typo of a plugin
 # command's `,` word, such as `,moed` for `,mode`: one edit away from `,mode`,
 # `,model`, `,effort`, `,compact`, `,context` or `,resume`, or the letters of `,new`,
-# `,away` or `,shell` in another order. Only the order counts for the short `,new` and
-# `,away`, because one edit from them is also the start of a prompt such as `,now` or
-# `,sway`, and for `,shell`, which is one edit from `,spell`.
+# `,away`, `,last` or `,shell` in another order. Only the order counts for the short
+# `,new`, `,away` and `,last`, because one edit from them is also the start of a
+# prompt such as `,now`, `,sway` or `,list`, and for `,shell`, which is one edit from
+# `,spell`. `,salt`, `,slat` and `,lats` are words, so they stay prompts.
 # A word that zsh could run is no typo. Returns 1 for any other line.
 _efr_mistyped_command() {
   emulate -L zsh -o extended_glob
@@ -1282,6 +1283,8 @@ _efr_mistyped_command() {
   done
   [[ -z $meant && ${(j::)${(os::)word}} == enw ]] && meant=new
   [[ -z $meant && ${(j::)${(os::)word}} == aawy && $word != away ]] && meant=away
+  [[ -z $meant && ${(j::)${(os::)word}} == ${(j::)${(os::):-last}} &&
+    $word != (last|salt|slat|lats) ]] && meant=last
   [[ -z $meant && ${(j::)${(os::)word}} == ehlls && $word != shell ]] && meant=shell
   [[ -n $meant ]] || return 1
   REPLY="efr: ,$word is no command; did you mean ,$meant? \`, $word\` sends a prompt"
@@ -2521,12 +2524,15 @@ zle -N _efr_last_key
 # keeps them. The vicmd keymap keeps its own Ctrl+O.
 if (( ! ${+_efr_last_widgets} )); then
   typeset -gA _efr_last_widgets
-  for keymap in emacs viins; do
-    _efr_last_widgets[$keymap]=${${(z)"$(bindkey -M $keymap '^O')"}[2]}
-    [[ $_efr_last_widgets[$keymap] == _efr_last_key ]] && _efr_last_widgets[$keymap]=
-    bindkey -M $keymap '^O' _efr_last_key
-  done
-  unset keymap
+  # A function of its own, so the loop leaves a `keymap` of the user alone.
+  () {
+    local keymap
+    for keymap in emacs viins; do
+      _efr_last_widgets[$keymap]=${${(z)"$(bindkey -M $keymap '^O')"}[2]}
+      [[ $_efr_last_widgets[$keymap] == _efr_last_key ]] && _efr_last_widgets[$keymap]=
+      bindkey -M $keymap '^O' _efr_last_key
+    done
+  }
 fi
 autoload -Uz add-zle-hook-widget
 add-zle-hook-widget line-init _efr_line_init

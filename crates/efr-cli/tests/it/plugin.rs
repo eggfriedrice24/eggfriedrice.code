@@ -3729,6 +3729,15 @@ fn e2e_last_runs_efr_history_last_verbose_with_its_words() {
     let home = Home::new();
     type_lines(&home, &[", last"]);
     assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]]);
+
+    // A typo of it stays on the line with a hint; `,salt`, a word with its letters, is a
+    // prompt.
+    let home = Home::new();
+    let screen = type_lines(&home, &[",lsta", "\x15", ",salt or sugar in the dough?"]);
+    assert!(screen.contains("efr: ,lsta is no command; did you mean ,last?"), "{screen}");
+    let calls = home.calls();
+    assert_eq!(args(&calls), [vec!["send"]]);
+    assert_eq!(calls[0].prompt.as_deref(), Some("salt or sugar in the dough?"));
 }
 
 /// Ctrl+O on an empty line runs `,last`; with text on the line it runs the widget that
@@ -3743,6 +3752,33 @@ fn e2e_ctrl_o_on_an_empty_line_runs_last_and_else_its_old_widget() {
     let screen = type_lines(&home, &["\x0f", "print -r -- $((6 * 7))\x0f"]);
     assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]], "{screen}");
     assert!(screen.contains("\r\n42\r\n"), "the old widget ran the line: {screen}");
+}
+
+/// With the viins keymap as `main` (`bindkey -v`), Ctrl+O on an empty line runs
+/// `,last`, and with text on the line it runs the old widget of viins, `self-insert`,
+/// which puts the key on the line, so no `efr` runs.
+#[test]
+fn e2e_ctrl_o_in_the_viins_keymap_runs_last_and_else_its_old_widget() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let screen = type_lines(&home, &["bindkey -v", "\x0f", "print -r -- x\x0f"]);
+    assert_eq!(args(&home.calls()), [vec!["history", "--last", "-v"]], "{screen}");
+    assert!(screen.contains("\r\nx\x0f\r\n"), "self-insert put the key on the line: {screen}");
+}
+
+/// Ctrl+O on an empty line that goes on (PS2) runs the old widget, not `,last`: a
+/// `,last` there would run in the body of the `if`.
+#[test]
+fn e2e_ctrl_o_on_an_empty_continuation_line_runs_no_last() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let screen = type_lines(&home, &["if true; then", "\x0f", "print -r -- done", "fi"]);
+    assert!(home.calls().is_empty(), "{screen}");
+    assert!(screen.contains("\r\ndone\r\n"), "the if ran: {screen}");
 }
 
 /// The plugin keeps the widget of Ctrl+O of each keymap once, also when it is sourced
