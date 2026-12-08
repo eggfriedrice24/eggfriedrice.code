@@ -309,7 +309,12 @@ The proof does not cover these, and a call that changes only them folds:
 
 - Files that git ignores, such as `target/` and `node_modules/`. So `cargo clean` and
   `rm -rf node_modules` fold.
+- An empty dir, such as of `mkdir newdir`, and a mode change other than the exec bit,
+  such as `chmod 600 a.txt`.
 - `/tmp` and the caches of the tools.
+
+A call with a grant that reaches past the files, such as a socket, the keyring or the
+network, does not fold.
 
 A read before the first snapshot of the turn can fold in a project with more files
 than `snapshot.max_files`, unless efr knew the size of the project from an earlier

@@ -55,7 +55,10 @@ A fold hides work. It must never hide a change. Four facts made this hard:
    `CallState`, efr-daemon `proof_of`). `unchanged` holds only when all of these are
    true:
    - The kernel sandbox let the call write only in roots that efr compared (the
-     project and `$SCRATCH`), and in `/tmp` and the caches of the tools.
+     project and `$SCRATCH`), and in `/tmp` and the caches of the tools. A grant that
+     reaches past the files (a socket, a bus, the desktop, a device, the keyring, a
+     host or the whole network) gives `uncovered`: the call could change a state that
+     no snapshot holds. The network view, an unmasked file and an env var only read.
    - The compare found no file that changed, is new or is gone, of the files that git
      does not ignore.
    - The compare left out no nested repository and no name that is not UTF-8. Each
@@ -80,6 +83,8 @@ A fold hides work. It must never hide a change. Four facts made this hard:
 3. **The named limits of the proof.** These are outside every snapshot, and a call
    that changes only them folds:
    - files that git ignores, such as `target/` and `node_modules/`;
+   - an empty dir (git lists no dir), such as of `mkdir newdir`, and the mode bits of
+     a file other than the exec bit, such as of `chmod 600 a.txt`;
    - `/tmp` and the caches of the tools.
 
    efrd learns that a root is too large at the first snapshot of the turn, which comes

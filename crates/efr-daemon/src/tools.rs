@@ -58,9 +58,9 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    CallId, CallProof, ConversationId, FileChange, FileChanges, Grant, InputWait, Launch, NeedView,
-    Needs, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId,
-    TurnUndoResult, UndoRefused,
+    CallId, CallProof, ConversationId, FileChange, FileChanges, InputWait, Launch, NeedView, Needs,
+    ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult,
+    UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
@@ -987,18 +987,11 @@ impl DaemonToolbox {
             jobs.check_guards(None).await;
         }
         let turn_id = call.context.turn_id;
-        // NOTE: a write root that no snapshot compares, such as a root of
-        // `sandbox.write_roots` or a write grant, means no proof for the call.
-        let call_reach = if prepared.contained {
-            let grants = call.context.launch.grants().iter();
-            let granted = grants.filter_map(|grant| match grant {
-                Grant::Write { path } => Some(path.clone()),
-                _ => None,
-            });
-            Reach::Contained(prepared.write_roots.iter().cloned().chain(granted).collect())
-        } else {
-            Reach::Unconfined
-        };
+        let call_reach = snapshot::reach(
+            prepared.contained,
+            &prepared.write_roots,
+            call.context.launch.grants(),
+        );
         // NOTE: under the plan lock, so no other call of these projects writes while
         // the snapshot reads them.
         let snapshot = self.snapshot_before(&call.context, &prepared.projects).await;
