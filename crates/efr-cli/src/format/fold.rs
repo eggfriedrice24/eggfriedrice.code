@@ -38,7 +38,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use efr_protocol::{CallId, CallProof, Event, Launch, Mode, SandboxSummary, Scope};
-use efr_render::RenderOptions;
+use efr_render::{RenderOptions, WidthMethod};
 
 use super::call::{MODEL_TEXT, plain_words};
 use super::full::Full;
@@ -345,20 +345,51 @@ fn folded(items: &[Item], options: &RenderOptions) -> Vec<(String, Tone)> {
         shown = at + 1;
     }
     let end = end(order.len() - shown);
-    // NOTE: the first item alone does not fit: its label is cut after its last whole
-    // word, and its `(exit N)` stays whole.
-    if shown == 1 && fixed + pieces_width(&body, method) + pieces_width(&end, method) > room {
-        let first = order[0];
-        let exit = exit(first);
-        let left =
-            room.saturating_sub(fixed + pieces_width(&exit, method) + pieces_width(&end, method));
-        body = cut_pieces_at_words(&first.label, left, glyphs.more, method);
-        body.extend(exit);
+    // NOTE: the items shown do not fit, as the first item alone or two or more quiet
+    // probes that said "no": each label is cut after its last whole word to its share
+    // of the room, and each `(exit N)`, the `(+n)` and the time stay whole.
+    if fixed + pieces_width(&body, method) + pieces_width(&end, method) > room {
+        let shown = &order[..shown];
+        let between = pieces_width(&[(glyphs.between_calls.to_owned(), work)], method);
+        let exits: usize = shown.iter().map(|item| pieces_width(&exit(item), method)).sum();
+        let used = fixed + between * (shown.len() - 1) + exits + pieces_width(&end, method);
+        let shares = shares(shown, room.saturating_sub(used), method);
+        body = Vec::new();
+        for (at, (item, share)) in shown.iter().zip(shares).enumerate() {
+            if at > 0 {
+                body.push((glyphs.between_calls.to_owned(), work));
+            }
+            if pieces_width(&item.label, method) > share {
+                body.extend(cut_pieces_at_words(&item.label, share, glyphs.more, method));
+            } else {
+                body.extend(item.label.iter().cloned());
+            }
+            body.extend(exit(item));
+        }
     }
     let mut pieces = head;
     pieces.extend(body);
     pieces.extend(end);
     pieces
+}
+
+/// The columns that the label of each of `items` may take of `room`: a fair share,
+/// where a label narrower than its share gives the rest to the labels after it.
+fn shares(items: &[&Item], room: usize, method: WidthMethod) -> Vec<usize> {
+    let mut widths: Vec<(usize, usize)> = items
+        .iter()
+        .enumerate()
+        .map(|(at, item)| (pieces_width(&item.label, method), at))
+        .collect();
+    widths.sort_unstable();
+    let mut shares = vec![0; items.len()];
+    let mut left = room;
+    for (n, (width, at)) in widths.iter().enumerate() {
+        let share = (left / (widths.len() - n)).min(*width);
+        shares[*at] = share;
+        left -= share;
+    }
+    shares
 }
 
 /// ` (exit N)` after the label of a quiet probe that said "no", with the code in the

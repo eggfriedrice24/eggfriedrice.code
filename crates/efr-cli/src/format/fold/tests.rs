@@ -445,6 +445,28 @@ fn a_first_item_too_wide_for_the_row_is_cut_at_a_word() {
     assert!(width(row.trim_end()) <= 57, "{row}");
 }
 
+/// Two quiet probes that said "no" both stand in the row, which must fit: each label is
+/// cut at a word to its share, and each `(exit N)`, the `(+n)` and the time stay whole.
+#[test]
+fn two_failed_probes_too_wide_for_the_row_keep_their_codes() {
+    let wide = [
+        took(
+            probe("look for each file that names imv anywhere in the whole installer tree", 1),
+            2_000,
+        ),
+        took(
+            probe("check that the desktop file of the viewer is in the applications dir", 2),
+            1_500,
+        ),
+        purpose("find which image viewer it installs"),
+    ];
+    for cols in [60, 100] {
+        let row = text(&wide, cols, false);
+        assert!(row.contains("(exit 1)") && row.contains("(exit 2) (+1)  3.5s"), "{cols}: {row}");
+        assert!(width(row.trim_end()) <= usize::from(cols) - 3, "{cols}: {row}");
+    }
+}
+
 #[test]
 fn the_tones_of_the_row_are_the_design() {
     // `✓` success, the rest muted, a purpose muted italic, `exit N` the warning role.
