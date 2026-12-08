@@ -358,37 +358,46 @@ fn folded(items: &[Item], options: &RenderOptions) -> Vec<(String, Tone)> {
         items.iter().partition(|item| item.code.is_some());
     let forced = failed.len().max(1);
     let order: Vec<&Item> = failed.into_iter().chain(rest).collect();
-    let end = |left: usize| {
-        let mut end = Vec::new();
-        if left > 0 {
-            end.push((format!(" (+{left})"), work));
-        }
-        end.extend(images(items));
-        if let Some(time) = time(items) {
-            end.push((GAP.to_owned(), Tone::Plain));
-            end.push((time, work));
-        }
-        end
+    // The pieces after the `(+n)`, the same for each count: the images and the time.
+    let mut tail: Vec<(String, Tone)> = images(items).into_iter().collect();
+    if let Some(time) = time(items) {
+        tail.push((GAP.to_owned(), Tone::Plain));
+        tail.push((time, work));
+    }
+    let more = |left: usize| format!(" (+{left})");
+    let tail_width = pieces_width(&tail, method);
+    let end_width = |left: usize| {
+        tail_width + if left > 0 { efr_render::text_width(&more(left), method) } else { 0 }
     };
     let fixed = pieces_width(&head, method);
+    let between = (glyphs.between_calls.to_owned(), work);
+    let between_width = pieces_width(std::slice::from_ref(&between), method);
     let mut body: Vec<(String, Tone)> = Vec::new();
+    let mut body_width = 0;
     let mut shown = 0;
     for (at, item) in order.iter().enumerate() {
-        let mut next = body.clone();
-        if at > 0 {
-            next.push((glyphs.between_calls.to_owned(), work));
-        }
-        next.extend(item.label.iter().cloned());
-        next.extend(exit(item));
-        let wide =
-            fixed + pieces_width(&next, method) + pieces_width(&end(order.len() - at - 1), method);
+        let exit = exit(item);
+        let added = if at > 0 { between_width } else { 0 }
+            + pieces_width(&item.label, method)
+            + pieces_width(&exit, method);
+        let wide = fixed + body_width + added + end_width(order.len() - at - 1);
         if at >= forced && wide > room {
             break;
         }
-        body = next;
+        if at > 0 {
+            body.push(between.clone());
+        }
+        body.extend(item.label.iter().cloned());
+        body.extend(exit);
+        body_width += added;
         shown = at + 1;
     }
-    let end = end(order.len() - shown);
+    let left = order.len() - shown;
+    let mut end = Vec::new();
+    if left > 0 {
+        end.push((more(left), work));
+    }
+    end.extend(tail);
     // NOTE: the items shown do not fit, as the first item alone or two or more quiet
     // probes that said "no": each label is cut after its last whole word to its share
     // of the room, and each `(exit N)`, the `(+n)` and the time stay whole.
