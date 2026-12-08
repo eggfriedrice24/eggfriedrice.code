@@ -335,3 +335,40 @@ fn a_short_command_has_no_command_row() {
         ]
     );
 }
+
+/// The first rows of the live zone stand under the blank row under the prompt line, as
+/// the rows that the turn writes do (LN6 "Layout", smoke note N1 of r016): the thought
+/// and the status row while the model thinks before the first row of work, and the
+/// rows of work after it, with no blank row between them. So the zone does not move
+/// when the turn writes its first block.
+#[test]
+fn the_first_live_rows_stand_under_the_blank_row_under_the_prompt() {
+    let mut live = Live::new(100);
+    live.script(turns::rex(), 0).context(0, 12);
+    let part = DraftPart::Reasoning {
+        offset: 0,
+        delta: "The steer goes through the channel".to_owned(),
+        title: Some("Looking at how a steer reaches the loop".to_owned()),
+    };
+    live.draft(100, part).tick(900);
+    let rows: Vec<String> = live.screen.lines().iter().map(|row| plain(row)).collect();
+    assert_eq!(
+        rows[..3],
+        [
+            "",
+            "  \u{25b8} Looking at how a steer reaches the loop",
+            "  \u{2022} thinking   ctx 12%   work/claude-opus-5-5 high"
+        ]
+    );
+    for until in [1_000, 1_900, 2_100] {
+        let mut live = Live::new(100);
+        live.script(turns::rex(), until).tick(until + 50);
+        let rows: Vec<String> = live.screen.lines().iter().map(|row| plain(row)).collect();
+        assert_eq!(rows[0], "", "{until}: {rows:#?}");
+        let blank = rows.iter().skip(1).position(String::is_empty).map_or(rows.len(), |at| at + 1);
+        assert!(
+            rows[1..blank].iter().all(|row| row.starts_with("  ")),
+            "{until}: no blank row between the rows of work: {rows:#?}"
+        );
+    }
+}

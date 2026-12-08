@@ -3,10 +3,11 @@ source: crates/efr-cli/src/follow/view/tests.rs
 expression: "shown.join(\"\\n===\\n\")"
 ---
 16 colours, default palette:
-\e[?25l\e[?2026h  \e[33m⠋\e[0m \e[2mwaiting for the model\e[0m
+\e[?25l\e[?2026h
+  \e[33m⠋\e[0m \e[2mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J
+\e[?2026h\r\e[2A\e[J
   \e[33m⠋\e[0m \e[2m$\e[0m make
     \e[2merror: no rule\e[0m
 \e[?2026l
@@ -28,10 +29,11 @@ expression: "shown.join(\"\\n===\\n\")"
 \e[?2026l
 ===
 16 colours, palette:
-\e[?25l\e[?2026h  \e[33m⠋\e[0m \e[90mwaiting for the model\e[0m
+\e[?25l\e[?2026h
+  \e[33m⠋\e[0m \e[90mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J
+\e[?2026h\r\e[2A\e[J
   \e[33m⠋\e[0m \e[90m$\e[0m make
     \e[90merror: no rule\e[0m
 \e[?2026l
@@ -53,10 +55,11 @@ expression: "shown.join(\"\\n===\\n\")"
 \e[?2026l
 ===
 truecolor, palette:
-\e[?25l\e[?2026h  \e[38;2;242;193;78m⠋\e[0m \e[90mwaiting for the model\e[0m
+\e[?25l\e[?2026h
+  \e[38;2;242;193;78m⠋\e[0m \e[90mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J
+\e[?2026h\r\e[2A\e[J
   \e[38;2;242;193;78m⠋\e[0m \e[90m$\e[0m make
     \e[90merror: no rule\e[0m
 \e[?2026l
@@ -78,10 +81,11 @@ truecolor, palette:
 \e[?2026l
 ===
 NO_COLOR, palette:
-\e[?25l\e[?2026h  \e[1m⠋\e[0m \e[2mwaiting for the model\e[0m
+\e[?25l\e[?2026h
+  \e[1m⠋\e[0m \e[2mwaiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J
+\e[?2026h\r\e[2A\e[J
   \e[1m⠋\e[0m \e[2m$\e[0m make
     \e[2merror: no rule\e[0m
 \e[?2026l

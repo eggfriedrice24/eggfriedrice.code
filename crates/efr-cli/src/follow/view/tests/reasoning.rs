@@ -38,11 +38,12 @@ fn text(index: u32, delta: &str) -> DraftPart {
     DraftPart::Text { index, offset: 0, delta: delta.to_owned() }
 }
 
-/// What the screen shows after the frame at `millis`, and what that frame wrote.
+/// What the screen shows under the blank row under the prompt line after the frame at
+/// `millis`, and what that frame wrote.
 fn frame(view: &mut TurnView, grid: &mut Grid, size: Size, millis: i64) -> (Vec<String>, String) {
     let written = view.frame(size, at(millis));
     grid.write(&written);
-    (grid.lines(), written)
+    (super::under_the_prompt(grid.lines()), written)
 }
 
 /// Feeds `parts` as drafts made after event 11, one frame after each, `step` ms apart
@@ -94,7 +95,7 @@ fn a_titled_reasoning_shows_its_title_above_the_status_row_and_leaves_nothing() 
     // The text ends the phase: the row goes, and nothing of it is written.
     view.draft(&draft(11, text(0, "It takes 3.1 GiB.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 3_200);
-    assert_eq!(lines, ["", "\u{25cf} It takes 3.1 GiB.", "", "  \u{2022} writing   3s"]);
+    assert_eq!(lines, ["\u{25cf} It takes 3.1 GiB.", "", "  \u{2022} writing   3s"]);
 }
 
 #[test]
@@ -117,7 +118,7 @@ fn a_reasoning_without_a_title_shows_its_newest_words_in_italic_after_a_second()
     );
     view.draft(&draft(11, text(0, "Done.\n\n")), size);
     let (lines, _) = frame(&mut view, &mut grid, size, 1_300);
-    assert_eq!(lines, ["", "\u{25cf} Done.", "", "  \u{2022} writing   1s"]);
+    assert_eq!(lines, ["\u{25cf} Done.", "", "  \u{2022} writing   1s"]);
 }
 
 /// The words of the thought row `line`: its end, after the mark.

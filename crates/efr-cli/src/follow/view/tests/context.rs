@@ -105,7 +105,7 @@ fn a_compaction_says_so_in_the_status_row_until_its_event_and_leaves_one_line() 
     grid.write(&view.frame(SIZE, at(0)));
     view.draft(&draft(11, DraftPart::Compacting { trigger: CompactionTrigger::Auto }), SIZE);
     grid.write(&view.frame(SIZE, at(1_200)));
-    assert_eq!(grid.lines(), ["  \u{2022} compacting context   1s   ctx 99%"]);
+    assert_eq!(grid.lines(), ["", "  \u{2022} compacting context   1s   ctx 99%"]);
     let event = Event::ConversationCompacted(compaction(CompactionTrigger::Auto, 24_100));
     view.envelope(&sent(12, 6_000, event), SIZE, false);
     let frame = view.frame(SIZE, at(6_000));

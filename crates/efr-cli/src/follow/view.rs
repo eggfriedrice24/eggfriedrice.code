@@ -1534,6 +1534,12 @@ impl TurnView {
         {
             body.push('\n');
         }
+        // NOTE: before the first block the thought and the status row stand under the
+        // blank row under the prompt line, where the first row of work comes, so the
+        // live zone does not move then (LN6 "Layout", smoke note N1 of r016).
+        if !row.is_empty() && body.is_empty() && self.spacing.fresh() {
+            body.push('\n');
+        }
         // NOTE: the hint names Ctrl+B only once the call has run for a moment, so a
         // short call does not make it flash.
         let background = call_shown
@@ -3123,7 +3129,14 @@ impl TurnView {
         let options = self.options_at(size);
         // NOTE: the rows of work stand in the lane, rendered in its options (`laned`).
         let lane = self.options_of(Block::Row, size);
+        // NOTE: the first rows of the live zone under the prompt line get the blank row
+        // that they get when they are written, so the zone does not move then (LN6
+        // "Layout").
         let mut live = self.start_live(&options);
+        if !live.is_empty() {
+            live.insert_str(0, self.spacing.peek(Block::Row));
+        }
+        let mut last_row = !live.is_empty();
         let prose_start = live.len();
         if let Some(message) = &self.message {
             if !message.held() {
@@ -3134,17 +3147,26 @@ impl TurnView {
                 if !row.is_empty() {
                     live.push_str(self.spacing.peek(Block::Row));
                     live.push_str(&self.laned(Block::Row, &row));
+                    last_row = true;
                 }
             } else {
                 let text = message.live();
                 if !text.is_empty() {
                     live.push_str(self.spacing.peek(Block::Message));
                     live.push_str(&text);
+                    last_row = false;
                 }
             }
         }
         let prose_end = (!self.kept.noting).then_some(live.len()).filter(|end| *end > prose_start);
-        live.push_str(&self.laned(Block::Row, &self.kept.fold.live(&lane)));
+        let fold = self.laned(Block::Row, &self.kept.fold.live(&lane));
+        if !fold.is_empty() {
+            if live.is_empty() {
+                live.push_str(self.spacing.peek(Block::Row));
+            }
+            live.push_str(&fold);
+            last_row = true;
+        }
         // NOTE: the unread steers and the queued prompts stand above the call row or the
         // status row, whichever the live zone shows (the rules of TM-Live).
         let pending = self
@@ -3161,7 +3183,10 @@ impl TurnView {
         if self.call_shown()
             && let Some(call) = &self.call
         {
-            work.push_str(self.spacing.peek(Block::Call));
+            // NOTE: rows of work right before it are its lane: no blank row between.
+            if !last_row || !pending.is_empty() {
+                work.push_str(self.spacing.peek(Block::Call));
+            }
             let spinner = match &self.status {
                 Some(status) => status.spinner(now, options.glyphs()),
                 None => spinner(self.look.motion, 0, options.glyphs()),

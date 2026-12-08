@@ -35,10 +35,11 @@ fn scoped_view_of(cols: u16, scope: Option<&str>) -> (TurnView, Grid, Size) {
     (view, Grid::new(cols), size)
 }
 
-/// What the screen shows after the frame at `millis`.
+/// What the screen shows under the blank row under the prompt line after the frame at
+/// `millis`.
 fn frame(view: &mut TurnView, grid: &mut Grid, size: Size, millis: i64) -> Vec<String> {
     grid.write(&view.frame(size, at(millis)));
-    grid.lines()
+    super::under_the_prompt(grid.lines())
 }
 
 fn retrying(attempt: u32, wait: Duration, reason: &str) -> DraftPart {
@@ -101,10 +102,9 @@ fn the_first_text_after_a_retry_ends_the_wait() {
     frame(&mut view, &mut grid, size, 10);
     let text = DraftPart::Text { index: 0, offset: 0, delta: "It is zsh.\n\n".to_owned() };
     view.draft(&draft(11, text), size);
-    // NOTE: one blank row stands under the prompt line, above the first block.
     assert_eq!(
         frame(&mut view, &mut grid, size, 1_200),
-        ["", "\u{25cf} It is zsh.", "", "  \u{2022} writing   1s"]
+        ["\u{25cf} It is zsh.", "", "  \u{2022} writing   1s"]
     );
 }
 

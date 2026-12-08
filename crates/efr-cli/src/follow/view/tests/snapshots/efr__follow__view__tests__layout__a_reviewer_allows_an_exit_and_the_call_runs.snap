@@ -4,6 +4,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 ---
 === 40 columns, colour
 [reviewing]
+
   \e[33m•\e[0m \e[2mreviewing\e[0m   ./scripts/gen.sh
 
 [allowed]
@@ -20,6 +21,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 === 40 columns, NO_COLOR
 [reviewing]
+
   \e[1m•\e[0m \e[2mreviewing\e[0m   ./scripts/gen.sh
 
 [allowed]
@@ -36,6 +38,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 === 80 columns, colour
 [reviewing]
+
   \e[33m•\e[0m \e[2mreviewing\e[0m   ./scripts/gen.sh
 
 [allowed]
@@ -52,6 +55,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 === 80 columns, NO_COLOR
 [reviewing]
+
   \e[1m•\e[0m \e[2mreviewing\e[0m   ./scripts/gen.sh
 
 [allowed]

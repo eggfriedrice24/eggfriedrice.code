@@ -2,7 +2,8 @@
 source: crates/efr-cli/src/follow/view/tests.rs
 expression: "frames.join(\"\\n---\\n\")"
 ---
-\e[?25l\e[?2026h  \e[33m⠋\e[0m \e[2mwaiting for the model\e[0m
+\e[?25l\e[?2026h
+  \e[33m⠋\e[0m \e[2mwaiting for the model\e[0m
 \e[?2026l
 ---
 
@@ -10,8 +11,7 @@ expression: "frames.join(\"\\n---\\n\")"
 \e[?2026h\r\e[1A\e[1C \e[33m⠙\e[0m \e[2m\e[0mw\e[0;2maiting for the model\e[0m
 \e[?2026l
 ---
-\e[?2026h\r\e[1A\e[J
-\e[33m●\e[0m Reading the logs.
+\e[?2026h\r\e[1A\e[J\e[33m●\e[0m Reading the logs.
 
 The disk
 

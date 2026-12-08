@@ -15,6 +15,7 @@ expression: "format!(\"[waiting]\\n{waiting}\\n\\n[running]\\n{running}\\n\\n[en
   ✓ done  2s
 
 › then update the docs
+
   • waiting for the model
 
 › ▏  enter steer · tab queue · esc interrupt · ct…

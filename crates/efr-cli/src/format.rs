@@ -298,7 +298,6 @@ impl Spacing {
 
     /// True while no block stands under the prompt line: the next block gets the blank
     /// line under it.
-    #[cfg(test)]
     pub(crate) fn fresh(&self) -> bool {
         self.prompt && self.last.is_none()
     }

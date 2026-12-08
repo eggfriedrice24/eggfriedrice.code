@@ -99,6 +99,14 @@ fn turn_completed() -> Event {
 }
 
 /// `step` with the frame that shows it, at a time that never moves, in its `out`.
+/// `lines` of a screen under the blank row under the prompt line, which stands above
+/// the first block of a turn (LN6 "Layout").
+fn under_the_prompt(mut lines: Vec<String>) -> Vec<String> {
+    assert_eq!(lines.first().map(String::as_str), Some(""), "the blank row: {lines:#?}");
+    lines.remove(0);
+    lines
+}
+
 fn framed(mut step: Step, view: &mut TurnView) -> Step {
     step.out.push_str(&view.frame(SIZE, now()));
     step
@@ -2219,7 +2227,7 @@ fn the_status_row_shows_from_the_first_frame_and_hides_the_cursor() {
     let first = view.frame(SIZE, at(0));
     assert_eq!(
         readable(&first),
-        "\\e[?25l\\e[?2026h  \\e[33m\u{280b}\\e[0m \\e[2mwaiting for the model\\e[0m\n\\e[?2026l"
+        "\\e[?25l\\e[?2026h\n  \\e[33m\u{280b}\\e[0m \\e[2mwaiting for the model\\e[0m\n\\e[?2026l"
     );
     assert!(view.ticks());
 }

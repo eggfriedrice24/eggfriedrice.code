@@ -4,6 +4,7 @@ expression: "every_way(&[Sent(0, turn_started()), Drafted(counted(98_400)),\nSho
 ---
 === 40 columns, colour
 [counted]
+
   \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[32mctx 47%\e[0m
 
 [running]
@@ -39,6 +40,7 @@ expression: "every_way(&[Sent(0, turn_started()), Drafted(counted(98_400)),\nSho
 
 === 40 columns, NO_COLOR
 [counted]
+
   \e[1m•\e[0m \e[2mwaiting for the model\e[0m   ctx 47%
 
 [running]
@@ -74,6 +76,7 @@ expression: "every_way(&[Sent(0, turn_started()), Drafted(counted(98_400)),\nSho
 
 === 80 columns, colour
 [counted]
+
   \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[32mctx 47%\e[0m
 
 [running]
@@ -109,6 +112,7 @@ expression: "every_way(&[Sent(0, turn_started()), Drafted(counted(98_400)),\nSho
 
 === 80 columns, NO_COLOR
 [counted]
+
   \e[1m•\e[0m \e[2mwaiting for the model\e[0m   ctx 47%
 
 [running]

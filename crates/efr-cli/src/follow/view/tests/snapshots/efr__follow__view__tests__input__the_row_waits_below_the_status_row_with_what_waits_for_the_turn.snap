@@ -3,11 +3,13 @@ source: crates/efr-cli/src/follow/view/tests/input.rs
 expression: "shots.join(\"\\n\\n\")"
 ---
 [empty]
+
   • waiting for the model
 
 › ▏  enter steer · tab queue · esc interrupt · ct…
 
 [typed]
+
   • waiting for the model
 
 › check the logs
