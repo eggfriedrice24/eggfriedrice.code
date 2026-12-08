@@ -1,6 +1,9 @@
 //! The git stamp of a root ([`GitStamp`]): what `git commit`, `git branch`, `git tag`,
 //! `git stash`, `git checkout`, `git reset`, `git fetch`, `git config` and `git add`
-//! change in a git dir, read with `lstat` and small reads, and no git process.
+//! change in a git dir, read with `lstat` and small reads, and no git process. A
+//! repository with the reftable format keeps its refs and reflogs in `reftable/`: each
+//! update writes a new table and a new `tables.list`, so the stamp holds the bytes of
+//! `tables.list` and the `lstat` of each table.
 //!
 //! `git status` writes the index again when the stat data of an entry is old, so the
 //! stamp of the index is a digest of its entries without their stat data
@@ -19,16 +22,35 @@ use std::sync::{Mutex, PoisonError};
 use crate::project_git::GitDirs;
 use crate::proof::FileStamp;
 
-/// The files of a git dir whose `lstat` the stamp takes.
+/// The files of a git dir whose `lstat` the stamp takes. For a dir, such as
+/// `worktrees` or `rebase-merge`, its `lstat` changes when an entry comes or goes.
 const STAT_FILES: &[&str] = &[
     "packed-refs",
     "logs/HEAD",
     "logs/refs/stash",
     "ORIG_HEAD",
     "FETCH_HEAD",
+    "MERGE_HEAD",
+    "CHERRY_PICK_HEAD",
+    "REVERT_HEAD",
+    "BISECT_LOG",
+    "BISECT_START",
+    "shallow",
     "config",
     "config.worktree",
+    "info/exclude",
+    "info/sparse-checkout",
+    "worktrees",
+    "rebase-merge",
+    "rebase-apply",
 ];
+
+/// The dir of the refs and reflogs of a repository with the reftable format, and the
+/// list of its tables.
+const REFTABLE: &str = "reftable";
+
+/// The list of the tables in [`REFTABLE`], which each update writes again.
+const TABLES_LIST: &str = "reftable/tables.list";
 
 /// The most entries below `refs/` of all git dirs of a root; a root with more has no
 /// stamp.
@@ -85,8 +107,13 @@ impl GitStamp {
             if let Some(part) = digests.part(&dir.join("index")) {
                 parts.insert(key("index"), part);
             }
+            if let Some(part) = small_file(&dir.join(TABLES_LIST)) {
+                parts.insert(key(TABLES_LIST), part);
+            }
             let mut walk = Walk { parts: &mut parts, seen: &mut seen, key: &key };
-            if !walk.dir(&dir.join("refs"), "refs", 0) {
+            if !walk.dir(&dir.join("refs"), "refs", 0)
+                || !walk.dir(&dir.join(REFTABLE), REFTABLE, 0)
+            {
                 return None;
             }
         }

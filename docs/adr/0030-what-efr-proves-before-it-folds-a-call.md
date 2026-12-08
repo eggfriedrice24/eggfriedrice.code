@@ -63,9 +63,13 @@ A fold hides work. It must never hide a change. Four facts made this hard:
      same `lstat` stamp (size, times, inode) after the call.
    - The git stamp of each root is the same. It is read with `lstat` and small reads,
      with no git process: `HEAD`, each entry below `refs/`, `packed-refs`,
-     `logs/HEAD`, `logs/refs/stash`, `ORIG_HEAD`, `FETCH_HEAD`, `config`,
-     `config.worktree`, and a digest of the entries of the index without their stat
-     data. So `git status`, which writes the stat data again, changes nothing, and
+     `logs/HEAD`, `logs/refs/stash`, `ORIG_HEAD`, `FETCH_HEAD`, `MERGE_HEAD`,
+     `CHERRY_PICK_HEAD`, `REVERT_HEAD`, `BISECT_LOG`, `BISECT_START`, `shallow`,
+     `config`, `config.worktree`, `info/exclude`, `info/sparse-checkout`, the dirs
+     `worktrees`, `rebase-merge` and `rebase-apply`, and a digest of the entries of
+     the index without their stat data. A repository in the reftable format keeps
+     its refs in `reftable/`: the stamp also holds `reftable/tables.list` and each
+     table. So `git status`, which writes the stat data again, changes nothing, and
      `git add` gives `git_changed`.
    - A root with a `.git` that efr does not trust proves nothing.
 

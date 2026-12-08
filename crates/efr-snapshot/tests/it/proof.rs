@@ -248,6 +248,59 @@ async fn a_commit_in_a_linked_work_tree_changes_its_stamp() {
     assert_eq!(state, CallState::GitChanged);
 }
 
+/// A project in the reftable format, with one commit, as [`project`].
+async fn reftable_project(world: &World) -> PathBuf {
+    let home = world.home();
+    let dir = world.dir("reftable");
+    write(&dir.join("a.txt"), "a\n");
+    git(&dir, &home, &[], &["init", "-q", "--ref-format=reftable"]).await;
+    git(&dir, &home, &[], &["add", "a.txt"]).await;
+    git(&dir, &home, &[], &["commit", "-q", "-m", "one"]).await;
+    assert!(dir.join(".git/reftable/tables.list").is_file(), "no reftable");
+    dir
+}
+
+/// A repository in the reftable format keeps its refs in `reftable/`, and `HEAD` is a
+/// stub that never changes: each ref change still changes the stamp, and a read does
+/// not.
+#[tokio::test]
+async fn each_ref_change_of_a_reftable_repository_changes_the_stamp() {
+    let world = World::new();
+    let dir = reftable_project(&world).await;
+    assert_eq!(git_state(&world, &dir, &[&["log", "-q", "-1"]]).await, CallState::Complete);
+    let calls: &[&[&str]] = &[
+        &["commit", "-q", "--allow-empty", "-m", "x"],
+        &["branch", "new"],
+        &["tag", "v1"],
+        &["reset", "-q", "--soft", "HEAD~1"],
+    ];
+    for call in calls {
+        assert_eq!(git_state(&world, &dir, &[call]).await, CallState::GitChanged, "{call:?}");
+    }
+    write(&dir.join("a.txt"), "two\n");
+    assert_eq!(git_state(&world, &dir, &[&["stash", "push", "-q"]]).await, CallState::GitChanged);
+}
+
+/// A write of `info/exclude` and a new linked work tree change the stamp.
+#[tokio::test]
+async fn an_exclude_and_a_new_work_tree_change_the_stamp() {
+    let world = World::new();
+    let home = world.home();
+    let dir = project(&world, "repo").await;
+    let state = state_of(&world, git_root(&dir), limits(), async || {
+        write(&dir.join(".git/info/exclude"), "*.log\n");
+    })
+    .await;
+    assert_eq!(state, CallState::GitChanged);
+    let linked = world.home().join("linked");
+    let state = state_of(&world, git_root(&dir), limits(), async || {
+        git(&dir, &home, &[], &["worktree", "add", "-q", "--detach", linked.to_str().unwrap()])
+            .await;
+    })
+    .await;
+    assert_eq!(state, CallState::GitChanged);
+}
+
 #[tokio::test]
 async fn the_state_of_a_root_that_compared_nothing_is_incomplete() {
     let world = World::new();
