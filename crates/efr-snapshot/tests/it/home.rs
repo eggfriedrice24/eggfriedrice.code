@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 use efr_protocol::UndoReason;
 use efr_snapshot::{
-    Expect, HomeEntries, HomeEntry, HomeReader, HomeState, HomeStep, SnapshotError, UndoPlan,
-    blob_id,
+    Expect, HomeEntries, HomeEntry, HomeReader, HomeState, HomeStep, ObjectId, SnapshotError,
+    UndoPlan, blob_id,
 };
 use pretty_assertions::assert_eq;
 
@@ -425,4 +425,31 @@ async fn home_copy_of_a_dir_with_a_repository_leaves_git_out() {
     apply_home(&world, &plan).await;
     assert_eq!(fs::read_to_string(&note).unwrap(), "first\n");
     assert_eq!(fs::read_to_string(notes.join(".git/HEAD")).unwrap(), "ref: refs/heads/main\n");
+}
+
+/// `home_blobs` reads many copies with one batch: each blob up to the limit, by its
+/// id, and none that is larger or that the store does not hold.
+#[tokio::test]
+async fn home_blobs_reads_the_small_copies_in_one_batch() {
+    let world = World::new();
+    let dir = world.home().join("many");
+    let paths: Vec<PathBuf> = (0..40).map(|n| dir.join(format!("{n}.txt"))).collect();
+    for (n, path) in paths.iter().enumerate() {
+        write(path, &"line\n".repeat(n + 1));
+    }
+    let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
+    let copy = world.snapshots.home_before(conversation(1), turn(1), entries(&refs)).await;
+    world.snapshots.home_after(&copy.unwrap(), entries(&refs)).await.unwrap();
+    let ids: Vec<ObjectId> = paths.iter().map(|path| blob_id(&fs::read(path).unwrap())).collect();
+    let missing = blob_id(b"never copied\n");
+    let mut asked = ids.clone();
+    asked.push(missing.clone());
+    let max = "line\n".len() * 30;
+    let blobs = world.snapshots.home_blobs(&asked, max).await.unwrap();
+    assert_eq!(blobs.len(), 30, "the 10 larger copies and the missing one are not there");
+    for (n, id) in ids.iter().enumerate().take(30) {
+        assert_eq!(blobs[id], "line\n".repeat(n + 1).into_bytes(), "{n}");
+    }
+    assert!(!blobs.contains_key(&missing));
+    assert!(world.snapshots.home_blobs(&[], max).await.unwrap().is_empty());
 }

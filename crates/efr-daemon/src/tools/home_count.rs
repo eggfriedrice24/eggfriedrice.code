@@ -51,38 +51,67 @@ pub(super) fn of(deltas: &[HomeDelta], changed: &[FileBackup]) -> Vec<HomeChange
         .collect()
 }
 
-/// The bytes of one copy of a file, as a count needs them.
-enum Read {
+/// What one copy of a file holds, as a count needs it.
+enum Read<'a> {
     /// No file there.
     Missing,
     /// Text.
-    Text(String),
+    Text(&'a str),
     /// Bytes that are no text: not UTF-8, or with a NUL byte.
     Binary,
 }
 
-/// The copy of `side`; `None` when efr cannot count it: no copy, a link, a state, a
-/// blob that the store cannot read or one over [`MAX_COUNTED_BYTES`].
-async fn read(store: &Snapshots, side: &HomeSide) -> Option<Read> {
+/// The copy of `side` in `blobs`; `None` when efr cannot count it: no copy, a link, a
+/// state, a blob that the store cannot read or one over [`MAX_COUNTED_BYTES`] (none of
+/// these is in `blobs`).
+fn read<'a>(blobs: &'a HashMap<ObjectId, Vec<u8>>, side: &HomeSide) -> Option<Read<'a>> {
     let blob: &ObjectId = match side {
         HomeSide::Missing => return Some(Read::Missing),
         HomeSide::File { blob, .. } => blob,
         _ => return None,
     };
-    let bytes = store.home_blob(blob).await.ok()?;
-    if bytes.len() > MAX_COUNTED_BYTES {
-        return None;
-    }
-    match String::from_utf8(bytes) {
+    match std::str::from_utf8(blobs.get(blob)?) {
         Ok(text) if !text.contains('\0') => Some(Read::Text(text)),
         _ => Some(Read::Binary),
     }
 }
 
-/// The `FileChange` of `change`, shown as `shown`; `None` for a state such as the
-/// crontab, and for a file that is missing on both sides.
-pub(super) async fn count(
-    store: &Snapshots,
+/// The `FileChange` of each of `changes`, with the path as the end of a turn shows it.
+/// It reads every copy that it counts with one batch of the home store, not with a git
+/// process for each file. A state such as the crontab, and a file that is missing on
+/// both sides, have none.
+pub(super) async fn count(store: &Snapshots, changes: &[(&HomeChange, String)]) -> Vec<FileChange> {
+    let ids: Vec<ObjectId> = changes
+        .iter()
+        .flat_map(|(change, _)| [&change.before, &change.after])
+        .filter_map(|side| match side {
+            HomeSide::File { blob, .. } => Some(blob.clone()),
+            _ => None,
+        })
+        .collect();
+    let blobs = match store.home_blobs(&ids, MAX_COUNTED_BYTES).await {
+        Ok(blobs) => blobs,
+        Err(error) => {
+            // NOTE: each file then counts as `uncounted`, with no lines.
+            tracing::warn!(error = %efr_stdx::with_causes(&error), "the home store could not read the copies to count");
+            HashMap::new()
+        }
+    };
+    changes.iter().filter_map(|(change, shown)| count_one(&blobs, change, shown.clone())).collect()
+}
+
+/// The text of `read`: `Some(None)` for no file, `None` for bytes that are no text.
+fn text(read: Read<'_>) -> Option<Option<&str>> {
+    match read {
+        Read::Missing => Some(None),
+        Read::Text(text) => Some(Some(text)),
+        Read::Binary => None,
+    }
+}
+
+/// The `FileChange` of `change`, shown as `shown`, from the copies `blobs`.
+fn count_one(
+    blobs: &HashMap<ObjectId, Vec<u8>>,
     change: &HomeChange,
     shown: String,
 ) -> Option<FileChange> {
@@ -103,22 +132,14 @@ pub(super) async fn count(
         binary: false,
         uncounted: false,
     };
-    let (Some(old), Some(new)) =
-        (read(store, &change.before).await, read(store, &change.after).await)
-    else {
+    let (Some(old), Some(new)) = (read(blobs, &change.before), read(blobs, &change.after)) else {
         return Some(FileChange { uncounted: true, ..file });
     };
-    let text = |read: &Read| match read {
-        Read::Missing => Some(None),
-        Read::Text(text) => Some(Some(text.clone())),
-        Read::Binary => None,
-    };
-    let (Some(old), Some(new)) = (text(&old), text(&new)) else {
+    let (Some(old), Some(new)) = (text(old), text(new)) else {
         return Some(FileChange { binary: true, ..file });
     };
-    let new = new.unwrap_or_default();
     // NOTE: the line counts need no diff text: 0 lines of it.
-    let Some(diff) = efr_tools::written_diff(&change.path, old.as_deref(), &new, 0) else {
+    let Some(diff) = efr_tools::written_diff(&change.path, old, new.unwrap_or_default(), 0) else {
         return Some(file);
     };
     let lines = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);

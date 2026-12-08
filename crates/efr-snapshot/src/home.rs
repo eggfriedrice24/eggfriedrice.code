@@ -18,7 +18,7 @@
 //! repository out. A missing path keeps the directories above it that were missing
 //! too, so undo can remove them again when they are empty.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::PathBuf;
 
@@ -304,6 +304,58 @@ impl Snapshots {
         self.blob_in(&self.home_store(), id).await
     }
 
+    /// The bytes of each blob of `ids` in the home store that has at most `max_bytes`,
+    /// read with two git processes however many ids there are (`cat-file
+    /// --batch-check`, then `cat-file --batch` for the small ones). A blob that the
+    /// store does not hold or that is larger is not in the map.
+    pub async fn home_blobs(
+        &self,
+        ids: &[ObjectId],
+        max_bytes: usize,
+    ) -> Result<HashMap<ObjectId, Vec<u8>>, SnapshotError> {
+        let mut ids: Vec<&ObjectId> = ids.iter().collect();
+        ids.sort_unstable();
+        ids.dedup();
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let store = self.home_store();
+        let input: String = ids.iter().map(|id| format!("{id}\n")).collect();
+        let checked = self
+            .runner()
+            .checked(
+                &store,
+                "cat-file",
+                &["cat-file", "--batch-check=%(objectname) %(objecttype) %(objectsize)"],
+                Run { stdin: Some(input.into_bytes()), ..Run::default() },
+            )
+            .await?;
+        let small: Vec<ObjectId> = String::from_utf8_lossy(&checked)
+            .lines()
+            .filter_map(|line| {
+                let mut words = line.split(' ');
+                let id = ObjectId::parse(words.next()?)?;
+                let blob = words.next()? == "blob";
+                let size: usize = words.next()?.parse().ok()?;
+                (blob && size <= max_bytes).then_some(id)
+            })
+            .collect();
+        if small.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let input: String = small.iter().map(|id| format!("{id}\n")).collect();
+        let out = self
+            .runner()
+            .checked(
+                &store,
+                "cat-file",
+                &["cat-file", "--batch=%(objectname) %(objectsize)"],
+                Run { stdin: Some(input.into_bytes()), ..Run::default() },
+            )
+            .await?;
+        Ok(batch_blobs(&out))
+    }
+
     /// The home store, `$D/snapshots/home.git`. Its "root" is its own git dir, so its
     /// gate is no root's; its root file `home.root` is the stamp of its last copy.
     pub(crate) fn home_store(&self) -> Store {
@@ -470,6 +522,28 @@ fn deltas(before: &[Item], after: &[Item]) -> Vec<HomeDelta> {
     }
     out.sort_by(|a, b| a.path.cmp(&b.path));
     out
+}
+
+/// The blobs of the output of `cat-file --batch=%(objectname) %(objectsize)`: for each,
+/// a head line, the bytes, then a newline. A head that does not parse ends the read.
+fn batch_blobs(out: &[u8]) -> HashMap<ObjectId, Vec<u8>> {
+    let mut blobs = HashMap::new();
+    let mut rest = out;
+    while let Some(end) = rest.iter().position(|byte| *byte == b'\n') {
+        let head = String::from_utf8_lossy(&rest[..end]);
+        let mut words = head.split(' ');
+        let (Some(id), Some(size)) = (
+            words.next().and_then(ObjectId::parse),
+            words.next().and_then(|size| size.parse::<usize>().ok()),
+        ) else {
+            break;
+        };
+        let body = &rest[end + 1..];
+        let Some(bytes) = body.get(..size) else { break };
+        blobs.insert(id, bytes.to_vec());
+        rest = body.get(size + 1..).unwrap_or_default();
+    }
+    blobs
 }
 
 #[cfg(test)]

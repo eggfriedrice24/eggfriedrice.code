@@ -1217,7 +1217,14 @@ impl DaemonToolbox {
         outcome: ToolOutcome,
     ) -> ToolOutcome {
         let (backups, sides) = self.copy_after(call, copying).await;
-        let files = self.count_home(&sides).await;
+        // NOTE: a file that the call's own diff lists, such as the target of
+        // `write_file`, is not counted again (`with_home_files`).
+        let listed: HashSet<&str> = outcome
+            .changes
+            .iter()
+            .flat_map(|changes| changes.files.iter().map(|file| file.path.as_str()))
+            .collect();
+        let files = self.count_home(&sides, &listed).await;
         self.tally(call.turn_id, |tally| tally.add_files(sides));
         with_home_files(outcome, files).with_backups(backups)
     }
@@ -1473,15 +1480,16 @@ impl DaemonToolbox {
     }
 
     /// The `changes` entries of the home files `changes`, each shown as the end of a
-    /// turn names it; a state such as the crontab has none.
-    async fn count_home(&self, changes: &[HomeChange]) -> Vec<FileChange> {
+    /// turn names it, but for those shown as one of `listed`; a state such as the
+    /// crontab has none.
+    async fn count_home(&self, changes: &[HomeChange], listed: &HashSet<&str>) -> Vec<FileChange> {
         let Some(snapshots) = &self.snapshots else { return Vec::new() };
-        let mut files = Vec::new();
-        for change in changes {
-            let shown = self.shown_home(&change.path);
-            files.extend(home_count::count(snapshots.store(), change, shown).await);
-        }
-        files
+        let shown: Vec<(&HomeChange, String)> = changes
+            .iter()
+            .map(|change| (change, self.shown_home(&change.path)))
+            .filter(|(_, shown)| !listed.contains(shown.as_str()))
+            .collect();
+        home_count::count(snapshots.store(), &shown).await
     }
 
     /// Leaves the home copy of the job call `call` without its "after": the end of the
@@ -1928,7 +1936,7 @@ impl Toolbox for DaemonToolbox {
         // NOTE: one place counts the files outside the roots: the copy before the first
         // call that changed a file against the copy after the last one (D42).
         let files: Vec<HomeChange> = tally.files.into_iter().filter(HomeChange::changed).collect();
-        let files = self.count_home(&files).await;
+        let files = self.count_home(&files, &HashSet::new()).await;
         let changes = match (ended.end.changes, files.is_empty()) {
             (changes, true) => changes,
             (changes, false) => Some(changes.unwrap_or_default().with_files(files)),
