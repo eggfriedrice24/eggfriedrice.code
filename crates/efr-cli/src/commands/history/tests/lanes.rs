@@ -529,6 +529,28 @@ fn last_leaves_out_the_snapshots_and_the_needs() {
     assert!(last.contains("git push"), "{last}");
 }
 
+/// A page that ends after a steer that no model call read yet (a turn that still runs,
+/// or a page border inside a turn) shows the steer at its end, in the plain form and
+/// with `-v`.
+#[test]
+fn a_page_that_ends_before_the_model_read_a_steer_shows_the_steer() {
+    let script: Vec<(i64, Event)> = turns::long()
+        .into_iter()
+        .take_while(|(_, event)| !matches!(event, Event::SteeringDelivered { .. }))
+        .collect();
+    assert!(script.iter().any(|(_, event)| matches!(event, Event::TurnSteered { .. })));
+    let page = page_of(script, Some(turns::LONG_PROMPT));
+    for verbose in [false, true] {
+        let text = bare(&history(&page, Depth::NoColor, 100, false, verbose));
+        let steer = format!("\u{203a} {}", turns::LONG_STEER);
+        let rows: Vec<&str> = text.lines().collect();
+        let at = rows.iter().position(|row| *row == steer).expect(&text);
+        let work = rows.iter().rposition(|row| row.starts_with("  \u{2713} ")).unwrap();
+        assert!(work < at, "the steer stands after the work of the page: {text}");
+        assert_eq!(text.matches(&steer).count(), 1, "{text}");
+    }
+}
+
 /// Fail E of r016: on a terminal the head of `--last` is one row, also with a long
 /// title, which is cut after a whole word; in a pipe it stays whole.
 #[test]

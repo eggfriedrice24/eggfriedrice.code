@@ -2038,8 +2038,8 @@ impl<'a> Transcript<'a> {
         self.out.push_str(&format::own_line(&pieces, self.options));
     }
 
-    /// The steers of a turn that ended with no model call that read them, before the
-    /// rows of its end, so no steer of the page goes unseen.
+    /// The steers of a turn that ended, or of a page that ended, with no model call that
+    /// read them, before the rows of its end, so no steer of the page goes unseen.
     fn unread_steers(&mut self) {
         for (_, text) in std::mem::take(&mut self.steers) {
             self.steer(&text);
@@ -2131,6 +2131,11 @@ impl<'a> Transcript<'a> {
         let run = self.fold_row();
         self.out.insert_str(mark, &run);
         self.flush();
+        // NOTE: a page that ends before a model call read a steer (a turn that still
+        // runs, or a page border inside a turn) shows the steer last, as the end of a
+        // turn does. A `steering_delivered` on the next page then names no steer of its
+        // own page and adds no row.
+        self.unread_steers();
         Printed { text: self.out, files: self.files }
     }
 
