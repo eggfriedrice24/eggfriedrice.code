@@ -1925,8 +1925,12 @@ impl TurnView {
                 refused,
                 ..
             } => {
-                let why = (rationale.as_deref(), skipped.as_slice(), refused.as_slice());
-                self.judged(*call_id, *verdict, *risk, why, size)
+                let review = asking::Review {
+                    rationale: rationale.as_deref(),
+                    skipped: skipped.as_slice(),
+                    refused: refused.as_slice(),
+                };
+                self.judged(*call_id, *verdict, *risk, review, size)
             }
             Event::ExitJudged {
                 call_id,

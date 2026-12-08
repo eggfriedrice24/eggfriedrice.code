@@ -54,6 +54,28 @@ pub(super) struct SentAnswer {
     labels: Vec<String>,
 }
 
+/// What the reviewer said of an exit besides its verdict and its risk, from its
+/// `exit_judged` event.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Review<'a> {
+    /// Why the reviewer judged so.
+    pub(super) rationale: Option<&'a str>,
+    /// The steps of the chain of reviewers that gave no answer.
+    pub(super) skipped: &'a [String],
+    /// The needs that the reviewer refused.
+    pub(super) refused: &'a [String],
+}
+
+/// How the rows of a settled question stand where its card stood
+/// ([`TurnView::settled_line`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Settled {
+    /// One line, which a call of this turn follows at once.
+    Line,
+    /// The `?` and `›` rows, between blank rows.
+    Rows,
+}
+
 impl TurnView {
     pub(super) fn approval(
         &mut self,
@@ -65,8 +87,6 @@ impl TurnView {
         let before = self.finish_message();
         let tool = self.tools.get(&call_id).map(String::as_str);
         let command = self.commands.get(&call_id).map(String::as_str);
-        let wake = card::strip_wake(request.summary);
-        let guarded = format::full_guard(wake.unwrap_or(request.summary)).is_some();
         let asked = Approval {
             summary: request.summary,
             tool,
@@ -76,6 +96,7 @@ impl TurnView {
             reviewed: self.reviewed.get(&call_id).map(String::as_str),
             reason: request.reason,
         };
+        let guarded = asked.guard().is_some();
         // NOTE: the `?` row of an approval names what it asks for and the call by its
         // short name (the spec row "Questions").
         let call = self.call.as_ref().filter(|call| call.call_id == call_id);
@@ -256,7 +277,7 @@ impl TurnView {
     /// [`answer_rows`](Self::answer_rows).
     pub(super) fn answer_line(&mut self, about: About, good: bool, line: &str, size: Size) -> Step {
         let text = answer_text(good, line, &self.options_at(size));
-        self.settled_line(about, text, false, size)
+        self.settled_line(about, text, Settled::Line, size)
     }
 
     /// The question about `about` is settled with `answer` (the spec row "Questions"):
@@ -276,14 +297,15 @@ impl TurnView {
         let question = self.kept.asked.as_ref().filter(|asked| asked.about == about);
         let question = question.filter(|_| self.terminal()).map(|asked| asked.question.as_str());
         let text = answered_rows(question, answer, rest, self.look.full, &options);
-        self.settled_line(about, text, true, size)
+        self.settled_line(about, text, Settled::Rows, size)
     }
 
     /// The question about `about` gives its place to `text`, the rows of its answer
     /// with their newline: the `?` and `›` rows of [`answer_rows`](Self::answer_rows)
-    /// (`rows`), between blank rows, or the line of
+    /// ([`Settled::Rows`]), between blank rows, or the line of
     /// [`answer_line`](Self::answer_line), which a call of this turn follows at once.
-    fn settled_line(&mut self, about: About, text: String, rows: bool, size: Size) -> Step {
+    fn settled_line(&mut self, about: About, text: String, form: Settled, size: Size) -> Step {
+        let rows = form == Settled::Rows;
         if self.question.as_ref().is_some_and(|shown| shown.about == about) {
             self.question = None;
             self.dirty = true;
@@ -355,15 +377,17 @@ impl TurnView {
     /// running call is one `!` row. An unsure verdict shows on the card of the question
     /// that comes next. A verdict without a risk is one that no reviewer model gave:
     /// every step of the chain failed, which the row or the card says with the steps in
-    /// `skipped`. `refused` names the needs that the reviewer refused.
+    /// `skipped` of `review`. `refused` of `review` names the needs that the reviewer
+    /// refused.
     pub(super) fn judged(
         &mut self,
         call_id: CallId,
         verdict: Verdict,
         risk: Option<Risk>,
-        (rationale, skipped, refused): (Option<&str>, &[String], &[String]),
+        review: Review<'_>,
         size: Size,
     ) -> Step {
+        let Review { rationale, skipped, refused } = review;
         let ours = self.call.as_ref().is_some_and(|call| call.call_id == call_id);
         let exit = self.exits.get(&call_id);
         let judged = sandbox::Judged {
@@ -1030,6 +1054,20 @@ pub(crate) struct Approval<'a> {
     pub(crate) reason: Option<&'a str>,
 }
 
+impl<'a> Approval<'a> {
+    /// The summary after the mark of a question of a job notice turn, when it has the
+    /// mark (`card::strip_wake`).
+    pub(crate) fn wake(&self) -> Option<&'a str> {
+        card::strip_wake(self.summary)
+    }
+
+    /// The line of a question that full mode still asks, which stands first on its card
+    /// (`format::full_guard`); `None` for another question.
+    pub(crate) fn guard(&self) -> Option<&'a str> {
+        format::full_guard(self.wake().unwrap_or(self.summary)).map(|(guard, _)| guard)
+    }
+}
+
 /// The card of the approval `asked` of `call`, and the text of its `?` row
 /// ([`approval_question`]): the rows of its summary, or of its exit with the whole line
 /// from the record and never a shortened summary; the `why` row in the daemon's words
@@ -1041,10 +1079,9 @@ pub(crate) fn approval_card(
     glyphs: &efr_render::Glyphs,
 ) -> (Card, String) {
     let mut card = card::approval(asked.summary, asked.tool, asked.command);
-    let wake = card::strip_wake(asked.summary);
     if let Some(exit) = asked.exit {
         // A question that full mode still asks keeps the line that says why first.
-        let guard = format::full_guard(wake.unwrap_or(asked.summary)).map(|(guard, _)| guard);
+        let guard = asked.guard();
         let skip = usize::from(guard.is_some());
         // NOTE: the exit's card says why on its own row, so the subject is only what
         // runs: the lines of the command, else the summary's first row.
@@ -1059,7 +1096,7 @@ pub(crate) fn approval_card(
         if let Some(guard) = guard {
             card.rows.insert(0, card::guard_row(guard));
         }
-        if wake.is_some() {
+        if asked.wake().is_some() {
             card::mark_wake(&mut card);
         }
     }
