@@ -234,7 +234,9 @@ impl<'a> Outcome<'a> {
         let glyphs = options.glyphs();
         match self {
             Outcome::Ran => (glyphs.ok.to_owned(), Tone::Success),
-            Outcome::Exited(_) | Outcome::Failed => (glyphs.failed.to_owned(), Tone::FailureBold),
+            Outcome::Exited(_) | Outcome::Failed => {
+                (glyphs.failed.to_owned(), format::Piece::Failed.tone())
+            }
             // NOTE: a quiet probe keeps the mark of a "no", dim: it is no error.
             Outcome::Quiet(_) => (glyphs.failed.to_owned(), format::Piece::Probe.tone()),
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
@@ -247,12 +249,18 @@ impl<'a> Outcome<'a> {
         }
     }
 
+    /// The tone of the purpose of the call: in the text role, italic, for a real error,
+    /// else muted and italic.
+    fn purpose_tone(self) -> Tone {
+        if self.failed() { format::Piece::FailedPurpose } else { format::Piece::Purpose }.tone()
+    }
+
     /// The tone of what the call does: `text` where the row asks to be read (a failure,
     /// a refusal), `muted` where it only says what happened.
     fn text_tone(self) -> Tone {
         match self {
             Outcome::Exited(_) | Outcome::Failed | Outcome::Refused(_) | Outcome::NotStarted(_) => {
-                Tone::Text
+                format::Piece::FailedLabel.tone()
             }
             _ => Tone::Dim,
         }
@@ -519,8 +527,7 @@ impl Call {
                         head[0].push((text.clone(), tone));
                     }
                     format::Label::Purpose(text) => {
-                        let italic =
-                            if outcome.failed() { Tone::TextItalic } else { Tone::DimItalic };
+                        let italic = outcome.purpose_tone();
                         head[0].push((text.clone(), italic));
                     }
                     format::Label::Programs(text) | format::Label::Start(text) => {
@@ -866,7 +873,7 @@ impl Call {
                     _ => FAILED.to_owned(),
                 };
                 suffix.push((GAP.to_owned(), Tone::Plain));
-                suffix.push((what, Tone::Failure));
+                suffix.push((what, format::Piece::FailedExit.tone()));
                 if let Some(took) = took {
                     suffix.push((" ".to_owned(), Tone::Plain));
                     suffix.push((format!("{separator} {}", format::row_time(took)), Tone::Dim));
@@ -1000,7 +1007,7 @@ impl Call {
                 layout(mark, "$", Body::Command { lines: &lines, tone }, suffix.to_vec(), options)
             }
             format::Label::Purpose(text) => {
-                let italic = if outcome.failed() { Tone::TextItalic } else { Tone::DimItalic };
+                let italic = outcome.purpose_tone();
                 layout(
                     mark,
                     "",

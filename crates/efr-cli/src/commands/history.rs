@@ -1990,7 +1990,7 @@ impl<'a> Transcript<'a> {
         let words = fold::note_words(text, text.len(), self.home);
         let words = format::cut_words(&words, room, glyphs.more, method);
         let row = vec![
-            (glyphs.answer.to_owned(), Tone::Accent),
+            (glyphs.answer.to_owned(), format::Piece::Answer.tone()),
             (" ".to_owned(), Tone::Plain),
             (words, Tone::Text),
             (count, Tone::Dim),
@@ -2007,7 +2007,7 @@ impl<'a> Transcript<'a> {
         let took = format::elapsed(std::time::Duration::from_secs(secs));
         self.pieces(&vec![
             (format!("{} ", self.options.glyphs().thought), Tone::Dim),
-            (label, Tone::DimItalic),
+            (label, format::Piece::Purpose.tone()),
             (format!("  thought {took}"), Tone::Dim),
         ]);
     }

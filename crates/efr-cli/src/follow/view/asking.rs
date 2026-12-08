@@ -1157,9 +1157,9 @@ pub(crate) fn answered_rows(
     let mut text = String::new();
     if let Some(question) = question {
         let pieces = [
-            (glyphs.question.to_owned(), Tone::Accent),
+            (glyphs.question.to_owned(), format::Piece::Mark.tone()),
             (" ".to_owned(), Tone::Plain),
-            (format::one_line(question), Tone::Text),
+            (format::one_line(question), format::Piece::Text.tone()),
         ];
         if full {
             let hang = text_width(glyphs.question, method) + 1;
@@ -1178,9 +1178,9 @@ pub(crate) fn answered_rows(
         answer = format::cut(&answer, room, glyphs.more, method);
     }
     let mut pieces = vec![
-        (glyphs.prompt.to_owned(), Tone::Accent),
+        (glyphs.prompt.to_owned(), format::Piece::Mark.tone()),
         (" ".to_owned(), Tone::Plain),
-        (answer, Tone::TextBold),
+        (answer, format::Piece::Reply.tone()),
     ];
     if let Some(rest) = rest {
         pieces.push((rest, Tone::Dim));

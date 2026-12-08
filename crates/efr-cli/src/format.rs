@@ -155,7 +155,6 @@ impl Tone {
 /// and its time and its lines are muted, the label of a refusal is a purpose, and the
 /// count of the changes row is in the text role.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(test), expect(dead_code, reason = "the rows of the lanes use it (S7)"))]
 pub(crate) enum Piece {
     /// `●` at the start of an answer.
     Answer,

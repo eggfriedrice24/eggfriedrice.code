@@ -520,7 +520,7 @@ pub(crate) fn note_row(text: &str, home: Option<&Path>, options: &RenderOptions)
     }
     let glyphs = options.glyphs();
     let cut = cut_words(&words, lane_room(options), glyphs.more, options.width_method());
-    let mut row = paint(&cut, Tone::DimItalic, options);
+    let mut row = paint(&cut, Piece::Purpose.tone(), options);
     row.push('\n');
     row
 }
@@ -542,7 +542,7 @@ pub(crate) fn whole_note(text: &str, home: Option<&Path>, options: &RenderOption
     };
     let mut out = String::new();
     for row in rows {
-        out.push_str(&paint(&row, Tone::DimItalic, options));
+        out.push_str(&paint(&row, Piece::Purpose.tone(), options));
         out.push('\n');
     }
     out
