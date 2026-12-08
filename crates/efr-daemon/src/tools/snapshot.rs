@@ -503,7 +503,9 @@ pub(crate) enum Reach {
 /// holds. The network view, the bus view (efr's bus filter lets through only read
 /// methods), an unmasked file and an env var only let it read.
 pub(crate) fn reach(contained: bool, write_roots: &[PathBuf], grants: &[Grant]) -> Reach {
-    let reads = |grant: &Grant| {
+    // NOTE: a write grant adds a path that the call could write; every other grant of
+    // this list only lets it read.
+    let stays_in_files = |grant: &Grant| {
         matches!(
             grant,
             Grant::Write { .. }
@@ -513,7 +515,7 @@ pub(crate) fn reach(contained: bool, write_roots: &[PathBuf], grants: &[Grant]) 
                 | Grant::Env { .. }
         )
     };
-    if !contained || !grants.iter().all(reads) {
+    if !contained || !grants.iter().all(stays_in_files) {
         return Reach::Unconfined;
     }
     let granted = grants.iter().filter_map(|grant| match grant {
