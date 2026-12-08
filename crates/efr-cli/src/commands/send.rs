@@ -283,7 +283,7 @@ async fn send_and_follow(
     // comes from the prompt.send result, so it stands before the first event; the
     // follow loop writes it in its first frame (DV4, DV52).
     if let Some(line) = first_line(ctx, &result, glyphs) {
-        let step = view.event_row(&line, size);
+        let step = view.route_row(&line, size);
         out.err(&step.err);
         out.out(&step.out)?;
     }

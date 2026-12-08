@@ -164,6 +164,18 @@ impl TurnView {
         self.row(pieces, size)
     }
 
+    /// The `↪` line of a change of conversation: one row in the lane. On a terminal a
+    /// line wider than the window is cut after its last whole word that fits (D22,
+    /// D23), so no part of it wraps to column 0.
+    pub(crate) fn route_row(&mut self, pieces: &[(String, Tone)], size: Size) -> Step {
+        let pieces = pieces.to_vec();
+        self.rendered_as(
+            Block::Row,
+            |options| end_lines::rows(&fitted(&pieces, options), 0, options),
+            size,
+        )
+    }
+
     /// One row of the design (`Block::Row`): on a terminal to the scrollback, otherwise
     /// to stderr.
     fn row(&mut self, pieces: &[(String, Tone)], size: Size) -> Step {
@@ -720,8 +732,18 @@ impl Switch {
     /// first.
     fn render(&self, compacted: Option<(u64, u64)>, options: &RenderOptions) -> String {
         let line = route::model_line(&self.from, &self.to, compacted, options.glyphs());
-        format!("{}{}", self.separator, end_lines::rows(&line, 0, options))
+        format!("{}{}", self.separator, end_lines::rows(&fitted(&line, options), 0, options))
     }
+}
+
+/// `pieces` of a row of the lane in `options`, the options of the lane: whole when they
+/// fit, else on a terminal cut after the last whole word that fits (D22, D23).
+fn fitted(pieces: &[(String, Tone)], options: &RenderOptions) -> Vec<(String, Tone)> {
+    let method = options.width_method();
+    if format::pieces_width(pieces, method) <= format::lane_fit(options) {
+        return pieces.to_vec();
+    }
+    format::cut_pieces_at_words(pieces, format::lane_room(options), options.glyphs().more, method)
 }
 
 /// The reason that `names` (what no snapshot of the turn covers, such as

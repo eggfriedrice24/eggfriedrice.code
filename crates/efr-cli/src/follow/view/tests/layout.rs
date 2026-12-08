@@ -35,6 +35,8 @@ enum Act {
     Look(&'static str),
     /// The user presses Ctrl+O (`TurnView::print_fold`).
     CtrlO,
+    /// The `↪` line of the prompt's result (`TurnView::route_row`).
+    Route(Vec<(String, crate::format::Tone)>),
 }
 
 use Act::{Drafted, Event as Sent, Key, Look as Shot};
@@ -322,6 +324,7 @@ fn played_at(
             }
             Key(n, decision) => view.answered(id(*n), *decision, size),
             Act::CtrlO => view.print_fold(size),
+            Act::Route(pieces) => view.route_row(pieces, size),
             Drafted(part) => {
                 let draft = Draft { turn_id: turn, after_seq: Seq::new(seq), draft: part.clone() };
                 view.draft(&draft, size)

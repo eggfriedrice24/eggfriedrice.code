@@ -55,8 +55,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The end of a turn names the changed files, such as `3 files changed  +11 -2  a, b,
   c`. `efr undo reverts them` shows when a shell call changed a file. A changed file
   in your home directory counts too.
-- A row of work wider than the window ends with `…`. A call that went well shows its
-  time from 2 s.
+- A row of work wider than the window ends with `…`, also the `↪` and `⇄` rows at the
+  start of a turn. A call that went well shows its time from 2 s.
 - In a sandboxed call that ends in a check such as `rg`, stderr is a pipe, so
   `[[ -t 2 ]]` is false. The text on the terminal is the same.
 - The `sandbox:` row at the end of a turn shows only with `render.calls = "full"` and

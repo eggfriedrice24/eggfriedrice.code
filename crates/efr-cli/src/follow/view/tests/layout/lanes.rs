@@ -208,6 +208,76 @@ fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
     }
 }
 
+/// The `↪` line of a conversation that the terminal picked up and the `⇄` line of a switch
+/// of model stand in the lane. At 60 columns a line wider than the window is cut after a
+/// whole word with `…`, so no part of it wraps to column 0 (D22, D23). At 100 columns
+/// and through a pipe they stay whole.
+#[test]
+fn the_route_rows_stay_in_the_lane_at_60_columns() {
+    let scope = efr_protocol::RouteLabel {
+        scope: efr_protocol::RouteScope::Project(
+            "0192f0c1-7a00-7000-8000-0000000a4401".parse().unwrap(),
+        ),
+        name: Some("app".to_owned()),
+        dir: std::path::PathBuf::from("/home/u/p/app"),
+    };
+    let picked = efr_protocol::Switch::PickedUp {
+        title: Some("find where rex gets started at login".to_owned()),
+        updated_at: crate::testing::now(),
+    };
+    let side = |provider: &str| efr_protocol::SwitchedModel {
+        provider: Some(provider.to_owned()),
+        model: "claude-opus-5-5".to_owned(),
+        effort: Some("high".to_owned()),
+        default_effort: None,
+    };
+    let switched = Event::ModelSwitched {
+        turn_id: turns::turn(),
+        from: side("anthropic-api.work-account"),
+        to: side("anthropic-api.personal-account"),
+    };
+    let acts = |glyphs: &Glyphs| -> Vec<Act> {
+        let route =
+            crate::format::route::switch_line(&picked, &scope, crate::testing::now(), None, glyphs);
+        let mut acts = vec![Act::Route(route)];
+        acts.extend(self::acts(turns::rex()));
+        acts.insert(2, Sent(10, switched.clone()));
+        acts
+    };
+    let width = |row: &str| display_width(row, WidthMethod::CodePoint);
+    for cols in [60, 100] {
+        let options = RenderOptions::new(cols).with_colour(ColourMode::None);
+        let acts = acts(options.glyphs());
+        let size = Size { cols, rows: 60 };
+        let Played { screen, .. } =
+            played_at(turns::HOME, turns::turn(), LOOK, options, size, &acts);
+        let rows: Vec<String> = screen.rows.iter().map(|row| bare(row)).collect();
+        for start in ["\u{21aa} picked up", "\u{21c4} "] {
+            let row = &rows[row_of(&rows, start)];
+            assert_eq!(column(row), 2, "{cols}: {row:?}");
+            assert!(width(row) <= usize::from(cols), "{cols}: {row:?}");
+            assert_eq!(row.contains('\u{2026}'), cols == 60, "{cols}: {row:?}");
+        }
+        let answer = row_of(&rows, "\u{25cf} rex");
+        let work = &rows[..answer];
+        assert!(work.iter().all(|row| row.is_empty() || column(row) == 2), "{rows:#?}");
+    }
+    let piped = RenderOptions::new(60).with_terminal(false);
+    let Played { err, .. } = played_at(
+        turns::HOME,
+        turns::turn(),
+        LOOK,
+        piped,
+        Size::default(),
+        &acts(&Glyphs::UNICODE),
+    );
+    assert!(err.contains("(just now) \u{b7} ,new starts fresh\n"), "{err}");
+    assert!(
+        err.contains("was work-account/claude-opus-5-5 high \u{b7} cache starts cold"),
+        "{err}"
+    );
+}
+
 /// The mark of the rex answer in each depth, cell by cell: the accent in truecolor and in
 /// 16 colours, bold with no colour (LN6-Rex 4, LN6-Depths 1 and 2, at 60 columns).
 #[test]
