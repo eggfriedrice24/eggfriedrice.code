@@ -1697,8 +1697,8 @@ each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a wi
 columns, whole through a pipe. They also compare every row of the whole frames
 `rex-*`, `imv-*` (its two turns, each played on its own), `long-*-note` (on a view with
 the input row, so its steer is the user's own) and `talk-*` at 60 and 100 columns,
-without the `sandbox:` row and the `sh` label, which the frames do not draw; the done
-row of the long turn says the time of its events, `4m 19s`. With `Glyphs::ASCII`, no
+without the `sandbox:` row and the `sh` label, which the frames do not draw. The
+events of the long turn take 4m 12s, as its done row in the frames says. With `Glyphs::ASCII`, no
 row of efr in the rex turn or the long turn holds a byte past ASCII. The live tests
 (`lanes/live.rs`) play the live zone on a view with the input row against
 `thought-live`, `live-command`, `live-fold`, `live-edit`, `note-live-1` and
