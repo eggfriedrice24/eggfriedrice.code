@@ -447,7 +447,14 @@ Replies:
   its middle and keeps its last 18 columns (`call::ERROR_END`), so the line number at
   its end stays. A refused call (`tool_call_completed` with a `refusal`, or a call that
   the reviewer or efr's floor refused) has `refused` in `warning` and ` · <why>`
-  muted; a sandbox that could not start says so in the same shape. A call that the
+  muted; a sandbox that could not start says so in the same shape. On a terminal the
+  why of a refusal is its short words (`call::short_reason`): its first reason, and
+  for a need that efr cannot serve the member and its words, such as `write
+  ~/.local/share/applications/imv.desktop`. `fit_reason` cuts the why to the room that
+  the mark, the label and `refused` leave: a path in its middle, else after its last
+  whole word. A why of `MIN_REASON` (8) columns or less stays whole; with less room
+  than that the row ends at `refused`. A pipe, the full form and `efr history -v` keep
+  the whole text. A call that the
   user denied, or whose approval expired, never ran: its muted row says `did not run`
   and follows the line of the answer at once. No blank line stands between calls, and
   one between a run of calls and prose (`Block::Row`).
@@ -465,7 +472,7 @@ Replies:
   did not run have no command row, and a call that moved to a job names its command,
   cut: `→ $ cargo test --workspace…  moved to job j4 after 42s`. efr reads only the
   first 200 characters of a purpose, drops its escape sequences, control and format
-  characters, folds its blanks and drops a `$` at its start. Off a terminal nothing is
+  characters, folds its blanks and drops each `$` at its start. Off a terminal nothing is
   cut but the label. The running row of such a call shows the whole command under the
   label (see the running call below).
 
@@ -476,14 +483,14 @@ Replies:
       $ rg -n 'Exec=(imv' ~/.local/share/applications
   ```
 
-- Apart from the command row, a finished row does not depend on the width of the
-  window (TM-Narrow): a row wider than the screen is one row, which the terminal wraps
-  at column 0. The time and what follows it stand after the label. The same holds for
-  every finished row of efr's own (the notes,
-  the changes row, the end lines, the `↪` and `⇄` rows, the answer lines, the
-  compaction line, the chip row): one logical row, never cut for the width. Only the
-  live rows (the status row, the running call, the input row, a card that waits) fit
-  the width, because efr draws them again.
+- A finished row of work that does not fit the window is cut at `lane_room` (see the
+  lane above), also the changes row, the end rows and the `↪` and `⇄` rows: the
+  label, the command row and a lane note after a whole word, a diff row at a
+  character, the last lines of an error in their middle. The time and what follows it
+  stand after the label. Only the rows at column 0 (the answer, a steer, a question
+  card and its answer line) stay one logical row, which the terminal wraps. The live
+  rows (the status row, the running call, the input row, a card that waits) fit the
+  width, because efr draws them again.
 - A text of the model (T8 of r016). On a terminal the answer starts with `●` at
   column 0 (`RenderOptions::with_answer_mark`; a pipe gets no mark). A text waits held
   in the live zone, with the mark, while it has room: 10 rows or a third of the screen
@@ -642,7 +649,9 @@ Replies:
   `N files`; the counts of a file with `+N` in the `success` role and `-N` in the
   `error` role, none for a binary or uncounted file; ` · ` muted between them, and
   `(+N more)` for the files that the list left out. The label keeps its room: a fact
-  that does not fit after it is cut with `…`. A connection that efr's proxy blocked
+  that does not fit after it drops whole items and ends with ` …`
+  (`format::changes::cut_fact`), so each file keeps its counts; when not even the
+  first item fits, the fact is cut with `…`. A connection that efr's proxy blocked
   gets a muted row with the host in `warning`: `network: blocked
   registry.npmjs.org:443 (not on the allow list) · 3 times`. Every path passes
   through `format::one_line`. The row and the turn's line
@@ -1671,22 +1680,21 @@ and compare the screen, cell by cell, with the frames of the Calls, Diffs, Legen
 LongTurn, BeforeAfter, Sequence, Depths, Endings, Commands and Narrow boards in
 truecolor, 16 colours and `NO_COLOR` (`efr_test_support::design`; TM-Narrow 15 and 16
 played at 100 and 60 columns, the long row of the diff cut with `…`). The TM boards
-draw no lane, so a design
-test reads the output in the form of a TM board (`testing::tm_form`, without the blank
-row under the prompt line and after the done row), and its check (`testing::check_tm`
-and `testing::assert_tm`, with `testing/tm.rs`) takes each row of the board in its
-Lanes form: in the lane, with no time under 2 s, with no tokens, with base names, with
-the path of a file tool muted, the last lines of an error muted, `moved to job j3`
-in `text`, or cut with `…`; a row on a tint keeps it under the lane. Where the Lanes build changes the rows of a board in another way (the files of
-a shell call on its row, the cut rule of a diff, a later edit of a file with no diff,
-no `· efr diff` hint, the row of a moved job, the allow and the refusal of the
-reviewer), the TM test leaves those rows out, checks their
+draw no lane, so a design test reads the output in the form of a TM board
+(`testing::tm_form`, without the blank row under the prompt line and after the done
+row), and its check (`testing::check_tm` and `testing::assert_tm`, with
+`testing/tm.rs`) takes each row of the board in its Lanes form: in the lane, with no
+time under 2 s, with no tokens, with base names, with the path of a file tool muted,
+the last lines of an error muted, `moved to job j3` in `text`, or cut with `…`; a row
+on a tint keeps it under the lane. Where the Lanes build changes the rows of a board
+in another way (the files of a shell call on its row, the cut rule of a diff, a later
+edit of a file with no diff, no `· efr diff` hint, the row of a moved job, the allow
+and the refusal of the reviewer), the TM test leaves those rows out, checks their
 text, and a Lanes test of the same subject owns them (`lanes/changes.rs`,
-`lanes/errors.rs`).
-It leaves out the label row of a long command (the naming tests own it)
-and the undo line of the board (the changes row tests own it), and the blank rows that
-the Lanes build adds. A long command at 100 and 60 columns, in place of TM-Narrow 19
-and 20, is its label and its cut command row. The Lanes tests
+`lanes/errors.rs`). It leaves out the label row of a long command (the naming tests
+own it) and the undo line of the board (the changes row tests own it), and the blank
+rows that the Lanes build adds. A long command at 100 and 60 columns, in place of
+TM-Narrow 19 and 20, is its label and its cut command row. The Lanes tests
 (`follow/view/tests/layout/lanes.rs`) play the rex and imv turns of
 `efr_test_support::design::turns`: every way at 60, 100 and 140 columns, in colour, in
 `NO_COLOR` and through a pipe; the blank row under the prompt line, the call rows, the
@@ -1697,10 +1705,11 @@ each depth; the changes row against `imv-100`, `imv-60` and LN5-Imv; and in a wi
 columns, whole through a pipe. They also compare every row of the whole frames
 `rex-*`, `imv-*` (its two turns, each played on its own), `long-*-note` (on a view with
 the input row, so its steer is the user's own) and `talk-*` at 60 and 100 columns,
-without the `sandbox:` row and the `sh` label, which the frames do not draw. The
-events of the long turn take 4m 12s, as its done row in the frames says. With `Glyphs::ASCII`, no
-row of efr in the rex turn or the long turn holds a byte past ASCII. The live tests
-(`lanes/live.rs`) play the live zone on a view with the input row against
+without the `sh` label of a fenced code block, which the frames do not draw. The
+events of the long turn take 4m 12s, as its done row in the frames says. With
+`Glyphs::ASCII`, no row of efr in the rex turn or the long turn holds a byte past
+ASCII. The live tests (`lanes/live.rs`) play the live zone on a view with the input
+row against
 `thought-live`, `live-command`, `live-fold`, `live-edit`, `note-live-1` and
 `note-live-2`; the frames `live-command` and `live-fold` show the hint without `ctrl+b
 background`, which the rule of the hint puts first after 2 s, so the tests check the
@@ -1714,8 +1723,8 @@ name it. `format/full/tests.rs` holds the builder alone: the wrap, the rows off 
 terminal, and the link (on, off, and none for a command of one row);
 `follow/call_files/tests.rs` holds the writer (the modes, one write for each call,
 the sweep once for each process); `follow/tests/row.rs` drives byte 0x0f through the
-follow loop, also while a card holds the keys. The fold tests (`lanes/fold.rs`) compare the fold rows
-with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
+follow loop, also while a card holds the keys. The fold tests (`lanes/fold.rs`)
+compare the fold rows with the plain frames `fold-*`, `fold-cmd-probe`, `probe-alone`, `probe-alone-cmd` and
 `snapshots-off` and with the fold rows of `rex-*`, `imv-*` and `long-*`, then cell by
 cell with LN6-Fail, LN5-Fail, LN6-Rex, LN5-Imv, LN5-Long and the depth boards, and
 play one case for each event that ends a run and for each that does not. The tests of
