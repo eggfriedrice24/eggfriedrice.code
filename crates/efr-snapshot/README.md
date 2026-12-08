@@ -20,6 +20,31 @@ auto spec, section 10).
   data, which `git add` then brings up to date. `<root-id>.root` holds the root's
   path for the collector. `$D` is masked in the sandbox, so sandboxed code
   cannot read, change or delete a snapshot.
+- The proof of a call (`proof.rs`, ADR 0030): `Snapshots::after_call_state` gives a
+  `CallAfter`, the `FileChanges` of the call and a `CallState`. An empty compare is no
+  proof that a call changed nothing, so each root keeps two more facts at the
+  snapshot before the call and takes them again after it:
+  - what the listing left out of the files that git does not ignore. A nested
+    repository or a name that is not UTF-8 proves nothing (`Incomplete`). A file that
+    is too large or that git cannot read keeps its `lstat` stamp, and the same paths
+    with the same stamps must be there after the call. A root with more than 4096 such
+    paths proves nothing.
+  - the git stamp of a root whose git dirs efr trusts (`proof/git.rs`): of the git dir
+    and, for a linked work tree, of the common dir too. It is read with `lstat` and
+    small reads and no git process: `HEAD` (at most 4096 bytes), the `lstat` of each
+    entry below `refs/` (at most 4096 entries, 16 levels deep, else no stamp), the `lstat`
+    of `packed-refs`, the reflogs of `HEAD` and of the stash, `ORIG_HEAD`,
+    `FETCH_HEAD`, the state files of a merge, a cherry-pick, a revert, a bisect and a
+    rebase, `shallow`, the config files, `info/exclude`, `info/sparse-checkout` and
+    `worktrees`, and in a repository with the reftable format the bytes of
+    `reftable/tables.list` and the `lstat` of each table. The index counts by a digest
+    of its entries without their stat data, so `git status` changes no stamp and
+    `git add` does (`GitChanged`); an index of more than 256 MiB counts by its `lstat`
+    alone. A root with a `.git` that efr does not trust proves nothing.
+
+  The first reason wins, in this order: `TooLarge`, `Failed`, `RunsOn`,
+  `Incomplete`, `GitChanged`, `Complete`. Files that git ignores, `/tmp` and the tool
+  caches are outside the proof: no snapshot sees them.
 - `Snapshots::before_call` and `after_call`: a tree of each `Root` before and after a
   call that can write, and the `FileChanges` of the call. The first snapshot of a root
   in a turn is the turn's `pre`: its commit and the ref
@@ -165,7 +190,10 @@ auto spec, section 10).
   commit before the call, `home_after` an "after" commit, its child, after the call,
   and lists what changed (`HomeDelta`, with what each copy holds of the path as a
   `HomeSide`: missing, a file with its blob and mode, a link, a state, or no copy, so
-  the daemon can count the lines of a changed file). A tree holds `files/<path>`, `state/crontab`
+  the daemon can count the lines of a changed file). `home_blobs` reads the bytes of
+  many blobs of the home store with two git processes (`cat-file --batch-check`, then
+  `cat-file --batch` for the blobs of at most `max_bytes`), however many there are.
+  A tree holds `files/<path>`, `state/crontab`
   and `state/linger`, and the manifest `efr-home.json`: per path a file with its whole
   mode, a link (stored as a link; its real file is an entry of its own), a missing
   path, a state, or why no copy covers it. A path that only the "after" lists was
@@ -294,7 +322,12 @@ and an undo that stopped half way; `home.rs` the home store's copies and its par
 an undo, a copy of a dir with a repository and the missing parents of a path; `gc.rs` the bounds of the collector across stores, the mirror cap, the undo
 refs, the packing and the home store; `jobs.rs` the skip of the job outputs, the files
 of a job that join its start turn at its end without the paths of a later turn, and
-the collector's keep set; `logs.rs` the
+the collector's keep set; `proof.rs` the proof of a call: a clean call is complete, a
+root that is too large or that fails, a left-out path that changed, a nested repository
+and a `.git` that efr does not trust prove nothing, each git action that changes
+`HEAD`, a ref, a reflog, the config or the index changes the stamp (also in a
+repository with the reftable format, where git has it), and the git commands that only
+read do not; `logs.rs` the
 log lines of an add that fails (a file that git cannot read, skipped when the tests
 run as root, and a git wrapper that stops with exit code 128). The tests run on the
 developer's git and, in CI's shell job and `just test-shell-ubuntu`, on Ubuntu's.
