@@ -359,17 +359,7 @@ fn every_row_of_the_lanes_frames_is_the_design() {
             (format!("talk-{cols}"), vec![shown(turns::talk(), cols)]),
         ];
         for (name, played) in turns {
-            let mut frame = Frame::plain(&name).unwrap();
-            // NOTE: the events of the long turn run to 259 s (the call that moves to a
-            // job ends at 252.1 s, the push and the answer follow it), so its done row
-            // says `4m 19s`; the frames say `4m 12s`, which no clock of its rows gives.
-            let (board, played_for) = ("done  4m 12s", "done  4m 19s");
-            for row in &mut frame.rows {
-                row.text = row.text.replace(board, played_for);
-                for segment in &mut row.segments {
-                    segment.text = segment.text.replace(board, played_for);
-                }
-            }
+            let frame = Frame::plain(&name).unwrap();
             let ranges = turns_of(&frame);
             assert_eq!(ranges.len(), played.len(), "{name}: {ranges:?}");
             for (range, rows) in ranges.into_iter().zip(played) {

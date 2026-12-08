@@ -120,12 +120,6 @@ fn written(frame: &Frame) -> std::ops::Range<usize> {
     1..done + 2
 }
 
-/// `real` with the time of the done row that the frames draw: the script plays the turn
-/// in 4m 19s, the frames say 4m 12s (as `long-*`, whose test makes the same change).
-fn framed_time(real: &str) -> String {
-    real.replace("4m 19s", "4m 12s")
-}
-
 /// The rows of `range` of `frame` that hold the code of a diff, from 0 for the first
 /// row of the range: the rows after a hunk row whose column 4 is a sign or a space.
 fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
@@ -156,7 +150,7 @@ fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
 fn last_is_its_frames() {
     for (cols, number) in [(100, 5), (60, 2)] {
         let plain = Frame::talk(&format!("last-{cols}")).unwrap();
-        let real = framed_time(&last(Depth::TrueColor, cols));
+        let real = last(Depth::TrueColor, cols);
         let range = written(&plain);
         assert_text(&plain, range.clone(), &bare(&real));
         // NOTE: the rows that both variants share are the board's rows.
@@ -205,7 +199,7 @@ fn last_is_its_frames() {
 fn last_is_its_frames_in_16_colours_and_without_colour() {
     for (depth, number) in [(Depth::Ansi16, 4), (Depth::NoColor, 5)] {
         let board = Frame::load("LN6-Depths", number).unwrap();
-        let real = framed_time(&last(depth, 60));
+        let real = last(depth, 60);
         let rows: Vec<&str> = real.split_inclusive('\n').collect();
         let at = |start: &str| {
             rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap()
