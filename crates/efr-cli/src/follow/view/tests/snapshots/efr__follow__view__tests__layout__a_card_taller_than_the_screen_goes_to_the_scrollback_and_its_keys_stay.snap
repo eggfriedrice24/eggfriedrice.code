@@ -35,7 +35,7 @@ expression: shown
     echo step 11
     echo step 12
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow echo
 \e[1m›\e[0m \e[1mallow\e[0m
 
   \e[1m•\e[0m \e[2mecho ×12\e[0m

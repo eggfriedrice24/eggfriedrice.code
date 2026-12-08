@@ -482,3 +482,15 @@ fn verbose_names_the_files_of_its_links() {
     let unlinked = print(CONVERSATION.parse().unwrap(), &page, &Shown { links: None, ..shown });
     assert!(unlinked.files.is_empty());
 }
+
+/// History writes the `?` row of a plain approval as the view does: it names the call,
+/// never why the mode asks (smoke fail F of r016), in the plain form and with `-v`.
+#[test]
+fn the_question_of_a_plain_approval_names_the_call() {
+    let page = page_of(turns::plain_asks(), None);
+    for verbose in [false, true] {
+        let text = bare(&history(&page, Depth::NoColor, 100, false, verbose));
+        let questions: Vec<&str> = text.lines().filter(|row| row.starts_with("? ")).collect();
+        assert_eq!(questions, turns::PLAIN_ASKS, "{text}");
+    }
+}

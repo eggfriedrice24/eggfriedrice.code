@@ -5,22 +5,22 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"make insta
 === 40 columns, colour
 [end]
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow make install
 \e[33m›\e[0m \e[1mallow\e[0m
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mmake install\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow rm
 \e[33m›\e[0m \e[1mdeny\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mrm -rf build\e[0m  \e[2mdid not run\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow git push
 \e[33m›\e[0m \e[1mallow\e[0m\e[2m · phone\e[0m
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mgit push\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow systemctl
 \e[33m›\e[0m \e[1mno answer\e[0m\e[2m · after 4s\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2msystemctl --user…\e[0m  \e[2mdid not run\e[0m
@@ -30,22 +30,22 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"make insta
 === 40 columns, NO_COLOR
 [end]
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow make install
 \e[1m›\e[0m \e[1mallow\e[0m
 
   ✓ \e[2m$\e[0m \e[2mmake install\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow rm
 \e[1m›\e[0m \e[1mdeny\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mrm -rf build\e[0m  \e[2mdid not run\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow git push
 \e[1m›\e[0m \e[1mallow\e[0m\e[2m · phone\e[0m
 
   ✓ \e[2m$\e[0m \e[2mgit push\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow systemctl
 \e[1m›\e[0m \e[1mno answer\e[0m\e[2m · after 4s\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2msystemctl --user…\e[0m  \e[2mdid not run\e[0m
@@ -55,22 +55,22 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"make insta
 === 80 columns, colour
 [end]
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow make install
 \e[33m›\e[0m \e[1mallow\e[0m
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mmake install\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow rm
 \e[33m›\e[0m \e[1mdeny\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mrm -rf build\e[0m  \e[2mdid not run\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow git push
 \e[33m›\e[0m \e[1mallow\e[0m\e[2m · phone\e[0m
 
   \e[32m✓\e[0m \e[2m$\e[0m \e[2mgit push\e[0m
 
-\e[33m?\e[0m allow this command
+\e[33m?\e[0m allow systemctl
 \e[33m›\e[0m \e[1mno answer\e[0m\e[2m · after 4s\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2msystemctl --user restart app\e[0m  \e[2mdid not run\e[0m
@@ -80,22 +80,22 @@ expression: "every_way(&[Sent(0, turn_started()), Sent(10, shell(1, \"make insta
 === 80 columns, NO_COLOR
 [end]
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow make install
 \e[1m›\e[0m \e[1mallow\e[0m
 
   ✓ \e[2m$\e[0m \e[2mmake install\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow rm
 \e[1m›\e[0m \e[1mdeny\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2mrm -rf build\e[0m  \e[2mdid not run\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow git push
 \e[1m›\e[0m \e[1mallow\e[0m\e[2m · phone\e[0m
 
   ✓ \e[2m$\e[0m \e[2mgit push\e[0m
 
-\e[1m?\e[0m allow this command
+\e[1m?\e[0m allow systemctl
 \e[1m›\e[0m \e[1mno answer\e[0m\e[2m · after 4s\e[0m
 
   \e[2m·\e[0m \e[2m$\e[0m \e[2msystemctl --user restart app\e[0m  \e[2mdid not run\e[0m

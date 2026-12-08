@@ -172,6 +172,9 @@ pub(crate) struct CallText {
     /// The whole command of a shell call as the model wrote it, which the offsets of
     /// `facts` point into. Not safe to print as it is.
     pub(crate) command: Option<String>,
+    /// The hosts that a shell call names in `needs.hosts`, safe to print: the `?` row
+    /// of a question about it names them (`allow network (github.com) for git push`).
+    pub(crate) hosts: Vec<String>,
 }
 
 /// The text of a call of `tool` with `input`, such as `$` and `cargo test -p app`.
@@ -190,7 +193,21 @@ pub(crate) fn call_text(tool: &str, input: &Value) -> CallText {
         purpose: if shell { purpose(input) } else { None },
         facts: shell.then(|| shell_words::facts(&detail)),
         command: shell.then_some(detail),
+        hosts: if shell { need_hosts(input) } else { Vec::new() },
     }
+}
+
+/// The hosts of `needs.hosts` of a shell call's `input`, each on one line and safe to
+/// print, at most [`MODEL_TEXT`] characters each.
+fn need_hosts(input: &Value) -> Vec<String> {
+    let hosts = input.get("needs").and_then(|needs| needs.get("hosts")).and_then(Value::as_array);
+    hosts
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .map(|host| plain_words(host, MODEL_TEXT))
+        .filter(|host| !host.is_empty())
+        .collect()
 }
 
 /// What names a shell call on its row (the rule of [`CallText::label`]).

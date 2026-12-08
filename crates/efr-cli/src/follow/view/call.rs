@@ -432,6 +432,25 @@ impl Call {
         self.text.lines.first().map(String::as_str)
     }
 
+    /// The call by its short name, for the `?` row of a question about it: the program
+    /// of a command and its next plain word (`git push`, `format::card::short_name`),
+    /// else its name and what it does (`read README`).
+    pub(crate) fn short_name(&self) -> Option<String> {
+        if let Some(command) = &self.text.command {
+            return format::card::short_name(command);
+        }
+        let (name, lines) = self.named();
+        let what = lines.first().map_or("", String::as_str);
+        Some(format!("{name} {what}").trim_end().to_owned())
+    }
+
+    /// What a question about the call asks for by the call's own needs, when its card
+    /// names nothing: the hosts of `needs.hosts` as `network (github.com)`.
+    pub(crate) fn need_subject(&self) -> Option<String> {
+        let hosts = &self.text.hosts;
+        (!hosts.is_empty()).then(|| format!("network ({})", hosts.join(", ")))
+    }
+
     /// The call as an item of a fold (`format::fold`): a call of `kind` that ended at
     /// `end` on the daemon's clock as `outcome` says. A read is `read` and its path, a
     /// check its label (`$ cmd`, the purpose in italic, the programs).

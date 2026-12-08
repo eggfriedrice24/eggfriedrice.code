@@ -15,7 +15,7 @@ expression: shown
 
 [end]
 
-\e[33m?\e[0m allow this edit
+\e[33m?\e[0m allow edit ~/.zshrc
 \e[33m›\e[0m \e[1mallow\e[0m
 
   \e[32m✓\e[0m \e[2medit\e[0m \e[2m~/.zshrc\e[0m  \e[32m+1\e[0m\e[2m \e[0m\e[31m-1\e[0m
@@ -38,7 +38,7 @@ expression: shown
 
 [end]
 
-\e[1m?\e[0m allow this edit
+\e[1m?\e[0m allow edit ~/.zshrc
 \e[1m›\e[0m \e[1mallow\e[0m
 
   ✓ \e[2medit\e[0m \e[2m~/.zshrc\e[0m  +1\e[2m \e[0m\e[1m-1\e[0m
@@ -61,7 +61,7 @@ expression: shown
 
 [end]
 
-\e[33m?\e[0m allow this edit
+\e[33m?\e[0m allow edit ~/.zshrc
 \e[33m›\e[0m \e[1mallow\e[0m
 
   \e[32m✓\e[0m \e[2medit\e[0m \e[2m~/.zshrc\e[0m  \e[32m+1\e[0m\e[2m \e[0m\e[31m-1\e[0m
@@ -84,7 +84,7 @@ expression: shown
 
 [end]
 
-\e[1m?\e[0m allow this edit
+\e[1m?\e[0m allow edit ~/.zshrc
 \e[1m›\e[0m \e[1mallow\e[0m
 
   ✓ \e[2medit\e[0m \e[2m~/.zshrc\e[0m  +1\e[2m \e[0m\e[1m-1\e[0m

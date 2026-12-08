@@ -211,9 +211,7 @@ use reasoning::Reasoning;
 use status::{Model, State, Status};
 use waits::{HIDDEN_INPUT_SANDBOXED, echo_prefix, program, silence_hint};
 
-pub(crate) use asking::{
-    Approval, answered_rows, approval_card, approval_question, decision_words, expired_words,
-};
+pub(crate) use asking::{Approval, answered_rows, approval_card, decision_words, expired_words};
 pub(crate) use call::{
     Call, Edit as CallEdit, Outcome, deleted as call_deleted, diff as call_diff, output_lines,
 };

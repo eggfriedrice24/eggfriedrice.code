@@ -163,3 +163,14 @@ fn the_live_card_of_a_question_stays_as_it_was() {
         shown[at..at + frame.len() - card].iter().map(|row| row.trim_end().to_owned()).collect();
     assert_eq!(rows, frame[card..], "{shown:#?}");
 }
+
+/// The `?` row of a plain approval (no exit) names the call, never why the mode asks
+/// (smoke fail F of r016): a read in `manual`, a command in `cautious`, and a push that
+/// names its hosts in `needs.hosts`, whose summary says only `network access`.
+#[test]
+fn the_question_of_a_plain_approval_names_the_call() {
+    let rows = text_rows(turns::plain_asks(), 100);
+    let questions: Vec<&str> =
+        rows.iter().map(String::as_str).filter(|row| row.starts_with("? ")).collect();
+    assert_eq!(questions, turns::PLAIN_ASKS, "{rows:#?}");
+}

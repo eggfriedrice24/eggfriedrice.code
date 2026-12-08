@@ -11,6 +11,7 @@ use efr_protocol::{
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
 
+use super::call::Call;
 use super::status::State;
 use super::{About, Ask, BLOCKING, Preview, Request, Shown, Step, TurnView, piece_rows};
 use crate::format::card::{self, Card, Footer};
@@ -75,7 +76,11 @@ impl TurnView {
             reviewed: self.reviewed.get(&call_id).map(String::as_str),
             reason: request.reason,
         };
-        let mut card = approval_card(&asked, self.home.as_deref(), self.options.glyphs());
+        // NOTE: the `?` row of an approval names what it asks for and the call by its
+        // short name (the spec row "Questions").
+        let call = self.call.as_ref().filter(|call| call.call_id == call_id);
+        let (mut card, question) =
+            approval_card(&asked, call, self.home.as_deref(), self.options.glyphs());
         // NOTE: a call that may ask for a password says so, but never one in the sandbox,
         // where efr types no secret, and a privilege exit says it in its why row.
         let privilege = request.exit.is_some_and(|exit| exit.kinds.contains(&ExitKind::Privilege));
@@ -140,16 +145,18 @@ impl TurnView {
         } else {
             Footer::Waiting
         };
-        self.show_question(step, card, About::Approval(call_id), footer, size)
+        self.show_question(step, card, About::Approval(call_id), Some(question), footer, size)
     }
 
     /// Shows `card`, the question about `about`, with `footer`, after `step`'s output:
-    /// in the live zone on a terminal until it is answered, on stderr otherwise.
+    /// in the live zone on a terminal until it is answered, on stderr otherwise. The text
+    /// of its `?` row is `question`, else the title of the card.
     pub(super) fn show_question(
         &mut self,
         mut step: Step,
         card: Card,
         about: About,
+        question: Option<String>,
         footer: Footer,
         size: Size,
     ) -> Step {
@@ -161,14 +168,7 @@ impl TurnView {
         if about != About::Move {
             self.jobs.moving = None;
         }
-        // NOTE: the `?` row of an approval names what it asks for and the call by its
-        // short name (the spec row "Questions"); another question is its title.
-        let question = match about {
-            About::Approval(call_id) => {
-                approval_question(&card, self.commands.get(&call_id).map(String::as_str))
-            }
-            _ => card.title.clone(),
-        };
+        let question = question.unwrap_or_else(|| card.title.clone());
         self.kept.asked = Some(Asked { about, question, at: self.event_at });
         if self.terminal() {
             let before = std::mem::take(&mut step.out);
@@ -568,7 +568,7 @@ impl TurnView {
         } else {
             Footer::Waiting
         };
-        self.show_question(step, card, About::Surface(question_id), footer, size)
+        self.show_question(step, card, About::Surface(question_id), None, footer, size)
     }
 
     /// The user answered the quarantine question `question_id` with a key here.
@@ -651,7 +651,7 @@ impl TurnView {
             typing: None,
         }));
         let footer = card::user_question_footer(asks);
-        self.show_question(step, card, About::User(question_id), footer, size)
+        self.show_question(step, card, About::User(question_id), None, footer, size)
     }
 
     /// The answer line of the model's question `question_id` opens with `text`, shows
@@ -795,7 +795,7 @@ impl TurnView {
         self.jobs.stopping = Some(job.id.clone());
         self.retained = None;
         self.question_takes_keys();
-        self.show_question(step, card, About::StopJob, Footer::Keys(jobs::STOP_KEYS), size)
+        self.show_question(step, card, About::StopJob, None, Footer::Keys(jobs::STOP_KEYS), size)
     }
 
     /// The user answered the question of the stop key: `stop` with `y`. The job to stop
@@ -837,7 +837,7 @@ impl TurnView {
         // NOTE: the call keeps what it holds the keys for (a call allowed here that may
         // ask, or one that asked for a password): they go back to it after the answer
         // ([`keys_back`](Self::keys_back)).
-        self.show_question(step, card, About::Move, Footer::Keys(jobs::MOVE_KEYS), size)
+        self.show_question(step, card, About::Move, None, Footer::Keys(jobs::MOVE_KEYS), size)
     }
 
     /// The user answered the question of the background key: `yes` with `y`. The call
@@ -1030,15 +1030,16 @@ pub(crate) struct Approval<'a> {
     pub(crate) reason: Option<&'a str>,
 }
 
-/// The card of the approval `asked`, with what decides its `?` row
-/// ([`card::approval_question`]): the rows of its summary, or of its exit with the
-/// whole line from the record and never a shortened summary; the `why` row in the
-/// daemon's words when it has none; each path below `home` in the `why` row from `~`.
+/// The card of the approval `asked` of `call`, and the text of its `?` row
+/// ([`approval_question`]): the rows of its summary, or of its exit with the whole line
+/// from the record and never a shortened summary; the `why` row in the daemon's words
+/// when it has none; each path below `home` in the `why` row from `~`.
 pub(crate) fn approval_card(
     asked: &Approval<'_>,
+    call: Option<&Call>,
     home: Option<&std::path::Path>,
     glyphs: &efr_render::Glyphs,
-) -> Card {
+) -> (Card, String) {
     let mut card = card::approval(asked.summary, asked.tool, asked.command);
     let wake = card::strip_wake(asked.summary);
     if let Some(exit) = asked.exit {
@@ -1062,19 +1063,6 @@ pub(crate) fn approval_card(
             card::mark_wake(&mut card);
         }
     }
-    // NOTE: a question with no exit and no `why` row of its summary says why the mode
-    // asks in the daemon's words, after what runs (TM-Questions 6, TM-Live 20: `why` in
-    // a plain approval).
-    if asked.exit.is_none()
-        && !card.rows.iter().any(|row| row.value_of(card::WHY).is_some())
-        && let Some(reason) = asked.reason.map(format::one_line)
-        && !reason.trim().is_empty()
-    {
-        let at = card.rows.iter().rposition(|row| matches!(row, card::Row::Command(_)));
-        let at = at.map_or(card.rows.len().min(1), |at| at + 1);
-        let reason = reason.trim().trim_end_matches('.').to_owned();
-        card.rows.insert(at, card::Row::labelled(card::WHY, reason));
-    }
     // The why row names a path below the home directory with `~`, as the rows of the
     // calls do. The `?` row takes its subject from this row.
     if let Some(home) = home {
@@ -1087,15 +1075,44 @@ pub(crate) fn approval_card(
             }
         }
     }
-    card
+    // NOTE: the `?` row takes its subject from the rows of the exit or of the summary,
+    // never from the row of the mode's reason below, which says why the mode asks
+    // (`manual asks before every read`) and names nothing that the call does.
+    let question = approval_question(&card, asked.exit.is_some(), call);
+    // NOTE: a question with no exit and no `why` row of its summary says why the mode
+    // asks in the daemon's words, after what runs (TM-Questions 6, TM-Live 20: `why` in
+    // a plain approval).
+    if asked.exit.is_none()
+        && !card.rows.iter().any(|row| row.value_of(card::WHY).is_some())
+        && let Some(reason) = asked.reason.map(format::one_line)
+        && !reason.trim().is_empty()
+    {
+        let at = card.rows.iter().rposition(|row| matches!(row, card::Row::Command(_)));
+        let at = at.map_or(card.rows.len().min(1), |at| at + 1);
+        let reason = reason.trim().trim_end_matches('.');
+        let reason = home.map_or_else(|| reason.to_owned(), |home| format::tilde_in(reason, home));
+        card.rows.insert(at, card::Row::labelled(card::WHY, reason));
+    }
+    (card, question)
 }
 
-/// The text of the `?` row of an approval of `command` with `card` (the spec row
+/// The text of the `?` row of an approval of `call` with `card` (the spec row
 /// "Questions"): what it asks for and the call by its short name, such as `allow network
-/// (github.com) for git push`; with no subject, the title of the card.
-pub(crate) fn approval_question(card: &Card, command: Option<&str>) -> String {
+/// (github.com) for git push`. What it asks for comes from the `why` row of an exit
+/// (`exit`), else from the host rows, else from the hosts of the call's needs, else from
+/// a `why` row of the summary. With no subject the row names the call alone (`allow read
+/// README`); with no call either, the title of the card.
+fn approval_question(card: &Card, exit: bool, call: Option<&Call>) -> String {
     let title = card.title.strip_prefix(BLOCKING).unwrap_or(&card.title);
-    card::approval_question(card.subject().as_deref(), command, title)
+    let why = || card.rows.iter().find_map(|row| row.value_of(card::WHY));
+    let subject = if exit { why() } else { None }
+        .or_else(|| card.hosts())
+        .or_else(|| call.and_then(Call::need_subject))
+        .or_else(why)
+        .or_else(|| card.title_subject())
+        .filter(|subject| !subject.trim().is_empty());
+    let name = call.and_then(Call::short_name);
+    card::approval_question(subject.as_deref(), name.as_deref(), title)
 }
 
 /// The words of the `›` row of an approval that was answered with `decision`, and

@@ -1239,7 +1239,7 @@ fn the_long_turn_is_one_row_for_each_call() {
     assert_eq!(bare(32..33), "  \u{2713} edit crates/efr-store/src/sqlite.rs  +1 -1\n");
     // NOTE: the answer to the question of `cargo update` is two rows between blank rows
     // (the spec row "Questions"), in place of the one line of board row 59.
-    assert_eq!(bare(47..51), "\n? allow this command\n\u{203a} deny\n\n");
+    assert_eq!(bare(47..51), "\n? allow cargo update\n\u{203a} deny\n\n");
     for (number, shift) in [(3, 0), (4, 1)] {
         let frame = Frame::load("LongTurn", number).unwrap();
         for (real, board) in &pairs {

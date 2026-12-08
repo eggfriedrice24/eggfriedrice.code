@@ -255,6 +255,64 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
     ]
 }
 
+/// Three plain approvals (no exit) in the project `~/p/app`, each allowed here, with
+/// the reason of the mode that asks: a read as `manual` asks it, a command as
+/// `cautious` asks it, and a push that names its host in `needs.hosts`, whose summary
+/// says only `network access` (smoke fail F of r016).
+pub fn plain_asks() -> Vec<(i64, Event)> {
+    let asked = |n: u8, summary: &str, reason: &str| Event::ApprovalRequested {
+        turn_id: turn(),
+        call_id: call(n),
+        summary: summary.to_owned(),
+        diff_preview: None,
+        interactive: false,
+        exit: None,
+        expires_in_secs: None,
+        local_only: false,
+        reason: Some(reason.to_owned()),
+    };
+    let push = json!({
+        "command": "git push -u origin fix/steer-race",
+        "needs": { "hosts": ["git.example.org"] },
+    });
+    let read = json!({ "path": format!("{HOME}/p/app/README") });
+    vec![
+        (0, turn_started("p/app")),
+        (10, started(1, "read_file", read, false)),
+        (20, asked(1, "read_file: read README", "manual asks before every read.")),
+        (30, push_allowed(1)),
+        (40, ended(1, End::default())),
+        (50, started(2, "shell", json!({ "command": "cargo test -p app" }), false)),
+        (
+            60,
+            asked(
+                2,
+                "shell: run \"cargo test -p app\"",
+                "cautious asks before a command that is not on its list of read-only commands.",
+            ),
+        ),
+        (70, push_allowed(2)),
+        (80, passed(2, "")),
+        (90, started(3, "shell", push, false)),
+        (
+            100,
+            asked(
+                3,
+                "shell: run \"git push -u origin fix/steer-race\"; network access",
+                "cautious asks before any network access.",
+            ),
+        ),
+        (110, push_allowed(3)),
+        (120, passed(3, "")),
+        (130, answer(0, "Done.")),
+        (140, turn_completed(1_000, None, None)),
+    ]
+}
+
+/// The `?` rows of [`plain_asks`], in order.
+pub const PLAIN_ASKS: [&str; 3] =
+    ["? allow read README", "? allow cargo test", "? allow network (git.example.org) for git push"];
+
 /// The command of the quiet probe of `fold-cmd-probe`: `rg` finds nothing.
 pub const PROBE: &str = "rg -n \"refresh_expired\" tests/api";
 

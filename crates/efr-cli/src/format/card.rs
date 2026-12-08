@@ -208,29 +208,24 @@ impl Card {
         out
     }
 
-    /// What the question asked about, for the line that takes its place, such as
-    /// `network (github.com)` or `outside the sandbox`: the value of its `why` row, else
-    /// the hosts of its `host` rows as `network (index.crates.io)` (TM-Questions 7),
-    /// else its title after `allow ` when that is not `this …`.
-    pub(crate) fn subject(&self) -> Option<String> {
-        self.rows
+    /// The hosts of the `host` rows of the question as `network (index.crates.io)`
+    /// (TM-Questions 7), for the line that takes its place; `None` with no such row.
+    pub(crate) fn hosts(&self) -> Option<String> {
+        let hosts: Vec<String> = self
+            .rows
             .iter()
-            .find_map(|row| row.value_of(WHY))
-            .or_else(|| {
-                let hosts: Vec<String> = self
-                    .rows
-                    .iter()
-                    .filter_map(|row| row.value_of(HOST))
-                    .filter_map(|value| value.split(':').next().map(str::to_owned))
-                    .collect();
-                (!hosts.is_empty()).then(|| format!("network ({})", hosts.join(", ")))
-            })
-            .or_else(|| {
-                // NOTE: `allow this command` names no subject of its own.
-                let rest = self.title.strip_prefix("allow ")?;
-                (!rest.starts_with("this ")).then(|| rest.to_owned())
-            })
-            .filter(|subject| !subject.trim().is_empty())
+            .filter_map(|row| row.value_of(HOST))
+            .filter_map(|value| value.split(':').next().map(str::to_owned))
+            .collect();
+        (!hosts.is_empty()).then(|| format!("network ({})", hosts.join(", ")))
+    }
+
+    /// The title of the question after `allow `, such as `outside the sandbox`, for the
+    /// line that takes its place; `None` for a title that names no subject of its own,
+    /// such as `allow this command`.
+    pub(crate) fn title_subject(&self) -> Option<String> {
+        let rest = self.title.strip_prefix("allow ")?;
+        (!rest.starts_with("this ")).then(|| rest.to_owned())
     }
 }
 
@@ -693,26 +688,22 @@ pub(crate) fn question_answer(
 }
 
 /// The `?` row of an approval (the spec row "Questions"): `allow <subject> for <short
-/// name>`, such as `allow network (github.com) for git push`. The short name is the
-/// program of `command` and its next word when that word is plain; for a command of
-/// several, the first program. With no subject the row is the `title` of the card.
-pub(crate) fn approval_question(
-    subject: Option<&str>,
-    command: Option<&str>,
-    title: &str,
-) -> String {
-    let Some(subject) = subject else {
-        return super::one_line(title);
-    };
-    match command.and_then(short_name) {
-        Some(name) => format!("allow {subject} for {name}"),
-        None => format!("allow {subject}"),
+/// name>`, such as `allow network (github.com) for git push`, where `name` is the call
+/// by its short name ([`short_name`] for a command, `read README` for a read). With no
+/// subject the row names the call alone, such as `allow cargo test`; with neither, the
+/// row is the `title` of the card.
+pub(crate) fn approval_question(subject: Option<&str>, name: Option<&str>, title: &str) -> String {
+    match (subject, name.filter(|name| !name.trim().is_empty())) {
+        (Some(subject), Some(name)) => format!("allow {subject} for {name}"),
+        (Some(subject), None) => format!("allow {subject}"),
+        (None, Some(name)) => format!("allow {name}"),
+        (None, None) => super::one_line(title),
     }
 }
 
 /// The short name of `command`: its program by its base name, and the next word when
 /// that word is plain (`git push`, `cargo test`) and the command is one alone.
-fn short_name(command: &str) -> Option<String> {
+pub(crate) fn short_name(command: &str) -> Option<String> {
     let line = efr_stdx::shell_words::split(command);
     let first = line.commands.iter().find(|command| !command.program_and_args().is_empty())?;
     let words = first.program_and_args();

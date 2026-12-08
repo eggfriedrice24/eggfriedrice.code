@@ -72,8 +72,8 @@ use crate::context::Context;
 use crate::error::CliError;
 use crate::follow::call_files::{self, CallFiles};
 use crate::follow::{
-    Approval, Call, CallEdit, Outcome, answered_rows, approval_card, approval_question, call_diff,
-    decision_words, expired_words, output_lines, plain_marks,
+    Approval, Call, CallEdit, Outcome, answered_rows, approval_card, call_diff, decision_words,
+    expired_words, output_lines, plain_marks,
 };
 use crate::format::changes::HomeChange;
 use crate::format::ending::UNDER;
@@ -1303,8 +1303,9 @@ impl<'a> Transcript<'a> {
                     reviewed: None,
                     reason: reason.as_deref(),
                 };
-                let card = approval_card(&approval, self.home, self.options.glyphs());
-                let question = approval_question(&card, command);
+                let call = self.calls.get(call_id);
+                let (_, question) =
+                    approval_card(&approval, call, self.home, self.options.glyphs());
                 let asked = match exit {
                     Some(exit) => Asked {
                         question,
