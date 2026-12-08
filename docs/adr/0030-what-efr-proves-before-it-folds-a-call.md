@@ -6,11 +6,14 @@ rule of `docs/protocol.md` that no text of the reasoning goes into the event log
 
 ## Context
 
-Up to 0.0.15 the turn view gave each call one row. A long turn of a developer took
-about 50 rows, and most of them were reads and checks that changed nothing. The Lanes
-design (r016) puts the work of a turn 2 columns in, dim, and folds the calls that
-changed nothing into one row, such as
-`✓ 3 checks  look for imv in the installer (exit 1) · find which image viewer it installs (+1)`.
+Up to 0.0.15 the turn view gave each call one row, but for reads that followed each
+other. A long turn of a developer took about 50 rows, and most of them were reads and
+checks that changed nothing. The Lanes design (r016) puts the work of a turn 2 columns
+in, dim, and folds the calls that changed nothing into one row, such as:
+
+```text
+✓ 3 checks  look for imv in the installer (exit 1) · find which image viewer it installs (+1)
+```
 
 A fold hides work. It must never hide a change. Four facts made this hard:
 
@@ -119,13 +122,14 @@ A fold hides work. It must never hide a change. Four facts made this hard:
    stderr, copies each byte to the terminal and counts it. It does so for each
    contained call that ends in a probe. A call in the hidden shell (`manual`,
    `cautious`, an approved exit) has no count. It is quiet only with an empty output,
-   and only when no option can change its code. A quiet call stays an error for the model, with its exit code.
+   and only when no option can change its code. A quiet call stays an error for the
+   model, with its exit code.
 
 6. **The purpose.** The `shell` tool takes an optional `purpose`, a few words that
    name the call for the user. The schema asks for at most 80 characters, but efr does
    not enforce it. The wire carries the purpose uncut, as the model wrote it, and each
    client reads at most its first 200 characters, removes escape sequences and control
-   characters, and removes a `$` at its start. No permission code, no review and no
+   characters, and removes each `$` at its start. No permission code, no review and no
    exit record reads the purpose: the requirements, the job and the record of a call
    are the same with and without it. The view shows `$ cmd` for a command of one line
    of 40 columns or less, else the purpose, else the programs of the command. The text
@@ -156,8 +160,8 @@ A fold hides work. It must never hide a change. Four facts made this hard:
   gives too many rows.
 - Each contained call costs the git stamp and an `lstat` of each left-out file. The
   digest of the index is read again only when the index changed on disk.
-- In a contained call that ends in a probe with a visible stderr, `[[ -t 2 ]]` is
-  false. The text on the terminal is the same.
+- In a contained call whose line can be a quiet probe, `[[ -t 2 ]]` is false, also
+  when the probe hides its stderr. The text on the terminal is the same.
 - A function or an alias of the user, or one that an earlier call defined, can turn
   on an option when the line calls it, and the name of a probe can be a function or an
   alias. efr does not read their bodies. The check of the snapshot reads only its
