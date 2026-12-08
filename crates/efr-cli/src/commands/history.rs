@@ -1381,22 +1381,24 @@ impl<'a> Transcript<'a> {
                 // itself (the spec row "efr rows"); the reason shows only in `--verbose`.
                 let words = sandbox::refusal_words(&judged, refused, exit, self.home)
                     .filter(|_| self.calls.contains_key(call_id));
-                let allowed =
-                    *judge == JudgeKind::Classifier && *verdict == efr_protocol::Verdict::Allow;
-                let reason =
-                    sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
-                        .filter(|_| self.verbose && allowed);
-                // NOTE: with `--verbose` the reviewer's line of the refusal, with its
-                // rationale, stands under the row of the call that says it was refused.
+                // NOTE: the reviewer's line shows only in `--verbose`: under the allowed
+                // row as its reason, or with its rationale under the row of the call that
+                // says it was refused.
+                let reviewed = (self.verbose && *judge == JudgeKind::Classifier)
+                    .then(|| {
+                        sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
+                    })
+                    .flatten();
+                let (reason, refusal_line) = match verdict {
+                    efr_protocol::Verdict::Allow => (reviewed, None),
+                    efr_protocol::Verdict::Deny => (None, reviewed),
+                    _ => (None, None),
+                };
                 let row = words.is_none();
                 let names_line = words.is_none() && sandbox::refusal_names_line(&judged, exit);
                 if let Some(words) = words {
                     self.refusals.insert(*call_id, words);
-                    let refused = *verdict == efr_protocol::Verdict::Deny;
-                    let line =
-                        sandbox::reviewed(*verdict, *risk, rationale.as_deref(), exit, self.home)
-                            .filter(|_| self.verbose && refused && *judge == JudgeKind::Classifier);
-                    if let Some(line) = line {
+                    if let Some(line) = refusal_line {
                         self.rationales.insert(*call_id, line);
                     }
                 }
