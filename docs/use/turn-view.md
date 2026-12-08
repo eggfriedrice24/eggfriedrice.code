@@ -52,9 +52,10 @@ zone. Nothing folds, no row is cut, and the answer has no mark.
 ### The answer
 
 The answer of the model starts with `●` at column 0. The mark stands before the first
-block of the last text of the turn. A table or a code block gets the mark on a row of
-its own above it. The mark is yellow, bold without colour, and `o` in ASCII. The
-answer keeps its Markdown look, and the terminal wraps each paragraph at column 0.
+block of each text that is an answer (see [Lane notes](#lane-notes) for the texts that
+are not). A table or a code block gets the mark on a row of its own above it. The
+mark is yellow, bold without colour, and `o` in ASCII. The answer keeps its Markdown
+look, and the terminal wraps each paragraph at column 0.
 
 ### Lane notes
 
@@ -105,8 +106,8 @@ mode already. The status row then shows neither of them:
 ```
 
 The states include `waiting for the model`, `thinking`, `writing`, `preparing <tool>`,
-`reviewing`, `searching`, `opening` and `compacting context`. What comes and goes stands after the scope, so
-the time, the context and the scope keep their place:
+`reviewing`, `searching`, `opening` and `compacting context`. What comes and goes
+stands after the scope, so the time, the context and the scope keep their place:
 
 - The fullest usage window of the account, from 90 %, in yellow, such as
   `5-hour 92%`. Under 90 % nothing shows. Only a ChatGPT plan tells its windows.
@@ -116,10 +117,10 @@ the time, the context and the scope keep their place:
   `⠼ reviewing   40s   ctx 31%   app   curl -LO https://example.com/x`.
 
 On a narrow screen the row drops fields in this order: the detail at its end, the
-account and the effort of the model, the model, the gauge, the notes. They go before the words of
-the state are cut, so `waiting for the model` stays whole at 60 columns. The state
-keeps at least 10 columns. The state, the time, the scope and `full` never go. A long directory is cut from the
-left, such as `⌂ …/nftables.d`.
+account and the effort of the model, the model, the gauge, the notes. They go before
+the words of the state are cut, so `waiting for the model` stays whole at 60 columns.
+The state keeps at least 10 columns. The state, the time, the scope and `full` never
+go. A long directory is cut from the left, such as `⌂ …/nftables.d`.
 
 When the provider is busy or a connection fails, efr sends the model call again after
 a short wait. The row then tells why it waits and counts down:
@@ -199,7 +200,7 @@ with `(3 commands)`, and a here-document with `(here-doc, 12 lines)`:
 
 efr shows the text after `$ ` as the model wrote it, and never changes it. efr reads
 only the first 200 characters of a purpose. It removes the escape sequences, the
-control characters and a `$` at the start. A purpose is text of the model: it names
+control characters and each `$` at the start. A purpose is text of the model: it names
 the call for you, and no permission and no review reads it. A refused call and a call
 that did not run have no command row.
 
@@ -355,9 +356,9 @@ A call with an exit code other than 0 is a quiet probe when all of these are tru
 In `auto` the sandbox counts the bytes on the stderr of the whole call, also a line
 that the shell writes at its start. A probe that wrote to stderr, such as
 `rg: src: No such file or directory`, is a real error. In `manual` and `cautious` efr
-has no count. There a probe is quiet only when the call printed nothing. So `diff`, `cmp` or `which` that print an answer are real errors
-there. [The stderr count of a check](../sandbox.md#the-stderr-count-of-a-check) tells
-more.
+has no count. There a probe is quiet only when the call printed nothing. So `diff`,
+`cmp` or `which` that print an answer are real errors there.
+[The stderr count of a probe](../sandbox.md#the-stderr-count-of-a-probe) tells more.
 
 A quiet probe folds with its exit code first. When it cannot fold, it is a dim row of
 its own:
@@ -519,8 +520,9 @@ the question, and your answer in bold. The rows of the call follow in the lane:
 
 The other answers are `› deny`, `› allow always`, `› allow · phone` (an answer from
 the phone) and `› no answer` (the question expired). An `a` answer and the rule that
-it saved make one row: `› allow always · saved as sandbox.allow[2]: …`. A question takes the keys
-first: the input row hides and keeps its text, and comes back after the question.
+it saved make one row: `› allow always · saved as sandbox.allow[2]: …`. A question
+takes the keys first: the input row hides and keeps its text, and comes back after
+the question.
 With `render.bell = true`, efr rings the bell once when a card shows, so the terminal
 can mark the tab.
 [Permission modes](modes.md) tells what asks you in each mode.
@@ -692,7 +694,8 @@ The full form is one form for Ctrl+O, `,last`, `efr history -v` and
 `render.calls = "full"`:
 
 - The mark and the whole name of the call, then how it ended, with its time from a
-  tenth of a second on.
+  tenth of a second on. A shell call with a purpose shows by its whole purpose, also
+  when its command is short, and the command stands under it.
 - Under a shell call whose name is not its command: the whole command at column 6,
   `$ ` and one command on each row. A row ends at each `;`, `&&`, `||` and line break
   of the command, and a pipe stays in its row. efr never changes the text of the
