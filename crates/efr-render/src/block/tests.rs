@@ -227,27 +227,24 @@ fn a_finished_row_has_no_erase_after_a_background_and_no_newline_of_efr() {
 }
 
 #[test]
-fn code_blocks_have_a_muted_label_and_are_never_wrapped() {
+fn code_blocks_have_no_label_and_are_never_wrapped() {
     let code = "fn main() { println!(\"a line far wider than twenty columns\"); }";
     let painted = paint(&format!("```rust\n{code}\n```\n"), RenderOptions::new(20));
-    assert!(painted.starts_with("\x1b[2mrust\x1b[0m\n"));
-    assert_eq!(strip(&painted), format!("rust\n{code}\n"));
+    assert_eq!(strip(&painted), format!("{code}\n"));
 }
 
 #[test]
-fn a_plain_code_block_has_no_label_and_a_file_name_joins_the_language() {
+fn a_code_block_shows_neither_its_language_nor_its_file() {
     assert_eq!(visible("```text\nsome log line\n```\n", 80), "some log line\n");
-    assert_eq!(
-        visible("```rust src/parse.rs\nfn parse() {}\n```\n", 80),
-        "rust \u{b7} src/parse.rs\nfn parse() {}\n"
-    );
+    assert_eq!(visible("```sh\nls -l\n```\n", 80), "ls -l\n");
+    assert_eq!(visible("```rust src/parse.rs\nfn parse() {}\n```\n", 80), "fn parse() {}\n");
 }
 
 #[test]
 fn code_inside_an_item_is_indented() {
     assert_eq!(
         visible("1. run:\n\n   ```sh\n   ls -l\n   ```\n2. done\n", 80),
-        "1. run:\n   sh\n   ls -l\n2. done\n"
+        "1. run:\n   ls -l\n2. done\n"
     );
 }
 

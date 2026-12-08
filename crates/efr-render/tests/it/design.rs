@@ -80,10 +80,36 @@ enum Check {
     NoTextColour,
 }
 
+/// The label rows that the TM boards draw above a code block in colour, muted: the
+/// language and the file of the fence. r016 decision B drops them: in colour efr writes
+/// no row above the code (the lanes boards draw none). The TM boards were drawn before
+/// that decision, so the tests skip these rows of the board.
+const LABELS: &[&str] = &[
+    "rust \u{b7} crates/efr-daemon/src/turn.rs",
+    "rust \u{b7} src/turn.rs",
+    "typescript",
+    "bash",
+    "json",
+    "toml \u{b7} ~/.config/efr/config.toml",
+];
+
+/// True for row `at` of `frame` when it is a label row of a code block in colour
+/// ([`LABELS`]), which efr does not write.
+fn is_label(frame: &Frame, at: usize) -> bool {
+    frame.depth != Depth::NoColor && LABELS.contains(&frame.rows[at].text.trim_end())
+}
+
+/// The row of the screen that shows row `at` of `frame`: the label rows above it
+/// ([`is_label`]) are not on the screen.
+fn screen_row(frame: &Frame, at: usize) -> usize {
+    at - (0..at).filter(|&row| is_label(frame, row)).count()
+}
+
 /// Compares the rows `rows` of `frame` in `depth` with `real`: the text and the fill
 /// of each row, and the background and the attributes of each cell; the text colour
 /// only where `check` says so for the row. Spaces at the end of a row compare by the
-/// fill alone: on a filled row they show nothing more.
+/// fill alone: on a filled row they show nothing more. A label row of a code block
+/// ([`is_label`]) has no row in `real`.
 fn assert_code_rows(
     frame: &Frame,
     rows: std::ops::Range<usize>,
@@ -92,8 +118,9 @@ fn assert_code_rows(
     colour: impl Fn(usize) -> bool,
 ) {
     let want = expect(frame, depth).unwrap();
+    let rows: Vec<usize> = rows.filter(|&at| !is_label(&want, at)).collect();
     assert_eq!(real.len(), rows.len(), "rows of {} {}", frame.board, frame.number);
-    for (at, real) in rows.zip(real) {
+    for (at, real) in rows.into_iter().zip(real) {
         let row = &want.rows[at];
         let check = match () {
             () if colour(at) => Check::All,

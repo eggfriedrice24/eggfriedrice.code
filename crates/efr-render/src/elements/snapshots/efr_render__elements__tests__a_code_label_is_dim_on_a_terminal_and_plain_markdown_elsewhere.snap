@@ -5,7 +5,6 @@ expression: shown
 Ansi16:
 Run this:
 
-\e[2msh\e[0m
 ls\e[36m -la\e[0m
 
 It prints:

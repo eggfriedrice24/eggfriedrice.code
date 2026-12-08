@@ -486,8 +486,8 @@ impl Writer<'_> {
             }
             TagEnd::CodeBlock => {
                 if let Some((mut block, text, skip)) = self.code.take() {
-                    if let Some(label) = block.start() {
-                        self.emit(&label);
+                    if let Some(fence) = block.start() {
+                        self.emit(&fence);
                     }
                     for line in source_lines(&text).into_iter().skip(skip) {
                         let rendered = block.line(line);

@@ -16,7 +16,6 @@ expression: "every_way_in(turns::turn(), LOOK, &WIDTHS, &acts(turns::rex()))"
 
 I could not enable it myself: that goes through the session bus, and no message of yours asked for that. Type these two:
 
-\e[2msh\e[0m
 systemctl\e[36m --user\e[0m enable\e[36m --now\e[0m rex.socket
 systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 
@@ -63,7 +62,6 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 
 I could not enable it myself: that goes through the session bus, and no message of yours asked for that. Type these two:
 
-\e[2msh\e[0m
 systemctl\e[36m --user\e[0m enable\e[36m --now\e[0m rex.socket
 systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 
@@ -110,7 +108,6 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 
 I could not enable it myself: that goes through the session bus, and no message of yours asked for that. Type these two:
 
-\e[2msh\e[0m
 systemctl\e[36m --user\e[0m enable\e[36m --now\e[0m rex.socket
 systemctl\e[36m --user\e[0m status rex.socket\e[36m --no-pager\e[0m
 

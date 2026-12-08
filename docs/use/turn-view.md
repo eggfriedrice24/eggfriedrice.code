@@ -55,7 +55,9 @@ The answer of the model starts with `●` at column 0. The mark stands before th
 block of each text that is an answer (see [Lane notes](#lane-notes) for the texts that
 are not). A table or a code block gets the mark on a row of its own above it. The
 mark is yellow, bold without colour, and `o` in ASCII. The answer keeps its Markdown
-look, and the terminal wraps each paragraph at column 0.
+look, and the terminal wraps each paragraph at column 0. A code block has no row that
+names its language, such as `sh`, above the code. With `NO_COLOR`, the fences of the
+block show, so the reply still reads as Markdown.
 
 ### Lane notes
 

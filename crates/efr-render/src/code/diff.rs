@@ -98,7 +98,7 @@ impl Diff {
             Kind::Added => self.changed(text, true),
             Kind::Removed => self.changed(text, false),
             Kind::Context => self.context(text),
-            Kind::Note => vec![Span::new(text, self.style.label)],
+            Kind::Note => vec![Span::new(text, self.style.muted)],
             Kind::Other => vec![Span::plain(text)],
         }
     }

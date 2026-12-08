@@ -1,23 +1,20 @@
-//! Code blocks: a muted label line when it tells the reader something, then one output
-//! line per source line with syntax colours, never wrapped. A block renders one line
-//! at a time, so the streaming renderer commits each line as soon as it is complete,
-//! and a block streamed in pieces renders exactly as the same block rendered at once.
+//! Code blocks: one output line per source line with syntax colours, never wrapped. A
+//! block renders one line at a time, so the streaming renderer commits each line as
+//! soon as it is complete, and a block streamed in pieces renders exactly as the same
+//! block rendered at once.
 //!
-//! The label is the language and the file when the fence names both
-//! (`rust · src/parse.rs`), the language alone, or the file alone (`title="x"`,
-//! `file=x`). A short table names a language by its common word (`ts` gives
-//! `typescript`). Plain text and diffs (`text`, `txt`, `plain`, `plaintext`, `diff`,
-//! `patch`, `udiff` or no info) show no label. No frame and no indent: the user copies
-//! code with the mouse. In truecolor each row of code is on the `code.bg` role (an
-//! added or a removed row of a diff on `diff.add.bg` or `diff.remove.bg`), which the
-//! caller paints under the text and 1 column after it ([`CodeBlock::fill`]). Without
-//! colour the fences come back, dim (` ```rust ` and ` ``` `), so the block still reads
-//! as code and a copy is Markdown; a comment stays italic (TM-Code).
+//! In colour a block has no label row: the language and the file of the fence only pick
+//! the grammar (r016 decision B; the lanes boards draw no label). No frame and no
+//! indent: the user copies code with the mouse. In truecolor each row of code is on the
+//! `code.bg` role (an added or a removed row of a diff on `diff.add.bg` or
+//! `diff.remove.bg`), which the caller paints under the text and 1 column after it
+//! ([`CodeBlock::fill`]). Without colour the fences come back, dim (` ```rust ` and
+//! ` ``` `), so the block still reads as code and a copy is Markdown; a comment stays
+//! italic (TM-Code).
 
 mod diff;
 
 use crate::code_theme::CodeTheme;
-use crate::glyph::Glyphs;
 use crate::highlight::{ASSETS, Assets, Highlight, ThemeRef};
 use crate::options::{ColourMode, RenderOptions, Theme};
 use crate::palette::Role;
@@ -29,25 +26,11 @@ pub(crate) use diff::Kind as DiffKind;
 /// Fence labels that mark a unified diff.
 const DIFF_LABELS: &[&str] = &["diff", "patch", "udiff"];
 
-/// Fence labels that say nothing a reader needs: plain text and diffs show no label.
+/// Fence labels of a block with no grammar: plain text and diffs.
 const SILENT_LABELS: &[&str] = &["text", "txt", "plain", "plaintext", "diff", "patch", "udiff"];
 
 /// The fence of a code block, as it comes back without colour.
 const FENCE: &str = "```";
-
-/// Short fence words and the language that the label names for them.
-const LANGUAGE_NAMES: &[(&str, &str)] = &[
-    ("js", "javascript"),
-    ("jsx", "javascript"),
-    ("kt", "kotlin"),
-    ("md", "markdown"),
-    ("py", "python"),
-    ("rb", "ruby"),
-    ("rs", "rust"),
-    ("ts", "typescript"),
-    ("tsx", "typescript"),
-    ("yml", "yaml"),
-];
 
 /// What a code block needs from the options.
 #[derive(Clone, Debug)]
@@ -56,8 +39,8 @@ pub(crate) struct CodeStyle {
     pub(crate) theme: Theme,
     pub(crate) code_theme: Option<CodeTheme>,
     pub(crate) assets: &'static Assets,
-    /// The label line: the `muted` role.
-    pub(crate) label: Style,
+    /// The fences without colour and the notes of a diff: the `muted` role.
+    pub(crate) muted: Style,
     /// Added and removed lines and hunk headers of a diff: the `diff.*` roles.
     pub(crate) added: Style,
     pub(crate) removed: Style,
@@ -68,8 +51,6 @@ pub(crate) struct CodeStyle {
     pub(crate) removed_bg: Option<Colour>,
     /// The background of every other row of code (`code.bg`), in truecolor only.
     pub(crate) code_bg: Option<Colour>,
-    /// The separator between the language and the file of a label.
-    pub(crate) glyphs: &'static Glyphs,
 }
 
 impl CodeStyle {
@@ -86,14 +67,13 @@ impl CodeStyle {
             theme: options.theme(),
             code_theme,
             assets,
-            label: options.role_style(Role::Muted),
+            muted: options.role_style(Role::Muted),
             added: options.role_style(Role::DiffAdd),
             removed: options.role_style(Role::DiffRemove),
             hunk: options.role_style(Role::DiffHunk),
             added_bg: palette.background(Role::DiffAddBg, options.colour()),
             removed_bg: palette.background(Role::DiffRemoveBg, options.colour()),
             code_bg: palette.background(Role::CodeBg, options.colour()),
-            glyphs: options.glyphs(),
         }
     }
 
@@ -121,7 +101,8 @@ impl CodeStyle {
 
 #[derive(Clone, Debug)]
 pub(crate) struct CodeBlock {
-    label: Option<Line>,
+    /// The opening fence, without colour; written once at the start of the block.
+    opening: Option<Line>,
     /// The closing fence, without colour; written once at the end of the block.
     end: Option<Line>,
     body: Body,
@@ -165,26 +146,6 @@ impl Info {
             .filter(|file| !file.is_empty())
             .map(|file| sanitize(&file).into_owned());
         Info { language, file }
-    }
-
-    /// The label to show: the language and the file, apart by `separator`; the
-    /// language alone or the file alone; nothing for a diff, and no language for plain
-    /// text. The language is the name that [`LANGUAGE_NAMES`] gives its word, else the
-    /// word as the fence has it.
-    pub(crate) fn label(&self, separator: &str) -> Option<String> {
-        let word = self.language.as_deref();
-        if word.is_some_and(is_diff) {
-            return None;
-        }
-        let language = word.filter(|word| !is_silent(word)).map(|word| {
-            let lower = word.to_ascii_lowercase();
-            LANGUAGE_NAMES.iter().find(|(short, _)| *short == lower).map_or(word, |(_, name)| name)
-        });
-        match (language, self.file.as_deref()) {
-            (Some(language), Some(file)) => Some(format!("{language} {separator} {file}")),
-            (Some(label), None) | (None, Some(label)) => Some(label.to_owned()),
-            (None, None) => None,
-        }
     }
 }
 
@@ -231,15 +192,14 @@ impl CodeBlock {
     /// only here, and only for a block with a known language or file in a colour mode.
     pub(crate) fn new(info: &str, style: &CodeStyle) -> CodeBlock {
         let info = Info::parse(info);
+        // NOTE: in colour no row stands above the code; without colour the opening
+        // fence has the fence word as typed and no file.
         let fences = style.colour == ColourMode::None;
-        let label = if fences {
+        let opening = fences.then(|| {
             let word = info.language.as_deref().unwrap_or_default();
-            Some(format!("{FENCE}{word}"))
-        } else {
-            info.label(style.glyphs.separator)
-        };
-        let label = label.map(|label| vec![Span::new(label, style.label)]);
-        let end = fences.then(|| vec![Span::new(FENCE, style.label)]);
+            vec![Span::new(format!("{FENCE}{word}"), style.muted)]
+        });
+        let end = fences.then(|| vec![Span::new(FENCE, style.muted)]);
         let language = info.language.as_deref();
         let body = match language {
             Some(language) if is_diff(language) => Body::Diff(Box::new(Diff::new(style.clone()))),
@@ -255,17 +215,17 @@ impl CodeBlock {
                 })
             }
         };
-        CodeBlock { label, end, body, started: false, fill: style.code_bg }
+        CodeBlock { opening, end, body, started: false, fill: style.code_bg }
     }
 
-    /// The label line, the first time it is asked for; `None` afterwards, and for a
-    /// block without a label.
+    /// The opening fence, the first time it is asked for; `None` afterwards, and in
+    /// colour, where a block has no fences.
     pub(crate) fn start(&mut self) -> Option<Line> {
         if self.started {
             return None;
         }
         self.started = true;
-        self.label.clone()
+        self.opening.clone()
     }
 
     /// The closing fence, which ends a block without colour; `None` in colour, where

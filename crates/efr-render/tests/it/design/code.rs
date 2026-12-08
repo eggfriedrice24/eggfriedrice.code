@@ -1,7 +1,8 @@
-//! TM-Code, the code block of TM-Legend and TM-Depths: a muted label `language ·
-//! file`, each row of code on `code.bg` to the end of the row in truecolor, no
-//! background in 16 colours, the fences back and dim without colour, a comment
-//! italic, a diff in a fence with its rows on the tints of the diff roles.
+//! TM-Code, the code block of TM-Legend and TM-Depths: no label row in colour (r016
+//! decision B; the boards draw one, which the tests skip, see [`super::LABELS`]), each
+//! row of code on `code.bg` to the end of the row in truecolor, no background in 16
+//! colours, the fences back and dim without colour, a comment italic, a diff in a
+//! fence with its rows on the tints of the diff roles.
 //!
 //! The colours of the tokens come from the code themes of the design system. The
 //! tests compare every cell of a code row with the board, the text colour too, but
@@ -10,7 +11,7 @@
 use efr_render::{Renderer, render};
 use efr_test_support::design::{Depth, Frame, Ink, Look, assert_rows, cells, expect};
 
-use super::{assert_code_rows, code_options, plain, screen, soft_wrap};
+use super::{assert_code_rows, code_options, plain, screen, screen_row, soft_wrap};
 
 /// The Markdown of TM-Code 1 to 3: the text of the `NO_COLOR` frame, whose fences are
 /// the Markdown, with the rows that the terminal wraps joined, and the file of the
@@ -123,12 +124,11 @@ const CODE: &[&str] = &[
 /// guess would paint a wrong grammar on another diff.
 const FENCED_DIFF: [usize; 4] = [81, 83, 84, 85];
 
-/// TM-Code 1 and Legend 38: in truecolor the label is muted, each row of code is on
-/// `code.bg` to the end of the row and the label and the blank line after a block are
-/// not, a block with no language has no label, a diff in a fence has no label and its
-/// changed rows are on the tints with a bold sign, the hunk header whole in
-/// `diff.hunk`. The text colour of each cell is the board's, with the code themes of
-/// the design system, except the code inside the diff in a fence ([`FENCED_DIFF`]).
+/// TM-Code 1: in truecolor no label row, each row of code is on `code.bg` to the end
+/// of the row and the blank line after a block is not, a diff in a fence has its
+/// changed rows on the tints with a bold sign, the hunk header whole in `diff.hunk`.
+/// The text colour of each cell is the board's, with the code themes of the design
+/// system, except the code inside the diff in a fence ([`FENCED_DIFF`]).
 #[test]
 fn code_blocks_in_truecolor_are_the_board() {
     let frame = Frame::load("Code", 1).unwrap();
@@ -138,13 +138,14 @@ fn code_blocks_in_truecolor_are_the_board() {
         !FENCED_DIFF.contains(&row)
     });
     for (row, sign) in [(81, '+'), (84, '-'), (85, '+')] {
-        assert_eq!(rows[row].cells[0].text, sign);
-        assert!(rows[row].cells[0].look.bold);
+        let row = &rows[screen_row(&frame, row)];
+        assert_eq!(row.cells[0].text, sign);
+        assert!(row.cells[0].look.bold);
     }
 }
 
-/// TM-Code 2: in 16 colours no background, the label dim, the tokens in the slots of
-/// the ANSI code theme, the comment in slot 8 and italic.
+/// TM-Code 2: in 16 colours no background and no label row, the tokens in the slots
+/// of the ANSI code theme, the comment in slot 8 and italic.
 #[test]
 fn code_blocks_in_sixteen_colours_are_the_board() {
     let frame = Frame::load("Code", 1).unwrap();
@@ -158,9 +159,11 @@ fn code_blocks_in_sixteen_colours_are_the_board() {
         !FENCED_DIFF.contains(&row)
     });
     let added = Look { fg: Ink::Slot(2), ..Look::default() };
-    assert_eq!(rows[85].cells[10].look, added, "{}", rows[85].text());
+    let row = &rows[screen_row(&ansi, 85)];
+    assert_eq!(row.cells[10].look, added, "{}", row.text());
     let removed = Look { fg: Ink::Slot(1), ..Look::default() };
-    assert_eq!(rows[84].cells[10].look, removed, "{}", rows[84].text());
+    let row = &rows[screen_row(&ansi, 84)];
+    assert_eq!(row.cells[10].look, removed, "{}", row.text());
 }
 
 /// TM-Code 3: without colour the fences come back, dim, with the word of the fence
@@ -227,9 +230,10 @@ fn the_tokens_that_a_theme_rule_gives_are_the_board() {
                 .iter()
                 .find(|segment| segment.text == *token)
                 .unwrap_or_else(|| panic!("no segment {token:?} in row {row}"));
-            let fill = rows[*row].fill;
+            let real = &rows[screen_row(&want, *row)];
+            let fill = real.fill;
             for offset in 0..token.chars().count() {
-                let cell = rows[*row].cells[column + offset].look;
+                let cell = real.cells[column + offset].look;
                 assert_eq!(
                     plain(cell, fill),
                     plain(segment.look, want.rows[*row].fill),
@@ -273,16 +277,19 @@ fn a_long_line_of_code_wraps_on_the_terminal_with_its_fill() {
     }
 }
 
-/// TM-Legend 38 and TM-Depths 4, 8, 12: the label `rust · src/turn.rs`, muted; the
-/// code block of the Depths board in its three depths.
+/// TM-Legend 38 and TM-Depths 4, 8, 12: the code block of the Depths board in its
+/// three depths. TM-Legend 38 draws the label `rust · src/turn.rs`, muted, which r016
+/// decision B drops: in colour the first row is the code.
 #[test]
 fn the_code_block_is_the_legend_and_the_depths() {
     let legend = Frame::load("Legend", 38).unwrap();
+    assert!(super::is_label(&legend, 0), "{}", legend.rows[0].text);
     let block = "```rust src/turn.rs\nfn x() {}\n```\n";
     for depth in [Depth::TrueColor, Depth::Ansi16] {
         let out = render(block, &code_options(depth, legend.cols));
-        let label: String = out.split_inclusive('\n').next().unwrap().to_owned();
-        assert_rows(&legend, .., &label, depth);
+        let rows = screen(&out, legend.cols);
+        assert_eq!(rows.len(), 1, "{out:?}");
+        assert_eq!(rows[0].text().trim_end(), "fn x() {}");
     }
     let depths = Frame::load("Depths", 4).unwrap();
     let markdown = "```rust crates/efr-daemon/src/turn.rs\n\

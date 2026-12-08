@@ -161,19 +161,16 @@ starts with its box, `[x]` in `success` and `[ ]` in `muted`, and no `-`. A quot
 line starts with `>` and a space, and its text is in the `quote` role (italic).
 Bold, italic and strikethrough are SGR; inline code is in the `code` role (with its
 backticks when there is no colour). Code blocks are never wrapped, and have no frame
-and no indent, so a copy is the code (TM-Code). A muted label line names the
-language and the file when the fence names both (`rust · src/main.rs` from
-`rust src/main.rs`, `title="x"` or `file=x`), else the one it names; a short table
-gives the language of a short fence word (`ts` gives `typescript`); plain text
-(`text`, `txt`, `plain`, `plaintext` or no info) and diffs (`diff`, `patch`, `udiff`)
-show no label. In truecolor each row of code is on `code.bg` under its text and 1
-column after it: each span on the background, then one cell with the background
-alone, then a reset before the newline; the spaces at the end of the row go first.
-The tint is per row, not a block, and never runs to the edge (no `ESC [ K`), so the
-rows do not change when the window gets narrower; only a row longer than the window
-wraps, with its tint (TM-Narrow). The label and the blank line after the block have no
-tint. In 16 colours and without colour a code block has no background.
-Without colour the fences come back, dim: the opening fence with the fence word as
+and no indent, so a copy is the code (TM-Code). In colour no row stands above the
+code: the language and the file of the fence (`rust src/main.rs`, `title="x"` or
+`file=x`) only pick the grammar (r016 decision B; the TM boards draw a muted label
+row, the lanes boards draw none). In truecolor each row of code is on `code.bg` under
+its text and 1 column after it: each span on the background, then one cell with the
+background alone, then a reset before the newline; the spaces at the end of the row
+go first. The tint is per row, not a block, and never runs to the edge
+(no `ESC [ K`), so the rows do not change when the window gets narrower; only a row
+longer than the window wraps, with its tint (TM-Narrow). The blank line after the block has no
+tint. In 16 colours and without colour a code block has no background. Without colour the fences come back, dim: the opening fence with the fence word as
 typed and no file (` ```rust `), and the closing fence, also while the block streams,
 under its lines in the live zone. A comment stays italic without colour (a theme of
 one rule; the grammars load for it). Unified diffs have the `diff.*` roles: the sign
@@ -208,8 +205,9 @@ copy of code is the code. Only tables and rules take the width.
 Grammars and themes come from `two-face` (bat's set) on `syntect` with the pure-Rust
 `fancy-regex` backend, and decompress on the first code block that needs them, or
 before when the caller asks for them with `Preload`. A grammar unpacks its contexts
-and builds its patterns at the first line of its first block, not at the label
-line, so a `Preload` has the time of the label line to do it first. The
+and builds its patterns at the first line of its first block, not at the opening
+fence, so a `Preload` has the time between the fence and the first line to do it
+first. The
 default theme is `ansi`, which uses the terminal's 16-colour palette and so follows the
 Ghostty theme. `CodeTheme::from_tmtheme` reads the bytes of a `.tmTheme` file (the CLI
 reads the file); while the options have one, it wins over the `Theme`. All code blocks

@@ -297,6 +297,37 @@ fn the_mark_of_the_answer_is_the_design_in_each_depth() {
     }
 }
 
+/// r016 decision B: the code block of the rex answer has no row of its language (`sh`)
+/// above it in colour: in truecolor with a dark and a light code theme, in 16 colours
+/// and with `Glyphs::ASCII`. Without colour its fences stay, dim, as Markdown (decision
+/// H). The rows of the code are the same in each depth.
+#[test]
+fn the_code_block_of_the_answer_has_no_label_in_each_depth() {
+    let light = efr_render::Theme::from_name("catppuccin-latte").unwrap();
+    let depths = [
+        ("truecolor", design_options(Depth::TrueColor, 100)),
+        ("light", design_options(Depth::TrueColor, 100).with_theme(light)),
+        ("16 colours", design_options(Depth::Ansi16, 100)),
+        ("ASCII", design_options(Depth::TrueColor, 100).with_glyphs(&Glyphs::ASCII)),
+        ("NO_COLOR", design_options(Depth::NoColor, 100)),
+    ];
+    let code = ["systemctl --user enable --now rex.socket", "systemctl --user status rex.socket"];
+    for (name, options) in depths {
+        let fences = name == "NO_COLOR";
+        let rows: Vec<String> =
+            screen(turns::rex(), options, 100).iter().map(|row| bare(row)).collect();
+        let first = row_of(&rows, code[0]);
+        assert!(rows[first + 1].starts_with(code[1]), "{name}: {rows:#?}");
+        let (above, below) = if fences { ("```sh", "```") } else { ("", "") };
+        assert_eq!(rows[first - 1].trim_end(), above, "{name}: {rows:#?}");
+        assert_eq!(rows[first + 2].trim_end(), below, "{name}: {rows:#?}");
+        if !fences {
+            assert!(rows[first - 2].starts_with("I could not enable it"), "{name}: {rows:#?}");
+            assert!(rows.iter().all(|row| row.trim_end() != "sh"), "{name}: {rows:#?}");
+        }
+    }
+}
+
 /// `note-live-1` (T8): the second text of the talk turn waits held in the live zone
 /// with `●`, under the note of the first text and the call after it.
 #[test]
@@ -309,12 +340,10 @@ fn a_held_text_waits_in_the_live_zone_with_the_mark() {
 }
 
 /// Checks rows `range` of the plain frame `frame`, the rows of one turn under its
-/// prompt line, against `rows`, the rows of the screen, by text. One row of the answer
-/// that the Lanes build does not change is not in the frames, so it goes: the row of the
-/// language over a fenced code block (`sh`, the spec row "Answer": Markdown as today).
-/// The folded turn has no trace of the sandbox, as the frames draw it.
-fn assert_part(frame: &Frame, range: Range<usize>, mut rows: Vec<String>) {
-    rows.retain(|row| row.trim_end() != "sh");
+/// prompt line, against `rows`, the rows of the screen, by text. A fenced code block
+/// has no row of its language above it (r016 decision B), as the frames draw it. The
+/// folded turn has no trace of the sandbox, as the frames draw it.
+fn assert_part(frame: &Frame, range: Range<usize>, rows: Vec<String>) {
     let real: String = rows.iter().map(|row| format!("{row}\n")).collect();
     assert_text(frame, range, &real);
 }

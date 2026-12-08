@@ -14,43 +14,50 @@ fn fresh(colour: ColourMode) -> (CodeStyle, &'static Assets) {
     (CodeStyle::new(&RenderOptions::new(80).with_colour(colour), assets), assets)
 }
 
-fn label(info: &str) -> Option<String> {
-    CodeBlock::new(info, &style(ColourMode::Ansi16)).start().map(|line| line_text(&line))
-}
-
+/// r016 decision B: in colour no row stands above the code, whatever the fence names.
 #[test]
-fn the_label_is_the_language_once_and_muted() {
-    let mut block = CodeBlock::new("rust ignore", &style(ColourMode::Ansi16));
-    assert_eq!(block.start(), Some(vec![Span::new("rust", Style::PLAIN.dim())]));
-    assert_eq!(block.start(), None);
-    assert_eq!(label("rust,no_run").as_deref(), Some("rust"));
-    assert_eq!(label("sh").as_deref(), Some("sh"));
-}
-
-#[test]
-fn a_short_fence_word_names_its_language() {
-    assert_eq!(label("ts").as_deref(), Some("typescript"));
-    assert_eq!(label("TS").as_deref(), Some("typescript"));
-    assert_eq!(label("py app.py").as_deref(), Some("python \u{b7} app.py"));
-    assert_eq!(label("Rust").as_deref(), Some("Rust"));
+fn in_colour_a_block_has_no_label_row() {
+    let infos = [
+        "",
+        "sh",
+        "rust ignore",
+        "rust,no_run",
+        "ts",
+        "py app.py",
+        "rust src/parse.rs",
+        "rust title=\"src/my file.rs\"",
+        "title=\"main.rs\"",
+        "text notes.txt",
+        "diff src/lib.rs",
+    ];
+    for colour in [ColourMode::TrueColor, ColourMode::Ansi16] {
+        for info in infos {
+            let mut block = CodeBlock::new(info, &style(colour));
+            assert_eq!(block.start(), None, "{colour:?} {info:?}");
+            assert_eq!(block.end(), None, "{colour:?} {info:?}");
+        }
+    }
     let ascii = RenderOptions::new(80).with_glyphs(&crate::Glyphs::ASCII);
-    let mut block = CodeBlock::new("rs a.rs", &CodeStyle::new(&ascii, &ASSETS));
-    assert_eq!(block.start().map(|line| line_text(&line)).as_deref(), Some("rust - a.rs"));
+    assert_eq!(CodeBlock::new("rs a.rs", &CodeStyle::new(&ascii, &ASSETS)).start(), None);
 }
 
 #[test]
 fn without_colour_the_fences_come_back_dim() {
-    // TM-Code 3: the word of the fence as typed, no file.
+    // TM-Code 3: the word of the fence as typed, no file. Once only.
     let none = style(ColourMode::None);
     let dim = Style::PLAIN.dim();
-    for (info, fence) in
-        [("rust src/a.rs", "```rust"), ("ts", "```ts"), ("", "```"), ("diff", "```diff")]
-    {
+    for (info, fence) in [
+        ("rust src/a.rs", "```rust"),
+        ("ts", "```ts"),
+        ("sh", "```sh"),
+        ("", "```"),
+        ("diff", "```diff"),
+    ] {
         let mut block = CodeBlock::new(info, &none);
         assert_eq!(block.start(), Some(vec![Span::new(fence, dim)]), "{info:?}");
+        assert_eq!(block.start(), None, "{info:?}");
         assert_eq!(block.end(), Some(vec![Span::new("```", dim)]), "{info:?}");
     }
-    assert_eq!(CodeBlock::new("rust", &style(ColourMode::Ansi16)).end(), None);
 }
 
 #[test]
@@ -80,32 +87,6 @@ fn a_row_of_code_is_on_code_bg_in_truecolor_only() {
 }
 
 #[test]
-fn plain_text_and_diffs_have_no_label() {
-    for info in ["", "text", "txt", "plain", "plaintext", "TEXT", "diff", "patch", "udiff"] {
-        assert_eq!(label(info), None, "{info:?}");
-    }
-}
-
-#[test]
-fn the_label_is_the_language_and_the_file() {
-    assert_eq!(label("rust src/parse.rs").as_deref(), Some("rust \u{b7} src/parse.rs"));
-    assert_eq!(
-        label("rust title=\"src/my file.rs\"").as_deref(),
-        Some("rust \u{b7} src/my file.rs")
-    );
-    assert_eq!(label("python {title='app.py'}").as_deref(), Some("python \u{b7} app.py"));
-    assert_eq!(label("toml file=Cargo.toml").as_deref(), Some("toml \u{b7} Cargo.toml"));
-    assert_eq!(label("title=\"main.rs\"").as_deref(), Some("main.rs"));
-    // A diff has no label; plain text shows the file alone.
-    assert_eq!(label("diff src/lib.rs"), None);
-    assert_eq!(label("text notes.txt").as_deref(), Some("notes.txt"));
-    // A second word without a slash or a dot is no file name.
-    assert_eq!(label("rust ignore").as_deref(), Some("rust"));
-    // A key that only ends in `title=` is not the title.
-    assert_eq!(label("rust subtitle=x").as_deref(), Some("rust"));
-}
-
-#[test]
 fn info_strings_split_into_language_and_file() {
     let info = |language: Option<&str>, file: Option<&str>| Info {
         language: language.map(str::to_owned),
@@ -116,6 +97,12 @@ fn info_strings_split_into_language_and_file() {
     assert_eq!(Info::parse("title=\"a.rs\""), info(None, Some("a.rs")));
     assert_eq!(Info::parse("rust a/b"), info(Some("rust"), Some("a/b")));
     assert_eq!(Info::parse("sh\x1b x.sh"), info(Some("sh\u{241b}"), Some("x.sh")));
+    assert_eq!(Info::parse("python {title='app.py'}"), info(Some("python"), Some("app.py")));
+    assert_eq!(Info::parse("toml file=Cargo.toml"), info(Some("toml"), Some("Cargo.toml")));
+    // A second word without a slash or a dot is no file name.
+    assert_eq!(Info::parse("rust ignore"), info(Some("rust"), None));
+    // A key that only ends in `title=` is not the title.
+    assert_eq!(Info::parse("rust subtitle=x"), info(Some("rust"), None));
 }
 
 #[test]
@@ -125,13 +112,6 @@ fn a_file_name_finds_the_grammar_when_the_language_does_not() {
     assert!(line.iter().any(|span| span.style.fg.is_some()));
     let mut block = CodeBlock::new("text main.rs", &style(ColourMode::Ansi16));
     assert_eq!(block.line("let x = 1;"), [Span::plain("let x = 1;")]);
-}
-
-#[test]
-fn a_block_without_a_label_has_no_label_line() {
-    let mut block = CodeBlock::new("", &style(ColourMode::Ansi16));
-    assert_eq!(block.start(), None);
-    assert_eq!(block.line("plain"), [Span::plain("plain")]);
 }
 
 #[test]

@@ -381,8 +381,9 @@ impl Stream {
         render_slice(ctx, &mut self.flow, &slice)
     }
 
-    /// Commits the label and every complete line of the open code block that starts at
-    /// `start` in the pending text and is not committed yet. A fenced block's rendered
+    /// Commits the opening fence (only without colour) and every complete line of the
+    /// open code block that starts at `start` in the pending text and is not committed
+    /// yet. A fenced block's rendered
     /// lines are dropped from the pending text, keeping its opening line, which alone
     /// decides where the block ends; so a long block is not parsed again for every
     /// line. An indented block keeps its lines, because a blank line in it belongs to
@@ -396,8 +397,8 @@ impl Stream {
                 (CodeBlock::new(&code.info, &ctx.code), 0)
             }
         };
-        if let Some(label) = block.start() {
-            self.flow.write(ctx, out, &label);
+        if let Some(fence) = block.start() {
+            self.flow.write(ctx, out, &fence);
         }
         let lines = source_lines(&code.text);
         for line in lines.iter().skip(skip) {
