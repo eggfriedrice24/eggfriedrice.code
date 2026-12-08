@@ -58,7 +58,8 @@ directories, a store and provider traffic from one place and never from the mach
   on the width of the window.
   The Lanes build (r016) adds two kinds. `LN5-<board>.jsonl` and `LN6-<board>.jsonl`
   are frames of the Lanes boards (`--from research/r016-lanes`) with the corrections
-  F1 to F9 of its plan, in truecolor, 16 colours and `NO_COLOR`; the light frames and
+  F1 to F9 of its plan and F10 of its fix round (a file outside the project shows its
+  `~` path in LN5-Imv), in truecolor, 16 colours and `NO_COLOR`; the light frames and
   the rounds that lost are not there. `fixtures/design/lanes/<name>.txt` are plain
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and

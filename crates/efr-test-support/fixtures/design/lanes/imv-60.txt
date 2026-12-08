@@ -31,7 +31,7 @@ swayimg installed
     + image/webp=imv.desktop
     + image/gif=imv.desktop
   ✓ allowed · write ~/…/applications/imv.desktop · reviewer
-  ✓ write the imv desktop file  new imv.desktop +6
+  ✓ write the imv desktop file  new ~/…/imv.desktop +6
       $ mkdir -p ~/.local/share/applications…  (3 commands)
   ✓ $ xdg-mime query default image/png
 ​

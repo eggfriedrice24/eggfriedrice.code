@@ -27,7 +27,7 @@ Should I add imv and make it the default for images?
     + image/webp=imv.desktop
     + image/gif=imv.desktop
   ✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer
-  ✓ write the imv desktop file  new imv.desktop +6
+  ✓ write the imv desktop file  new ~/.local/share/applications/imv.desktop +6
       $ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)
   ✓ $ xdg-mime query default image/png
 ​
@@ -38,7 +38,7 @@ Should I add imv and make it the default for images?
 - on this machine, ~/.local/share/applications/imv.desktop runs imv-dir %F, so imv opens the whole f
 older
 ​
-  3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them
+  3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/…/imv.desktop · efr undo reverts them
   ✓ done  19s · ctx 7%
 ​
 ~/p/dots main ❯                                                                         dots · auto

@@ -11,7 +11,7 @@
 //!
 //! ```text
 //! ✓ $ xdg-mime query default image/png
-//! ✓ write the imv desktop file  new imv.desktop +6
+//! ✓ write the imv desktop file  new ~/…/imv.desktop +6
 //!     $ mkdir -p ~/.local/share/applications…  (3 commands)
 //! ✗ rg  exit 2 · 0.0s
 //!     $ rg -n 'Exec=(imv' ~/.local/share/applications

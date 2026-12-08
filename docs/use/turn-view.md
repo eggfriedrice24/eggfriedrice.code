@@ -194,7 +194,7 @@ and the start of the command, cut after a whole word. A line of several commands
 with `(3 commands)`, and a here-document with `(here-doc, 12 lines)`:
 
 ```text
-  ✓ write the imv desktop file  new imv.desktop +6
+  ✓ write the imv desktop file  new ~/.local/share/applications/imv.desktop +6
       $ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)
   ✗ rg  exit 2 · 0.0s
       $ rg -n 'Exec=(imv' ~/.local/share/applications
@@ -427,13 +427,17 @@ fact from its snapshots, not from the output:
   ✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18
   ✓ tidy the build  deleted 14 files
       $ find tests/fixtures/old -maxdepth 1 -name "*.json" -mtime +7 -print -exec rm -f {} +
-  ✓ write the imv desktop file  new imv.desktop +6
+  ✓ write the imv desktop file  new ~/.config/imv/config +6
 ```
 
-Each kind (`changed`, `new`, `deleted`, `renamed a → b`) names at most 2 files by their
-base names, else it counts them. A file in your home directory that efr copied before
-the call counts too. A binary file, and a file that efr could not count, show with no
-line counts.
+Each kind (`changed`, `new`, `deleted`, `renamed a → b`) names at most 2 files, else
+it counts them. A file of the project shows its base name. A file outside the project
+shows its path: `~` for your home directory, such as `~/.config/imv/config`, else the
+full path. A file in your home directory that efr copied before the call counts too.
+A binary file, and a file that efr could not count, show with no line counts. When the
+row does not fit, efr removes whole files from its end. When the first file does not
+fit, efr cuts its path in the middle and keeps the file name, such as
+`new ~/…/imv.desktop +6`.
 [Undo and diff](undo-and-diff.md) tells more.
 
 ### Web search
@@ -827,14 +831,17 @@ The end of a turn is one blank row, then at most a few rows in the lane with no 
 row between them, then one blank row before your next prompt:
 
 ```text
-  3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them
+  3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts them
   ✓ done  19s · ctx 7%
 ```
 
 - The changes row tells which files the turn changed, also the files in your home
-  directory. One file shows its path. More files show at most three base names, in the
-  order of the calls that changed them, then how many more. When the row does not fit
-  the window, the names go first.
+  directory. One file shows its path. More files show at most three names, in the
+  order of the calls that changed them, then how many more. A file of the project
+  shows its base name. A file outside the project shows its `~` path, or its full path
+  outside your home directory. When the row does not fit the window, efr first cuts a
+  long path outside the project in its middle and keeps the file name, such as
+  `~/…/imv.desktop`. When the row still does not fit, the names go.
 - The row ends with `· efr undo reverts them` (`it` for one file) when `efr undo` can
   take the turn back and a shell call changed a file. The rows of a file tool already
   name what it changed.

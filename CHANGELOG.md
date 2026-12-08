@@ -36,9 +36,12 @@ into the GitHub release notes, and it stops when the section is missing.
 - A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
   exit code shows in the fold. An error of zsh, such as a glob that matches nothing,
   is never silent, also after `2>/dev/null`.
-- A call that changed files names them on its own row. A row that is too wide drops
-  whole files, so each file keeps its counts. Only the first edit of a file in a turn
-  shows its lines.
+- A call that changed files names them on its own row. A file of the project shows its
+  base name. A file outside the project shows its path, with `~` for your home
+  directory, such as `new ~/.config/imv/config +6`. A row that is too wide drops whole
+  files, so each file keeps its counts. When the first file does not fit, its path is
+  cut in its middle and keeps the file name, such as `new ~/…/imv.desktop +6`. Only
+  the first edit of a file in a turn shows its lines.
 - `render.diff_lines` and `render.diff_lines_long` have no effect: a diff shows 4
   changed lines when that saves 2 rows or more, else all lines.
 - The last lines of an error are dim, and a long line keeps its end. A refusal is the
@@ -64,8 +67,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history` shows a turn as the turn showed it, without the diffs and the output
   lines: folded calls, lane notes and the answer with `●`.
 - The end of a turn names the changed files, such as `3 files changed  +11 -2  a, b,
-  c`. `efr undo reverts them` shows when a shell call changed a file. A changed file
-  in your home directory counts too.
+  ~/.config/imv/config`. `efr undo reverts them` shows when a shell call changed a
+  file. A changed file in your home directory counts too, and shows its `~` path. A
+  row that is too wide cuts such a path in its middle first, then drops the names.
 - A row of work wider than the window ends with `…`, also the `↪` and `⇄` rows at the
   start of a turn. A call that went well shows its time from 2 s.
 - In a sandboxed call that ends in a probe such as `rg`, stderr is a pipe, so

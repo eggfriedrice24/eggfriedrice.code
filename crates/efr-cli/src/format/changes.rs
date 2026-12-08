@@ -97,11 +97,23 @@ fn word(kind: ChangeKind) -> &'static str {
     }
 }
 
-/// The last part of `path`, safe to print: `imv.desktop` for
-/// `~/.local/share/applications/imv.desktop`.
-fn base_name(path: &str) -> String {
+/// The name of the file at `path` in the fact of a call and in the changes row, safe to
+/// print. A file of the project shows its last part, `desktop.txt` for
+/// `packages/desktop.txt`. A file outside the project shows the whole path that efrd
+/// gives it: `~/.config/imv/config` below the home directory, `$SCRATCH/notes.md` in
+/// the scratch dir, `/etc/hosts` elsewhere.
+fn shown_name(path: &str) -> String {
     let path = path.trim_end_matches('/');
+    if is_outside(path) {
+        return one_line(path);
+    }
     one_line(path.rsplit('/').next().unwrap_or(path))
+}
+
+/// True when `path` of a [`FileChange`] names a file outside the project root: efrd
+/// writes such a path under `~/`, under `$SCRATCH/` or whole.
+fn is_outside(path: &str) -> bool {
+    path.starts_with('/') || path.starts_with("~/") || path.starts_with("$SCRATCH/")
 }
 
 /// The path of `file`, safe to print: `from → path` for a rename.
@@ -151,10 +163,12 @@ fn fact_counts(file: &FileChange) -> Vec<Painted> {
 }
 
 /// The fact of a shell call that changed files, on its row (the spec row "A call that
-/// changed something"): `new imv.desktop +6`, `deleted 14 files`, `changed Cargo.toml +1
-/// · Cargo.lock +18`. Each kind of change in the order that the kinds first come: its
-/// word, then its files by their base names with their counts, at most [`FACT_FILES`],
-/// else the count of its files. The word and ` · ` are muted, a name in `text`, the
+/// changed something"): `new ~/.config/imv/config +6`, `deleted 14 files`, `changed
+/// Cargo.toml +1 · Cargo.lock +18`. Each kind of change in the order that the kinds
+/// first come: its word, then its files by their names ([`shown_name`]: the base name
+/// of a file of the project, the whole path of a file outside it) with their counts,
+/// at most [`FACT_FILES`], else the count of its files. The word and ` · ` are muted, a
+/// name in `text`, the
 /// counts in colour. A rename names both sides. Files that the list of efrd leaves out
 /// end it as `(+2 more)`. Empty when nothing changed.
 pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<Painted> {
@@ -184,9 +198,9 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
             }
             let name = match (&file.from, file.kind) {
                 (Some(from), ChangeKind::Renamed) => {
-                    format!("{} {} {}", base_name(from), glyphs.arrow, base_name(&file.path))
+                    format!("{} {} {}", shown_name(from), glyphs.arrow, shown_name(&file.path))
                 }
-                _ => base_name(&file.path),
+                _ => shown_name(&file.path),
             };
             // NOTE: the first name follows the word; ` · ` stands before the others.
             let space = if number == 0 { " " } else { "" };
@@ -205,8 +219,10 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
 
 /// `fact` of [`call_fact`] cut to `room` columns by whole items, so that no file loses
 /// its counts: the items before the first ` · ` that does not fit, then ` …` muted, such
-/// as `changed Cargo.toml +1 …`. The fact as it is when it fits; the cut of
-/// [`super::cut_pieces`] when not even its first item fits.
+/// as `changed Cargo.toml +1 …`. The fact as it is when it fits. When not even its
+/// first item fits, the path of that item is cut in its middle and keeps its file name
+/// whole, `new ~/…/imv.desktop +6`; when no such cut fits, the cut of
+/// [`super::cut_pieces`].
 pub(crate) fn cut_fact(fact: &[Painted], room: usize, options: &RenderOptions) -> Vec<Painted> {
     let method = options.width_method();
     if super::pieces_width(fact, method) <= room {
@@ -216,21 +232,44 @@ pub(crate) fn cut_fact(fact: &[Painted], room: usize, options: &RenderOptions) -
     let join = join(glyphs);
     let end = (format!(" {}", glyphs.more), Tone::Dim);
     let end_width = text_width(&end.0, method);
-    let kept = fact
+    let joins: Vec<usize> =
+        fact.iter().enumerate().filter(|(_, piece)| piece.0 == join).map(|(at, _)| at).collect();
+    let kept = joins
         .iter()
-        .enumerate()
-        .filter(|(_, piece)| piece.0 == join)
-        .map(|(at, _)| at)
-        .take_while(|at| super::pieces_width(&fact[..*at], method) + end_width <= room)
+        .take_while(|at| super::pieces_width(&fact[..**at], method) + end_width <= room)
         .last();
-    match kept {
-        Some(at) => {
-            let mut out = fact[..at].to_vec();
-            out.push(end);
-            out
-        }
-        None => super::cut_pieces(fact, room, glyphs.more, method),
+    if let Some(at) = kept {
+        let mut out = fact[..*at].to_vec();
+        out.push(end);
+        return out;
     }
+    let (item, tail) = match joins.first() {
+        Some(at) => (&fact[..*at], Some(end)),
+        None => (fact, None),
+    };
+    path_cut_item(item, tail, room, options)
+        .unwrap_or_else(|| super::cut_pieces(fact, room, glyphs.more, method))
+}
+
+/// The first item of a fact, `item`, with the path of its name cut in its middle to
+/// fit `room` columns with `tail` after it: `new ~/…/imv.desktop +6`. `None` when the
+/// name holds no path of 3 parts or more, or no cut of it fits.
+fn path_cut_item(
+    item: &[Painted],
+    tail: Option<Painted>,
+    room: usize,
+    options: &RenderOptions,
+) -> Option<Vec<Painted>> {
+    let method = options.width_method();
+    let at = item.iter().position(|piece| piece.1 == Tone::Text)?;
+    let tail_width = tail.as_ref().map_or(0, |tail| text_width(&tail.0, method));
+    let others = super::pieces_width(item, method) - text_width(&item[at].0, method);
+    let left = room.checked_sub(others + tail_width)?;
+    let name = super::path_cut(&item[at].0, left, options.glyphs().more, method)?;
+    let mut out = item.to_vec();
+    out[at].0 = name;
+    out.extend(tail);
+    Some(out)
 }
 
 /// `1 file changed` or `3 files changed`.
@@ -357,13 +396,16 @@ impl TurnFiles {
 }
 
 /// The changes row at the end of a completed turn (the Lanes build), as pieces: `3 files
-/// changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them`.
+/// changed  +11 -2  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts
+/// them`.
 /// It joins [`turn_line`] and the hint of [`undo_line`]: the count in `text`, the
 /// counts in colour, then muted the names and, with `undo_hint`, the hint. One file
-/// shows its path; more show their base names, in the order of the calls that changed
-/// them (`order`; a path not in it comes last), at most [`LINE_FILES`] and then how
-/// many more. When the row is wider than `room`, the names go first. Empty when the
-/// turn changed no file.
+/// shows its path; more show their names ([`shown_name`]: the base name of a file of
+/// the project, the whole path of a file outside it), in the order of the calls that
+/// changed them (`order`; a path not in it comes last), at most [`LINE_FILES`] and then
+/// how many more. When the row is wider than `room`, a path outside the project is cut
+/// in its middle and keeps its file name whole (`~/…/imv.desktop`); when the row is
+/// still too wide, the names go. Empty when the turn changed no file.
 pub(crate) fn turn_row(
     changes: &FileChanges,
     order: &TurnFiles,
@@ -376,38 +418,75 @@ pub(crate) fn turn_row(
         return Vec::new();
     }
     let glyphs = options.glyphs();
+    let method = options.width_method();
     let counted = total_pieces(&files_changed(count), changes.added, changes.removed);
     let hint = undo_hint.then(|| {
         let them = if count == 1 { "it" } else { "them" };
         (format!(" {} efr undo reverts {them}", glyphs.separator), Tone::Dim)
     });
-    let named = match changes.files.as_slice() {
-        [one] if count == 1 => path(one, glyphs),
+    let (mut names, rest) = match changes.files.as_slice() {
+        [one] if count == 1 => (vec![path(one, glyphs)], String::new()),
         files => {
             let mut files: Vec<&FileChange> = files.iter().collect();
             files.sort_by_key(|file| order.place(&file.path));
             let names: Vec<String> =
-                files.iter().take(LINE_FILES).map(|file| base_name(&file.path)).collect();
-            let mut text = names.join(", ");
+                files.iter().take(LINE_FILES).map(|file| shown_name(&file.path)).collect();
             let rest = count.saturating_sub(names.len());
-            if rest > 0 && !names.is_empty() {
-                let _ = write!(text, " (+{rest} more)");
-            }
-            text
+            let rest = if rest > 0 && !names.is_empty() {
+                format!(" (+{rest} more)")
+            } else {
+                String::new()
+            };
+            (names, rest)
         }
     };
     let mut row = counted.clone();
-    if !named.is_empty() {
-        row.push(("  ".to_owned(), Tone::Plain));
-        row.push((named, Tone::Dim));
+    if !names.is_empty() {
+        let fixed = super::pieces_width(&counted, method)
+            + 2
+            + hint.as_ref().map_or(0, |hint| text_width(&hint.0, method));
+        if let Some(named) = fit_names(&mut names, &rest, room.saturating_sub(fixed), options) {
+            row.push(("  ".to_owned(), Tone::Plain));
+            row.push((named, Tone::Dim));
+        }
     }
-    row.extend(hint.clone());
-    if super::pieces_width(&row, options.width_method()) <= room {
-        return row;
-    }
-    let mut row = counted;
     row.extend(hint);
     row
+}
+
+/// `names` and `rest` as the text of the names of the changes row, in `room` columns:
+/// joined by `, ` as they are when they fit, else with each path outside the project
+/// cut in its middle until they fit, its file name whole (`~/…/imv.desktop`). `None`
+/// when they do not fit even so.
+fn fit_names(
+    names: &mut [String],
+    rest: &str,
+    room: usize,
+    options: &RenderOptions,
+) -> Option<String> {
+    let method = options.width_method();
+    let more = options.glyphs().more;
+    let joined = |names: &[String]| format!("{}{rest}", names.join(", "));
+    for at in 0..names.len() {
+        let text = joined(names);
+        if super::fits(&text, room, method) {
+            return Some(text);
+        }
+        if !is_outside(&names[at]) {
+            continue;
+        }
+        let left = room.saturating_sub(text_width(&text, method) - text_width(&names[at], method));
+        let cut = super::path_cut(&names[at], left, more, method).or_else(|| {
+            let parts: Vec<&str> = names[at].split('/').collect();
+            let (first, last) = (parts.first()?, parts.last()?);
+            (parts.len() >= 3).then(|| format!("{first}/{more}/{last}"))
+        });
+        if let Some(cut) = cut {
+            names[at] = cut;
+        }
+    }
+    let text = joined(names);
+    super::fits(&text, room, method).then_some(text)
 }
 
 /// [`turn_line`] without the names of the files: `1 file changed  +5 -3`, for

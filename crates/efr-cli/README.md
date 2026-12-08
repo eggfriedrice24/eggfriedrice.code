@@ -379,16 +379,20 @@ Replies:
 - A turn whose `turn_completed` carries `changes` (its first snapshot against its
   last) ends with the changes row right before that one, also with
   `render.turn_summary = false` and in a pipe (on stderr): `3 files changed  +11 -2
-  desktop.txt, mimeapps.list, imv.desktop · efr undo reverts them`
+  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts them`
   (`format::changes::turn_row`, as pieces: the count in `text`, the counts in colour,
-  the rest muted). One file shows its path; more show at most three base names, in the
+  the rest muted). One file shows its path; more show at most three names, in the
   order of the calls that changed them (a file that no call names comes last), then
-  `(+N more)`. The hint ` · efr undo reverts them` (`it` for one file) comes when undo
-  can take the turn back and a shell call changed a file (`call_block` sets the flag).
-  When the row does not fit the window, the names go first. The changes row takes the
-  place of the line of `efr undo` of a completed turn. A turn that changed no file
-  has no such row. `efr diff` keeps `format::changes::turn_line`, with the paths;
-  `efr history` writes the changes row.
+  `(+N more)`. A file of the project shows its base name, a file outside it the whole
+  path that efrd gives it (`~/`, `$SCRATCH/` or absolute;
+  `format::changes::shown_name`). The hint ` · efr undo reverts them` (`it` for one
+  file) comes when undo can take the turn back and a shell call changed a file
+  (`call_block` sets the flag). When the row does not fit the window, each path
+  outside the project is cut in its middle with its file name whole
+  (`~/…/imv.desktop`, `fit_names`); when the row still does not fit, the names go. The
+  changes row takes the place of the line of `efr undo` of a completed turn. A turn
+  that changed no file has no such row. `efr diff` keeps `format::changes::turn_line`,
+  with the paths; `efr history` writes the changes row.
 - Groups of changed files (`format/groups.rs`): the groups of `[diff.groups]` in
   `config.toml` match first, in the order of the file (`efr_config::DiffGroups`), then
   the built-in groups from the path: `generated` (lock files such as `Cargo.lock`,
@@ -643,22 +647,24 @@ Replies:
   is new to the turn.
   A shell call that ran and has `changes` names them on its row after its label, the
   fact (`format::changes::call_fact`, the spec row "A call that changed something"):
-  `✓ write the imv desktop file  new imv.desktop +6`, `✓ tidy the build  deleted 14
-  files`, `✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock
-  +18`. Each kind (`changed`, `new`, `deleted`, `renamed a → b`) in the order that it
-  first comes, muted, then its files by their base names in `text`, at most 2, else
-  `N files`; the counts of a file with `+N` in the `success` role and `-N` in the
-  `error` role, none for a binary or uncounted file; ` · ` muted between them, and
-  `(+N more)` for the files that the list left out. The label keeps its room: a fact
-  that does not fit after it drops whole items and ends with ` …`
-  (`format::changes::cut_fact`), so each file keeps its counts; when not even the
-  first item fits, the fact is cut with `…`. A connection that efr's proxy blocked
-  gets a muted row with the host in `warning`: `network: blocked
-  registry.npmjs.org:443 (not on the allow list) · 3 times`. Every path passes
-  through `format::one_line`. The row and the turn's line
-  say what changed in the roots while the call or the turn ran, not who changed it:
-  the snapshots cannot tell, so a file that another conversation or the user's editor
-  saved at the same time shows too.
+  `✓ write the imv desktop file  new ~/.config/imv/config +6`, `✓ tidy the build
+  deleted 14 files`, `✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 ·
+  Cargo.lock +18`. Each kind (`changed`, `new`, `deleted`, `renamed a → b`) in the
+  order that it first comes, muted, then its files in `text`, at most 2, else `N
+  files`: the base name of a file of the project, the whole path of a file outside it
+  (`~/` below the home directory, `$SCRATCH/`, else absolute); the counts of a file
+  with `+N` in the `success` role and `-N` in the `error` role, none for a binary or
+  uncounted file; ` · ` muted between them, and `(+N more)` for the files that the
+  list left out. The label keeps its room: a fact that does not fit after it drops
+  whole items and ends with ` …` (`format::changes::cut_fact`), so each file keeps its
+  counts; when not even the first item fits, the path of its file is cut in its middle
+  with the file name whole (`new ~/…/imv.desktop +6`), else the fact is cut with `…`.
+  A connection that efr's proxy blocked gets a muted row with the host in `warning`:
+  `network: blocked registry.npmjs.org:443 (not on the allow list) · 3 times`. Every
+  path passes through `format::one_line`. The row and the turn's line say what changed
+  in the roots while the call or the turn ran, not who changed it: the snapshots
+  cannot tell, so a file that another conversation or the user's editor saved at the
+  same time shows too.
 - When stdout is not a terminal, the rows go to stderr in plain text, in the order
   that a terminal keeps them: the question of a call and the line of its answer, then
   the row of the call when it ends (with the last lines of a failure's output). The

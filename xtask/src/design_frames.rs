@@ -36,7 +36,8 @@
 //! wrapped first command of the full form goes on at column 8 (F1), the first run of
 //! the long turn has 4 calls (F2), a lane note at 60 columns keeps every word that fits
 //! (F4), a real error with no purpose and a long command shows its programs and its
-//! command row (F5), and a running row shows its time from 1 s in whole seconds (F6).
+//! command row (F5), a running row shows its time from 1 s in whole seconds (F6), and a
+//! file outside the project shows its `~` path in the imv turn (F10, the fix round).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -413,6 +414,18 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
         }
         // F6: a running row shows its time from 1 s, in whole seconds.
         ("LN6-Rules", 3) => replace_text(rows, "  0.4s   ctx 38%", "  3s   ctx 38%")?,
+        // F10: a file outside the project shows its `~` path, cut in its middle when it
+        // does not fit, on the fact of its call and in the changes row (the fix round of
+        // r016). At 60 columns the changes row names no file, as before.
+        ("LN5-Imv", 2) => {
+            replace_text(rows, " imv.desktop ", " ~/.local/share/applications/imv.desktop ")?;
+            replace_text(
+                rows,
+                "desktop.txt, mimeapps.list, imv.desktop",
+                "desktop.txt, mimeapps.list, ~/\u{2026}/imv.desktop",
+            )?;
+        }
+        ("LN5-Imv", 4) => replace_text(rows, " imv.desktop ", " ~/\u{2026}/imv.desktop ")?,
         _ => {}
     }
     Ok(())

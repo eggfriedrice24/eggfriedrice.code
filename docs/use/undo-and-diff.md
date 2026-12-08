@@ -19,8 +19,9 @@ its own store and never writes the project's `.git` to take one.
   shows all of the diff. A deleted file shows no diff: the row under it says
   `deleted; its lines are in efr diff`.
 - When a shell command changes files in the project or in `$SCRATCH`, its row names
-  them after its command. The row names 2 files of a kind by their base names, or
-  counts them:
+  them after its command. The row names 2 files of a kind, or counts them. A file of
+  the project shows its base name. A file outside the project shows its path, such as
+  `$SCRATCH/notes.md` or `~/.config/imv/config`:
 
   ```text
   ✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18

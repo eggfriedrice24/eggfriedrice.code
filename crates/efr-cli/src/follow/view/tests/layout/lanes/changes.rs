@@ -49,14 +49,16 @@ fn shell(n: u8, input: serde_json::Value) -> Event {
 }
 
 /// `write-fact`: the shell call of the imv turn that writes a file at home names it on
-/// its row by its base name, as `new imv.desktop +6`.
+/// its row by its `~` path, `new ~/.local/share/applications/imv.desktop +6`. At 60
+/// columns the path is cut in its middle, `new ~/…/imv.desktop +6` (`imv-60`).
 #[test]
 fn a_shell_call_that_wrote_a_file_names_it_on_its_row() {
-    let frame = plain("write-fact");
-    for cols in [100, 60] {
+    let start = "\u{2713} write the imv desktop file";
+    for (cols, frame) in [(100, plain("write-fact")), (60, plain("imv-60"))] {
         let rows = text_rows(turns::imv_follow_up(), cols);
-        let at = row_of(&rows, "\u{2713} write the imv desktop file");
-        assert_eq!(rows[at], frame[0], "{cols}");
+        let at = row_of(&rows, start);
+        let want = frame.iter().position(|row| row.trim_start().starts_with(start)).unwrap();
+        assert_eq!(rows[at], frame[want], "{cols}");
         assert_eq!(column(&rows[at + 1]), 6, "{cols}: the command row: {rows:#?}");
     }
 }

@@ -73,8 +73,8 @@
 //! ```
 //!
 //! A shell call that changed files names them on its row after its label
-//! (`format::changes::call_fact`): `✓ write the imv desktop file  new imv.desktop +6`. A
-//! connection that the proxy blocked gets a muted row with the host in `warning`.
+//! (`format::changes::call_fact`): `✓ write the imv desktop file  new
+//! ~/.config/imv/config +6`, a file outside the project by its `~` path. A connection that the proxy blocked gets a muted row with the host in `warning`.
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -430,7 +430,7 @@ impl Call {
     }
 
     /// The call ended with `changes`: a shell call names them on its row, such as `new
-    /// imv.desktop +6` (`format::changes::call_fact`). A file tool's row counts its own
+    /// ~/.config/imv/config +6` (`format::changes::call_fact`). A file tool's row counts its own
     /// lines ([`Call::edit`]).
     pub(crate) fn changed(&mut self, changes: Option<&FileChanges>) {
         self.fact = changes
@@ -859,7 +859,7 @@ impl Call {
             );
         }
         // NOTE: what a shell call changed stands right after its label, before how it
-        // ended: `✓ write the imv desktop file  new imv.desktop +6`.
+        // ended: `✓ write the imv desktop file  new ~/.config/imv/config +6`.
         let fact = match self.fact.as_ref().filter(|_| outcome.ran()) {
             Some(fact) => format::changes::call_fact(fact, options),
             None => Vec::new(),

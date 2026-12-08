@@ -42,14 +42,25 @@ fn options() -> RenderOptions {
     RenderOptions::new(80)
 }
 
-/// The spec row "A call that changed something": `new imv.desktop +6`, `deleted 14
-/// files`, `changed Cargo.toml +1 · Cargo.lock +18` (`write-fact`, `delete-fact`,
-/// `short-fact`). A file under the home directory shows its base name.
+/// The spec row "A call that changed something": `new ~/.config/imv/config +6`,
+/// `deleted 14 files`, `changed Cargo.toml +1 · Cargo.lock +18` (`write-fact`,
+/// `delete-fact`, `short-fact`). A file of the project shows its base name; a file
+/// outside it shows its whole path, `~` for the home directory.
 #[test]
 fn the_fact_of_a_call_names_two_files_of_a_kind_and_counts_more() {
-    let home =
-        changes(vec![file("~/.local/share/applications/imv.desktop", ChangeKind::Added, 6, 0)], 0);
-    assert_eq!(text(&call_fact(&home, &options())), "new imv.desktop +6");
+    let home = changes(vec![file("~/.config/imv/config", ChangeKind::Added, 6, 0)], 0);
+    assert_eq!(text(&call_fact(&home, &options())), "new ~/.config/imv/config +6");
+    let outside = changes(
+        vec![
+            file("/etc/hosts", ChangeKind::Modified, 1, 0),
+            file("$SCRATCH/notes.md", ChangeKind::Modified, 2, 0),
+        ],
+        0,
+    );
+    assert_eq!(
+        text(&call_fact(&outside, &options())),
+        "changed /etc/hosts +1 \u{b7} $SCRATCH/notes.md +2"
+    );
     let old: Vec<FileChange> = (1..=14)
         .map(|n| file(&format!("tests/fixtures/old/{n}.json"), ChangeKind::Deleted, 0, 9))
         .collect();
@@ -105,6 +116,27 @@ fn a_fact_that_does_not_fit_is_cut_by_whole_items() {
     assert_eq!(text(&cut_fact(&fact, 12, &options())), "changed Car\u{2026}");
 }
 
+/// A first item with a long path outside the project that does not fit has the path
+/// cut in its middle, the file name and the counts whole (`imv-60`); ` …` follows when
+/// more items stand after it. When not even the file name fits, the cut of a row.
+#[test]
+fn a_long_path_of_a_fact_is_cut_in_its_middle() {
+    let desktop = file("~/.local/share/applications/imv.desktop", ChangeKind::Added, 6, 0);
+    let one = call_fact(&changes(vec![desktop.clone()], 0), &options());
+    assert_eq!(text(&one), "new ~/.local/share/applications/imv.desktop +6");
+    assert_eq!(text(&cut_fact(&one, 40, &options())), "new ~/\u{2026}/applications/imv.desktop +6");
+    assert_eq!(text(&cut_fact(&one, 27, &options())), "new ~/\u{2026}/imv.desktop +6");
+    let cut = cut_fact(&one, 27, &options());
+    assert_eq!(cut[1], (" ~/\u{2026}/imv.desktop".to_owned(), Tone::Text));
+    assert_eq!(cut.last(), Some(&("+6".to_owned(), Tone::Success)));
+    assert_eq!(text(&cut_fact(&one, 9, &options())), "new ~/.l\u{2026}");
+    let two = call_fact(
+        &changes(vec![desktop, file("~/.config/imv/config", ChangeKind::Added, 2, 0)], 0),
+        &options(),
+    );
+    assert_eq!(text(&cut_fact(&two, 30, &options())), "new ~/\u{2026}/imv.desktop +6 \u{2026}");
+}
+
 #[test]
 fn a_rename_names_both_sides_and_an_uncounted_or_binary_file_has_no_counts() {
     let mut renamed = file("src/new.rs", ChangeKind::Renamed, 1, 1);
@@ -116,7 +148,7 @@ fn a_rename_names_both_sides_and_an_uncounted_or_binary_file_has_no_counts() {
     let changes = changes(vec![renamed, logo, rc], 0);
     assert_eq!(
         text(&call_fact(&changes, &options())),
-        "renamed old.rs \u{2192} new.rs +1 -1 \u{b7} changed logo.png \u{b7} .zshrc"
+        "renamed old.rs \u{2192} new.rs +1 -1 \u{b7} changed logo.png \u{b7} ~/.zshrc"
     );
 }
 
@@ -187,11 +219,11 @@ fn the_line_of_a_turn_counts_files_and_lines_and_names_three() {
     );
 }
 
-/// The changes row of `imv-100` and `imv-60`: base names in the order of the calls,
-/// the hint of `efr undo` when a shell call changed a file, and no names when the row
-/// does not fit.
+/// The changes row of `imv-100` and `imv-60`: base names of the files of the project
+/// and the `~` path of a file at home, in the order of the calls, the hint of `efr
+/// undo` when a shell call changed a file, and no names when the row does not fit.
 #[test]
-fn the_changes_row_names_base_names_in_the_order_of_the_calls() {
+fn the_changes_row_names_files_in_the_order_of_the_calls() {
     let files = changes(
         vec![
             file("config/mimeapps.list", ChangeKind::Modified, 4, 2),
@@ -213,13 +245,28 @@ fn the_changes_row_names_base_names_in_the_order_of_the_calls() {
     order.add(&FileChanges::default(), true);
     assert!(!order.shell_changed() && !order.is_empty());
     let row = |hint, room| text(&turn_row(&files, &order, hint, room, &options()));
+    // A file outside the project shows its whole path, cut in its middle when the row
+    // does not fit, its file name whole.
+    assert_eq!(
+        row(true, 120),
+        "3 files changed  +11 -2  desktop.txt, mimeapps.list, \
+         ~/.local/share/applications/imv.desktop \u{b7} efr undo reverts them"
+    );
     assert_eq!(
         row(true, 98),
-        "3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop \u{b7} efr undo \
-         reverts them"
+        "3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/\u{2026}/imv.desktop \u{b7} efr \
+         undo reverts them"
     );
-    assert_eq!(row(false, 98), "3 files changed  +11 -2  desktop.txt, mimeapps.list, imv.desktop");
-    // The row of 87 columns does not fit 58: the names go, the hint stays.
+    assert_eq!(
+        row(true, 105),
+        "3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/\u{2026}/applications/imv.desktop \
+         \u{b7} efr undo reverts them"
+    );
+    assert_eq!(
+        row(false, 98),
+        "3 files changed  +11 -2  desktop.txt, mimeapps.list, ~/.local/share/applications/imv.desktop"
+    );
+    // The row does not fit 58 even with the cut path: the names go, the hint stays.
     assert_eq!(row(true, 58), "3 files changed  +11 -2 \u{b7} efr undo reverts them");
     // One file shows its path; the rest of a long list is counted.
     let one = changes(vec![file("src/a.rs", ChangeKind::Modified, 5, 0)], 0);
