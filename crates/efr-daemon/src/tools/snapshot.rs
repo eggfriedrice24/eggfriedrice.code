@@ -500,12 +500,17 @@ pub(crate) enum Reach {
 /// such as a root of `sandbox.write_roots` or a write grant, means no proof for the
 /// call. So does a grant that reaches past the files, such as a socket, a bus, a
 /// device, the keyring or the network: the call could change a state that no snapshot
-/// holds. The network view, an unmasked file and an env var only let it read.
+/// holds. The network view, the bus view (efr's bus filter lets through only read
+/// methods), an unmasked file and an env var only let it read.
 pub(crate) fn reach(contained: bool, write_roots: &[PathBuf], grants: &[Grant]) -> Reach {
     let reads = |grant: &Grant| {
         matches!(
             grant,
-            Grant::Write { .. } | Grant::NetView | Grant::Unmask { .. } | Grant::Env { .. }
+            Grant::Write { .. }
+                | Grant::NetView
+                | Grant::BusFilter { .. }
+                | Grant::Unmask { .. }
+                | Grant::Env { .. }
         )
     };
     if !contained || !grants.iter().all(reads) {

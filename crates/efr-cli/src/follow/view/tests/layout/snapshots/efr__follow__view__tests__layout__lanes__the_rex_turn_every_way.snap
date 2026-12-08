@@ -166,4 +166,4 @@ stderr:
 ✓ read the status and the log of rex
     $ systemctl --user status rex.socket rex.service --no-pager; systemctl --user cat rex.service rex.socket --no-pager; journalctl --user -u rex.service -u rex.socket -b --no-pager | tail -40  (3 commands)
 ! enable rex and check that it runs  refused · session bus
-sandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)
+sandbox: writes in the project, $SCRATCH, private /tmp; no network

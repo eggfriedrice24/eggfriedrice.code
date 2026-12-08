@@ -18,8 +18,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use efr_protocol::{
-    ApprovalDecision, BusKind, BusRefusal, ConversationId, Event, Grant, JobId, JobsStop,
-    JobsStopResult, Launch, Method, Mode, SandboxStatus,
+    ApprovalDecision, BusKind, BusRefusal, CallProof, ConversationId, Event, Grant, JobId,
+    JobsStop, JobsStopResult, Launch, Method, Mode, SandboxStatus,
 };
 use efr_test_daemon::{FakeLauncher, TTY, TestDaemon, command_id};
 use efr_test_support::{TestDirs, Wait};
@@ -296,14 +296,43 @@ async fn shell_real_bus_grant_wins_over_bus_filter() {
 
     assert_eq!(model.reviews(), 1, "the reviewer judged the whole bus: {:?}", kinds(&events));
     let completed = events.iter().find_map(|envelope| match &envelope.event {
-        Event::ToolCallCompleted { output, sandbox, .. } => Some((output.clone(), sandbox.clone())),
+        Event::ToolCallCompleted { output, sandbox, proof, .. } => {
+            Some((output.clone(), sandbox.clone(), *proof))
+        }
         _ => None,
     });
-    let (output, summary) = completed.unwrap();
+    let (output, summary, proof) = completed.unwrap();
     assert!(output.contains("fake systemctl"), "{output}");
     assert_eq!(setup.spec_grants(), [vec![Grant::Bus { bus: BusKind::System }]]);
     assert!(setup.pids().is_empty(), "the whole bus starts no filter");
     assert!(summary.unwrap().bus_refused.is_empty());
+    assert_eq!(proof, Some(CallProof::Uncovered), "the whole bus can change the machine");
+    daemon.stop().await.unwrap();
+}
+
+/// A call with a bus view only reads the machine: efr's filter lets through only read
+/// methods. So it keeps the proof of its snapshots and can fold (ADR 0030).
+#[tokio::test]
+async fn shell_a_bus_view_keeps_the_proof_of_the_call() {
+    if !crate::support::zsh_enabled("shell_a_bus_view_keeps_the_proof_of_the_call") {
+        return;
+    }
+    let setup = Setup::new();
+    let input = json!({
+        "command": "systemctl --user status rex --no-pager",
+        "needs": { "view": ["session_bus"], "reason": "systemctl reads the status of rex" },
+    });
+    let (daemon, model) = setup.daemon(input, true).await;
+
+    let (_, events) = run_turn(&daemon, "is rex running", Mode::Auto, ApprovalDecision::Deny).await;
+
+    assert_eq!(model.reviews(), 0, "{:?}", kinds(&events));
+    let proof = events.iter().find_map(|envelope| match &envelope.event {
+        Event::ToolCallCompleted { proof, .. } => Some(*proof),
+        _ => None,
+    });
+    assert_eq!(setup.spec_grants(), [vec![Grant::BusFilter { bus: BusKind::Session }]]);
+    assert_eq!(proof, Some(Some(CallProof::Unchanged)));
     daemon.stop().await.unwrap();
 }
 

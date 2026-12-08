@@ -56,9 +56,10 @@ A fold hides work. It must never hide a change. Four facts made this hard:
    true:
    - The kernel sandbox let the call write only in roots that efr compared (the
      project and `$SCRATCH`), and in `/tmp` and the caches of the tools. A grant that
-     reaches past the files (a socket, a bus, the desktop, a device, the keyring, a
-     host or the whole network) gives `uncovered`: the call could change a state that
-     no snapshot holds. The network view, an unmasked file and an env var only read.
+     reaches past the files (a socket, a whole bus, the desktop, a device, the
+     keyring, a host or the whole network) gives `uncovered`: the call could change a
+     state that no snapshot holds. The network view, a bus view, an unmasked file and
+     an env var only read: efr's bus filter lets through only read methods.
    - The compare found no file that changed, is new or is gone, of the files that git
      does not ignore.
    - The compare left out no nested repository and no name that is not UTF-8. Each

@@ -36,7 +36,7 @@ systemctl --user status rex.socket --no-pager
 
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
-  sandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)
+  sandbox: writes in the project, $SCRATCH, private /tmp; no network
 
   ✓ done  41s · ctx 9%
 
@@ -81,7 +81,7 @@ systemctl --user status rex.socket --no-pager
 The socket starts rex on the first connection. Or say "enable it on the session bus", and I run both and read the log.
 
   sandbox: writes in the project, $SCRATCH, private /tmp; no
-    network; host network view (no sending)
+    network
 
   ✓ done  41s · ctx 9%
 

@@ -315,8 +315,10 @@ The proof does not cover these, and a call that changes only them folds:
   such as `chmod 600 a.txt`.
 - `/tmp` and the caches of the tools.
 
-A call with a grant that reaches past the files, such as a socket, the keyring or the
-network, does not fold.
+A call with a grant that reaches past the files, such as a socket, a whole bus, the
+keyring or the network, does not fold. A view (`needs.view`) only reads, so a call with
+a view can fold. A bus view goes through efr's bus filter, which lets through only read
+methods.
 
 A read before the first snapshot of the turn can fold in a project with more files
 than `snapshot.max_files`, unless efr knew the size of the project from an earlier

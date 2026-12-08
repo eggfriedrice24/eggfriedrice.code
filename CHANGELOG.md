@@ -29,7 +29,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The done row shows the time and the context. `efr history -v` shows the tokens.
 - Calls that changed nothing fold into one row, such as `✓ 3 checks  ...`. efr folds a
   call only when its sandbox, its snapshot and the state of the git dir prove that
-  nothing changed.
+  nothing changed. A call with a view (`needs.view`), such as `systemctl --user
+  status`, can fold. A call with a socket, a whole bus or the network does not fold.
 - A probe such as `rg` or `test` that fails with a silent stderr is no error row. Its
   exit code shows in the fold. An error of zsh, such as a glob that matches nothing,
   is never silent, also after `2>/dev/null`.

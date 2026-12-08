@@ -122,7 +122,8 @@ pub const IMV_ANSWER: &str = "Done. imv is in the installer and opens your image
 - on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
 ";
 
-/// The rex turn (`rex-100`, `rex-60`), in the project `~/p/app`.
+/// The rex turn (`rex-100`, `rex-60`), in the project `~/p/app`. Both checks read the
+/// session bus through a view, which only reads, so they still fold (ADR 0030).
 pub fn rex() -> Vec<(i64, Event)> {
     let find = json!({ "purpose": REX_FIND_PURPOSE, "command": REX_FIND });
     let read = json!({ "purpose": REX_READ_PURPOSE, "command": REX_READ });
@@ -137,9 +138,9 @@ pub fn rex() -> Vec<(i64, Event)> {
     vec![
         (0, turn_started("p/app")),
         (950, thought(REX_THOUGHT, 3)),
-        (1_000, started(1, "shell", find, true)),
+        (1_000, viewed(1, find)),
         (1_800, ended(1, probe)),
-        (2_000, started(2, "shell", read, true)),
+        (2_000, viewed(2, read)),
         (2_200, completed(2, 0, false)),
         (3_000, started(3, "shell", enable, false)),
         (3_010, refused(3, "session bus")),
@@ -168,10 +169,10 @@ pub fn talk() -> Vec<(i64, Event)> {
     vec![
         (0, turn_started("p/app")),
         (900, answer(0, TALK_FIRST)),
-        (1_000, started(1, "shell", find, true)),
+        (1_000, viewed(1, find)),
         (1_800, completed(1, 2, true)),
         (1_900, answer(1, TALK_SECOND)),
-        (2_000, started(2, "shell", read, true)),
+        (2_000, viewed(2, read)),
         (2_200, completed(2, 0, false)),
         (2_900, answer(2, TALK_THIRD)),
         (3_000, started(3, "shell", enable, false)),
@@ -802,6 +803,21 @@ fn started(n: u8, tool: &str, input: Value, contained: bool) -> Event {
         input,
         manual_input: false,
         launch: contained.then(|| Launch::Contained { grants: vec![Grant::NetView] }),
+        freeform: false,
+    }
+}
+
+/// A contained shell call `n` with the view of the session bus (`needs.view`), as a
+/// `systemctl --user` read gets it. A view only reads, so the call keeps its proof.
+fn viewed(n: u8, input: Value) -> Event {
+    let view = Grant::BusFilter { bus: efr_protocol::BusKind::Session };
+    Event::ToolCallStarted {
+        turn_id: turn(),
+        call_id: call(n),
+        tool: "shell".to_owned(),
+        input,
+        manual_input: false,
+        launch: Some(Launch::Contained { grants: vec![view] }),
         freeform: false,
     }
 }

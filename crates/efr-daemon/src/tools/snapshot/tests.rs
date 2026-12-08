@@ -4,7 +4,7 @@ use std::sync::Arc;
 use efr_config::Settings;
 use efr_conversation::CallContext;
 use efr_permissions::{Engine, Locations};
-use efr_protocol::{CallId, CallProof, ChangeKind, ConversationId, Grant, TurnId};
+use efr_protocol::{BusKind, CallId, CallProof, ChangeKind, ConversationId, Grant, TurnId};
 use efr_scope::{Git, Home};
 use efr_snapshot::{
     CallState, DEFAULT_SNAPSHOT_TIMEOUT, NOT_COVERED_REFS, SnapshotParts, Snapshots,
@@ -400,22 +400,30 @@ async fn a_root_over_max_files_is_too_large_and_a_later_read_says_so() {
     assert_eq!(snapshots.tool_proof(&call).await, Some(CallProof::TooLarge));
 }
 
-/// A contained call with a grant that reaches past the files (a socket, the network,
-/// the keyring) could change a state that no snapshot holds: no proof. A write grant
-/// adds its path, and a grant that only reads keeps the call contained.
+/// A contained call with a grant that reaches past the files (a socket, the whole bus,
+/// the network, the keyring) could change a state that no snapshot holds: no proof. A
+/// write grant adds its path, and a grant that only reads (the network view, the bus
+/// view) keeps the call contained.
 #[test]
 fn a_grant_past_the_files_takes_the_proof_away() {
     let roots = [PathBuf::from("/p/app")];
     let socket = Grant::Socket { path: PathBuf::from("/run/docker.sock") };
-    for grant in [socket, Grant::OpenNetwork, Grant::Keyring] {
+    let bus = Grant::Bus { bus: BusKind::Session };
+    for grant in [socket, bus, Grant::OpenNetwork, Grant::Keyring] {
         assert!(
             matches!(reach(true, &roots, std::slice::from_ref(&grant)), Reach::Unconfined),
             "{grant:?}"
         );
     }
     let write = Grant::Write { path: PathBuf::from("/var/tmp/out") };
-    let Reach::Contained(paths) = reach(true, &roots, &[write, Grant::NetView]) else {
-        panic!("a write and the network view stay contained");
+    let views = [
+        write,
+        Grant::NetView,
+        Grant::BusFilter { bus: BusKind::Session },
+        Grant::BusFilter { bus: BusKind::System },
+    ];
+    let Reach::Contained(paths) = reach(true, &roots, &views) else {
+        panic!("a write, the network view and the bus views stay contained");
     };
     assert_eq!(paths, [PathBuf::from("/p/app"), PathBuf::from("/var/tmp/out")]);
     assert!(matches!(reach(false, &roots, &[]), Reach::Unconfined));
