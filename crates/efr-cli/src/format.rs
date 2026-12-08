@@ -1071,14 +1071,7 @@ impl<'a> Iterator for Pieces<'a> {
 /// `method`. The count stops at the first piece past them, so a long text costs only
 /// the start of it.
 pub(crate) fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
-    let mut used = 0;
-    for piece in pieces(text, method) {
-        used += text_width(piece, method);
-        if used > columns {
-            return false;
-        }
-    }
-    true
+    width_within(text, columns, method).is_some()
 }
 
 /// True when the answer runs the call: a "yes", also with an always rule.
