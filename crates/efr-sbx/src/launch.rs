@@ -107,7 +107,8 @@ pub(crate) struct Outcome {
     /// did not open.
     pub(crate) no_route: Option<u32>,
     /// How many bytes the child wrote to its stderr; `None` without
-    /// [`Launch::count_stderr`], or when the copy thread failed.
+    /// [`Launch::count_stderr`], when the copy thread failed, or when a read of the
+    /// pipe failed.
     pub(crate) stderr_bytes: Option<u64>,
 }
 
@@ -267,7 +268,7 @@ pub(crate) fn run(
     // NOTE: like the records, the pipe ends when the last process of the call is gone:
     // the namespace's init took every process along, so a background process that kept
     // its stderr cannot hold the launcher here.
-    let stderr_bytes = copier.and_then(|copier| copier.join().ok());
+    let stderr_bytes = copier.and_then(|copier| copier.join().ok().flatten());
     timings.lap("teardown");
     let bwrap = match (exit.code(), exit.signal()) {
         (Some(code), _) => BwrapExit::Code(code),
@@ -284,34 +285,36 @@ pub(crate) fn run(
 }
 
 /// Copies the call's stderr from `fd` to the launcher's own stderr on a thread of its
-/// own, and counts the bytes, until the pipe ends. A write that fails, such as on a
-/// terminal that closed, drops the rest of the copy but not the count, so the child
-/// never blocks on a full pipe.
-fn copy_stderr(fd: OwnedFd) -> Result<JoinHandle<u64>, SbxError> {
-    let task = move || {
-        let mut file = File::from(fd);
-        let mut out = std::io::stderr();
-        let mut chunk = [0_u8; 16 * 1024];
-        let mut copying = true;
-        let mut count = 0_u64;
-        loop {
-            let read = match file.read(&mut chunk) {
-                Ok(0) => break,
-                Ok(read) => read,
-                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                Err(_) => break,
-            };
-            count = count.saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
-            if copying {
-                copying = out.write_all(chunk.get(..read).unwrap_or_default()).is_ok();
-            }
-        }
-        count
-    };
+/// own, and counts the bytes, until the pipe ends ([`copy_counted`]).
+fn copy_stderr(fd: OwnedFd) -> Result<JoinHandle<Option<u64>>, SbxError> {
+    let task = move || copy_counted(File::from(fd), std::io::stderr());
     std::thread::Builder::new()
         .name("efr-sbx-stderr-copy".to_owned())
         .spawn(task)
         .map_err(|error| SbxError::os("start the stderr copy thread", error))
+}
+
+/// Copies `from` to `out` until it ends, and counts the bytes read. A write that
+/// fails, such as on a terminal that closed, drops the rest of the copy but not the
+/// count, so the child never blocks on a full pipe. `None` after a read that failed:
+/// the count then misses bytes, and a count that is too low must not say that a
+/// command wrote nothing to its stderr.
+fn copy_counted(mut from: impl Read, mut out: impl Write) -> Option<u64> {
+    let mut chunk = [0_u8; 16 * 1024];
+    let mut copying = true;
+    let mut count = 0_u64;
+    loop {
+        let read = match from.read(&mut chunk) {
+            Ok(0) => return Some(count),
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => return None,
+        };
+        count = count.saturating_add(u64::try_from(read).unwrap_or(u64::MAX));
+        if copying {
+            copying = out.write_all(chunk.get(..read).unwrap_or_default()).is_ok();
+        }
+    }
 }
 
 /// Ends what bwrap left behind once it exited. bwrap clones the namespace's init and
@@ -574,3 +577,6 @@ pub(crate) fn env_value<'a>(
 ) -> Option<&'a OsStr> {
     env.get(OsStr::new(name)).map(OsString::as_os_str)
 }
+
+#[cfg(test)]
+mod tests;
