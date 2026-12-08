@@ -1,8 +1,8 @@
 use pretty_assertions::assert_eq;
 
 use super::{
-    DESIGN_ROLES, Depth, ELIDED, Frame, Ink, LANES, LANES_FRAMES, LANES_TALK, Look, assert_rows,
-    assert_text, cells, check_rows, check_rows_where, check_text, expect, rgb,
+    DESIGN_ROLES, Depth, ELIDED, Frame, Ink, LANES, LANES_FRAMES, Look, assert_rows, assert_text,
+    cells, check_rows, check_rows_where, check_text, expect, rgb,
 };
 
 const YELLOW: Ink = Ink::Rgb(0xff, 0xc9, 0x40);
@@ -325,23 +325,30 @@ fn the_lanes_boards_have_the_corrections_of_the_plan() {
     assert_eq!(Frame::load("LN6-Depths", 2).unwrap().depth, Depth::NoColor);
 }
 
+/// The frames of the long turn and of `,last` are their board frames with the text "The
+/// steer goes into pending ..." as a lane note (the rule of the spec): the board's
+/// answer and the blank rows around it become the rows of the note, 2 columns in, and
+/// every other row stays.
 #[test]
-fn the_talk_variant_of_the_long_turn_is_a_lane_note() {
-    assert_eq!(LANES_TALK, "note");
-    let note = Frame::talk("long-100").unwrap();
-    assert_eq!(note.caption.as_deref(), Some("long-100-note"));
-    let answer = Frame::plain("long-100-answer").unwrap();
-    // The answer and the blank rows around it become one row of the lane.
-    assert_eq!(answer.rows.len() - note.rows.len(), 3);
-    let at = note.row("The steer goes into").unwrap();
-    assert!(note.rows[at].text.starts_with("  The steer"), "{}", note.rows[at].text);
-    assert!(note.rows[at + 1].text.starts_with("  \u{2713} edit"));
-    let answer_60 = Frame::plain("long-60-answer").unwrap();
-    assert_eq!(answer_60.rows.len() - Frame::talk("long-60").unwrap().rows.len(), 4);
-    assert_eq!(
-        Frame::plain("last-100-answer").unwrap().rows.len(),
-        Frame::talk("last-100").unwrap().rows.len() + 1
-    );
+fn the_note_frames_are_their_boards_with_a_lane_note() {
+    let frames = [
+        ("long-100-note", "LN5-Long", 2, 1),
+        ("long-60-note", "LN5-Long", 4, 1),
+        ("last-100-note", "LN6-Full", 5, 2),
+        ("last-60-note", "LN6-Full", 2, 3),
+    ];
+    for (name, board, number, note_rows) in frames {
+        let note = trimmed(&Frame::plain(name).unwrap());
+        let drawn = trimmed(&Frame::load(board, number).unwrap());
+        let answer = drawn.iter().position(|row| row.starts_with("\u{25cf} The steer")).unwrap();
+        let end = answer + drawn[answer..].iter().position(String::is_empty).unwrap();
+        assert!(drawn[answer - 1].is_empty(), "{board} {number}");
+        let at = note.iter().position(|row| row.starts_with("  The steer")).unwrap();
+        assert_eq!(note[..at], drawn[..answer - 1], "{name}");
+        let after = &drawn[end + 1..];
+        assert_eq!(note[at + note_rows..], *after, "{name}");
+        assert!(note[at..at + note_rows].iter().all(|row| row.starts_with("  ")), "{name}");
+    }
 }
 
 #[test]

@@ -716,14 +716,14 @@ fn a_cut_in_the_middle_keeps_the_end_of_a_line_of_output() {
     let panic = "thread 'turn::tests::steer_during_last_call' panicked at \
                  crates/efr-daemon/src/turn/tests.rs:212:9:";
     let row = line(panic, MORE);
-    assert_eq!(row, frame_row("long-100-answer", "thread"));
+    assert_eq!(row, frame_row("long-100-note", "thread"));
     assert!(row.ends_with("panicked at crates/efr-daemon/s\u{2026}rn/tests.rs:212:9:"), "{row}");
     assert_eq!(width(&row), 99);
     // A space at the end of the start goes: no space stands before the mark.
     let result = "test result: FAILED. 11 passed; 1 failed; 0 ignored; 0 measured; 0 filtered \
                   out; finished in 0.84s";
     let row = line(result, MORE);
-    assert_eq!(row, frame_row("long-100-answer", "test result"));
+    assert_eq!(row, frame_row("long-100-note", "test result"));
     assert!(row.ends_with("0 filtered\u{2026} finished in 0.84s"), "{row}");
     // ASCII.
     let row = line(panic, ASCII);
@@ -805,7 +805,7 @@ fn a_word_wrap_breaks_at_spaces_and_keeps_the_column() {
         rows.iter().map(|row| format!("{}{row}", " ".repeat(DETAIL))).collect()
     };
     // The panic line of `,last` at 100 breaks after `panicked at`.
-    let frame = Frame::plain("last-100-answer").unwrap();
+    let frame = Frame::plain("last-100-note").unwrap();
     let at = frame.row("thread").unwrap();
     let want: Vec<String> =
         frame.rows[at..at + 2].iter().map(|row| row.text.trim_end().to_owned()).collect();

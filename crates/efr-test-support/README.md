@@ -63,8 +63,10 @@ directories, a store and provider traffic from one place and never from the mach
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
   `LANES_FRAMES` names the board frames that draw it, which a test keeps equal.
-  `LANES_TALK` names the variant of the long turn (`note`), and `Frame::talk(base)`
-  reads it. `frame.row(start)` finds a row by the start of its text, so a test names
+  The frames of the long turn and of `,last` (`long-*-note`, `last-*-note`) show the
+  text before the first edit as a lane note. The boards draw it as an answer, so these
+  frames have no board, and a test compares them with the boards outside that text.
+  `frame.row(start)` finds a row by the start of its text, so a test names
   "the fold row" and not a number. `assert_text(frame, range, real)` compares the
   text of a row range only; `assert_rows` does the same for a plain frame.
   `design::turns` gives the turns of the frames as scripts of events, each with the

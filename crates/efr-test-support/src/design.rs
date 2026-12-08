@@ -42,9 +42,11 @@
 //! [`assert_text`] compares the text of a row range with real output, and
 //! [`Frame::row`] finds a row by the start of its text. [`LANES_FRAMES`] names each
 //! plain frame with its width and the board frames that draw the same rows, and a test
-//! of this crate holds the two kinds equal. [`LANES_TALK`] names the variant of the
-//! frames of the long turn and of `,last` that the build uses. [`turns`] plays the turn
-//! of a frame as a script of events.
+//! of this crate holds the two kinds equal. The frames of the long turn and of `,last`
+//! (`long-*-note`, `last-*-note`) show the text "The steer goes into pending ..." before
+//! the first edit as a lane note, the rule of the spec; the boards draw it as an
+//! answer, so these frames have no board. [`turns`] plays the turn of a frame as a
+//! script of events.
 
 pub mod turns;
 
@@ -66,12 +68,6 @@ const LANES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/design/lanes"
 /// The prefixes of the boards in the fixtures: the terminal design, and the Lanes boards
 /// of rounds 5 and 6.
 const BOARD_PREFIXES: [&str; 3] = ["TM-", "LN5-", "LN6-"];
-
-/// The variant of the frames of the long turn and of `,last` that the build uses:
-/// `note` (the text "The steer goes into pending ..." before the first edit is a lane
-/// note, the rule of the spec and the user's answer) or `answer` (the board as it is
-/// drawn). A test loads `long-100-{LANES_TALK}` through [`Frame::talk`].
-pub const LANES_TALK: &str = "note";
 
 /// A plain frame of the Lanes build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,8 +92,6 @@ pub const LANES_FRAMES: &[LanesFrame] = &[
     lanes("imv-60", 60, &[("LN5-Imv", 4)]),
     lanes("long-100-note", 100, &[]),
     lanes("long-60-note", 60, &[]),
-    lanes("long-100-answer", 100, &[("LN5-Long", 2)]),
-    lanes("long-60-answer", 60, &[("LN5-Long", 4), ("LN5-Depths", 1), ("LN5-Depths", 2)]),
     lanes("talk-100", 100, &[("LN6-Talk", 1)]),
     lanes("talk-60", 60, &[("LN6-Talk", 2)]),
     lanes("fold-purpose-100", 100, &[("LN6-Fail", 1), ("LN6-Fail", 2)]),
@@ -116,8 +110,6 @@ pub const LANES_FRAMES: &[LanesFrame] = &[
     lanes("live-command", 60, &[("LN6-Rules", 3)]),
     lanes("last-100-note", 100, &[]),
     lanes("last-60-note", 60, &[]),
-    lanes("last-100-answer", 100, &[("LN6-Full", 5)]),
-    lanes("last-60-answer", 60, &[("LN6-Full", 2), ("LN6-Depths", 4), ("LN6-Depths", 5)]),
     lanes("ctrl-o-100", 100, &[("LN6-Full", 6)]),
     lanes("ctrl-o-60", 60, &[("LN6-Full", 3)]),
     lanes("ctrl-o-one-100", 100, &[("LN6-Full", 7)]),
@@ -378,12 +370,6 @@ impl Frame {
             rows,
             plain: true,
         })
-    }
-
-    /// The plain frame `{base}-{LANES_TALK}`, such as `long-100-note` for `long-100`:
-    /// the variant of the long turn and of `,last` that the build uses.
-    pub fn talk(base: &str) -> Result<Frame, TestSupportError> {
-        Frame::plain(&format!("{base}-{LANES_TALK}"))
     }
 
     /// The text of each row.

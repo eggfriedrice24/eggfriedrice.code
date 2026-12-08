@@ -1,6 +1,6 @@
 //! `efr history --last` and `-v` against the frames of the Lanes build (T11 of r016):
-//! `last-100-{variant}` and `last-60-{variant}` (LN6-Full 5 and 2), every row by text
-//! and cell by cell; `v-rex-100` and `v-rex-60` (LN6-Rules 1 and 2), their row range;
+//! `last-100-note` and `last-60-note` (LN6-Full 5 and 2), every row by text and cell by
+//! cell; `v-rex-100` and `v-rex-60` (LN6-Rules 1 and 2), their row range;
 //! and the rules of history that no frame draws.
 
 use std::path::Path;
@@ -9,7 +9,7 @@ use efr_protocol::{
     CommandId, ConversationHistoryResult, EffectiveSettings, Event, EventEnvelope, Origin, Seq,
     TurnSettings,
 };
-use efr_test_support::design::{Depth, Frame, LANES_TALK, assert_text, check_rows_where, turns};
+use efr_test_support::design::{Depth, Frame, assert_text, check_rows_where, turns};
 use jiff::tz::TimeZone;
 
 use crate::commands::history::{Head, Shown, print};
@@ -141,19 +141,19 @@ fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
     code
 }
 
-/// `,last` of the long turn: each row of `last-100-{variant}` and `last-60-{variant}` by
-/// text, and the rows of LN6-Full 5 and 2 cell by cell where the frame of the variant
-/// has the row of the board (the board draws the `answer` variant). The code of a diff
+/// `,last` of the long turn: each row of `last-100-note` and `last-60-note` by text, and
+/// the rows of LN6-Full 5 and 2 cell by cell where the frame has the row of the board
+/// (the board draws the text before the first edit as an answer). The code of a diff
 /// compares by its text and its tint: its syntax colours are the code block's, whose
 /// tests own them.
 #[test]
 fn last_is_its_frames() {
     for (cols, number) in [(100, 5), (60, 2)] {
-        let plain = Frame::talk(&format!("last-{cols}")).unwrap();
+        let plain = Frame::plain(&format!("last-{cols}-note")).unwrap();
         let real = last(Depth::TrueColor, cols);
         let range = written(&plain);
         assert_text(&plain, range.clone(), &bare(&real));
-        // NOTE: the rows that both variants share are the board's rows.
+        // NOTE: the rows that the frame shares with the board.
         let board = Frame::load("LN6-Full", number).unwrap();
         let shared = |frame: &Frame, from: &str, to: &str| {
             let start = frame.row(from).unwrap();
@@ -187,14 +187,13 @@ fn last_is_its_frames() {
                 .unwrap_or_else(|problem| panic!("{cols}: {problem}"));
         }
     }
-    assert_eq!(LANES_TALK, "note", "the frames of the note variant are the test");
 }
 
 /// `,last` of the long turn at 60 columns in 16 colours and with `NO_COLOR`, cell by
 /// cell against LN6-Depths 4 and 5: the rows from the head to the last read, and the
-/// first 4 rows of the edit with its diff (the board cuts the turn there). The answer
-/// row between them is the board's `answer` variant, which the `note` variant does not
-/// have. The code of a diff compares by its text, as in [`last_is_its_frames`].
+/// first 4 rows of the edit with its diff (the board cuts the turn there). Between them
+/// the board draws the text before the first edit as an answer, where efr writes a lane
+/// note. The code of a diff compares by its text, as in [`last_is_its_frames`].
 #[test]
 fn last_is_its_frames_in_16_colours_and_without_colour() {
     for (depth, number) in [(Depth::Ansi16, 4), (Depth::NoColor, 5)] {

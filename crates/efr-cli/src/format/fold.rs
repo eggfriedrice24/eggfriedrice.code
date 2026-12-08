@@ -442,10 +442,6 @@ pub(crate) enum Form {
 /// The most rows that a held text has: past them it is an answer (D4).
 pub(crate) const TALK_ROWS: usize = 10;
 
-/// The form of a text that a work call follows (D2: the user's answer 1 is a lane
-/// note). A change of the answer is a change of this constant.
-const BEFORE_WORK: Form = Form::Note;
-
 /// The decision about a text of the model: it gets the rows of the text at the width
 /// and the room that a held text has ([`Talk::room`]), then the event that follows the
 /// text, and answers [`Form::Note`], [`Form::Answer`] or not yet (`None`). The follow
@@ -478,7 +474,7 @@ impl Talk {
     /// With no next event (the end of the stream or of a page of history) the text is
     /// an answer.
     ///
-    /// 1. A call of a tool other than `ask_user`, or a web call: [`BEFORE_WORK`].
+    /// 1. A call of a tool other than `ask_user`, or a web call: a lane note (D2).
     /// 2. `ask_user`, a question of the model, the end of the turn, a steer that the
     ///    model read, an interrupt: an answer.
     /// 3. A text past its room: an answer.
@@ -490,9 +486,9 @@ impl Talk {
         let Some(event) = next else { return Some(Form::Answer) };
         match event {
             Event::ToolCallStarted { tool, .. } if tool != efr_protocol::ASK_USER => {
-                Some(BEFORE_WORK)
+                Some(Form::Note)
             }
-            Event::WebCallStarted { .. } => Some(BEFORE_WORK),
+            Event::WebCallStarted { .. } => Some(Form::Note),
             Event::ToolCallStarted { .. }
             | Event::UserQuestionRequested { .. }
             | Event::SteeringDelivered { .. }
