@@ -1,8 +1,9 @@
 //! The live zone of the Lanes build (T9 of r016) against its plain frames: the status
-//! row while the model thinks (`thinking-live`), a running call with its command and the tail of its output
-//! (`live-command`, `note-live-2`), the growing fold over a running call (`live-fold`),
-//! a running edit (`live-edit`) and a held text (`note-live-1`), each with the status
-//! row and the input row at the bottom of the screen, by text.
+//! row while the model thinks (`thinking-live`), a running call with its command and
+//! the tail of its output (`live-command`, `note-live-2`), the growing fold over a
+//! running call (`live-fold`), a running edit (`live-edit`) and a held text
+//! (`note-live-1`), each with the status row and the input row at the bottom of the
+//! screen, by text.
 
 use std::path::PathBuf;
 

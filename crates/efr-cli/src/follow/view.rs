@@ -74,12 +74,12 @@
 //! goes into its renderer at the pace of the frames (`message`), and the status row
 //! (`status`) says what the turn does: waiting for the model, thinking, writing,
 //! preparing a tool call or running one. The status row stands at column 2. While the
-//! model reasons, the status row says `thinking` and no other row shows: a phase of
-//! reasoning does not change the height of the live zone, and it leaves nothing in the
-//! scrollback. With the input row, a blank row stands above the input row. Drafts ([`TurnView::draft`]), the part of a
-//! running turn that the daemon sends before it records it, merge with the persisted
-//! updates: a persisted update that repeats text the drafts showed changes nothing. On
-//! a terminal the cursor hides while the status row shows, and comes back for a
+//! model reasons, the status row says `thinking` and no row shows the reasoning: a
+//! phase of reasoning does not change the height of the live zone, and it leaves
+//! nothing in the scrollback. With the input row, a blank row stands above the input
+//! row. Drafts ([`TurnView::draft`]), the part of a running turn that the daemon sends
+//! before it records it, merge with the persisted updates: a persisted update that
+//! repeats text the drafts showed changes nothing. On a terminal the cursor hides while the status row shows, and comes back for a
 //! question and at the end. A completed turn ends with one muted line of its time and
 //! tokens, and a progress bar in the terminal's tab (OSC 9;4) runs while the turn does,
 //! when the terminal draws one. A desktop notice (OSC 777, `crate::notify`) goes with
