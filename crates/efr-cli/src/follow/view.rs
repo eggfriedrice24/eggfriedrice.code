@@ -1282,7 +1282,11 @@ impl TurnView {
                 self.message_delta(*index, *offset, delta, size)
             }
             DraftPart::Reasoning { .. } => {
-                self.state(State::Thinking);
+                // NOTE: only the first draft of a phase changes the screen. The ticks move
+                // the time and the spinner of the status row.
+                if self.status.as_ref().is_some_and(|status| *status.state() != State::Thinking) {
+                    self.state(State::Thinking);
+                }
                 Step::default()
             }
             DraftPart::ToolInput { call, tool, bytes, tail } => {
