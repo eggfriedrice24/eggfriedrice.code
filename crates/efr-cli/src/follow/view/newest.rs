@@ -80,14 +80,13 @@ impl Growing {
         Some(since_then(self.since?, self.seen?))
     }
 
-    /// The newest words of the text, made plain by `plain`, which gets the newest bytes
-    /// and gives words that one space parts: `None` until the text has grown for
-    /// [`WORDS_AFTER`], and for a text with no words.
-    fn words(&self, plain: fn(&str) -> String, more: &str, method: WidthMethod) -> Option<String> {
+    /// The newest words of the text, made plain by [`input_words`]: `None` until the
+    /// text has grown for [`WORDS_AFTER`], and for a text with no words.
+    fn words(&self, more: &str, method: WidthMethod) -> Option<String> {
         if self.ran()? < WORDS_AFTER {
             return None;
         }
-        let words = plain(&self.tail);
+        let words = input_words(&self.tail);
         (!words.is_empty()).then(|| newest(&words, WORDS_COLUMNS, more, method))
     }
 }
@@ -128,7 +127,7 @@ impl ToolInput {
     /// The newest words of the input, for the detail of the status row: `None` until
     /// it has grown for [`WORDS_AFTER`].
     pub(super) fn words(&self, more: &str, method: WidthMethod) -> Option<String> {
-        self.input.words(input_words, more, method)
+        self.input.words(more, method)
     }
 }
 
