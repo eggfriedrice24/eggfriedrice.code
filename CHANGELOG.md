@@ -10,6 +10,8 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ## [Unreleased]
 
+## [0.0.16] - 2026-12-09
+
 ### Added
 
 - The `shell` tool takes a `purpose`. A long command shows by its purpose.
@@ -2994,7 +2996,8 @@ The first release, on the AUR as `efr-code` and `efr-code-bin`.
 - Settings in `config.toml` with live reload, `efr config` commands and `efr paths`.
 - The AUR packages `efr-code` and `efr-code-bin`.
 
-[Unreleased]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.15...HEAD
+[Unreleased]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.16...HEAD
+[0.0.16]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.15...v0.0.16
 [0.0.15]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.14...v0.0.15
 [0.0.14]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.13...v0.0.14
 [0.0.13]: https://github.com/eggfriedrice24/eggfriedrice.code/compare/v0.0.12...v0.0.13
