@@ -857,8 +857,8 @@ async fn bench_perf_stream_cadence() {
     report.finish();
     // The budget, in counts that do not depend on the load of the machine: every run
     // shows its answer, the last token of a turn never waits for the key reader, and
-    // the reasoning shows on the terminal. Its phase has a title, so the status row
-    // shows the title and not the words: one delta a run. However fast the tokens
+    // no delta of the reasoning shows on the terminal: the turn shows no words of a
+    // reasoning, only `thinking` in the status row. However fast the tokens
     // come, `efr` writes at most one text frame each 16 ms. A steady stream waits at
     // one gate only, the frame time of `efr`, so at most 2% of its tokens wait longer
     // than 25 ms (with the gate of efrd too it was 6% at 60 and 16% at 120 tokens a
