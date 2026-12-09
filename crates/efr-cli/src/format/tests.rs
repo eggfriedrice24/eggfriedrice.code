@@ -707,7 +707,7 @@ fn a_row_of_a_lane_ends_before_the_last_column_and_at_most_at_99() {
 
 #[test]
 fn the_words_of_markdown_keep_globs_code_and_names_with_underscores() {
-    let words = |text: &str| markdown_words(text, true, false);
+    let words = markdown_words;
     assert_eq!(words("check `*.rs` and `__init__.py`"), "check *.rs and __init__.py");
     assert_eq!(words("a * b and 2*3"), "a * b and 2*3");
     assert_eq!(words("edit __init__ and src/* or *.toml"), "edit __init__ and src/* or *.toml");

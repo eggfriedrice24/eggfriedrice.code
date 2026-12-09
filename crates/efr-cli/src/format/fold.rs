@@ -600,7 +600,7 @@ pub(crate) fn whole_note(text: &str, home: Option<&Path>, options: &RenderOption
 /// The words of `text`, a text of the model, for a lane note: its first `max`
 /// characters as one plain line, with each path under `home` from `~`.
 pub(crate) fn note_words(text: &str, max: usize, home: Option<&Path>) -> String {
-    let words = plain_words(&super::markdown_words(text, true, false), max);
+    let words = plain_words(&super::markdown_words(text), max);
     match home {
         Some(home) => super::tilde_in(&words, home),
         None => words,

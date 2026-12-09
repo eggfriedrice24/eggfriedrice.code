@@ -85,7 +85,7 @@ pub(crate) enum Tone {
     /// The `text` role in bold: the title of a conversation, a steer after the model
     /// read it.
     TextBold,
-    /// The `text` role in italic: the first words of a thought with no title.
+    /// The `text` role in italic: the purpose in the label of a real error.
     TextItalic,
     /// The `error` role in bold: the mark of a failed call, `✗ failed`, `efr:` before
     /// an error.
@@ -427,18 +427,14 @@ pub(crate) fn paint_pieces(out: &mut String, pieces: &[(String, Tone)], options:
 /// word ([`without_stars`]), and no mark of a heading, a quote or a list item at the
 /// start of a line. The text between backticks stays as it is, such as `*.rs`, and so
 /// does a `*` or a `_` inside a word, such as `__init__.py`: the words keep what the
-/// model said. With `titles` false, a line that is all bold (a title, such as
-/// `**Reading the logs**`) is left out; with `live` too, a title that is still open on
-/// the last line.
-pub(crate) fn markdown_words(text: &str, titles: bool, live: bool) -> String {
+/// model said.
+pub(crate) fn markdown_words(text: &str) -> String {
     let mut out = String::new();
-    let mut lines = text.lines().peekable();
     // True while the words are inside a code span: a span can hold spaces.
     let mut in_code = false;
-    while let Some(line) = lines.next() {
+    for line in text.lines() {
         let line = line.trim();
-        let open = live && lines.peek().is_none() && line.starts_with("**");
-        if line.is_empty() || (!titles && (is_title(line) || (open && !line[2..].contains("**")))) {
+        if line.is_empty() {
             continue;
         }
         for word in unmarked(line).split_whitespace() {
@@ -479,11 +475,6 @@ fn without_stars(word: &str) -> String {
         closed.chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '`' || closing(c));
     let body = if closed.len() < body.len() && closes { closed } else { body };
     format!("{lead}{body}{tail}")
-}
-
-/// True for a line that is all bold, such as `**Reading the logs**`: a title.
-fn is_title(line: &str) -> bool {
-    line.len() > 4 && line.starts_with("**") && line.ends_with("**")
 }
 
 /// `line` without the mark of a heading, a quote or a list item at its start.
