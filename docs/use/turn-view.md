@@ -42,8 +42,8 @@ Should I add imv and make it the default for images?
 
 While a turn runs, the live zone stands at the bottom of the view, from top to bottom:
 
-1. **The rows that change.** The thought of the model, a running call, a row of folded
-   calls that still grows, or a text of the model that efr holds.
+1. **The rows that change.** A running call, a row of folded calls that still grows,
+   or a text of the model that efr holds.
 2. **The status row.** It shows what the turn does now.
 3. **The input row.** Here you type a steer or the next prompt.
 
@@ -131,8 +131,9 @@ a short wait. The row then tells why it waits and counts down:
 more shows `connecting`.
 
 While the model writes a tool input, the row ends with its size. For a long input,
-such as a long shell command, the newest words of the input follow, after 1 s, by the
-rules of the words of the thought row below. A newline of the input shows as a space:
+such as a long shell command, the newest words of the input follow, after 1 s. The
+words are whole words in at most 50 columns. Their start moves some words at a time,
+so they stand still while they grow. A newline of the input shows as a space:
 
 ```text
   ⠼ preparing shell   39s   ctx 2%   app   3.8 KB  … print(len(s.split()))
@@ -154,26 +155,18 @@ same time:
 A search adds no other row while it runs. On a narrow screen the query goes first: it
 is cut with `…` and keeps the `+2`, then it goes.
 
-### The thought row
+### While the model thinks
 
-While the model thinks, the status row says `thinking`, and the thought row stands
-right above it, at column 2:
+While the model thinks, the status row says `thinking`:
 
 ```text
-  ▸ Looking at how a steer reaches the loop
   ⠼ thinking   4s   ctx 12%   work/claude-opus-5-5 high
 ```
 
-The mark is yellow, and the newest title of the reasoning is bold. A reasoning with no
-title, such as the reasoning of a Claude model, shows its newest words in italic, after
-the model thought for 1 s. Before that, the mark stands alone. The words are whole
-words in at most 50 columns. Their start moves some words at a time, so they stand
-still while they grow. Bold and italic are no colour, so they stay with `NO_COLOR`.
-
-The row goes when the thought ends: at the text, the call or the end that comes after
-it. Nothing of it goes to your scrollback. `efr history -v` shows one row for each
-thought of 2 seconds or more, such as
-`▸ Looking at how a steer reaches the loop  thought 4s`.
+The turn shows no words of the reasoning, and no row of it. The live zone does not
+change its height when a thought starts or ends. Nothing of the thought goes to your
+scrollback. `efr history -v` shows one row for each thought of 2 seconds or more, such
+as `▸ Looking at how a steer reaches the loop  thought 4s`.
 
 ## The calls
 
@@ -276,7 +269,7 @@ Calls that changed nothing and follow each other fold into one row:
 The row grows in the live zone while the calls come. efr writes it to the scrollback
 when something else comes, and that ends the run: a call that changed a file, an exit
 from the sandbox, a real error, a refusal, an allow of the reviewer, a question, a
-job, a steer, a lane note or an answer. The thought row and the status row end no run.
+job, a steer, a lane note or an answer. A thought and the status row end no run.
 Ctrl+O shows the newest row of folded calls in full in the live zone (see
 [Ctrl+O and the full form](#ctrlo-and-the-full-form)).
 

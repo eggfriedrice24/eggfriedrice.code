@@ -224,22 +224,13 @@ Replies:
 - All text that arrived goes into the renderer at the next frame, so it shows within
   one frame of its arrival; nothing holds it back to pace it. What streams is what
   `efr_render::render` makes of the whole text.
-- While the model reasons on a terminal (`reasoning` drafts), the status row says
-  `thinking`, and the thought row stands right above it at column 2 (T9 of r016, the
-  frame `thought-live`): `▸ <title>`, the mark in the `accent` role and the newest
-  title in the `text` role and bold, cut to the lane with `…`
-  (`follow/view/reasoning.rs`). A reasoning without a title shows its newest words in
-  that place in italic, cut from the start with `…`, without the Markdown marks, by
-  the rules of `follow/view/newest.rs`: whole words in at most 50 columns
-  (`WORDS_COLUMNS`), whose start moves 4 words at a time (`WORDS_STEP`). The words
-  show only when the phase has run for 1 s (`WORDS_AFTER`), and the mark stands alone
-  before that: the summary of a short phase comes in one piece just before its tool
-  call, and its words would show for a moment and go. The status row holds no words of
-  the reasoning (`State::detail` in `status.rs`). A phase of reasoning ends at text, a
-  tool input or compaction draft, a text update, the end of a message, a call's start
-  or the end of the turn: its row goes, and nothing of it goes to the scrollback. Bold
-  and italic stay with `NO_COLOR`; a pipe gets none of it. The reasoning goes nowhere
-  else from the client.
+- While the model reasons (`reasoning` drafts), the status row says `thinking`, and
+  nothing else shows (the frame `thinking-live`, the user decision of 2026-12-09): no
+  row shows the title or the words of the reasoning, so the live zone keeps its height
+  when a phase starts and ends, and nothing of it goes to the scrollback or to a pipe.
+  The status row holds no words of the reasoning (`State::detail` in `status.rs`).
+  `efr history -v` shows the thought rows from `thought_ended`. The reasoning goes
+  nowhere else from the client.
 - While a turn runs on a terminal, the last row of the live zone is the status row
   (TM-Live), at column 2 in the lane of the rows of work, with the width of the lane
   (T9 of r016):
@@ -258,13 +249,14 @@ Replies:
   (`turn_started` with `mode: full`, `full` in the `error` role), and last the detail,
   what changes all the time (`State::detail` in `status.rs`). A queued turn shows no
   gauge and no model. The states: `waiting for the running turn` (a queued prompt),
-  `waiting for the model`, `thinking` (a reasoning draft, with no detail: the thought
-  row above shows the reasoning), `writing`, `preparing <tool>` (a
-  tool input draft, the newest call of the answer; its size is the detail, such as
-  `3.2 KB`, and from the `tail` of its drafts the newest words of an input that the
-  model has written for 1 s follow the size by the same rules as the words of a
-  reasoning, with the escapes `\n`, `\r` and `\t` of its JSON and each newline as a
-  space; the JSON is not parsed), `connecting` (a `connecting` draft: the model call
+  `waiting for the model`, `thinking` (a reasoning draft, with no detail),
+  `writing`, `preparing <tool>` (a tool input draft, the newest call of the answer;
+  its size is the detail, such as `3.2 KB`, and from the `tail` of its drafts the
+  newest words of an input that the model has written for 1 s (`WORDS_AFTER`) follow
+  the size, by the rules of `follow/view/newest.rs`: whole words in at most 50 columns
+  (`WORDS_COLUMNS`), cut from the start with `…`, whose start moves 4 words at a time
+  (`WORDS_STEP`), with the escapes `\n`, `\r` and `\t` of its JSON and each newline as
+  a space; the JSON is not parsed), `connecting` (a `connecting` draft: the model call
   connects or sends, shown only from 0.5 s on, `CONNECT_AFTER`, so a fast connect does
   not flash; `connected` ends it), `trying again in 2s (the provider answered 503)` (a
   `retrying` draft: its wait counts down in whole seconds, then `trying again (...)`
@@ -533,8 +525,8 @@ Replies:
   2 s (whole seconds from 10 s). A run of one call is the row of that call alone, with
   no command row. The row grows in the live zone and is written once when anything
   else is written: a message, another call, an answer, a steer, a question, the end of
-  the turn. A thought, a status and a draft break nothing: a thought shows only in
-  the live zone (T9 of r016). Off a
+  the turn. A thought, a status and a draft break nothing: the turn view writes no
+  row for a thought. Off a
   terminal and with `efr history --verbose` nothing folds (D13).
 - Ctrl+O in the input row (byte 0x0f, `Action::Full`) opens and closes a view of the
   newest run in full in the live zone (`TurnView::toggle_fold`, the user decision of
@@ -1758,7 +1750,8 @@ events of the long turn take 4m 12s, as its done row in the frames says. With
 `Glyphs::ASCII`, no row of efr in the rex turn or the long turn holds a byte past
 ASCII. The live tests (`lanes/live.rs`) play the live zone on a view with the input
 row against
-`thought-live`, `live-command`, `live-fold`, `live-edit`, `note-live-1` and
+`thinking-live` (also the height of the live zone when a thought starts and ends),
+`live-command`, `live-fold`, `live-edit`, `note-live-1` and
 `note-live-2`; the frames `live-command` and `live-fold` show the hint without `ctrl+b
 background`, which the rule of the hint puts first after 2 s, so the tests check the
 hint on its own. The tests of the full form (`lanes/full.rs`) press Ctrl+O in the long
@@ -1812,7 +1805,7 @@ TM-BeforeAfter 4, TM-Sequence and TM-LongTurn 3 and 4 from their first line to t
 end lines through one view with an input row, and compare every row between the two
 prompt lines (and, for TM-Sequence, the screen at each moment, the live zone by its
 text) with the frame, and the end lines after a diff of TM-Diffs 1: they catch what
-falls between two elements, such as the blank lines between calls, prose, a thought row
+falls between two elements, such as the blank lines between calls, prose, a thought
 and a steer. With `EFR_WHOLE_PRINT=1` they
 print each row next to the frame's. The layout
 tests (`follow/view/tests/layout.rs`) play each case on a simulated screen 40 and 80
@@ -1848,10 +1841,9 @@ and with `NO_COLOR`. The context tests: `format/context/tests.rs` checks the per
 (rounded down, over 100, no limit), the level of each percent, the colour of each
 level without bold and under `NO_COLOR`, the short counts and the line of each kind of
 compaction (auto, manual, prune-only, overflow, a miss after auto and after manual);
-`follow/view/tests/reasoning.rs` plays the reasoning on a simulated screen: the live
-line and the bold row of a titled reasoning, the italic first words without a title,
-an empty reasoning, a phase under 2 s, a narrow screen, the row that sticks to the
-text or the call after it, `NO_COLOR` and a pipe;
+`follow/view/tests/reasoning.rs` plays the reasoning on a simulated screen: the status
+row alone with no words of a reasoning with or without a title, the height of the
+live zone when a phase starts and ends, and a pipe;
 `follow/view/tests/context.rs` snapshots the gauge in the status row at each level in
 16 colours and under `NO_COLOR`, `compacting context` until the event and until the
 next count, the gauge in a running call's line and where it goes on a narrow screen,
@@ -2200,7 +2192,8 @@ that takes more than 10 s stops its ladder.
   (the last token to its frame and to the exit, in 12 answers whose length and start
   move), the `record_text` awaits and the store's writer jobs, and the time between
   each two points of the way. The scenario `reason` sends 2 s of reasoning first and
-  counts the deltas of the reasoning whose text stands on the terminal. `EFR_CADENCE_*` variables pick other scenarios and loads
+  checks that no delta of the reasoning stands on the terminal. `EFR_CADENCE_*`
+  variables pick other scenarios and loads
   by hand (the module doc lists them).
 - `bench_perf_draft_passes` (`tests/it/perf/cadence.rs`): the CPU time of the passes of
   one text draft of 8, 64 and 512 bytes from efrd's item to `efr`'s item.

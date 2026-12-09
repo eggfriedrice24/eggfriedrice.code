@@ -141,8 +141,9 @@ A fold hides work. It must never hide a change. Four facts made this hard:
    seconds. The rest of the reasoning still never goes into the event log. The search
    index, the notices and the pushes do not read the event.
 
-8. **The new look.** The thought row stands in the live zone only, and
-   `efr history -v` shows the thought rows. The done row shows the time and the
+8. **The new look.** The turn shows no thought row: while the model thinks, the status
+   row says `thinking`, so the live zone keeps its height (user decision of
+   2026-12-09). `efr history -v` shows the thought rows. The done row shows the time and the
    context, and only `efr history -v` adds the tokens. A long command shows by its
    name, with a command row under it that is cut after a word. These replace the
    thought row in the scrollback, the tokens on every done row and the long command
