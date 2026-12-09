@@ -119,7 +119,7 @@ output limits and their efforts come from the model list of the API (`GET
   efr compacts at `[compaction] auto_at` of the window (76% by default).
 - efr sends the signed thinking of each answer back unchanged, so the model keeps its
   reasoning through a tool loop. While the model thinks, the status row shows
-  `thinking` and the title of the summary of its thinking.
+  `thinking`.
 - Claude models change files with the `edit` tool. OpenAI models use `apply_patch`.
 - Without a key and without a list, a prompt fails as `unauthorized` and says `log in
   with efr login anthropic`. When the request of the list failed, the prompt fails
