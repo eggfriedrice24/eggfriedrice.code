@@ -13,8 +13,9 @@
 //! characters. The tracker keeps only what it needs for that: the line that still
 //! grows, at most [`MAX_LINE`] bytes, and the first [`HEAD`] bytes of the phase.
 //!
-//! The limit of 2 s lives only here. A client shows the thought that runs from its
-//! drafts, with no limit, and the row of a thought that ended from this event.
+//! The limit of 2 s lives only here. A client can show the thought that runs from its
+//! drafts (the phone does), with no limit, and the row of a thought that ended from
+//! this event (`efr history -v` does).
 
 use std::time::Duration;
 
