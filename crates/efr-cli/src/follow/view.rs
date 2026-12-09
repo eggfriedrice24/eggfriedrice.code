@@ -79,10 +79,10 @@
 //! nothing in the scrollback. With the input row, a blank row stands above the input
 //! row. Drafts ([`TurnView::draft`]), the part of a running turn that the daemon sends
 //! before it records it, merge with the persisted updates: a persisted update that
-//! repeats text the drafts showed changes nothing. On a terminal the cursor hides while the status row shows, and comes back for a
-//! question and at the end. A completed turn ends with one muted line of its time and
-//! tokens, and a progress bar in the terminal's tab (OSC 9;4) runs while the turn does,
-//! when the terminal draws one. A desktop notice (OSC 777, `crate::notify`) goes with
+//! repeats text the drafts showed changes nothing. On a terminal the cursor hides while
+//! the status row shows, and comes back for a question and at the end. A completed turn
+//! ends with one muted line of its time and tokens, and a progress bar in the terminal's
+//! tab (OSC 9;4) runs while the turn does, when the terminal draws one. A desktop notice (OSC 777, `crate::notify`) goes with
 //! the frame when the follow loop says that a wait of the user is old
 //! ([`TurnView::wait_noticed`]), and at the end of the last turn of the view when that
 //! turn took at least `notify.after_secs` and no key came in the last 10 s
