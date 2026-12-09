@@ -82,11 +82,11 @@
 //! repeats text the drafts showed changes nothing. On a terminal the cursor hides while
 //! the status row shows, and comes back for a question and at the end. A completed turn
 //! ends with one muted line of its time and tokens, and a progress bar in the terminal's
-//! tab (OSC 9;4) runs while the turn does, when the terminal draws one. A desktop notice (OSC 777, `crate::notify`) goes with
-//! the frame when the follow loop says that a wait of the user is old
-//! ([`TurnView::wait_noticed`]), and at the end of the last turn of the view when that
-//! turn took at least `notify.after_secs` and no key came in the last 10 s
-//! ([`TurnView::keyed`]); an interrupted turn sends none.
+//! tab (OSC 9;4) runs while the turn does, when the terminal draws one. A desktop notice
+//! (OSC 777, `crate::notify`) goes with the frame when the follow loop says that a wait
+//! of the user is old ([`TurnView::wait_noticed`]), and at the end of the last turn of
+//! the view when that turn took at least `notify.after_secs` and no key came in the last
+//! 10 s ([`TurnView::keyed`]); an interrupted turn sends none.
 //!
 //! The model's context shows as a gauge, `ctx 43%` in the colour of its level
 //! (`format::context`): in the status row and in the running call's line, from the
