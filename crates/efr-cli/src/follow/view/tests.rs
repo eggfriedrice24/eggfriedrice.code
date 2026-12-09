@@ -2445,7 +2445,7 @@ fn drafts_after_a_steer_still_show() {
     };
     view.draft(&draft(11, thinking), SIZE);
     let shown = crate::testing::bare(&view.frame(SIZE, at(10)));
-    assert!(shown.contains("\u{25b8} Reading the docs\n") && shown.contains("thinking"), "{shown}");
+    assert!(shown.contains("thinking"), "{shown}");
     view.draft(&text_draft(11, 0, "Hello"), SIZE);
     assert!(view.frame(SIZE, at(20)).contains("Hello"));
 }
@@ -2464,12 +2464,9 @@ fn drafts_show_thinking_and_preparing_until_the_call_starts_and_completes() {
     assert!(view.frame(SIZE, at(10)).contains("thinking\x1b[0m"));
     view.draft(&draft(11, reasoning(Some("Reading the \x1b[2Jtest output"))), SIZE);
     let titled = view.frame(SIZE, at(20));
-    // The title stands on the thought row above the status row (T9 of r016).
-    assert!(
-        crate::testing::bare(&titled).contains("\u{25b8} Reading the \u{241b}[2Jtest output\n"),
-        "{}",
-        readable(&titled)
-    );
+    // No row shows the title: the status row only says `thinking`.
+    assert!(!titled.contains("Reading the"), "{}", readable(&titled));
+    assert!(!titled.contains("\x1b[2J"), "{}", readable(&titled));
     let input = |call: u32, bytes: u64| DraftPart::ToolInput {
         call,
         tool: "write_file".to_owned(),

@@ -1,4 +1,3 @@
-  ▸ Looking at how a steer reaches the loop
   ⠼ thinking   4s   ctx 12%   work/claude-opus-5-5 high
 ​
 ›   enter steer · tab queue · esc interrupt · ctrl+o all

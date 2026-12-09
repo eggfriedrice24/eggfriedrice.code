@@ -1,5 +1,5 @@
-//! The live zone of the Lanes build (T9 of r016) against its plain frames: the thought
-//! row (`thought-live`), a running call with its command and the tail of its output
+//! The live zone of the Lanes build (T9 of r016) against its plain frames: the status
+//! row while the model thinks (`thinking-live`), a running call with its command and the tail of its output
 //! (`live-command`, `note-live-2`), the growing fold over a running call (`live-fold`),
 //! a running edit (`live-edit`) and a held text (`note-live-1`), each with the status
 //! row and the input row at the bottom of the screen, by text.
@@ -220,22 +220,30 @@ fn assert_background_hint(row: &str, cols: u16) {
     assert_eq!(row.trim_end(), format!("\u{203a}   {hint}"));
 }
 
-/// `thought-live`: the thought at column 2 above the status row, which says
-/// `thinking` with no words of the reasoning; the hint holds `ctrl+o all`.
+/// `thinking-live`: while the model thinks, the status row at column 2 says `thinking`
+/// with no words of the reasoning, and no row of the reasoning stands above it; the
+/// hint holds `ctrl+o all`. The live zone keeps its height when the thought starts and
+/// when it ends.
 #[test]
-fn the_thought_stands_above_the_status_row() {
+fn thinking_shows_only_the_status_row() {
     let mut live = Live::new(100);
     live.script(turns::rex(), 0).context(0, 12);
+    let height = live.screen.lines().len();
     let part = DraftPart::Reasoning {
         offset: 0,
         delta: "The steer goes through the channel".to_owned(),
         title: Some("Looking at how a steer reaches the loop".to_owned()),
     };
     live.draft(100, part).tick(4_100);
-    assert_eq!(live.last(4), frame("thought-live", 0));
-    // The end of the thought and the call that follows it: nothing of it is written.
-    live.script(turns::rex().into_iter().skip(1).take(2).collect(), 4_200);
-    assert!(!live.screen.lines().iter().any(|row| row.contains('\u{25b8}')));
+    let expected = frame("thinking-live", 0);
+    assert_eq!(live.last(expected.len()), expected);
+    assert_eq!(live.screen.lines().len(), height);
+    // The end of the thought and the input of the call that follows it.
+    live.script(turns::rex().into_iter().skip(1).take(1).collect(), 4_200);
+    let input = DraftPart::ToolInput { call: 0, tool: "shell".to_owned(), bytes: 40, tail: None };
+    live.draft(4_300, input);
+    assert_eq!(live.screen.lines().len(), height);
+    assert!(live.screen.lines().iter().all(|row| !row.contains("Looking at")));
 }
 
 /// `live-command` (F1, F6): the label of a long command with its time and gauge, the
@@ -343,10 +351,10 @@ fn a_short_command_has_no_command_row() {
 }
 
 /// The first rows of the live zone stand under the blank row under the prompt line, as
-/// the rows that the turn writes do (LN6 "Layout", smoke note N1 of r016): the thought
-/// and the status row while the model thinks before the first row of work, and the
-/// rows of work after it, with no blank row between them. So the zone does not move
-/// when the turn writes its first block.
+/// the rows that the turn writes do (LN6 "Layout", smoke note N1 of r016): the status
+/// row while the model thinks before the first row of work, and the rows of work after
+/// it, with no blank row between them. So the zone does not move when the turn writes
+/// its first block.
 #[test]
 fn the_first_live_rows_stand_under_the_blank_row_under_the_prompt() {
     let mut live = Live::new(100);
@@ -358,14 +366,7 @@ fn the_first_live_rows_stand_under_the_blank_row_under_the_prompt() {
     };
     live.draft(100, part).tick(900);
     let rows: Vec<String> = live.screen.lines().iter().map(|row| plain(row)).collect();
-    assert_eq!(
-        rows[..3],
-        [
-            "",
-            "  \u{25b8} Looking at how a steer reaches the loop",
-            "  \u{2022} thinking   ctx 12%   work/claude-opus-5-5 high"
-        ]
-    );
+    assert_eq!(rows[..2], ["", "  \u{2022} thinking   ctx 12%   work/claude-opus-5-5 high"]);
     for until in [1_000, 1_900, 2_100] {
         let mut live = Live::new(100);
         live.script(turns::rex(), until).tick(until + 50);

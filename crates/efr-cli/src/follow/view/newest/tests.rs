@@ -28,13 +28,14 @@ fn the_words_of_a_tool_input_are_one_line_without_the_escapes_of_json() {
 
 #[test]
 fn a_growing_text_keeps_only_the_new_part_of_a_repeated_one_and_parts_a_gap() {
-    let mut text = Growing::from(10);
-    assert_eq!(text.take(10, "one two"), "one two");
+    let mut text = Growing { end: 10, ..Growing::default() };
+    text.take(10, "one two");
+    assert_eq!(text.tail, "one two");
     // A part that repeats bytes that the text holds adds only the rest.
-    assert_eq!(text.take(14, "two three"), " three");
+    text.take(14, "two three");
     assert_eq!(text.tail, "one two three");
     // A part after a gap keeps its words apart from the ones before it.
-    assert_eq!(text.take(40, "four"), "four");
+    text.take(40, "four");
     assert_eq!(text.tail, "one two three four");
     assert_eq!(text.end, 44);
 }

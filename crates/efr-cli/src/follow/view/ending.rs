@@ -25,7 +25,6 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use super::input::{Input, user_message};
-use super::reasoning::Reasoning;
 use super::{Running, Step, TurnEnd, TurnView, WITHDRAWN};
 use crate::error::turn_failure;
 use crate::format::Pieces;
@@ -51,7 +50,6 @@ impl TurnView {
         self.kept.web = super::web::Web::default();
         self.kept.fold.forget();
         self.started_at = self.event_at;
-        self.reasoning = Reasoning::default();
         let full = settings.as_ref().is_some_and(|settings| settings.mode == Mode::Full);
         self.ending.full_exits.clear();
         self.ending.switch = None;

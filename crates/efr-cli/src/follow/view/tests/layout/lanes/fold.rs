@@ -382,13 +382,12 @@ fn three_checks_that_changed_nothing_fold() {
 
 #[test]
 fn a_status_a_draft_and_the_end_of_a_thought_break_nothing() {
-    // NOTE: a thought of 2 s or more still writes its row to the scrollback, which ends
-    // the run, until step S10; a short thought writes nothing.
+    // NOTE: the turn view writes no row for a thought, also for a long one.
     let between = vec![Event::ThoughtEnded {
         turn_id: turns::turn(),
         title: Some("Look".to_owned()),
         words: None,
-        secs: 1,
+        secs: 4,
     }];
     let rows = three_checks(between, |_| {});
     assert!(folded(&rows), "{rows:#?}");

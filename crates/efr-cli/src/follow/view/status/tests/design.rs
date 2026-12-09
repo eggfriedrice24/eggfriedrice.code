@@ -100,6 +100,11 @@ impl Shown {
     }
 }
 
+/// The status row of a model that has thought for `secs`, with `ctx` % of its context.
+fn thinking(secs: u64, ctx: u64) -> Shown {
+    Shown::new(State::Thinking, secs).ctx(ctx)
+}
+
 /// `row` with the spinner frame that the boards draw, `⠼`. NOTE: a board draws one
 /// frame of the animation, and the spinner and the band move with the same ticks, so no
 /// tick shows `⠼` and the band of each frame at once. The test checks that the cell is
@@ -136,8 +141,8 @@ fn check(board: &str, number: u32, shown: &[Shown]) {
 
 /// [`check`] of frame `number` of `board` without `detail` and the gap before it at the
 /// end of a row, in each depth: the TM boards draw the title of the reasoning as the
-/// detail of the status row, and the Lanes build (T9 of r016) gives the reasoning a row
-/// of its own above it.
+/// detail of the status row, and the status row of the Lanes build shows no words of
+/// the reasoning.
 fn check_without(board: &str, number: u32, detail: Option<&str>, shown: &[Shown]) {
     let frame = Frame::load(board, number).unwrap();
     for depth in Depth::ALL {
@@ -215,12 +220,11 @@ fn twenty_seconds_without_data_is_a_warning_note_live_2() {
 }
 
 #[test]
-fn the_title_of_the_reasoning_ends_the_row_live_3() {
-    // NOTE: the fixture moves the title to the end of the row, after the scope; the
-    // Lanes build gives it a row of its own (T9 of r016), so the row ends at the scope.
-    let title = "planning the migration";
-    let state = State::Thinking(Some(title.to_owned()));
-    check_without("Live", 3, Some(title), &[Shown::new(state, 9).ctx(12)]);
+fn thinking_ends_the_row_at_the_scope_live_3() {
+    // NOTE: the fixture moves the title of the reasoning to the end of the row, after
+    // the scope; the status row of the Lanes build shows no words of the reasoning, so
+    // the row ends at the scope.
+    check_without("Live", 3, Some("planning the migration"), &[thinking(9, 12)]);
 }
 
 #[test]
@@ -262,34 +266,28 @@ fn full_follows_the_scope_live_11() {
 
 #[test]
 fn home_and_its_directory_end_the_row_before_the_detail_live_12() {
-    let title = "reading the ruleset";
-    let state = State::Thinking(Some(title.to_owned()));
-    let shown = Shown { scope: Some("\u{2302} /etc/nftables.d"), ..Shown::new(state, 3).ctx(8) };
-    check_without("Live", 12, Some(title), &[shown]);
+    let shown = Shown { scope: Some("\u{2302} /etc/nftables.d"), ..thinking(3, 8) };
+    check_without("Live", 12, Some("reading the ruleset"), &[shown]);
 }
 
 #[test]
 fn without_motion_the_spinner_is_a_still_dot_live_14() {
     // NOTE: the frame names the project `efr`; the fixture writes `app` (spec 2.2
     // item 6).
-    let title = "planning the migration";
-    let state = State::Thinking(Some(title.to_owned()));
-    let shown = Shown { motion: false, ..Shown::new(state, 9).ctx(12) };
-    check_without("Live", 14, Some(title), &[shown]);
+    let shown = Shown { motion: false, ..thinking(9, 12) };
+    check_without("Live", 14, Some("planning the migration"), &[shown]);
 }
 
 #[test]
 fn every_field_shows_at_160_and_100_columns_live_25_26() {
     let title = "planning the migration";
-    let state = State::Thinking(Some(title.to_owned()));
-    check_without("Live", 25, Some(title), &[Shown::new(state.clone(), 9).ctx(12)]);
-    check_without("Live", 26, Some(title), &[Shown::new(state, 9).ctx(12)]);
+    check_without("Live", 25, Some(title), &[thinking(9, 12)]);
+    check_without("Live", 26, Some(title), &[thinking(9, 12)]);
 }
 
 #[test]
 fn at_60_columns_the_detail_then_the_account_and_the_effort_go_live_27() {
-    let state = State::Thinking(Some("planning the migration".to_owned()));
-    check("Live", 27, &[Shown::new(state, 9).ctx(12)]);
+    check("Live", 27, &[thinking(9, 12)]);
 }
 
 /// TM-Live 27 with a state of 21 columns and a model that fits: the state stays whole
@@ -323,10 +321,7 @@ fn at_60_columns_the_effort_goes_before_the_state_is_cut_live_27() {
 #[test]
 fn the_scope_and_full_never_go_and_a_directory_is_cut_from_the_left_live_28() {
     let full = Shown { full: true, ..Shown::new(State::Writing, 12).ctx(43) };
-    let home = Shown {
-        scope: Some("\u{2302} /etc/nftables.d"),
-        ..Shown::new(State::Thinking(None), 3).ctx(8)
-    };
+    let home = Shown { scope: Some("\u{2302} /etc/nftables.d"), ..thinking(3, 8) };
     check("Live", 28, &[full, home]);
 }
 
@@ -334,11 +329,7 @@ fn the_scope_and_full_never_go_and_a_directory_is_cut_from_the_left_live_28() {
 /// as the frame's `⌂ …/nftables.d`, also where its last part is cut.
 #[test]
 fn a_directory_keeps_the_slash_of_its_cut_at_every_width_live_28() {
-    let home = Shown {
-        scope: Some("\u{2302} /etc/nftables.d"),
-        full: true,
-        ..Shown::new(State::Thinking(None), 3).ctx(8)
-    };
+    let home = Shown { scope: Some("\u{2302} /etc/nftables.d"), full: true, ..thinking(3, 8) };
     for cols in [30, 40] {
         let options = design_options(Depth::NoColor, cols);
         let row = efr_test_support::design::cells(&home.row(&options))[0].text();
@@ -348,17 +339,15 @@ fn a_directory_keeps_the_slash_of_its_cut_at_every_width_live_28() {
 
 #[test]
 fn at_40_columns_the_model_then_the_gauge_go_live_30() {
-    let thinking = Shown::new(State::Thinking(None), 9).ctx(12);
     let full = Shown { full: true, ..Shown::new(State::Writing, 12).ctx(43) };
-    check("Live", 30, &[thinking, full]);
+    check("Live", 30, &[thinking(9, 12), full]);
 }
 
 #[test]
 fn the_status_row_is_the_legend_30() {
     // The Legend draws the row without a model and a scope, with the band one
     // character further.
-    let thinking = Shown::new(State::Thinking(None), 9).ctx(12);
-    let shown = Shown { model: None, scope: None, band: 6, ..thinking };
+    let shown = Shown { model: None, scope: None, band: 6, ..thinking(9, 12) };
     check("Legend", 30, &[shown]);
 }
 
@@ -378,7 +367,7 @@ fn the_first_frame_names_the_model_before_any_time_sequence_1() {
 fn the_status_row_under_a_prompt_line_is_scope_7_and_11() {
     // The rows around it are the prompt lines and the event lines of other slices.
     let checks = [
-        (7, Shown::new(State::Thinking(None), 2).ctx(9)),
+        (7, thinking(2, 9)),
         (
             11,
             Shown {
@@ -388,7 +377,7 @@ fn the_status_row_under_a_prompt_line_is_scope_7_and_11() {
                     effort: Some("high".to_owned()),
                 }),
                 scope: Some("\u{2302} /etc/nftables.d"),
-                ..Shown::new(State::Thinking(None), 3).ctx(8)
+                ..thinking(3, 8)
             },
         ),
     ];

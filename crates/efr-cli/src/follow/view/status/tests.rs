@@ -95,8 +95,7 @@ fn every_state_has_its_words() {
     let cases = [
         (State::Queued, "waiting for the running turn"),
         (State::Model, "waiting for the model"),
-        (State::Thinking(None), "thinking"),
-        (State::Thinking(Some("Reading the test output".to_owned())), "thinking"),
+        (State::Thinking, "thinking"),
         (State::Writing, "writing"),
         (
             State::Preparing { call: 0, tool: "write_file".to_owned(), bytes: 0, words: None },
@@ -138,7 +137,7 @@ fn every_state_has_its_words() {
 }
 
 #[test]
-fn the_detail_is_the_reasoning_or_the_size_and_the_words_of_a_tool_input() {
+fn the_detail_is_the_size_and_the_words_of_a_tool_input() {
     let preparing = |bytes, words: Option<&str>| State::Preparing {
         call: 1,
         tool: "write_file".to_owned(),
@@ -146,9 +145,8 @@ fn the_detail_is_the_reasoning_or_the_size_and_the_words_of_a_tool_input() {
         words: words.map(str::to_owned),
     };
     let cases = [
-        // NOTE: the reasoning has a row of its own above the status row (T9 of r016).
-        (State::Thinking(Some("Reading the logs".to_owned())), None),
-        (State::Thinking(None), None),
+        // NOTE: the status row shows no words of the reasoning.
+        (State::Thinking, None),
         (preparing(0, None), None),
         (preparing(3_250, None), Some("3.2 KB")),
         (preparing(3_250, Some("print(x)")), Some("3.2 KB  print(x)")),
@@ -170,7 +168,7 @@ fn twenty_seconds_without_data_while_waiting_or_writing_is_a_stall() {
     status.stir();
     status.at(at(42_000), false);
     assert!(status.row(at(42_000), &options()).contains("writing"));
-    status.set(State::Thinking(None));
+    status.set(State::Thinking);
     status.at(at(70_000), false);
     assert!(status.row(at(70_000), &options()).contains("thinking"), "thinking is no stall");
 }
@@ -280,7 +278,7 @@ fn the_full_tag_counts_in_the_width_of_the_row() {
 /// end, `width` columns wide and without colour.
 fn scoped(scope: &str, width: u16) -> String {
     let mut status = started(false);
-    status.set(State::Thinking(None));
+    status.set(State::Thinking);
     status.set_context(efr_protocol::ContextUse {
         tokens: 43_000,
         limit: 100_000,
@@ -383,14 +381,13 @@ fn the_limit_of_the_account_stands_after_the_model_from_90_percent() {
         status.at(at(21_000), false);
         readable(&status.row(at(21_000), &RenderOptions::new(width).with_colour(colour)))
     };
-    let thinking = State::Thinking(Some("planning the docs page".to_owned()));
     insta::assert_snapshot!(
         [
             row(State::Writing, None, 100, ColourMode::Ansi16),
             row(State::Writing, Some("5-hour 92%"), 100, ColourMode::Ansi16),
-            row(thinking.clone(), Some("weekly 96%"), 100, ColourMode::Ansi16),
+            row(State::Thinking, Some("weekly 96%"), 100, ColourMode::Ansi16),
             row(State::Writing, Some("5-hour 92%"), 100, ColourMode::None),
-            row(thinking, Some("5-hour 92%"), 60, ColourMode::Ansi16),
+            row(State::Thinking, Some("5-hour 92%"), 60, ColourMode::Ansi16),
         ]
         .concat(),
         @r"

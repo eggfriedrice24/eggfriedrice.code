@@ -28,7 +28,7 @@
 //! 12 short answers whose length and start move by a few ms each, because the wait at
 //! the end of a turn depends on its phase against the clock of `efr`. The scenario
 //! `reason` sends 2 s of reasoning first, and counts the deltas of the reasoning whose
-//! text stands on the terminal, with the time to its title and to its first word.
+//! text stands on the terminal: none, because the turn shows no words of a reasoning.
 //!
 //! The variables of a run, all optional (the bench reads them for research by hand):
 //!
@@ -492,10 +492,6 @@ struct Pooled {
     /// The deltas of reasoning, and the ones whose text stood on the terminal.
     reasoning: u64,
     reasoning_shown: u64,
-    /// From the first delta of reasoning to its title on the terminal, and to the
-    /// first other text of the reasoning there.
-    title: Vec<Duration>,
-    reasoning_first: Vec<Duration>,
 }
 
 impl Pooled {
@@ -625,45 +621,26 @@ impl Pooled {
         self.add_reasoning(run);
     }
 
-    /// The reasoning of `run` on the terminal: which of its words showed, and when the
-    /// title and the first word showed.
+    /// The reasoning of `run` on the terminal: which of its words showed.
     fn add_reasoning(&mut self, run: &Run) {
-        let Some(first) =
-            run.call.sent.iter().find(|(_, reasoning, _)| *reasoning).map(|(_, _, ns)| *ns)
-        else {
-            return;
-        };
         let deltas = run.call.sent.iter().filter(|(_, reasoning, _)| *reasoning).count();
+        if deltas == 0 {
+            return;
+        }
         self.reasoning += deltas as u64;
         let bytes = &run.shown.bytes;
-        // NOTE: the time of byte `offset` is the time of the read that held it.
-        let time_of = |offset: usize| {
-            let mut end = 0;
-            run.shown.chunks.iter().find_map(|(ns, _, len)| {
-                end += len;
-                (offset < end).then_some(*ns)
-            })
-        };
         let title = TITLE.trim_matches(|c: char| c == '*' || c.is_whitespace());
-        let found = bytes.windows(title.len()).position(|window| window == title.as_bytes());
-        if let Some(time) = span(Some(first), found.and_then(time_of)) {
-            self.title.push(time);
-        }
+        let found = bytes.windows(title.len()).any(|window| window == title.as_bytes());
         let mut seen = std::collections::BTreeSet::new();
-        let mut first_word = None;
         for at in 0..bytes.len().saturating_sub(6) {
             if bytes[at] == b'z'
                 && bytes[at + 1] == b'r'
                 && bytes[at + 2..at + 7].iter().all(u8::is_ascii_digit)
             {
                 seen.insert(&bytes[at + 2..at + 7]);
-                first_word.get_or_insert(at);
             }
         }
-        self.reasoning_shown += u64::from(found.is_some()) + seen.len() as u64;
-        if let Some(time) = span(Some(first), first_word.and_then(time_of)) {
-            self.reasoning_first.push(time);
-        }
+        self.reasoning_shown += u64::from(found) + seen.len() as u64;
     }
 
     /// The tokens that waited longer than [`LATE`] for their frame.
@@ -734,11 +711,6 @@ impl Pooled {
             report.count(
                 &label("reasoning: deltas on the terminal (title counts)"),
                 self.reasoning_shown,
-            );
-            report.time(&label("reasoning: first delta -> title on the terminal"), &self.title);
-            report.time(
-                &label("reasoning: first delta -> first word on the terminal"),
-                &self.reasoning_first,
             );
         }
     }
@@ -904,12 +876,7 @@ async fn bench_perf_stream_cadence() {
             assert_eq!(pooled.end_stalls, 0, "end: runs whose last token waited over 50 ms");
         }
         if name == "reason" {
-            assert!(
-                pooled.reasoning_shown >= pooled.runs,
-                "reason: {} reasoning deltas on the terminal in {} runs",
-                pooled.reasoning_shown,
-                pooled.runs
-            );
+            assert_eq!(pooled.reasoning_shown, 0, "reason: reasoning deltas on the terminal");
         }
     }
 }

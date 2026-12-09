@@ -1,6 +1,6 @@
 //! The newest words of a text that grows at its end, for the detail at the end of the
-//! status row: the reasoning of the model without a title (`reasoning`), and the input
-//! of a tool call that the model writes ([`ToolInput`]), such as a long shell command.
+//! status row: the input of a tool call that the model writes ([`ToolInput`]), such as
+//! a long shell command.
 //!
 //! The words show only when the text has grown for [`WORDS_AFTER`]: a short text comes
 //! in one piece and would show for a moment and go. They are whole words on one line,
@@ -20,7 +20,7 @@ use crate::follow::since_then;
 use crate::format;
 
 /// How long a text grows before the status row shows its newest words.
-pub(crate) const WORDS_AFTER: Duration = Duration::from_secs(1);
+const WORDS_AFTER: Duration = Duration::from_secs(1);
 
 /// The most columns of the newest words in the status row, with the `…` before them.
 const WORDS_COLUMNS: usize = 50;
@@ -34,7 +34,7 @@ const TAIL: usize = 2048;
 /// A text that grows at its end: how far it came, its newest bytes, and the frames that
 /// drew it.
 #[derive(Debug, Default)]
-pub(super) struct Growing {
+struct Growing {
     /// The end of the text that came, in bytes: a part that repeats bytes before it
     /// adds only the rest.
     end: u64,
@@ -47,15 +47,10 @@ pub(super) struct Growing {
 }
 
 impl Growing {
-    /// A text whose first part starts at byte `offset`.
-    pub(super) fn from(offset: u64) -> Self {
-        Growing { end: offset, ..Growing::default() }
-    }
-
     /// Takes `delta` at byte `offset` of the whole text and keeps the part of it that
-    /// is new, which it gives back. A part after a gap, which a lost draft leaves, is
-    /// kept after a space, so the words on both sides stay apart.
-    pub(super) fn take<'a>(&mut self, offset: u64, delta: &'a str) -> &'a str {
+    /// is new. A part after a gap, which a lost draft leaves, is kept after a space, so
+    /// the words on both sides stay apart.
+    fn take(&mut self, offset: u64, delta: &str) {
         let held = usize::try_from(self.end.saturating_sub(offset)).unwrap_or(usize::MAX);
         let fresh = if held == 0 { delta } else { delta.get(held..).unwrap_or_default() };
         if offset > self.end && !self.tail.is_empty() && !fresh.is_empty() {
@@ -63,7 +58,6 @@ impl Growing {
         }
         self.end = self.end.max(offset.saturating_add(delta.len() as u64));
         self.push(fresh);
-        fresh
     }
 
     fn push(&mut self, text: &str) {
@@ -75,26 +69,21 @@ impl Growing {
     }
 
     /// The frame at `now` draws the text.
-    pub(super) fn at(&mut self, now: Timestamp) {
+    fn at(&mut self, now: Timestamp) {
         self.since.get_or_insert(now);
         self.seen = Some(now);
     }
 
     /// How long the text has grown: from the first frame that drew it to the newest;
     /// `None` before a frame drew it.
-    pub(super) fn ran(&self) -> Option<Duration> {
+    fn ran(&self) -> Option<Duration> {
         Some(since_then(self.since?, self.seen?))
     }
 
     /// The newest words of the text, made plain by `plain`, which gets the newest bytes
     /// and gives words that one space parts: `None` until the text has grown for
     /// [`WORDS_AFTER`], and for a text with no words.
-    pub(super) fn words(
-        &self,
-        plain: impl FnOnce(&str) -> String,
-        more: &str,
-        method: WidthMethod,
-    ) -> Option<String> {
+    fn words(&self, plain: fn(&str) -> String, more: &str, method: WidthMethod) -> Option<String> {
         if self.ran()? < WORDS_AFTER {
             return None;
         }

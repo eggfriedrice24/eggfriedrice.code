@@ -74,10 +74,9 @@
 //! goes into its renderer at the pace of the frames (`message`), and the status row
 //! (`status`) says what the turn does: waiting for the model, thinking, writing,
 //! preparing a tool call or running one. The status row stands at column 2. While the
-//! model reasons, the thought row stands above it: the title of the reasoning in bold,
-//! or else its newest words in italic after the first second (`reasoning`). The phase
-//! leaves nothing in the scrollback. With the input row, a blank row stands above the
-//! input row. Drafts ([`TurnView::draft`]), the part of a
+//! model reasons, the status row says `thinking` and no other row shows: a phase of
+//! reasoning does not change the height of the live zone, and it leaves nothing in the
+//! scrollback. With the input row, a blank row stands above the input row. Drafts ([`TurnView::draft`]), the part of a
 //! running turn that the daemon sends before it records it, merge with the persisted
 //! updates: a persisted update that repeats text the drafts showed changes nothing. On
 //! a terminal the cursor hides while the status row shows, and comes back for a
@@ -170,7 +169,6 @@ mod input;
 mod left;
 mod message;
 mod newest;
-mod reasoning;
 mod status;
 mod waits;
 mod web;
@@ -207,7 +205,6 @@ use left::Left;
 use message::Message;
 pub(crate) use message::plain_marks;
 use newest::ToolInput;
-use reasoning::Reasoning;
 use status::{Model, State, Status};
 use waits::{HIDDEN_INPUT_SANDBOXED, echo_prefix, program, silence_hint};
 
@@ -704,10 +701,9 @@ pub(crate) struct TurnView {
     message: Option<Message>,
     /// Messages with a smaller index are complete.
     next_index: u32,
-    /// The reasoning of the turn on a terminal: its words for the status row and its row.
-    reasoning: Reasoning,
     /// The input of the tool call that the status row shows while the model writes it,
-    /// for the newest words at the end of the row. In a box, as the reasoning is.
+    /// for the newest words at the end of the row. In a box, so the view stays small in
+    /// the futures that hold it.
     tool_input: Option<Box<ToolInput>>,
     tools: HashMap<CallId, String>,
     live: LiveZone,
@@ -875,7 +871,6 @@ impl TurnView {
             options,
             message: None,
             next_index: 0,
-            reasoning: Reasoning::default(),
             tool_input: None,
             tools: HashMap::new(),
             // NOTE: on a terminal one blank line stands under the prompt line.
@@ -1256,10 +1251,10 @@ impl TurnView {
 
     /// Takes a draft: the part of this turn that the daemon sends before it records it.
     /// Text merges with the persisted updates of its message; the input of a tool call
-    /// only changes the status row. Reasoning changes the status row, until text, a tool
-    /// call or the end of the turn ends its phase. A
-    /// draft of another turn, or one older than an event of this turn that ends what
-    /// drafts show, changes nothing.
+    /// only changes the status row. Reasoning only makes the status row say `thinking`:
+    /// no row shows its words, so the live zone keeps its height. A draft of another
+    /// turn, or one older than an event of this turn that ends what drafts show, changes
+    /// nothing.
     pub(crate) fn draft(&mut self, draft: &Draft, size: Size) -> Step {
         self.size = size;
         if draft.turn_id != self.turn
@@ -1276,7 +1271,6 @@ impl TurnView {
                 if *index < self.next_index {
                     return Step::default();
                 }
-                self.end_reasoning();
                 self.state(State::Writing);
                 // NOTE: a text that starts with no characters says only that the model
                 // writes: a message with nothing in it would leave a blank row.
@@ -1287,17 +1281,11 @@ impl TurnView {
                 }
                 self.message_delta(*index, *offset, delta, size)
             }
-            DraftPart::Reasoning { offset, delta, title } => {
-                let title =
-                    title.as_deref().map(format::one_line).filter(|title| !title.trim().is_empty());
-                if self.terminal() && self.reasoning.take(*offset, delta, title.clone()) {
-                    self.dirty = true;
-                }
-                self.state(State::Thinking(title));
+            DraftPart::Reasoning { .. } => {
+                self.state(State::Thinking);
                 Step::default()
             }
             DraftPart::ToolInput { call, tool, bytes, tail } => {
-                self.end_reasoning();
                 // NOTE: the card of the model's question is its call, and the call has no
                 // row, so the status row says that the model writes, not `preparing`.
                 if tool == card::ASK_USER {
@@ -1339,7 +1327,6 @@ impl TurnView {
                 Step::default()
             }
             DraftPart::Compacting { .. } => {
-                self.end_reasoning();
                 self.state(State::Compacting);
                 Step::default()
             }
@@ -1368,7 +1355,6 @@ impl TurnView {
                 Step::default()
             }
             DraftPart::Retrying { attempt, wait_ms, reason, .. } => {
-                self.end_reasoning();
                 let wait = Duration::from_millis(*wait_ms);
                 let reason = format::one_line(reason);
                 self.state(State::Retrying { attempt: *attempt, wait, reason });
@@ -1479,7 +1465,6 @@ impl TurnView {
         {
             status.at(now, asking);
         }
-        self.reasoning.at(now);
         let options = self.options_at(size);
         if let Some(input) = &mut self.tool_input {
             input.at(now);
@@ -1490,7 +1475,7 @@ impl TurnView {
                 );
             }
         }
-        // NOTE: the rows of work, the thought and the status row stand in the lane.
+        // NOTE: the rows of work and the status row stand in the lane.
         let lane = self.options_of(Block::Row, size);
         if let Some(call) = &mut self.call {
             call.fit(&lane);
@@ -1501,13 +1486,10 @@ impl TurnView {
         // hide while it shows, also when another client answers it (TM-Questions note,
         // frame 6).
         let card = self.question.as_ref().is_some_and(|shown| !shown.committed);
-        // A running call's line carries the spinner instead of the row. While the model
-        // thinks, the thought stands right above the row (frame `thought-live`).
+        // A running call's line carries the spinner instead of the row.
         let mut row = match &self.status {
             Some(status) if !self.ended && !asking && !call_shown && !card => {
-                let mut rows = self.reasoning.row(&lane).unwrap_or_default();
-                rows.push_str(&status.row(now, &lane));
-                self.laned(Block::Row, &rows)
+                self.laned(Block::Row, &status.row(now, &lane))
             }
             _ => String::new(),
         };
@@ -1526,9 +1508,9 @@ impl TurnView {
         {
             body.push('\n');
         }
-        // NOTE: before the first block the thought and the status row stand under the
-        // blank row under the prompt line, where the first row of work comes, so the
-        // live zone does not move then (LN6 "Layout", smoke note N1 of r016).
+        // NOTE: before the first block the status row stands under the blank row under
+        // the prompt line, where the first row of work comes, so the live zone does not
+        // move then (LN6 "Layout", smoke note N1 of r016).
         if !row.is_empty() && body.is_empty() && self.spacing.fresh() {
             body.push('\n');
         }
@@ -1814,9 +1796,6 @@ impl TurnView {
         if let Some(status) = &mut self.status {
             status.stir();
         }
-        if ends_drafts(event) {
-            self.end_reasoning();
-        }
         self.decide_held(event);
         // NOTE: the question of the call and its answer come before its first rows, as
         // on a terminal; anything else of the turn shows the call first.
@@ -1874,7 +1853,6 @@ impl TurnView {
                 // NOTE: drafts showed most of this text before it was recorded; an update
                 // that adds nothing must not take the row back from a newer draft state.
                 if *index >= self.next_index && self.adds_text(*index, *offset, delta) {
-                    self.end_reasoning();
                     self.state(State::Writing);
                 }
                 self.message_delta(*index, *offset, delta, size)
@@ -1883,7 +1861,7 @@ impl TurnView {
                 // Reasoning or a call's input that drafts showed after the text is newer.
                 let drafted = matches!(
                     self.status.as_ref().map(Status::state),
-                    Some(State::Thinking(_) | State::Preparing { .. })
+                    Some(State::Thinking | State::Preparing { .. })
                 );
                 if !drafted {
                     self.state(State::Model);
@@ -2729,7 +2707,6 @@ impl TurnView {
     fn wrap_up(&mut self) -> Step {
         // The rows of a call that still wait show what ran.
         let header = self.due_header(self.size);
-        self.end_reasoning();
         self.asking = None;
         self.saving = None;
         self.surface = None;
@@ -2988,7 +2965,6 @@ impl TurnView {
         self.queued = true;
         self.message = None;
         self.next_index = 0;
-        self.reasoning = Reasoning::default();
         self.blocking.clear();
         self.interactive.clear();
         self.in_project = false;
@@ -3090,15 +3066,6 @@ impl TurnView {
             format::lane_rows(text, format::LANE)
         } else {
             text.to_owned()
-        }
-    }
-
-    /// Ends the phase of reasoning that runs: its row leaves the live zone, and nothing
-    /// goes to the scrollback.
-    fn end_reasoning(&mut self) {
-        if self.reasoning.running() {
-            self.reasoning.end();
-            self.dirty = true;
         }
     }
 

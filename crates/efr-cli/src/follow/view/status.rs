@@ -13,9 +13,9 @@
 //! The notes are the fullest usage window of the turn's account from 90 %, such as
 //! `5-hour 92%` (the `limits` draft, TM-Accounts 10), `no data for 25s` after 20 s of
 //! silence of the model and `away` while efr counts the user away from the
-//! conversation (`presence_changed`), all in the `warning` role without bold. The detail is what the state works on: the title
-//! or the newest words of a reasoning, the size and the newest words of a tool input
-//! that the model writes ([`State::detail`]), what the reviewer reviews, in the
+//! conversation (`presence_changed`), all in the `warning` role without bold. The detail
+//! is what the state works on: the size and the newest words of a tool input that the
+//! model writes ([`State::detail`]), what the reviewer reviews, in the
 //! `text` role, or the newest step of web search with `+2` for the others that run
 //! ([`State::Web`]), which a cut keeps.
 //!
@@ -156,9 +156,8 @@ pub(crate) enum State {
     Queued,
     /// The turn waits for the next answer of the model.
     Model,
-    /// The model reasons. With the newest title of its reasoning, or its newest words
-    /// when it has no title: the detail at the end of the row.
-    Thinking(Option<String>),
+    /// The model reasons. The row shows no words of the reasoning and has no detail.
+    Thinking,
     /// The model writes text.
     Writing,
     /// The model writes the input of call `call` of its answer, `bytes` so far. The
@@ -203,7 +202,7 @@ impl State {
             _ if self.stalled(silence) => "waiting for the model".to_owned(),
             State::Queued => "waiting for the running turn".to_owned(),
             State::Model => "waiting for the model".to_owned(),
-            State::Thinking(_) => "thinking".to_owned(),
+            State::Thinking => "thinking".to_owned(),
             State::Writing => "writing".to_owned(),
             State::Connecting if lasted < CONNECT_AFTER => "waiting for the model".to_owned(),
             State::Connecting => "connecting".to_owned(),
@@ -238,8 +237,7 @@ impl State {
 
     /// What the state works on, when it changes while the state lasts: the size and the
     /// newest words of a tool input. It ends the row, so the fields before it stand
-    /// still. A reasoning has none: its own row stands above the status row (T9 of
-    /// r016, `reasoning`).
+    /// still. A reasoning has none: the row says `thinking` and shows no words of it.
     fn detail(&self) -> Option<String> {
         match self {
             State::Preparing { bytes: 0, words, .. } => words.clone(),

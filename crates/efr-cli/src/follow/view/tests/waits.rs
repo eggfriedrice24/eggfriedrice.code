@@ -145,11 +145,7 @@ fn a_connect_does_not_take_the_row_from_the_model_once_it_answers() {
     // A late `connecting` of the call that already answers changes nothing.
     view.draft(&draft(11, DraftPart::Connecting), size);
     view.draft(&draft(11, DraftPart::Connected), size);
-    // NOTE: the title stands on its own row above the status row (T9 of r016).
-    assert_eq!(
-        frame(&mut view, &mut grid, size, 900),
-        ["  \u{25b8} Checking", "  \u{2022} thinking"]
-    );
+    assert_eq!(frame(&mut view, &mut grid, size, 900), ["  \u{2022} thinking"]);
 }
 
 #[test]

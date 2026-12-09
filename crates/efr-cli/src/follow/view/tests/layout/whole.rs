@@ -859,8 +859,8 @@ fn the_long_turn_is_the_board_with_titles_and_without() {
     // only (rows 39 to 41 go). An answer to a question is two rows between blank rows
     // (`lanes::questions`): the lines of rows 51 and 59. A text that a call follows is
     // one lane note (r016 T8, `lanes`): rows 8 to 11 and 47 to 49 are one row each. The
-    // thought shows only in the live zone above the status row (r016 T9, `lanes::live`):
-    // the thought rows 2, 7, 32, 43 and 57 go, and with row 7 the blank row above it,
+    // turn shows no thought row, only `thinking` in the status row (`lanes::live`): the
+    // thought rows 2, 7, 32, 43 and 57 go, and with row 7 the blank row above it,
     // because the note under it follows the call row as a row.
     let three = [
         (2..3, 0),
@@ -954,9 +954,6 @@ fn moment(play: &mut Play, number: u32, from: usize, depth: Depth) {
     if let Some(at) = input.filter(|at| *at > 0 && plain(all[at - 1]).trim().is_empty()) {
         all.remove(at - 1);
     }
-    // NOTE: the board has no thought row above the status row (r016 T9); the lanes
-    // frames check it (`lanes::live`). A thought row is never in the scrollback.
-    all.retain(|row| !plain(row).trim_start().starts_with('\u{25b8}'));
     assert!(
         all.len() >= wanted.len(),
         "frame {number}: {} rows on the screen:\n{}",

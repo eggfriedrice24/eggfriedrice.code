@@ -121,7 +121,7 @@ pub const LANES_FRAMES: &[LanesFrame] = &[
     lanes("purpose-cut", 100, &[]),
     lanes("purpose-stripped", 100, &[]),
     lanes("diff-60", 60, &[]),
-    lanes("thought-live", 100, &[]),
+    lanes("thinking-live", 100, &[]),
     lanes("note-live-1", 100, &[]),
     lanes("note-live-2", 100, &[]),
     lanes("live-fold", 100, &[]),
