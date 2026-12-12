@@ -10,6 +10,14 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ## [Unreleased]
 
+### Added
+
+- efr knows gpt-6.3-astra. It is now the first OpenAI model and the default, as in
+  Codex. Its window is 272k (up to 872k). gpt-6.2-sol had 500k, so when you did not
+  set `[model] name`, efr compacts sooner. The phone now shows gpt-6.2-astra as a
+  legacy model. efr does not offer the `persistent` level of gpt-6.3-astra: it is a
+  mode of Codex, not an effort that efr can send.
+
 ## [0.0.16] - 2026-12-09
 
 ### Added

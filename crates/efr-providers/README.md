@@ -61,7 +61,10 @@ Modules:
   (lowest) priority first: `visibility` must be `list` (or absent), the
   `apply_patch_tool_type` must be absent, `freeform` or `function`, and the API key
   backend also needs `supported_in_api`. efr ignores `minimal_client_version`,
-  because it is a version of Codex.
+  because it is a version of Codex. efr does not offer a level of
+  `MODE_EFFORTS` (`persistent`, which gpt-6.3-astra lists): it is a mode of Codex,
+  which Codex sends as the effort `disabled` with instructions, a turn budget and
+  tools of its own. When it is the default, the model has no default effort.
   A missing window takes the largest one, and the largest one is never below the
   window. `apply_patch_tool_type: "freeform"` gives `ModelInfo::freeform_tools`;
   `prefer_websockets` gives `ModelInfo::prefer_websockets`, which picks the WebSocket
@@ -86,8 +89,8 @@ Modules:
   workers. When to fetch is the daemon's choice.
 - `models`: the table built into efr, the last fallback of the catalog: the listed
   models of Codex's bundled catalog (`codex-rs/models-manager/models.json`, read at
-  a1604a8c on 2026-11-23), in priority order, with gpt-6.2-sol first and gpt-5.5 as the
-  legacy model. Each model keeps the catalog's own window: 500000 for gpt-6.2-sol,
+  219674a3 on 2026-12-11), in priority order, with gpt-6.3-astra first and gpt-5.5 as
+  the legacy model. Each model keeps the catalog's own window: 500000 for gpt-6.2-sol,
   gpt-6.1-terra and gpt-6.1-sol, 272000 for the others. `CLASSIFIER_MODEL` (`gpt-6-luna`) names the small model of the table
   that efrd asks first when it reviews an action of the `auto` sandbox, on both
   backends; the catalog decides at run time whether the backend serves it. The table

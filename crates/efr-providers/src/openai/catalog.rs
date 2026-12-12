@@ -48,6 +48,12 @@ pub(crate) const FREEFORM: &str = "freeform";
 /// The value of `apply_patch_tool_type` for a model that takes function tools only.
 const FUNCTION: &str = "function";
 
+/// Levels of `supported_reasoning_levels` that are modes of Codex, not efforts that a
+/// request can send. Codex sends `persistent` (gpt-6.3-astra) as the effort
+/// `disabled`, with instructions, a turn budget and tools of its own, which efr does
+/// not have. efr does not offer these levels.
+const MODE_EFFORTS: &[&str] = &["persistent"];
+
 /// Where a [`Catalog`] came from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
@@ -341,16 +347,24 @@ impl CatalogEntry {
     }
 
     /// The model as a provider describes it on `backend`. A missing window takes the
-    /// largest one, and the largest one is never below the window.
+    /// largest one, and the largest one is never below the window. A level of
+    /// [`MODE_EFFORTS`] is left out, and as the default it gives no default.
     fn model(&self, backend: Backend) -> ModelInfo {
         let window = self.context_window.or(self.max_context_window);
         let max_window = match (self.max_context_window, window) {
             (Some(max), Some(window)) => Some(max.max(window)),
             (max, window) => max.or(window),
         };
-        let efforts = self.supported_reasoning_levels.iter().map(|level| level.effort.clone());
+        let effort = |level: &&str| !MODE_EFFORTS.contains(level);
+        let efforts = self
+            .supported_reasoning_levels
+            .iter()
+            .map(|level| level.effort.as_str())
+            .filter(effort)
+            .map(str::to_owned);
+        let default = self.default_reasoning_level.as_deref().filter(effort);
         let mut model = ModelInfo::new(&self.slug)
-            .with_efforts(efforts, self.default_reasoning_level.as_deref())
+            .with_efforts(efforts, default)
             .with_freeform_tools(self.apply_patch_tool_type.as_deref() == Some(FREEFORM))
             .with_prefer_websockets(self.prefer_websockets)
             .with_inputs(self.inputs(backend));

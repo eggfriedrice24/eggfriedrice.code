@@ -108,6 +108,25 @@ fn each_model_gets_its_window_efforts_and_tool_form() {
     assert_eq!(odd.max_context_window, Some(500_000));
 }
 
+/// Codex lists `persistent` with the efforts of gpt-6.3-astra, but it is a mode of
+/// Codex: no request of efr can send it.
+#[test]
+fn a_mode_of_codex_is_not_offered_as_an_effort() {
+    let level = |effort: &str| json!({"effort": effort, "description": "a level"});
+    let body = json!({"models": [{
+        "slug": "gpt-7-astra",
+        "supported_reasoning_levels": [level("low"), level("ultra"), level("persistent")],
+        "default_reasoning_level": "persistent",
+        "apply_patch_tool_type": "freeform",
+    }]});
+    let (entries, _) = entries_of(&body).unwrap();
+    let catalog = Catalog::from_backend(Backend::Subscription, BASE_URL, entries, None, start());
+    let models = catalog.models();
+    let astra = model(&models, "gpt-7-astra");
+    assert_eq!(astra.efforts, ["low", "ultra"]);
+    assert_eq!(astra.default_effort, None, "a mode as the default gives no default");
+}
+
 #[test]
 fn efr_sends_its_own_version() {
     assert_eq!(CLIENT_VERSION, env!("CARGO_PKG_VERSION"));

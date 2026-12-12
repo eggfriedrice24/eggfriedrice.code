@@ -27,6 +27,7 @@ fn the_builtin_table_is_codexs_listed_catalog_in_priority_order() {
     assert_eq!(
         models,
         [
+            entry("gpt-6.3-astra", &ultra, "low", 872_000),
             entry("gpt-6.2-sol", &ultra, "low", 872_000),
             entry("gpt-6.2-astra", &ultra, "low", 872_000),
             entry("gpt-6.1-terra", &ultra, "low", 872_000),
@@ -52,10 +53,10 @@ fn the_legacy_model_is_listed_for_the_api_only() {
 }
 
 #[test]
-fn the_builtin_default_is_the_newest_workhorse_and_not_the_legacy_model() {
+fn the_builtin_default_is_codexs_first_model_and_not_the_legacy_model() {
     assert_eq!(
         Catalog::builtin(Backend::Subscription).default_model().as_deref(),
-        Some("gpt-6.2-sol")
+        Some("gpt-6.3-astra")
     );
 }
 
@@ -64,6 +65,7 @@ fn the_builtin_default_is_the_newest_workhorse_and_not_the_legacy_model() {
 #[case("gpt-6.2-sol", 500_000)]
 #[case("gpt-6.1-terra", 500_000)]
 #[case("gpt-6.1-sol", 500_000)]
+#[case("gpt-6.3-astra", 272_000)]
 #[case("gpt-6.2-astra", 272_000)]
 #[case("gpt-6-astra", 272_000)]
 #[case("gpt-6-luna", 272_000)]
