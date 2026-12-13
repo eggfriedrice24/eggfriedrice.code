@@ -599,7 +599,7 @@ async fn an_outside_delete_of_one_project_goes_to_the_reviewer() {
 }
 
 /// A delete of the home directory is a tree that only the user gives up, as the delete
-/// guard of full mode says. efr asks nothing: it refuses the line with no review, and
+/// guard says. efr asks nothing: it refuses the line with no review, and
 /// the model reads the command to give the user (efr's r014 plan, 3.9).
 #[tokio::test]
 async fn above_root_home_is_refused_with_the_command_for_the_user() {

@@ -437,6 +437,49 @@ async fn full_delete_of_home_is_refused_with_no_question() {
     assert!(rows[0].1.is_some(), "the row reads as refused: {rows:?}");
 }
 
+/// Runs a turn of `setup` whose model deletes the home directory four times, and gives
+/// its end and the model.
+async fn four_deletes_of_home(setup: Setup) -> (Harness, Arc<Script>, Event) {
+    let calls = vec![shell(DELETE_HOME); 4];
+    let (mut h, script, turn_id) = start(setup, calls, Vec::new(), "clean up").await;
+    let end = h.wait_end(turn_id).await;
+    (h, script, end)
+}
+
+#[tokio::test]
+async fn three_refused_deletes_in_a_row_stop_the_turn_in_full_and_in_auto() {
+    // Efr's r017 plan, D9: a refusal of the delete guard counts toward the refusals in
+    // a row, and the text names the mode that stopped the turn.
+    for (setup, mode, starts) in [
+        (full(None), Mode::Full, "full mode stopped this turn"),
+        (reviewed(Some(FakeJudge::answering(vec![allows()]))), Mode::Auto, "auto stopped"),
+    ] {
+        let (h, script, end) = four_deletes_of_home(setup).await;
+
+        let Event::TurnFailed { error, .. } = end else {
+            panic!("three refusals in a row stop the {mode} turn: {end:?}");
+        };
+        assert_eq!(error.code, ErrorCode::Forbidden);
+        assert_eq!(error.message, crate::exit::refusals_stopped(mode));
+        assert!(error.message.starts_with(starts), "{}", error.message);
+        assert_eq!(count(&h, "approval_requested").await, 0, "{mode}");
+        assert_eq!(count(&h, "tool_call_started").await, 3, "{mode}: the fourth never came");
+        assert_eq!(script.requests().len(), 3, "{mode}: the model reads nothing after it");
+        assert!(h.toolbox.invoked().is_empty(), "{mode}");
+    }
+}
+
+#[tokio::test]
+async fn a_call_that_runs_between_refused_deletes_does_not_reset_the_count() {
+    // Only a person's answer resets the refusals in a row, as for a floor.
+    let calls = vec![shell(DELETE_HOME), shell("ls"), shell(DELETE_HOME), shell(DELETE_HOME)];
+    let (mut h, _, turn_id) = start(full(None), calls, Vec::new(), "clean up").await;
+    let end = h.wait_end(turn_id).await;
+
+    assert!(matches!(end, Event::TurnFailed { .. }), "{end:?}");
+    assert_eq!(h.toolbox.invoked().len(), 1, "only ls ran");
+}
+
 #[tokio::test]
 async fn full_ask_rule_of_the_user_is_refused_with_no_question() {
     // Efr's r017 plan, 10.3 answer 1: a full call asks no question, so a rule of the

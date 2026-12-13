@@ -278,7 +278,10 @@ turns.
   a row without a person's answer end the turn with `turn_failed` (`forbidden`, "auto stopped
   this turn: 3 actions were refused in a row. Read the answers, then send a new
   prompt."; in full mode the text starts with "full mode stopped this turn",
-  `exit::refusals_stopped`). A classifier allow does not reset that count. The denials
+  `exit::refusals_stopped`). A refusal of the delete guard (`Cause::GuardedDelete`)
+  has no exit and records no `exit_judged`, but it counts toward the same refusals in a
+  row, in `auto` and in full mode (efr's r017 plan, D9; `Turn::count_refusal`, which
+  the floor shares). A classifier allow does not reset that count. The denials
   of exits count apart: the classifier's own, a refusal of efr's rules after a review,
   and a refusal with no review. At 3 in a row or 10 in the turn the classifier stops
   for the rest of the turn (`classifier_paused`). The model can finish the work that

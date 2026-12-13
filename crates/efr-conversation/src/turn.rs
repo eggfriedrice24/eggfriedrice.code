@@ -1728,7 +1728,8 @@ impl Turn {
 
     /// Records a floor's refusal of the exits of `ruling`, and stops the turn at the
     /// third refusal in a row. A refusal that no floor made (a user's `deny` rule, a
-    /// secret path) is no exit refusal.
+    /// secret path) is no exit refusal. A refusal of the delete guard has no exit, but
+    /// it counts toward the refusals in a row too, in every mode (efr's r017 plan, D9).
     async fn refuse_floor(
         &mut self,
         call: &ToolCall,
@@ -1736,6 +1737,11 @@ impl Turn {
     ) -> Result<(), ConversationError> {
         let floors = exit::floor_kinds(&ruling.decision);
         let Some(first) = floors.first() else {
+            let guarded =
+                ruling.decision.deciding().any(|reason| reason.cause == Cause::GuardedDelete);
+            if guarded {
+                self.count_refusal();
+            }
             return Ok(());
         };
         let turn_id = self.turn_id();
@@ -1763,11 +1769,18 @@ impl Turn {
         ];
         self.record(events).await?;
         self.exits.judged(&floors, Verdict::Deny);
+        self.count_refusal();
+        Ok(())
+    }
+
+    /// Counts a refusal without a person's answer, and stops the turn after the current
+    /// call at the third in a row ([`exit::REFUSAL_LIMIT`]), with a text that names the
+    /// mode.
+    fn count_refusal(&mut self) {
         if self.exits.refused() {
             let message = exit::refusals_stopped(self.mode());
             self.stop = Some(ErrorBody::new(ErrorCode::Forbidden, message));
         }
-        Ok(())
     }
 
     /// The record of the exits of `ruling` for `call`.

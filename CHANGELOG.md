@@ -36,6 +36,7 @@ into the GitHub release notes, and it stops when the section is missing.
   background job, a program that outlives the job and sudo.
 - A change of `config.toml` that a full turn makes and that loosens permissions stays
   held after the turn ends. Only `efr config reload` loads it.
+- 3 refused deletes in a row stop the turn, in `auto` and in full mode.
 
 ### Fixed
 
