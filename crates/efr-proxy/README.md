@@ -22,7 +22,9 @@ efrd starts it.
   policy is frozen; only the global list is live. A grant on port 443 opens a TLS
   tunnel, a grant on port 80 plain `GET` and `HEAD`, and a grant on another port a raw
   tunnel with no ClientHello check. efr gives a grant on another port only for ssh,
-  such as `github.com:22`.
+  such as `github.com:22`. Such a grant wins before the global list: its verdict has
+  no `http` and no `private`, whatever the list says, so no list entry widens a raw
+  tunnel, and a new entry of the live list cannot widen the tunnel of a running job.
 - `CallProxy::blocked()` gives the refusals so far. `CallProxy::close(grace)` stops the
   accept, waits at most `grace` for the open connections, cuts the rest, logs one debug
   line `phase="proxy" call=<id> tunnels=N bytes_up=N bytes_down=N blocked=N` and gives
@@ -43,15 +45,17 @@ A `CONNECT host:port` (DP6):
 2. The host form: an IP address that no `[[network.hosts]]` entry and no grant lists
    gets 403 `ip_literal`.
 3. The budget: a spent budget gets 403 `upload_limit`.
-4. The lists: the call's deny set and the deny list win, then the global list, then
-   the call's grants. A host that a deny holds gets 403 `denied`, and one that none of
-   them allows gets 403 `not_allowed`. Port 80 means plain `GET` and `HEAD` only, so a
-   tunnel there gets 403 `method`. No lookup happens before this step, also not for a
-   host that the proxy refuses.
+4. The lists: the call's deny set and the deny list win, then a grant of the call on a
+   port other than 443 and 80, then the global list, then the call's other grants. A
+   host that a deny holds gets 403 `denied`, and one that none of them allows gets 403
+   `not_allowed`. Port 80 means plain `GET` and `HEAD` only, so a tunnel there gets
+   403 `method`. No lookup happens before this step, also not for a host that the
+   proxy refuses.
 5. The lookup: at most `Limits::resolve_timeout` (5 s), with at most 4 lookups of the
    call and 32 of the proxy at once.
 6. The guard over every address: one address that fails refuses the name with 403
-   `private_address`.
+   `private_address`. Its text tells the model to declare `needs.network` for a host
+   on the user's own network.
 7. The connect to at most 4 checked addresses in order, 10 s each and 15 s in all.
    No second lookup. A failure gets 502 with the reason (`no such host`, `refused`,
    `timed out`, `unreachable`) and no record.
@@ -61,9 +65,9 @@ A `CONNECT host:port` (DP6):
    server name that differs from the host (without case and one trailing dot) cuts it
    with `sni_mismatch`. A tunnel to a listed IP address needs a hello with no server
    name. No client byte leaves before this check. A raw tunnel (a grant of the call on
-   a port other than 443 and 80 that the global list does not open) has no such
-   check: it sends the client bytes that came with the head at once, because an ssh
-   server can speak first.
+   a port other than 443 and 80, also for a host that the global list has there) has
+   no such check: it sends the client bytes that came with the head at once, because
+   an ssh server can speak first. The global list alone never opens a raw tunnel.
 9. The splice both ways. Each client byte after the `CONNECT` head, the hello too,
    takes its place in the call's budget first; the proxy forwards at most the rest of
    the budget, records `upload_limit` and cuts the tunnel.

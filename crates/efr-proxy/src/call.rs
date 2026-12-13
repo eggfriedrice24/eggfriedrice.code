@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
+use efr_permissions::network::is_web_port;
 use efr_permissions::{HostList, HostVerdict};
 use efr_protocol::{BlockReason, Blocked, CallId};
 use efr_stdx::time::{Clock as _, SystemClock};
@@ -46,17 +47,23 @@ pub(crate) struct Call {
 }
 
 impl Call {
-    /// The verdict for `host:port`: the deny list and the call's deny set win, then the
-    /// live global list, then the call's grants (DP24).
+    /// The verdict for `host:port` (DP24, efr's r017 plan 5.1): the call's deny set and
+    /// the deny list win. Then a grant of the call on a port other than 443 and 80, a
+    /// raw tunnel for ssh, is allowed with no `http` and no `private`, whatever the
+    /// live global list says, so no entry of the list widens a raw tunnel. Then the
+    /// list, and a grant counts for a host that the list does not have.
     pub(crate) fn verdict(&self, host: &str, port: u16) -> HostVerdict {
         let list = Arc::clone(&self.hosts.borrow());
         if self.deny.iter().any(|denied| denied == host) {
             return HostVerdict::Denied;
         }
+        let granted = self.granted(host, port);
         match list.decide(host, port) {
-            HostVerdict::NotListed
-                if self.grants.iter().any(|(granted, own)| granted == host && *own == port) =>
-            {
+            HostVerdict::Denied => HostVerdict::Denied,
+            _ if granted && !is_web_port(port) => {
+                HostVerdict::Allowed { http: false, private: false }
+            }
+            HostVerdict::NotListed if granted => {
                 HostVerdict::Allowed { http: port == 80, private: false }
             }
             verdict => verdict,
@@ -64,23 +71,24 @@ impl Call {
     }
 
     /// The tunnel that the call may open to `host:port`, which
-    /// [`verdict`](Self::verdict) allows, or `None` (DP6). The global list opens a TLS
-    /// tunnel. A grant of the call opens a TLS tunnel on port 443, and a raw tunnel on a
-    /// port other than 443 and 80: efr gives such a grant only for ssh, and only while
-    /// the list does not hold the host on that port, so an entry of the list, such as
-    /// one with `private = true`, never widens a raw tunnel. Port 80 is never a tunnel.
+    /// [`verdict`](Self::verdict) allows, or `None` (DP6). A grant of the call on a port
+    /// other than 443 and 80 opens a raw tunnel: efr gives such a grant only for ssh.
+    /// The global list opens a TLS tunnel, and so does a grant on port 443. Port 80 is
+    /// never a tunnel.
     pub(crate) fn tunnel(&self, host: &str, port: u16) -> Option<TunnelKind> {
-        let list = Arc::clone(&self.hosts.borrow());
-        let granted = self.grants.iter().any(|(granted, own)| granted == host && *own == port);
+        let granted = self.granted(host, port);
         match port {
             80 => None,
-            _ if list.tunnels(host, port) => Some(TunnelKind::Tls),
+            _ if granted && !is_web_port(port) => Some(TunnelKind::Raw),
+            _ if self.hosts.borrow().tunnels(host, port) => Some(TunnelKind::Tls),
             443 if granted => Some(TunnelKind::Tls),
-            _ if granted && list.decide(host, port) == HostVerdict::NotListed => {
-                Some(TunnelKind::Raw)
-            }
             _ => None,
         }
+    }
+
+    /// True when the call holds a grant of `host:port`.
+    fn granted(&self, host: &str, port: u16) -> bool {
+        self.grants.iter().any(|(granted, own)| granted == host && *own == port)
     }
 
     /// True when the budget is spent: the next `CONNECT` or plain request gets 403.

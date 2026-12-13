@@ -11,7 +11,9 @@ use super::devices::{is_host_device, is_sandbox_device};
 use super::envelope::{Envelope, resolve};
 use super::{Approver, ExitNeed, Facts, WriteFacts, write_need};
 use crate::jobs::service_socket;
-use crate::network::{HostList, HostVerdict, host_and_port, is_ip_literal, ssh_scheme};
+use crate::network::{
+    HostList, HostVerdict, host_and_port, is_ip_literal, is_web_port, ssh_scheme,
+};
 use crate::path_class::{normalize, tilde};
 use crate::{AutoSupport, Egress};
 
@@ -59,16 +61,18 @@ pub(super) struct Outcome {
 /// folder keeps its kind and the user's route.
 ///
 /// A host goes through [`host_and_port`]. With no proxy each host opens the whole
-/// network for the call. Under the proxy (DP21) a host that the list allows on its
-/// port, or that the list denies, needs nothing ([`host_notes`] says why); `localhost`,
-/// an IP address and a port other than 443 and 80 that is no ssh port open the whole
-/// network ([`ProxyRoute::Open`]), which only the user, or the reviewer when the user
-/// asked for it, approves. A host name on port 22, or an `ssh://` word on another
-/// port, gets a grant of its one host and port on the same strict route
-/// ([`ProxyRoute::Tunnel`]): the proxy carries a raw tunnel for ssh there. An `ssh://`
-/// word on port 443 or 80 is an error. Every other host gets a grant of its one host
-/// and port. Port 80, from `http://`, means plain `GET` and `HEAD`. `network` opens
-/// the whole network on the same strict route.
+/// network for the call. Under the proxy (DP21) a host that the list denies needs
+/// nothing ([`host_notes`] says why). A host name on port 22, or an `ssh://` word on
+/// another port, gets a grant of its one host and port on the strict route
+/// ([`ProxyRoute::Tunnel`]), also when the list has the host on that port: the proxy
+/// carries a raw tunnel for ssh there. When the list has it there with
+/// `private = true`, it opens the whole network. Every other host that the list allows
+/// on its port needs nothing. `localhost`, an IP address and a port other than 443 and
+/// 80 that is no ssh port open the whole network ([`ProxyRoute::Open`]), which only the
+/// user, or the reviewer when the user asked for it, approves. An `ssh://` word on port
+/// 443 or 80 is an error. Every other host gets a grant of its one host and port. Port
+/// 80, from `http://`, means plain `GET` and `HEAD`. `network` opens the whole network
+/// on the same strict route.
 ///
 /// A socket of a container engine or a service manager is a `privilege` exit with its
 /// socket bound in the sandbox, on the strict route. Each name of `desktop` binds the
@@ -161,7 +165,7 @@ pub(super) fn exits(
             },
         };
         let part = match grant {
-            Grant::Host { port, .. } if !matches!(port, 443 | 80) => {
+            Grant::Host { port, .. } if !is_web_port(port) => {
                 format!("needs.hosts {host}:{port}")
             }
             _ => format!("needs.hosts {host}"),
@@ -612,8 +616,8 @@ const NOTE_WORD_CHARS: usize = 80;
 
 /// The notes for the model about the hosts of `needs` that the sandbox reaches with no
 /// grant, one sentence each: a forwarded port of a job, and under the proxy a host that
-/// the list allows on its port or that the list denies. A word that is no host is an
-/// error of [`exits`].
+/// the list allows on its port ([`ProxyRoute::Listed`], so never an ssh port) or that
+/// the list denies. A word that is no host is an error of [`exits`].
 pub(super) fn host_notes(needs: &Needs, machine: &NeedsContext<'_>) -> Vec<String> {
     let mut notes: Vec<String> = Vec::new();
     for word in needs.hosts.iter().take(Needs::MAX_HOSTS) {
@@ -657,22 +661,25 @@ fn reaches_job(reach: &[u16], host: &str, port: u16) -> bool {
 /// How a host and a port reach the network under efr's proxy (DP20, DP21).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ProxyRoute {
-    /// The list allows the host on this port: the proxy lets it through.
+    /// The list allows the host on this port, and it is no ssh route: the proxy lets it
+    /// through.
     Listed,
     /// The list denies the host: the proxy refuses it, and no grant opens it.
     Denied,
     /// The proxy cannot serve it: `localhost`, an IP address (the proxy refuses an IP
     /// address that no `[[network.hosts]]` entry lists, and a local or private one in
-    /// every case) or a port other than 443 and 80 that is no ssh port. Such a host
-    /// needs the whole network for the call: a dev server that the user's browser must
-    /// reach, a service on the host or the LAN, a client that does not use
-    /// `HTTPS_PROXY`.
+    /// every case), a port other than 443 and 80 that is no ssh port, or an ssh port
+    /// of a host that the list has there with `private = true` (the proxy refuses a
+    /// private address for a raw tunnel). Such a host needs the whole network for the
+    /// call: a dev server that the user's browser must reach, a service on the host or
+    /// the LAN, a client that does not use `HTTPS_PROXY`.
     Open,
     /// A grant of this one host and port for the call.
     Grant,
     /// A grant of this one host and port for ssh: a host name on port 22, or an
-    /// `ssh://` word on a port other than 443 and 80. The proxy carries a raw tunnel
-    /// there, and the call's ssh config sends ssh through it.
+    /// `ssh://` word on a port other than 443 and 80, also when the list has the host
+    /// on that port. The proxy carries a raw tunnel there, and the call's ssh config
+    /// sends ssh through it.
     Tunnel,
     /// An `ssh://` word on port 443 or 80, which the proxy cannot carry: an error.
     SshOnWebPort,
@@ -680,25 +687,27 @@ enum ProxyRoute {
 
 /// The route of `host:port`, from the model's `word`, under the proxy's list `hosts`.
 /// `host` is in lower case with no trailing dot, as [`host_and_port`] gives it.
+///
+/// The ssh routes come after a deny and before the allow list (efr's r017 plan, 5.1):
+/// the list carries only TLS and plain HTTP, so a host that the list has on its ssh port
+/// still needs a grant for its raw tunnel, on the strict route. A host that the list has
+/// there with `private = true` takes [`ProxyRoute::Open`], because the proxy refuses a
+/// private address for each raw tunnel.
 fn proxy_route(hosts: &HostList, word: &str, host: &str, port: u16) -> ProxyRoute {
-    let web_port = matches!(port, 443 | 80);
+    let web_port = is_web_port(port);
     let ssh_word = ssh_scheme(word);
     if ssh_word && web_port {
         return ProxyRoute::SshOnWebPort;
     }
-    match hosts.decide(host, port) {
-        HostVerdict::Allowed { .. } => return ProxyRoute::Listed,
-        HostVerdict::Denied => return ProxyRoute::Denied,
-        HostVerdict::NotListed => {}
-    }
     let local = host == "localhost" || host.ends_with(".localhost");
-    if local || is_ip_literal(host) {
-        ProxyRoute::Open
-    } else if web_port {
-        ProxyRoute::Grant
-    } else if ssh_word || port == 22 {
-        ProxyRoute::Tunnel
-    } else {
-        ProxyRoute::Open
+    let name = !local && !is_ip_literal(host);
+    let ssh = name && !web_port && (ssh_word || port == 22);
+    match hosts.decide(host, port) {
+        HostVerdict::Denied => ProxyRoute::Denied,
+        HostVerdict::Allowed { private: true, .. } if ssh => ProxyRoute::Open,
+        _ if ssh => ProxyRoute::Tunnel,
+        HostVerdict::Allowed { .. } => ProxyRoute::Listed,
+        HostVerdict::NotListed if name && web_port => ProxyRoute::Grant,
+        HostVerdict::NotListed => ProxyRoute::Open,
     }
 }

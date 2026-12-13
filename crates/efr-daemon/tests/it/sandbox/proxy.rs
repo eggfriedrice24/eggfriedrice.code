@@ -92,13 +92,22 @@ pub(super) struct Options<'a> {
     pub(super) hosts: Vec<(&'a str, SocketAddr)>,
     /// `network.allow`.
     pub(super) allow: Vec<String>,
+    /// `[[network.hosts]]`: a host and its one port each, with no `http` and no
+    /// `private`.
+    listed: Vec<(&'a str, u16)>,
     /// More variables of the hidden shell, which win over the defaults.
     env: BTreeMap<String, String>,
 }
 
 impl<'a> Options<'a> {
     pub(super) fn new(tools: &'a [&'a str]) -> Self {
-        Options { tools, hosts: Vec::new(), allow: Vec::new(), env: BTreeMap::new() }
+        Options {
+            tools,
+            hosts: Vec::new(),
+            allow: Vec::new(),
+            listed: Vec::new(),
+            env: BTreeMap::new(),
+        }
     }
 }
 
@@ -139,17 +148,32 @@ pub(super) async fn proxy_daemon(
     // NOTE: `admin.project_add` reloads `config.toml`, so the file holds what the
     // builder sets; else the reload gives the defaults back.
     let words: Vec<String> = options.allow.iter().map(|host| format!("{host:?}")).collect();
+    let tables: String = options
+        .listed
+        .iter()
+        .map(|(host, port)| format!("[[network.hosts]]\nhost = {host:?}\nport = {port}\n\n"))
+        .collect();
     // NOTE: no test here is a wake test: a job's end must not start a turn that takes
     // the scripted answers of the test's next turn.
     write(
         &dirs.dirs().config().join("config.toml"),
         &format!(
             "[permissions]\nmode = \"auto\"\n\n[network]\nmode = \"proxy\"\nallow = [{}]\n\n\
-             [jobs]\nmax_wakes_per_hour = 0\n",
+             {tables}[jobs]\nmax_wakes_per_hour = 0\n",
             words.join(", ")
         ),
     );
     let allow = options.allow;
+    let listed: Vec<efr_config::NetworkHost> = options
+        .listed
+        .iter()
+        .map(|(host, port)| efr_config::NetworkHost {
+            host: (*host).to_owned(),
+            port: Some(*port),
+            http: false,
+            private: false,
+        })
+        .collect();
     let daemon = with_zsh(TestDaemon::builder())
         .clock(efr_test_support::TestClock::starting_at(start))
         .dirs(Arc::clone(dirs))
@@ -160,6 +184,7 @@ pub(super) async fn proxy_daemon(
         .config(move |config| {
             config.permissions.mode = Mode::Auto;
             config.network.allow = allow;
+            config.network.hosts = listed;
             config.jobs.max_wakes_per_hour = 0;
         })
         .custom_provider(model)
@@ -846,7 +871,20 @@ fn ssh_server() -> (SocketAddr, Arc<std::sync::Mutex<Vec<String>>>) {
 /// of `nc` cannot happen.
 #[tokio::test]
 async fn shell_ssh_reaches_the_declared_host_through_the_proxy() {
-    let test = "shell_ssh_reaches_the_declared_host_through_the_proxy";
+    ssh_through_the_proxy("shell_ssh_reaches_the_declared_host_through_the_proxy", false).await;
+}
+
+/// The same with `ssh.test` on port 22 in `[[network.hosts]]` (efr's r017 plan, A1): the
+/// grant wins before the list, so the call gets the same grant and its tunnel carries
+/// ssh. Before, the call got no grant, and the proxy cut the tunnel with `not_tls`.
+#[tokio::test]
+async fn shell_ssh_reaches_a_listed_host_through_the_proxy() {
+    ssh_through_the_proxy("shell_ssh_reaches_a_listed_host_through_the_proxy", true).await;
+}
+
+/// The test of ssh to `ssh.test:22` through the proxy, with the host on port 22 in
+/// `[[network.hosts]]` when `listed` holds.
+async fn ssh_through_the_proxy(test: &str, listed: bool) {
     if !can_run(test) {
         return;
     }
@@ -885,6 +923,9 @@ async fn shell_ssh_reaches_the_declared_host_through_the_proxy() {
     let provider = Arc::clone(&model) as Arc<dyn Provider>;
     let mut options = Options::new(&[]);
     options.hosts = vec![(SSH.0, server)];
+    if listed {
+        options.listed = vec![(SSH.0, 22)];
+    }
     let Some(daemon) = proxy_daemon(test, &dirs, provider, options).await else { return };
     let (_, events) =
         run_turn(&daemon, "connect to ssh.test over ssh", Mode::Auto, ApprovalDecision::Deny).await;

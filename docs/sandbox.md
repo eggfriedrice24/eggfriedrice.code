@@ -1142,9 +1142,11 @@ For each `CONNECT` request, in this order:
 3. When the call's upload budget is spent, a new tunnel gets 403.
 4. Port 80 means plain HTTP: a tunnel to a port that only an `http` entry or a port 80
    grant allows gets 403.
-5. The lists: the deny list wins, then the allow list, then the host grants of the
-   call. A host that is not on a list gets 403, with no DNS lookup. So a name that is
-   not listed never reaches a DNS server.
+5. The lists: the deny list wins. Then a host grant of the call on a port other than
+   443 and 80 (an ssh tunnel) wins before the allow list, so no entry of the list gives
+   such a tunnel a private address. Then the allow list, then the other host grants of
+   the call. A host that is not on a list gets 403, with no DNS lookup. So a name that
+   is not listed never reaches a DNS server.
 6. The proxy resolves the name (5 seconds). Every address of the name must be a
    global address: not loopback, private, shared (CGNAT), link-local, unique local,
    multicast, documentation or another special-purpose block, and not an address of
@@ -1210,9 +1212,13 @@ To add a company registry or a `GOPROXY` host, add its host to `network.allow` (
 as usual. The proxy variables of the call stay in front of it.
 
 An entry of the allow list carries only HTTPS, and plain HTTP with `http = true`. It
-never carries ssh: the proxy cuts a tunnel to a listed host on port 22 when the first
-bytes are not TLS. So do not list an ssh host. The agent names it in `needs.hosts`,
-such as `git.corp.example:22`, and the proxy then carries one ssh tunnel for that call.
+never carries ssh: with no grant, the proxy cuts a tunnel to a listed host on port 22
+when the first bytes are not TLS. The agent names an ssh host in `needs.hosts`, such as
+`git.corp.example:22`, and the proxy then carries one ssh tunnel for that call. This
+is the same for a host that the list has on port 22: the grant of the call wins before
+the list, and the call gets the strict review each time. A host that the list has on
+an ssh port with `private = true` opens the whole network for the call, because the
+proxy refuses a private address for an ssh tunnel.
 
 A change of `allow`, `deny` or `[[network.hosts]]` reaches every running call at once.
 A change of `mode` applies to the next call; a running background job keeps its
@@ -1248,9 +1254,9 @@ it.
   gives the call one tunnel to that host and port through the proxy, on the strict
   route. ssh reaches it through the `ProxyCommand` that efrd puts in the call's ssh
   config ("Logins"). The proxy checks the address (a global address only) and the
-  upload budget, not the bytes of the tunnel. A host of your LAN or tailnet resolves
-  to a private address, which the proxy refuses, so it needs `needs.network`, as
-  `mosh` does for its UDP. `ssh://host:443` is an error, because the proxy carries
+  upload budget, not the bytes of the tunnel. An entry of the allow list for the host
+  changes none of this. A host of your LAN or tailnet resolves to a private address,
+  which the proxy refuses, so it needs `needs.network`, as `mosh` does for its UDP. `ssh://host:443` is an error, because the proxy carries
   only TLS on port 443. The ssh login is a grant of its own ("Logins"). A run of `ssh`
   outside the sandbox needs `needs.outside`.
 - `git push` and a publish run in the sandbox with the grants of their hosts and their

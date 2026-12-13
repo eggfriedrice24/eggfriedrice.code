@@ -402,7 +402,12 @@ Modules:
   port 22 when it names none) on a port other than 443 and 80, is a `host` exit with
   `Grant::Host` of that one host and port and `Approver::User` (`ProxyRoute::Tunnel`):
   the proxy carries a raw tunnel there for ssh, and its part names the port
-  (`needs.hosts github.com:22`). An `ssh://` word on port 443 or 80 is an error.
+  (`needs.hosts github.com:22`). This ssh route comes after a deny and before the
+  allow list, so a host that the list has on its ssh port gets the same grant and no
+  note; when the list has it there with `private = true`, it gets `Grant::OpenNetwork`
+  instead, because the proxy refuses a private address for a raw tunnel. An `ssh://`
+  word on port 443 or 80 is an error. `network::is_web_port` is the one test of 443
+  and 80 that the engine, the proxy and the review facts share.
   `localhost`, an IP address and another port other than 443 and 80 give
   `Grant::OpenNetwork` (`ProxyRoute::Open`) with `Approver::User`, as `needs.network`
   does: the proxy cannot serve a dev server, a service on the host or the LAN, or a

@@ -206,6 +206,13 @@ pub fn host_and_port(word: &str) -> Option<(String, u16)> {
     is_name(host, true).then(|| (host.to_owned(), port))
 }
 
+/// True for port 443 and port 80, the ports whose bytes efr's proxy checks: TLS on 443,
+/// plain `GET` and `HEAD` on 80. A grant of a call on any other port is a raw tunnel
+/// with no check of its bytes, which the engine gives only for ssh (DP6).
+pub fn is_web_port(port: u16) -> bool {
+    matches!(port, 443 | 80)
+}
+
 /// True when `word` starts with the scheme `ssh://`, in any case.
 pub fn ssh_scheme(word: &str) -> bool {
     word.trim().split_once("://").is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("ssh"))

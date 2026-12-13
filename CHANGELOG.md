@@ -18,6 +18,12 @@ into the GitHub release notes, and it stops when the section is missing.
   legacy model. efr does not offer the `persistent` level of gpt-6.3-astra: it is a
   mode of Codex, not an effort that efr can send.
 
+### Fixed
+
+- ssh to a host that your allow list has on port 22 works when the call declares the
+  host. Before, the proxy cut it. The call still gets the strict review. A host that
+  the list has with `private = true` gets the whole network for that call.
+
 ## [0.0.16] - 2026-12-09
 
 ### Added

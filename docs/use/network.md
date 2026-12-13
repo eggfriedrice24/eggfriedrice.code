@@ -88,7 +88,12 @@ A change of `network.mode` applies to the next call.
   whole network too. This is the route for a database on your machine, such as
   `psql`.
 - `ssh`, `mosh` and git over ssh need their host with port 22 and their ssh login as
-  needs. They run in the sandbox.
+  needs. They run in the sandbox. A host that you list on port 22 in
+  `[[network.hosts]]` still needs `needs.hosts` with `host:22`, and the reviewer checks
+  it on each call, as for a host that you did not list. The list carries only HTTPS
+  and plain HTTP. A host that you list on port 22 with `private = true` opens the
+  whole network for that call, because the proxy refuses a private address for an ssh
+  tunnel.
 - `git push` and a publish run in the sandbox with their host and their login.
 
 A dev server that your browser must reach needs none of this. The agent starts it as

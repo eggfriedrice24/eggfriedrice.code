@@ -124,6 +124,76 @@ fn needs_hosts_ssh_port_gives_one_tunnel(
     assert!(notes.is_empty(), "{notes:?}");
 }
 
+/// The list of the default presets with `git.test` on port 22 and `lan.test` on port 22
+/// with `private = true`.
+fn ssh_list(deny: &[&str]) -> HostList {
+    let tables = [
+        HostTable { host: "git.test", port: Some(22), http: false, private: false },
+        HostTable { host: "lan.test", port: Some(22), http: false, private: true },
+    ];
+    host_list(deny, &tables)
+}
+
+/// A host that the list has on port 22 still gets one grant for its raw tunnel, on the
+/// strict route, and no note: the list carries only TLS and plain HTTP (efr's r017
+/// plan, 5.1).
+#[rstest]
+#[case::port_22("git.test:22")]
+#[case::ssh_url("ssh://git@git.test/o/r.git")]
+fn needs_hosts_listed_ssh_port_gives_one_tunnel(#[case] word: &str) {
+    let (exits, notes) = needs_decision(&proxy_engine_with(ssh_list(&[])), &[word]);
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].grants, [host("git.test", 22)], "{word}");
+    assert_eq!(exits[0].approver, Approver::User, "{word}");
+    assert_eq!(&*exits[0].part, "needs.hosts git.test:22", "{word}");
+    assert!(notes.is_empty(), "no allow list note: {notes:?}");
+}
+
+/// A deny wins before the ssh route: no exit, and the note that no grant opens it.
+#[test]
+fn needs_hosts_denied_ssh_port_gives_no_exit() {
+    let engine = proxy_engine_with(ssh_list(&["git.test"]));
+    let (exits, notes) = needs_decision(&engine, &["git.test:22", "ssh://git.test"]);
+    assert!(exits.is_empty(), "{exits:?}");
+    assert_eq!(
+        notes,
+        ["[efr: the user's config denies git.test; efr's proxy refuses it, and no grant \
+          opens it.]"]
+    );
+}
+
+/// The proxy refuses a private address for each raw tunnel, so a host that the list has
+/// on its ssh port with `private = true` opens the whole network for the call, as an IP
+/// address does, and gets no tunnel grant.
+#[test]
+fn needs_hosts_listed_private_ssh_port_opens_the_network() {
+    let (exits, notes) = needs_decision(&proxy_engine_with(ssh_list(&[])), &["lan.test:22"]);
+    assert_eq!(exits.len(), 1, "{exits:?}");
+    assert_eq!(exits[0].grants, [Grant::OpenNetwork]);
+    assert_eq!(exits[0].approver, Approver::User);
+    assert_eq!(exits[0].hosts, ["lan.test"]);
+    assert!(notes.is_empty(), "{notes:?}");
+}
+
+/// An `ssh://` word on a web port stays an error for a host that the list has there.
+#[test]
+fn needs_hosts_listed_ssh_on_a_web_port_is_an_error() {
+    let word = "ssh://github.com:443";
+    let decision = proxy_engine().decide(&in_auto(needs_hosts(&[word])));
+    assert_eq!(decision.effect(), Effect::Deny);
+    assert_eq!(kinds(&decision), []);
+    let error = format!("needs.hosts {word}: efr's proxy carries only HTTPS on port 443");
+    let errors: Vec<&Cause> = decision.deciding().map(|reason| &reason.cause).collect();
+    assert!(
+        errors.iter().any(|cause| matches!(
+            cause,
+            Cause::NeedError { text } if text.starts_with(&error)
+        )),
+        "{errors:?}"
+    );
+    assert!(decision.notes().is_empty(), "{:?}", decision.notes());
+}
+
 /// Another port, an IP address and `localhost` keep the whole network, as with no
 /// proxy every host does.
 #[rstest]

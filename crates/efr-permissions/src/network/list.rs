@@ -156,7 +156,7 @@ impl HostList {
 
     /// True when [`decide`](Self::decide) gives `Allowed` for `host:port`. The engine
     /// sets `on_allow_list` from it only under DP23's conditions (the proxy egress, a
-    /// `Grant::Host` exit, the exit's own port).
+    /// `Grant::Host` exit, the exit's own port, which is 443 or 80).
     pub fn allows(&self, host: &str, port: u16) -> bool {
         matches!(self.decide(host, port), HostVerdict::Allowed { .. })
     }

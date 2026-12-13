@@ -57,7 +57,8 @@ pub(crate) fn text(reason: BlockReason) -> &'static str {
     match reason {
         BlockReason::NotAllowed => "not_allowed: the host is not on the allow list",
         BlockReason::PrivateAddress => {
-            "private_address: the host resolves to a private or local address"
+            "private_address: the host resolves to a private or local address; for a host \
+             on your own network, declare needs.network"
         }
         BlockReason::SniMismatch => "sni_mismatch: the TLS server name differs from the host",
         BlockReason::UploadLimit => "upload_limit: the call sent its whole upload budget",

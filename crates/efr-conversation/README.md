@@ -195,7 +195,9 @@ turns.
   efr's network proxy (phase D2, DP23) a host needs no name when it is `on_allow_list`:
   only `host` exits with `Grant::Host` grants name it, the list allows it on each of
   their ports, and no `upload` or `outside` exit names it. An exit that opens the whole
-  network, and every exit with no proxy, never sets it. A host with `project_remote`
+  network, the raw ssh tunnel of a grant on a port other than 443 and 80 (it also
+  uploads, also for a host that the list has on that port), and every exit with no
+  proxy, never set it. A host with `project_remote`
   (a remote of a pinned project git dir that did not change since the conversation's
   first call, never a submodule) counts as named too; an upload still needs its verb
   in a user message, which its route checks. `refused_by_proxy` (from

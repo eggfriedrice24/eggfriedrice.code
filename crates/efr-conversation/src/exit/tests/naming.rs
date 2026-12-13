@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use efr_permissions::{
-    Approver, AutoSupport, CallFacts, Decision, Egress, Engine, HostList, Locations, Preset,
-    RemoteFact, RemoteUrl, Requirements,
+    Approver, AutoSupport, CallFacts, Decision, Egress, Engine, HostList, HostTable, Locations,
+    Preset, RemoteFact, RemoteUrl, Requirements,
 };
 use efr_protocol::{
     AttachHow, CommandId, Event, EventEnvelope, ExitRecord, Grant, HostFact, Judgement, Needs,
@@ -26,18 +26,23 @@ use super::super::{
 };
 use super::{APP, HOME, SCRATCH, app, decide, envelope, record, record_with, shell};
 
-/// The default allow list of spec 8.3.
-fn default_list() -> HostList {
+/// The default allow list of spec 8.3, with the `[[network.hosts]]` tables `hosts`.
+fn list_with(hosts: &[HostTable<'_>]) -> HostList {
     let allow: Vec<String> = Preset::ALL.iter().map(|preset| preset.name().to_owned()).collect();
-    HostList::compile(&allow, &[], &[], &[]).unwrap()
+    HostList::compile(&allow, &[], hosts, &[]).unwrap()
 }
 
 /// The machine with `egress` and the default list.
 fn engine(egress: Egress) -> Engine {
+    engine_with(egress, &[])
+}
+
+/// The machine with `egress` and the default list with `hosts`.
+fn engine_with(egress: Egress, hosts: &[HostTable<'_>]) -> Engine {
     let locations = Locations::new(HOME).unwrap().with_project(app(), APP).unwrap();
     Engine::with_defaults(locations)
         .with_support(AutoSupport { egress, ..AutoSupport::default() })
-        .with_hosts(Arc::new(default_list()))
+        .with_hosts(Arc::new(list_with(hosts)))
 }
 
 /// The record of `requirements` on `engine`, with the user messages `said`.
@@ -189,6 +194,21 @@ fn allow_list_does_not_name_an_ssh_tunnel() {
         [Grant::Host { host: "github.com".to_owned(), port: 22 }]
     );
     assert!(!host_fact(&record, "github.com").on_allow_list);
+    assert_eq!(verdict(&record), Err(Refusal::Unasked));
+}
+
+/// A host that the list has on port 22 gets a raw tunnel, which also uploads: the list
+/// does not name the host, and the exit keeps the strict route (efr's r017 plan, D1).
+#[test]
+fn allow_list_does_not_name_a_listed_ssh_tunnel() {
+    let tables = [HostTable { host: "git.test", port: Some(22), http: false, private: false }];
+    let engine = engine_with(Egress::Proxy, &tables);
+    let requirements = hosts("git push", &["git.test:22"]);
+    let (decision, record) = record_on(&engine, &requirements, &["push it"]);
+    let exit = decision.exits().next().unwrap();
+    assert_eq!(exit.grants, [Grant::Host { host: "git.test".to_owned(), port: 22 }]);
+    assert_eq!(exit.approver, Approver::User);
+    assert!(!host_fact(&record, "git.test").on_allow_list);
     assert_eq!(verdict(&record), Err(Refusal::Unasked));
 }
 

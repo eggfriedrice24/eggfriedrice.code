@@ -24,6 +24,7 @@ use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use efr_permissions::exits::{self, Ecosystem, REGISTRY_HOSTS};
+use efr_permissions::network::is_web_port;
 use efr_permissions::{
     Approver, Cause, Decision, Egress, Engine, ExitNeed, PathClass, Rebuild, Requirements,
     TargetKind, WriteBind, tilde,
@@ -1486,10 +1487,11 @@ pub(crate) fn record(action: Action<'_>, messages: &UserMessages, turn: &TurnExi
 ///
 /// `on_allow_list` holds only under efr's proxy, for a host that only `host` exits
 /// name, each with at least one grant and `Grant::Host` grants only (never
-/// `Grant::OpenNetwork`), on each of
-/// their ports, when no `upload` or `outside` exit names the host. So the list never
-/// lifts the name for an exit that opens the whole network, for an upload or for a run
-/// outside the sandbox, and never with no proxy. `project_remote` holds for a host of a
+/// `Grant::OpenNetwork`) on port 443 or 80, when the list allows the host on each of
+/// their ports and no `upload` or `outside` exit names the host. So the list never
+/// lifts the name for an exit that opens the whole network, for the raw ssh tunnel of
+/// a grant on another port (it also uploads), for an upload or for a run outside the
+/// sandbox, and never with no proxy. `project_remote` holds for a host of a
 /// remote of a pinned project git dir that did not change since the conversation's first
 /// call (`RemoteFact::project`), never for a submodule. `refused_by_proxy` holds for a
 /// host that the proxy refused in the conversation's last call or its jobs: a fact,
@@ -1532,10 +1534,14 @@ fn host_facts(
             && !naming.is_empty()
             && naming.iter().all(|need| need.kind == ExitKind::Host && !wide(need))
             && naming.iter().all(|need| {
-                // NOTE: an exit with no grant has no port to check the list on.
+                // NOTE: an exit with no grant has no port to check the list on. A grant
+                // on a port other than 443 and 80 is a raw tunnel for ssh, which also
+                // uploads, so the list never names its host (efr's r017 plan, D1).
                 !need.grants.is_empty()
                     && need.grants.iter().all(|grant| match grant {
-                        Grant::Host { port, .. } => engine.hosts().allows(host, *port),
+                        Grant::Host { port, .. } => {
+                            is_web_port(*port) && engine.hosts().allows(host, *port)
+                        }
                         _ => false,
                     })
             })
