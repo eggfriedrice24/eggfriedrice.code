@@ -56,6 +56,14 @@ pub fn critical_deletes(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
 pub fn hard_refusals(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
     let mut found = guard(input, true);
     found.retain(CriticalDelete::is_hard_refusal);
+    // NOTE: a second read only for a line that is refused: a refusal that the plain
+    // read does not find comes from the empty reading ([`CriticalDelete::empty`]).
+    if !found.is_empty() {
+        let plain: HashSet<CriticalDelete> = guard(input, false).into_iter().collect();
+        for delete in &mut found {
+            delete.empty = !plain.contains(delete);
+        }
+    }
     found
 }
 
@@ -456,7 +464,8 @@ impl Guard<'_> {
 
     fn push(&mut self, part: &str, target: CriticalTarget, marks: Marks) {
         let Marks { whole, resolved } = marks;
-        let delete = CriticalDelete { part: part.to_owned(), target, whole, resolved };
+        let delete =
+            CriticalDelete { part: part.to_owned(), target, whole, resolved, empty: false };
         if self.seen.insert(delete.clone()) {
             self.found.push(delete);
         }

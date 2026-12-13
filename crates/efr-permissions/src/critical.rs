@@ -26,6 +26,10 @@ pub struct CriticalDelete {
     /// names go to `xargs`. A contained call of `auto` runs such a delete, as it runs
     /// a target that efr cannot read.
     pub resolved: bool,
+    /// True when only the empty reading of full mode finds it: the line deletes the
+    /// target when a variable or a substitution in it is empty (`rm -rf "$X"/*`). With
+    /// a value the line may delete a narrower path, so the model writes that path.
+    pub empty: bool,
 }
 
 /// The target of a [`CriticalDelete`].

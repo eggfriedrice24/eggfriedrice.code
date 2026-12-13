@@ -408,6 +408,19 @@ fn a_delete_of_the_dir_is_a_hard_refusal_at_home_or_root(#[case] line: &str) {
     assert_eq!(refused_in(line, Some(APP)), [], "{line:?}");
 }
 
+/// A hard refusal that only the empty reading finds is marked, so the model reads that
+/// the line deletes the tree when a variable is empty.
+#[rstest]
+#[case::empty_star("rm -rf \"$X\"/*", true)]
+#[case::empty_cd("cd $BUILD && rm -rf *", true)]
+#[case::home("rm -rf ~", false)]
+#[case::home_variable("rm -rf \"$HOME\"", false)]
+fn a_refusal_of_the_empty_reading_is_marked(#[case] line: &str, #[case] empty: bool) {
+    let refused = read_in(line, Some(APP), hard_refusals);
+    assert!(!refused.is_empty(), "{line:?}");
+    assert!(refused.iter().all(|delete| delete.empty == empty), "{line:?}: {refused:?}");
+}
+
 #[test]
 fn critical_unreadable_targets_name_the_word_for_the_user() {
     let found = found_in("rm -rf \"$X\"/*", Some(APP));

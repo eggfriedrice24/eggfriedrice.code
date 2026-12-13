@@ -345,17 +345,30 @@ pub(crate) fn denial(tool: &str, decision: &Decision) -> String {
 fn declared_refusal(decision: &Decision) -> Option<String> {
     let mut texts: Vec<String> = Vec::new();
     let mut trees: Vec<String> = Vec::new();
+    let mut if_empty: Vec<String> = Vec::new();
     for reason in decision.deciding() {
         match (&reason.cause, &reason.subject) {
             (Cause::NeedError { text }, _) => add(&mut texts, text.clone()),
             (Cause::NeedsOutside { program }, _) => {
                 add(&mut texts, efr_permissions::needs_outside_text(program));
             }
+            // NOTE: with a value the line may delete a narrower path; the model names
+            // that path with no variable.
+            (Cause::GuardedDelete, Subject::CriticalDelete { delete }) if delete.empty => {
+                add(&mut if_empty, delete.target.to_string());
+            }
             (Cause::GuardedDelete, Subject::CriticalDelete { delete }) => {
                 add(&mut trees, delete.target.to_string());
             }
             _ => return None,
         }
+    }
+    if !if_empty.is_empty() {
+        texts.push(format!(
+            "efr did not run this line: when a variable or a substitution in it is empty, it \
+             deletes {}. Write the path that you mean with no variable.",
+            if_empty.join(", ")
+        ));
     }
     if !trees.is_empty() {
         let line = decision.reasons().iter().find_map(|reason| match &reason.subject {

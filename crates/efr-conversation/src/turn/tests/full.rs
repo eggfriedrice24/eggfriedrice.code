@@ -438,6 +438,23 @@ async fn full_delete_of_home_is_refused_with_no_question() {
     assert_eq!(rows[0].1.as_deref(), Some("deletes ~ (your home directory)"));
 }
 
+/// A refusal by the empty reading tells the model what the line deletes when a variable
+/// is empty, and to name the path with no variable; the row keeps the board's form.
+#[tokio::test]
+async fn full_delete_by_the_empty_reading_asks_for_a_path_with_no_variable() {
+    let setup = full(None);
+    let line = "rm -rf \"$BUILD\"/*";
+    let (mut h, script, turn_id) = start(setup, vec![shell(line)], Vec::new(), "clean").await;
+    h.wait_end(turn_id).await;
+    assert!(h.toolbox.invoked().is_empty(), "the delete did not run");
+    let refused = "efr did not run this line: when a variable or a substitution in it is \
+                   empty, it deletes / (the root directory). Write the path that you mean \
+                   with no variable.";
+    assert_eq!(script.results(), vec![(refused.to_owned(), true)]);
+    let rows = completed(&h).await;
+    assert_eq!(rows[0].1.as_deref(), Some("deletes / (the root directory)"));
+}
+
 /// Runs a turn of `setup` whose model deletes the home directory four times, and gives
 /// its end and the model.
 async fn four_deletes_of_home(setup: Setup) -> (Harness, Arc<Script>, Event) {

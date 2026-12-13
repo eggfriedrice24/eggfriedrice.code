@@ -933,7 +933,10 @@ guard, but your `deny` rule wins.
 The row of a refused delete says what it deletes, such as `refused · deletes ~ (your
 home directory)`. The model reads `efr did not run this line: it deletes <tree>,
 which only the user may give up. Do not try it another way. If the user wants it,
-they run the command in their own shell: <line>`. 3 refusals of the guard in a row
+they run the command in their own shell: <line>`. For a refusal of the empty reading
+the model reads `efr did not run this line: when a variable or a substitution in it
+is empty, it deletes <tree>. Write the path that you mean with no variable.` The row
+is the same. 3 refusals of the guard in a row
 stop the turn, in `auto` and in full mode. A background job refuses the same deletes
 as the foreground.
 
