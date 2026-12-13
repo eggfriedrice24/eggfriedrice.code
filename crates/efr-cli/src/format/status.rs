@@ -445,9 +445,9 @@ fn sandbox_rows(rows: &mut Labelled<'_>, sandbox: &SandboxStatus, dot: &str) {
 
 /// The row of scratch dirs that use more disk than `efr_protocol::SCRATCH_WARNING_BYTES`
 /// (efr's r017 plan, T6): `12.4 GB in 37 dirs · biggest 8.1 GB:
-/// 2026-12-01-build-1a2b3c4d`, the biggest dir by its name in the scratch root, which
-/// `efr paths` names. With no `biggest` (a screen narrower than [`NARROW`]), only the
-/// total.
+/// 2026-12-01-build-1a2b3c4d`, the biggest dir by its name in the scratch root
+/// (`scratch/` in the data dir that `efr paths` names). With no `biggest` (a screen
+/// narrower than [`NARROW`]), only the total.
 fn scratch_words(scratch: &ScratchUsage, biggest: bool, dot: &str) -> String {
     let noun = if scratch.dirs == 1 { "dir" } else { "dirs" };
     let mut words = format!("{} in {} {noun}", super::size(scratch.total_bytes), scratch.dirs);
