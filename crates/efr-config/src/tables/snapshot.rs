@@ -30,8 +30,8 @@ impl IgnoredFiles {
 }
 
 /// `[snapshot]`: the snapshots before and after each call that can write, in the turn's
-/// registered project, `$SCRATCH` and, in `auto`, the registered projects that a line
-/// names. Every key applies from the next call.
+/// registered project and, in `auto`, the registered projects that a line names. efr
+/// takes no snapshot of `$SCRATCH`. Every key applies from the next call.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 #[non_exhaustive]
@@ -46,9 +46,8 @@ pub struct SnapshotSettings {
     /// Which ignored files a snapshot takes: `none` or `small` (up to 1 MiB each,
     /// outside build and dependency directories, such as `.env`).
     pub ignored: IgnoredFiles,
-    /// A project or `$SCRATCH` with more files than this is not snapshotted, from 100 to
-    /// 1000000; the debug log says so, and efr counts its files again after 10
-    /// minutes.
+    /// A project with more files than this is not snapshotted, from 100 to 1000000; the
+    /// debug log says so, and efr counts its files again after 10 minutes.
     pub max_files: u32,
     /// The turns of each conversation whose snapshots stay, newest first, from 1 to
     /// 10000; older ones are deleted.

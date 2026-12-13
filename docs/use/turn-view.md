@@ -294,7 +294,7 @@ Nothing folds in these cases, and each call is a row of its own:
 | `render.calls = "full"` | You asked to see each call in full. |
 | The permission mode `full` | A call runs with your rights, with no sandbox. |
 | `manual` or `cautious` outside a project | The calls run in the hidden shell with your rights. |
-| `snapshot.enabled = false`, or a project or `$SCRATCH` with more files than `snapshot.max_files` (20000) | efr takes no snapshot, so it cannot prove anything. This holds from the first call where efr knows it. |
+| `snapshot.enabled = false`, or a project with more files than `snapshot.max_files` (20000) | efr takes no snapshot, so it cannot prove anything. This holds from the first call where efr knows it. |
 
 In `cautious` in a project, reads fold. In `manual`, each read asks, and a call with a
 question is a row of its own, so a read folds only when one of your rules allows it. A
@@ -307,8 +307,9 @@ An empty compare of two snapshots is no proof that a call changed nothing. So ef
 checks more, and tells on each shell call what it proved. A call folds only when all
 of these are true:
 
-- The sandbox let the call write only where efr compared: the project and `$SCRATCH`,
-  and also `/tmp` and the caches of the tools.
+- The sandbox let the call write only in the project, which efr compares, and in
+  `$SCRATCH`, `/tmp` and the caches of the tools. Outside every project, a call in the
+  sandbox that could write only `$SCRATCH`, `/tmp` and the caches can fold too.
 - The compare found no file that changed, is new or is gone.
 - The compare left out no nested repository and no name that is not UTF-8. A file
   that efr could not read, or that is too large to copy, keeps its size, its times
@@ -324,7 +325,8 @@ The proof does not cover these, and a call that changes only them folds:
   `node_modules/.cache/` in every project, also when the project does not.
 - An empty dir, such as of `mkdir newdir`, and a mode change other than the exec bit,
   such as `chmod 600 a.txt`.
-- `/tmp` and the caches of the tools.
+- `$SCRATCH`, `/tmp` and the caches of the tools. efr takes no snapshot of
+  `$SCRATCH`, the work space of the agent.
 
 A call with a grant that reaches past the files, such as a socket, a whole bus, the
 keyring or the network, does not fold. A view (`needs.view`) only reads, so a call with
@@ -872,6 +874,12 @@ your next prompt:
 - The row ends with `· efr undo reverts them` (`it` for one file) when `efr undo` can
   take the turn back and a shell call changed a file. The rows of a file tool already
   name what it changed.
+- The row counts only the files that a call of the turn changed. A file that another
+  program changed in the project during the turn, such as your editor, gets a muted
+  row of its own below it:
+  `1 file changed by another program · docs/shot.png · efr undo leaves it`. At a
+  narrow width the row has no path. [Undo and diff](undo-and-diff.md#at-the-end-of-the-turn)
+  tells when it shows.
 - The last row tells how the turn ended: `✓ done`, `■ interrupted` or `✗ failed`. The
   muted part after it is the time and how full the context is. The time shows from 1
   second. `efr history -v` adds the tokens and the part of the turn's input that came

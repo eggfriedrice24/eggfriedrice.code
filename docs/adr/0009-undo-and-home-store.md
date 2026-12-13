@@ -23,6 +23,13 @@ code of undo lives, what is on disk, and what git reads.
    store records them after each call. A path that differs between the turn's first
    and last snapshot but that no call changed is a change of the user between two
    calls, and undo leaves it. A diff of the two snapshots alone would revert it.
+   Amended in 0.0.17: the record decides alone. Before, `--force` reverted such a
+   path (the forced route), because the record of an interrupted call was not closed.
+   Now the end of a turn compares the snapshot before such a call with the root, the
+   record has no cap of 5000 paths, and no route acts on a path outside the record,
+   also with `--force`. The changes row and `efr diff` count the same record. A path
+   that a call and another program both changed in the turn, or that only a job
+   changed, is in the record with a mark, and undo acts on it only with `--force`.
 
 3. **The undo trash is `$D/undo-trash/<undo-id>/`, not `$D/trash`.** The model can
    write `$D/trash` (it is efr's trash for the model's own deletes, and the engine

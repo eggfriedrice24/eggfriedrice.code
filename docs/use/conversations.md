@@ -326,7 +326,7 @@ efrd deletes these parts of the conversation:
 - the recordings of its hidden shell,
 - its `$SCRATCH`, with the output files of its background jobs,
 - its sandbox dirs, with its private `/tmp` and its cache layers,
-- its snapshots, and the snapshot store of its `$SCRATCH`,
+- its snapshots,
 - its undo trash.
 
 Before the delete, efrd stops the background jobs of the conversation and waits for

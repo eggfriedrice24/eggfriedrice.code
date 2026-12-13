@@ -411,9 +411,10 @@
 # enabled = true
 
 [snapshot]
-# efr takes its own snapshot of the turn's registered project, $SCRATCH and, in auto,
-# the registered projects that a line names, before and after each call that can
-# write, in its data directory. It never touches the project's .git or its index.
+# efr takes its own snapshot of the turn's registered project and, in auto, the
+# registered projects that a line names, before and after each call that can write,
+# in its data directory. It takes no snapshot of $SCRATCH. It never touches the
+# project's .git or its index.
 # false takes no snapshot: a shell call and the end of a turn then list no changed
 # files, and efr diff has nothing new. A file tool still shows its diff.
 # enabled = true
@@ -428,15 +429,17 @@
 # kept).
 # ignored = "small"
 
-# A project or $SCRATCH with more files than this is not snapshotted, from 100 to
-# 1000000; the debug log says so, and efr counts its files again after 10 minutes.
+# A project with more files than this is not snapshotted, from 100 to 1000000; the
+# debug log says so, and efr counts its files again after 10 minutes.
 # max_files = 20000
 
 # The turns of each conversation whose snapshots stay, newest first; older ones are
 # deleted.
 # keep_turns = 50
 
-# Days without a snapshot after which the store of a project or $SCRATCH is deleted.
+# Days without a snapshot after which the store of a project is deleted. Also the
+# days with no activity after which efr removes the $SCRATCH of a conversation; the
+# conversation, its history and the copies of the files that you attached stay.
 # max_age_days = 30
 
 # The most MiB of a project's git objects that efr copies into its store once per

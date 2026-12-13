@@ -3,6 +3,7 @@
 Status: accepted, 2026-12-08. It replaces the shipped look of the thought row, the
 done row and the long command row (the TM boards, 0.0.12 to 0.0.15). It changes the
 rule of `docs/protocol.md` that no text of the reasoning goes into the event log.
+Amended in 0.0.17: decisions 2 and 3 change (see "Amendments", at the end).
 
 ## Context
 
@@ -184,3 +185,18 @@ A fold hides work. It must never hide a change. Four facts made this hard:
   change what a line does. The quiet rule refuses instead.
 - **Keep the whole reasoning in the log.** Rejected: the log keeps what a client must
   show, and the title or the first words are enough for the thought row.
+
+## Amendments
+
+0.0.17 (efr's r017 plan, B2 and B3):
+
+- **Decision 2.** efr takes no snapshot of `$SCRATCH` and compares only the turn's
+  project and the named projects. A contained call may write `$SCRATCH`, `/tmp` and
+  the caches of the tools, and still prove `unchanged`. A contained call with no
+  snapshot root, such as a call of a turn outside every project, proves `unchanged`
+  when the sandbox let it write only `$SCRATCH`, `/tmp` and the caches. An unconfined
+  call with no root stays `uncovered`.
+- **Decision 3.** `$SCRATCH` moves from "compared" to the named limits: a call that
+  changes only `$SCRATCH` folds. The caches that efr leaves out of every snapshot are
+  named limits too: `__pycache__/`, `.pytest_cache/` and `node_modules/.cache/`, at
+  each depth, also when the project's git does not ignore them.

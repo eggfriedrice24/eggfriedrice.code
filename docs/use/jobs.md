@@ -56,7 +56,7 @@ outlive the job:
 
 - `sudo` or another way to get more rights,
 - a read of a masked file, such as a project `.env`,
-- a change of a file that runs code later, such as `~/.zshrc`,
+- a change of a file that runs code later, such as `~/.zshrc` (full mode runs it),
 - a desktop command that types or starts programs,
 - the whole D-Bus bus, or the socket of a container engine or a service manager.
 
@@ -306,5 +306,16 @@ the details.
 job j3 runs; stop it first (efr jobs stop j3)
 ```
 
-When a job ends, its file changes join the turn that started it. The undo of that turn
-then needs `--force`. [Undo and diff](undo-and-diff.md) tells how undo works.
+When a job ends, its file changes join the turn that started it. Undo skips a file
+that only the job changed, and no call of the turn, with `changed outside the turn's
+calls`. `efr undo --force` reverts it. This is also true when the job ended before its
+turn did.
+
+efr compares the project at the start and at the end of the job. It has no data on who
+wrote a file in between. So a file that you or another program saved in the project
+while the job ran counts as the job's: `efr undo --force` reverts or removes it too.
+The preview lists each such file, and the undo trash keeps its bytes. A new file in a
+dir that git ignores is not counted. While a job of the turn runs, the end of the turn
+shows no row of files that another program changed, because the job's files are not
+in the record yet. [Undo and diff](undo-and-diff.md#limits) tells how undo works and
+lists its limits.

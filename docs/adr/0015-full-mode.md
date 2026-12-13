@@ -92,8 +92,9 @@ efr uses for the mode set what users expect of it.
   again after the user turned it off. "Only your own machine" means a local process,
   not a person. A floor sandbox for full mode (a sandbox that holds only the floors)
   can come later as a setting; it is the only way to a stronger promise.
-- The record and undo cover what efr saw. Undo covers the project, `$SCRATCH` and the
-  named projects fully, and outside them only the files that a predicted exit named.
+- The record and undo cover what efr saw. Undo covers the project and the named
+  projects fully (and `$SCRATCH` up to 0.0.16), and outside them only the files that a
+  predicted exit named.
 - The environment of the hidden shell is exposed as in `cautious`.
 - Full mode works where `auto` cannot run, so users may pick it as their daily mode.
   The docs name `auto` as the safe choice where it runs.

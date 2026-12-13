@@ -4,8 +4,13 @@
 
 efr takes its own snapshots of your files while the agent works. With them, efr shows
 what each turn changed, and `efr undo` takes a turn back. This works in every
-registered project and in `$SCRATCH`, with or without git. efr keeps the snapshots in
-its own store and never writes the project's `.git` to take one.
+registered project, with or without git. efr keeps the snapshots in its own store and
+never writes the project's `.git` to take one.
+
+efr takes no snapshot of `$SCRATCH`, the scratch directory of the conversation. It is
+the agent's work space, like `/tmp`. A file there is in no changes row, in no
+`efr diff` and in no undo. The row of a file tool call still names a scratch file
+that it wrote, such as `write $SCRATCH/plan.md`.
 
 ## What a turn changed
 
@@ -18,10 +23,10 @@ its own store and never writes the project's `.git` to take one.
   turn shows its lines. A later edit of the same file shows its row only. `efr diff`
   shows all of the diff. A deleted file shows no diff: the row under it says
   `deleted; its lines are in efr diff`.
-- When a shell command changes files in the project or in `$SCRATCH`, its row names
-  them after its command. The row names 2 files of a kind, or counts them. A file of
-  the project shows its base name. A file outside the project shows its path, such as
-  `$SCRATCH/notes.md` or `~/.config/imv/config`:
+- When a shell command changes files in the project, its row names them after its
+  command. The row names 2 files of a kind, or counts them. A file of the project
+  shows its base name. A file outside the project shows its path, such as
+  `~/.config/imv/config`:
 
   ```text
   ✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 · Cargo.lock +18
@@ -29,7 +34,7 @@ its own store and never writes the project's `.git` to take one.
   ```
 
 These lines say what changed while the call ran, not who changed it. A file that your
-editor saved at the same time shows too.
+editor saved at the same time shows too (see "Limits", below).
 
 efr leaves out 3 cache dirs in every project, at each depth: `__pycache__/`,
 `.pytest_cache/` and `node_modules/.cache/`. This is also true when the project's git
@@ -46,6 +51,25 @@ the first:
 ```text
 3 files changed  +24 -7  crates/app/src/turn.rs, tests/steer.rs, CHANGELOG.md
 ```
+
+This line counts only the turn's own files: the files that a call of the turn changed.
+efr keeps a record of them for each turn, and the changes row, `,last`,
+`efr history`, `efr diff` and `efr undo` all read the same record. A file that
+another program changed in the project between the calls of the turn, or after the
+last call, is not counted. It gets a muted row of its own, below the changes row:
+
+```text
+1 file changed by another program · docs/shot.png · efr undo leaves it
+2 files changed by another program · notes.md · efr undo leaves them
+```
+
+The row names the first file. In a narrow terminal it shows no path. "Another
+program" means "no call of this turn": you in your editor, a screenshot tool,
+`,shell`, or a turn of another conversation in the same project. The row counts no
+file that git ignores, and no file outside the project (see "Limits"). It does not
+show while a background job of the turn runs, when a command of the turn still runs
+after its call, or when a snapshot failed, because such a file can still be the
+turn's own.
 
 `efr diff --stat` puts the files in groups. The built-in groups are:
 
@@ -95,6 +119,12 @@ new      notes.md     +1
 In a pipe, `efr diff` writes the plain diff, for `git apply` or a pager. An ignored
 file such as `.env` shows in the list, but efr does not show its contents.
 
+`efr diff` shows only the turn's own files, as the changes row does. Its patch holds
+no line of a file that another program changed, and it pairs a rename only between
+the turn's own files. So when the turn deleted `a.txt` and another program added a
+file with the same bytes, `efr diff` shows the delete of `a.txt` and not the other
+file.
+
 ## efr undo
 
 `efr undo` takes back the newest turn of this terminal's conversation that is not
@@ -121,14 +151,19 @@ The rows of the preview:
 | `trash` | The turn made the file. efr moves it to the undo trash. |
 | `delete` | efr removes a link or an empty entry that the turn made, after a copy in the undo trash. |
 | `command` | efr runs a command that undoes a change, such as `crontab` for your crontab. |
-| `skip` | The file changed after the turn. `--force` overwrites it. |
+| `skip` | Undo leaves the file. The words in brackets say why. `changed after the turn; --force overwrites it`: the file changed after the turn. `changed outside the turn's calls`: no call of the turn changed the file, and undo leaves it also with `--force`; or a call and another program both changed it, or only a background job changed it, and `--force` reverts it. |
 | `not covered` | The snapshot left the file out, such as a large ignored file. Undo never touches it. |
 | `ref` | A branch, a tag or `HEAD` that the turn moved goes back. |
 
 ### What undo does and does not do
 
-- Undo acts only on the files that the turn's own calls changed. A change that you
-  made between two calls stays.
+- Undo acts only on the files in the turn's record: the files that a call of the turn
+  changed. A file that you saved between two calls stays, also with `--force`.
+- A file that a call and another program both changed during the turn is skipped.
+  `--force` reverts it to the state before the turn. This is true in both orders:
+  you edit a file that a call wrote, or a call edits a file that you made.
+- A call that you interrupted is in the record too: undo reverts its files with no
+  `--force`.
 - Every file that undo overwrites or removes goes to the undo trash first:
   `~/.local/share/efr/undo-trash/<undo-id>/`. So you can get them back.
 - Undo moves back the branches, tags, `refs/stash` and `HEAD` that the turn moved.
@@ -147,7 +182,7 @@ The rows of the preview:
 | `--conversation <id>` | Undo a turn of another conversation. |
 | `--dry-run` | Show the preview. Change nothing. |
 | `--yes`, `-y` | Undo with no question. Without a terminal, `efr undo` needs it. |
-| `--force` | Also overwrite a file that changed after the turn, and undo a turn below a newer one. |
+| `--force` | Also overwrite a file that changed after the turn, revert a file that a call and another program both changed or that only a background job changed, and undo a turn below a newer one. It never acts on a file that no call of the turn changed. |
 | `--redo` | Take back the newest undo. |
 
 When only `--force` can act on the rows of the preview, `efr undo` changes nothing and
@@ -168,8 +203,36 @@ Undo refuses while one of these runs in the conversation:
 
 A prompt that you send during an undo waits for it.
 
-When a job ends, its changes join the turn that started it, and the undo of that turn
-needs `--force`. [Background jobs](jobs.md#jobs-and-undo) has more.
+When a job ends, its changes join the turn that started it, and the undo of those
+files needs `--force`. [Background jobs](jobs.md#jobs-and-undo) has more.
+
+## Limits
+
+efr compares the project before and after each call. It has no data on who wrote a
+file in between. These limits follow:
+
+- **A file that another program writes while a call runs.** In a dir that git does not
+  ignore, it counts as the call's. Undo reverts or removes it. For a background job the
+  time is the whole job. The preview of `efr undo` lists the file, and the undo trash
+  keeps its bytes, so you can get it back. A file that only a job changed needs
+  `--force`.
+- **Two changes of one file during one call.** A call changes a file and another
+  program then edits it, both while the call runs: undo reverts the file to its state
+  before the turn. The other order is the same: another program makes or edits a file
+  and the call then changes it. The undo trash keeps the bytes. When more than 5000
+  files changed between two calls of a turn, efr cannot mark each of them, and this
+  limit holds for the whole turn.
+- **A new ignored file of a shell command**, such as a fresh `.env`, is not the
+  turn's. It is in no row, and undo leaves it. A file tool's write of an ignored file
+  is the turn's.
+- **A command that runs on** in the hidden shell after its call answered: what it
+  writes after that is not the turn's. Undo leaves it.
+- **A file outside the project**, such as `~/Pictures/shot.png` in a turn of a
+  project, is not seen. It is not counted, it is not in the muted row, and undo never
+  touches it. A file outside the project that a call wrote is covered only when efr
+  copied it first (see "Files outside the project").
+- **A turn from before efr 0.0.17 with more than 5000 changed files** keeps only 5000
+  paths in its record. Undo acts on them and names the rest as `not covered`.
 
 ## Files outside the project
 

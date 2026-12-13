@@ -75,7 +75,7 @@ higher, file and socket rights) and seccomp (a list of system calls that fail).
 | Background processes | `&`, `nohup` and `setsid` stop when the call ends. Start a server and its test in one command, or start the server as a background job (see "Background jobs"): efr forwards its port to your machine. |
 | `/tmp` | private to the conversation; you do not see it. Share files through `$SCRATCH`. |
 | `$SCRATCH` | set to the conversation's scratch dir in every call: contained, in the exit child and in a background job. In the sandbox, a command that sets `SCRATCH` itself keeps its own value for that call only: the next contained call gets the scratch dir again. In the exit child the variable is read-only, so a line outside the sandbox cannot change it. |
-| `$SCRATCH/attachments` | the copies of the files that you attach to a prompt, as `<id>-<name>`, with the bytes of each file when you sent it. Every contained call can read the dir and cannot write it: efrd makes the dir before each call, and moves aside an entry of that name that it did not make. Undo and the snapshots leave the dir out. In a mode with no sandbox, a command can change a copy or add an entry. That does not change an image or a PDF that a model reads as content, because efrd sends its own copy from its data dir. For a text file or each other file, the model reads a file: your file for an `@path`, the copy for a paste or a file from the phone. So in a mode with no sandbox, such an attachment is only as safe as this dir. efrd never follows a link in the dir. |
+| `$SCRATCH/attachments` | the copies of the files that you attach to a prompt, as `<id>-<name>`, with the bytes of each file when you sent it. Every contained call can read the dir and cannot write it: efrd makes the dir before each call, and moves aside an entry of that name that it did not make. efr takes no snapshot of `$SCRATCH`, so undo leaves the dir out. In a mode with no sandbox, a command can change a copy or add an entry. That does not change an image or a PDF that a model reads as content, because efrd sends its own copy from its data dir. For a text file or each other file, the model reads a file: your file for an `@path`, the copy for a paste or a file from the phone. So in a mode with no sandbox, such an attachment is only as safe as this dir. efrd never follows a link in the dir. |
 
 Some tools show the sandbox's view: `tty` prints `/dev/console`, and `$$` differs from
 `/proc/self`. `df`, `findmnt`, `ss` and `ip` show the sandbox's own mounts and network,
@@ -2139,10 +2139,13 @@ records the decision.
 conversation can write in a root of the undo, and names it. A job outside the sandbox
 runs as you and can write everywhere, so it blocks every undo. The refusal says:
 `job j3 runs; stop it first (efr jobs stop j3)`. When a job ends, its file changes join
-the turn that started it, and the undo of that turn needs `--force`. This is also true
-for a call that you moved to the background: its changes after the move join the turn
-of the call. A file that a later
-call also changed stays with that call's turn. A job's copies of files outside the
+the turn that started it, and the undo of that turn needs `--force` for them: a path
+that only the job changed, and no call of the turn, is skipped without it, also when
+the job ended before its turn did. This is also true for a call that you moved to the
+background: its changes after the move join the turn of the call. A file that a later
+call also changed stays with that call's turn. efr compares the project at the start
+and at the end of the job, so a file that another program saved while the job ran
+counts as the job's. A job's copies of files outside the
 project have no "after" copy, so undo lists them as `not covered (a job wrote it)`, and
 `--force` brings back the state before the job.
 
@@ -2168,9 +2171,17 @@ undo? y = yes, n = no
 undone: 1 file restored, 1 file moved to ~/.local/share/efr/undo-trash/u-0193.../, 1 ref moved
 ```
 
-- Undo acts only on the paths that the turn's own calls changed. A change that you
-  made between two calls stays. A change that another conversation or you made while
-  a call ran counts as the call's change, so its old bytes go to the undo trash.
+- Undo acts only on the paths in the turn's record: the paths that a call of the turn
+  changed. A path that changed in the turn but that no call changed, such as a file
+  that you saved between two calls, stays, also with `--force`, and the preview says
+  `skip (changed outside the turn's calls)`. The changes row and `efr diff` count the
+  same paths. A change that another conversation or you made while a call ran counts
+  as the call's change (efr cannot tell who wrote it), so undo reverts it, and its
+  bytes go to the undo trash first. docs/use/undo-and-diff.md, "Limits", lists each
+  case.
+- A path that a call and another program both changed during the turn, and a path
+  that only a background job of the turn changed, are skipped with the same words.
+  `--force` reverts them to the state before the turn.
 - A path that changed after the turn stays, and the preview says `skip`. `--force`
   overwrites it. When only `--force` acts on any row of the preview, `efr undo`
   without it changes nothing, does not ask, and fails with a hint to use `--force`.
@@ -2200,11 +2211,16 @@ undone: 1 file restored, 1 file moved to ~/.local/share/efr/undo-trash/u-0193...
   stopped at a write that failed says `undo stopped: ...`, and `efr history` shows it.
   An undo that could write nothing, such as when each path changed again, leaves the
   turn as it is.
-- A call that you interrupt, or a command that runs on after its timeout, can change
-  files after efr's last snapshot of the call. The turn then says `not covered:
-  <project> (a call did not finish)`, and `efr undo --force` takes back those files too. A
-  home copy whose call did not finish shows as `not covered: <path> (the call did not
-  finish)`.
+- A call that you interrupt has no snapshot after it. At the end of the turn, efr
+  compares the snapshot before that call with the project, and the paths join the
+  record. So the turn's row shows them, and `efr undo` reverts them with no `--force`.
+  The same is true for a call whose snapshot after it failed. When that compare fails
+  too, the turn says `not covered: <project> (a call did not finish)`.
+- A command that runs on in the hidden shell after its call answered can change files
+  after efr's last snapshot of the call. These files are in no record: the row does
+  not count them, and `efr undo` leaves them, also with `--force`. The turn says
+  `not covered: <project> (a call did not finish)`. A home copy whose call did not
+  finish shows as `not covered: <path> (the call did not finish)`.
 - Undo works for a turn of every mode with a snapshot. The hint `efr undo reverts this
   turn` shows only after an `auto` turn. In `manual` and `cautious`, a line runs in
   your own shell, and writes outside the project are not covered; the preview of such
