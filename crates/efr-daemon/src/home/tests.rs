@@ -307,6 +307,46 @@ async fn home_copy_names_an_uncovered_file_of_a_walked_dir_only_when_it_changed(
     assert_eq!(reasons, [(big.as_path(), Some(UndoReason::OverLimit))]);
 }
 
+/// The `.git` of a nested repository stays out of the copy, as a snapshot leaves it out:
+/// what git writes in it is no change of the call, but a call that removes it is.
+#[tokio::test]
+async fn home_copy_names_the_git_dir_of_a_walked_dir_only_when_it_goes() {
+    let (_temp, root) = root();
+    let home = root.join("home");
+    let app = home.join("p/app");
+    write(&app.join("src.rs"), "fn main() {}\n");
+    write(&app.join(".git/HEAD"), "ref: refs/heads/main\n");
+    write(&home.join("a.tmp"), "tmp\n");
+    let targets = [dir(&home)];
+    let store = store(&root);
+    let (conversation, turn) = ids();
+
+    let before = prepare(&targets, &[], LIMITS).unwrap();
+    let copy = store.home_before(conversation, turn, Reader::new(&before)).await.unwrap();
+    std::fs::remove_file(home.join("a.tmp")).unwrap();
+    // NOTE: git writes its index while the call runs, as a refresh does.
+    write(&app.join(".git/index.lock"), "index\n");
+    std::fs::rename(app.join(".git/index.lock"), app.join(".git/index")).unwrap();
+    let after_copy = after(&before, &[], LIMITS);
+    let deltas = store.home_after(&copy, Reader::new(&after_copy)).await.unwrap();
+    let backups = changed(&deltas, &before, &after_copy);
+
+    let paths: Vec<&Path> = backups.iter().map(|backup| backup.path.as_path()).collect();
+    assert_eq!(paths, [home.join("a.tmp").as_path()], "the nested .git stays quiet");
+
+    let copy = store.home_before(conversation, turn, Reader::new(&after_copy)).await.unwrap();
+    std::fs::remove_dir_all(&app).unwrap();
+    let gone = after(&after_copy, &[], LIMITS);
+    let deltas = store.home_after(&copy, Reader::new(&gone)).await.unwrap();
+    let backups = changed(&deltas, &after_copy, &gone);
+    let reasons: Vec<(&Path, Option<UndoReason>)> =
+        backups.iter().map(|backup| (backup.path.as_path(), backup.reason)).collect();
+    assert!(
+        reasons.contains(&(app.join(".git").as_path(), Some(UndoReason::LeftOut))),
+        "a removed repository is named: {reasons:?}"
+    );
+}
+
 #[test]
 fn a_masked_path_inside_a_snapshot_root_needs_no_home_copy() {
     let roots = [PathBuf::from("/home/u/p/app"), PathBuf::from("/home/u/.local/share/efr/scratch")];

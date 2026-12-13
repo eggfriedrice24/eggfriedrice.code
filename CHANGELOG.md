@@ -85,6 +85,9 @@ into the GitHub release notes, and it stops when the section is missing.
   of it needs `-p`.
 - A call that needs a desktop or a session bus that the machine does not have fails at
   once with the reason, before a review.
+- A call that changes your home dir no longer names the `.git` dir of each project in
+  it as `changed ... efr undo cannot revert it (no copy)`. efr names such a dir only
+  when the call removes or replaces it.
 - The note of a failed call and the start answer of a job name a project that the call
   could write.
 - The snapshot stores of the scratch directories are removed at the first start after

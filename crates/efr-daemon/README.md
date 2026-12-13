@@ -1603,7 +1603,9 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
   any other name that git refuses in a tree (`efr_snapshot::git_refuses`), stays out
   of a copy unread and is "not covered"; below a directory target it does not keep
   the directory from being covered, as the snapshot of a root leaves a nested
-  repository out. The failure rule (plan PB14): a read error stops the call; a floor
+  repository out. Such a `.git` in a walked directory counts as changed only when its
+  inode changes (a call removed or replaced it); what git writes in it is no change of
+  the call. The failure rule (plan PB14): a read error stops the call; a floor
   or persistence file that efrd cannot copy (masked, larger than 16 MiB, in a git dir)
   stops it too; any other path over a limit, and a masked path,
   runs with no copy and its `FileBackup::reason` says why. The refused list is the

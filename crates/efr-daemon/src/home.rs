@@ -174,6 +174,12 @@ fn stamp_of(meta: &fs::Metadata) -> Stamp {
     (meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec())
 }
 
+/// The [`Stamp`] of `meta` with only its inode: the same while the same entry stays.
+fn identity_stamp(meta: &fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt as _;
+    (meta.ino(), 0, 0, 0, 0, 0)
+}
+
 impl Prepared {
     /// A copy of `entries` as they are, with nothing else.
     pub(crate) fn of_entries(entries: Vec<HomeEntry>) -> Prepared {
@@ -534,9 +540,12 @@ fn walk(dir: &Path, masks: &[PathBuf], limits: HomeLimits) -> Walk {
             };
             let kind = meta.file_type();
             // NOTE: a `.git` stays out whole, unread and uncounted, as a snapshot
-            // leaves a nested repository out: git refuses it in a tree.
+            // leaves a nested repository out: git refuses it in a tree. What git writes
+            // in it is no change of the call, so only its inode counts: a call that
+            // removes or replaces it is named.
             if !git_holds(&path, kind.is_symlink()) {
-                found.push((path, HomeState::NotCovered(UndoReason::LeftOut), None));
+                let stamp = identity_stamp(&meta);
+                found.push((path, HomeState::NotCovered(UndoReason::LeftOut), Some(stamp)));
                 continue;
             }
             if kind.is_dir() {

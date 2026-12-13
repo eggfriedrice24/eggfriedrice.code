@@ -766,7 +766,8 @@ async fn a_home_write_beside_a_repository_runs_is_covered_and_undone() {
     let ended = ended.undo.unwrap();
     assert_eq!(
         (ended.home_files, ended.not_covered),
-        (1, vec!["~/notes/.git (no copy)".to_owned()])
+        (1, Vec::<String>::new()),
+        "the untouched repository is not named"
     );
     assert_eq!(
         answers,
