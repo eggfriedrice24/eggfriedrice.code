@@ -67,6 +67,11 @@ fn daemon(args: Args) -> anyhow::Result<()> {
         return Ok(());
     }
     let (_, log) = efr_daemon::init_telemetry(&config.log);
+    // NOTE: `just install` and the release refuse such a build; this line tells a user
+    // who started one in another way (r017 A13).
+    if efr_daemon::TEST_SEAMS {
+        tracing::warn!("this efrd has the sandbox test seams; it is a test build");
+    }
     let deps = deps.with_log_filter(log).with_process_flags();
     let runtime = efr_daemon::build_runtime()?;
     runtime.block_on(async {

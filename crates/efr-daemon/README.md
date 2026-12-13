@@ -2171,6 +2171,8 @@ service, with `efr_http::ExpoPush` on the shared HTTP client.
   smoke's `efrd` bind the real ports), and `Deps::with_remote_listen` binds the remote
   listener at a test's address in place of the tailnet address. Only `efr-test-daemon`
   turns it on; `just install` refuses an `efrd` whose hidden `--test-seams` says `on`.
+  Such an `efrd` logs one WARN at its start, `this efrd has the sandbox test seams; it
+  is a test build` (`main.rs` reads `TEST_SEAMS`).
 
 `cfg(feature = ...)` appears only in `screens.rs`, `shells.rs` and `sandbox/seams.rs`
 (a tidy rule).

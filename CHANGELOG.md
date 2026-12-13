@@ -17,6 +17,7 @@ into the GitHub release notes, and it stops when the section is missing.
   set `[model] name`, efr compacts sooner. The phone now shows gpt-6.2-astra as a
   legacy model. efr does not offer the `persistent` level of gpt-6.3-astra: it is a
   mode of Codex, not an effort that efr can send.
+- efrd warns in its log when it is a test build.
 
 ### Fixed
 

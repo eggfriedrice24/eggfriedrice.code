@@ -34,8 +34,9 @@
 //! the bus filter's self-test), and the rest up to `READY=1` (the engine again, the
 //! jobs, git, the socket and the tasks).
 //!
-//! One test that is no bench starts the built `efrd` on such a tree too: the warnings
-//! of its env flags reach its stderr before the line `starting`.
+//! Two tests that are no bench run the built `efrd` on such a tree too: the warnings
+//! of its env flags and of its test seams reach its stderr before the line `starting`,
+//! and its hidden `--test-seams` prints `on`.
 
 use std::io::{BufRead as _, BufReader};
 use std::os::unix::fs::DirBuilderExt as _;
@@ -376,8 +377,22 @@ fn measure(report: &mut Report, binaries: &Binaries, case: &Case, store: Option<
     report.count(&format!("{label}: bus filter on"), bus_on);
 }
 
+/// cargo builds this `efrd` with the test seams (the module doc), and it says so: the
+/// hidden `--test-seams` prints `on`, which `just install` and the smoke refuse.
+#[test]
+fn a_seams_build_of_efrd_says_so() {
+    let binaries = Binaries::new();
+    let tree = Tree::new(&config(false, false), None);
+    let mut command = efrd(&binaries, &tree);
+    let output = command.arg("--test-seams").stdout(Stdio::piped()).stderr(Stdio::null()).output();
+    let output = output.unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(String::from_utf8_lossy(&output.stdout), "on\n");
+}
+
 /// efrd reads its env flags after its telemetry starts, so the warnings of
-/// `EFR_RECORD_STREAMS` and `EFR_EXPO_PUSH_URL` reach its stderr, before `starting`.
+/// `EFR_RECORD_STREAMS` and `EFR_EXPO_PUSH_URL` reach its stderr, before `starting`;
+/// so does the warning of a build with the test seams (r017 A13).
 #[test]
 fn the_warnings_of_the_env_flags_reach_the_log_before_the_start() {
     let binaries = Binaries::new();
@@ -407,6 +422,7 @@ fn the_warnings_of_the_env_flags_reach_the_log_before_the_start() {
     let logged = |needle: &str| before.iter().any(|line| line.contains(needle));
     assert!(logged("EFR_RECORD_STREAMS is not a flag"), "{before:#?}");
     assert!(logged("EFR_EXPO_PUSH_URL is set: pushes go to this server"), "{before:#?}");
+    assert!(logged("this efrd has the sandbox test seams; it is a test build"), "{before:#?}");
 }
 
 #[expect(clippy::print_stderr, reason = "a bench says which cases it skipped")]
