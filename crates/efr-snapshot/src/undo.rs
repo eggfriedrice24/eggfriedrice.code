@@ -964,9 +964,7 @@ impl Snapshots {
             meta.set_left_out(&snap.left_out);
             meta.set_modes(&snap.modes);
             // NOTE: "after" names the record of "before", whose blob its ref keeps.
-            meta.touched = info.meta.touched;
-            meta.touched_more = info.meta.touched_more;
-            meta.touched_blob = info.meta.touched_blob;
+            meta.copy_record_of(info.meta);
             self.set_project_refs(&mut meta, root).await;
             let time = self.commit_time();
             let after = self.commit_locked(store, &snap.tree, Some(before), meta, &time).await?;
