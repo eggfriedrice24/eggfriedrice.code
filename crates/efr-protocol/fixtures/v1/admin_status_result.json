@@ -114,5 +114,13 @@
   "full_mode": {
     "allowed": true,
     "refused": "snapshot_off"
+  },
+  "scratch": {
+    "total_bytes": 6012354560,
+    "dirs": 14,
+    "biggest": {
+      "path": "/home/me/.local/share/efr/scratch/2026-10-01-fix-tests-0a1b2c3d",
+      "bytes": 5452595200
+    }
   }
 }

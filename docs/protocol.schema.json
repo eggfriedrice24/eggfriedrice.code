@@ -714,6 +714,17 @@
           ],
           "description": "Where the sandbox keeps its launcher and its files, for `efr paths`. Absent when\nthe daemon does not report it."
         },
+        "scratch": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScratchUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much disk the scratch dirs of the conversations use, as the scratch\ncollector last measured it. Absent before its first pass after the daemon's\nstart, and from an earlier daemon."
+        },
         "screen_backend": {
           "description": "The screen backend in use: `vt100` or `ghostty`.",
           "type": "string"
@@ -13223,6 +13234,59 @@
           "type": "string"
         }
       ]
+    },
+    "ScratchDirUsage": {
+      "description": "The disk use of one scratch dir.",
+      "properties": {
+        "bytes": {
+          "description": "Its disk use in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "path": {
+          "description": "The scratch dir, an absolute path.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "bytes"
+      ],
+      "type": "object"
+    },
+    "ScratchUsage": {
+      "description": "The disk use of the scratch dirs, one per conversation.",
+      "properties": {
+        "biggest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScratchDirUsage"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The scratch dir that uses the most disk. Absent when there is none."
+        },
+        "dirs": {
+          "description": "How many scratch dirs there are.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_bytes": {
+          "description": "The disk use of all scratch dirs, in bytes, from their block counts.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total_bytes",
+        "dirs"
+      ],
+      "type": "object"
     },
     "ScreenSnapshot": {
       "description": "The state of a terminal screen at one moment.",

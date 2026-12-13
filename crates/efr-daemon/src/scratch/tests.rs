@@ -273,6 +273,11 @@ async fn efrd_removes_the_dir_of_an_idle_conversation_and_keeps_one_whose_actor_
     let deps = crate::testing::deps(&dirs, &clock);
     let daemon = crate::start(crate::Settings::default(), deps).await.unwrap();
     let state = daemon.state();
+    // NOTE: the pass of the start ends first, and the test clock never wakes the next
+    // one, so no other pass runs beside the ones of the test.
+    while state.scratch.usage().is_none() {
+        tokio::task::yield_now().await;
+    }
     let created = || Event::ConversationCreated { origin: Origin::Shell, tty: None, route: None };
     let batch = Batch::new().event(conversation(1), created()).event(conversation(2), created());
     state.writer.append(batch).await.unwrap();
@@ -281,15 +286,50 @@ async fn efrd_removes_the_dir_of_an_idle_conversation_and_keeps_one_whose_actor_
     let idle = scratch(&root, "2026-01-01-idle-0001", 1);
     attach(&idle);
     let live = scratch(&root, "2026-01-01-live-0002", 2);
+    fs::write(live.join("big.bin"), vec![3_u8; 1024 * 1024]).unwrap();
     let _actor = state.conversations.open(conversation(2));
 
     super::collect(&state, MAX_AGE).await;
     assert!(idle.join("notes.md").exists(), "a new conversation keeps its dir");
+    let before = state.scratch.usage().unwrap();
+    assert_eq!(before.dirs, 2);
 
-    clock.advance(std::time::Duration::from_secs(31 * 24 * 3600));
-    super::collect(&state, MAX_AGE).await;
+    // NOTE: a max age of 0 in place of a clock that moves on.
+    super::collect(&state, SignedDuration::ZERO).await;
     assert_eq!(names(&idle), [SCRATCH_MARKER, ATTACH_DIR]);
     assert!(live.join("notes.md").exists());
+    let after = state.scratch.usage().unwrap();
+    assert_eq!(after.dirs, 2, "the dir with attachments stays");
+    assert!(after.total_bytes < before.total_bytes, "{after:?} {before:?}");
+    let biggest = after.biggest.unwrap();
+    assert_eq!(biggest.path, live);
+    assert!(biggest.bytes >= 1024 * 1024, "{biggest:?}");
+}
+
+#[test]
+fn the_use_names_the_count_the_sum_and_the_biggest_dir() {
+    let root = root();
+    let small = scratch(&root.path, "2026-01-01-small-0001", 1);
+    let big = scratch(&root.path, "2026-01-01-big-0002", 2);
+    fs::write(big.join("big.bin"), vec![4_u8; 256 * 1024]).unwrap();
+    let known = HashMap::from([(conversation(1), now()), (conversation(2), now())]);
+    let sizes = ScratchSizes::default();
+    assert_eq!(sizes.usage(), None);
+
+    let report = pass_at(&sizes, &root, now(), found(&root, &known));
+
+    let usage = sizes.usage().unwrap();
+    assert_eq!(usage.dirs, 2);
+    assert_eq!(usage.total_bytes, report.total);
+    let biggest = usage.biggest.unwrap();
+    assert_eq!(biggest.path, big);
+    let sum = |dir: &Path| efr_stdx::fs::tree_bytes(dir, efr_stdx::fs::Measure::DiskUse);
+    assert_eq!(biggest.bytes, sum(&big));
+    assert_eq!(usage.total_bytes, sum(&big) + sum(&small));
+
+    fs::remove_dir_all(&big).unwrap();
+    pass_at(&sizes, &root, now(), found(&root, &known));
+    assert_eq!(sizes.usage().unwrap().dirs, 1, "a dir that went leaves the sizes");
 }
 
 #[test]

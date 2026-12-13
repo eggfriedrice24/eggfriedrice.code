@@ -46,6 +46,7 @@ pub(crate) async fn handle(
         sandbox_paths: Some(state.sandbox.paths().await),
         // NOTE: the same value that a turn's resolve reads.
         full_mode: Some(crate::full::status(&settings, state.runs_as_root)),
+        scratch: state.scratch.usage(),
     };
     responder.item(&result).await?;
     Ok(())

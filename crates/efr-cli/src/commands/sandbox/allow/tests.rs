@@ -71,6 +71,7 @@ fn status(path: &Path, warnings: &[&str]) -> AdminStatusResult {
         }),
         sandbox_paths: None,
         full_mode: None,
+        scratch: None,
     }
 }
 

@@ -1441,3 +1441,10 @@ No protocol version has shipped yet.
   `conversation.diff` now hold only the files that a call of the turn changed. The
   fixtures `events/turn_completed.json`, `events/turn_failed.json` and
   `events/turn_interrupted.json` now set it.
+- Version 1, additive (unreleased, v0.0.17): the `admin.status` result gains an
+  optional `scratch`, the disk use of the scratch dirs as efrd's scratch collector last
+  measured it: `total_bytes` (from the block counts), `dirs` (how many) and an optional
+  `biggest` (`path`, `bytes`), absent when there is no dir. `scratch` is absent before
+  the first pass of the collector after efrd starts, and from an earlier daemon. A
+  client warns when `total_bytes` is more than `SCRATCH_WARNING_BYTES` (5 GiB,
+  `ScratchUsage::over_limit`). The fixture `admin_status_result.json` now sets it.

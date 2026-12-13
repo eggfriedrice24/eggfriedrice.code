@@ -360,6 +360,7 @@ fn status(sandbox: Option<SandboxStatus>) -> AdminStatusResult {
         sandbox,
         sandbox_paths: None,
         full_mode: None,
+        scratch: None,
     }
 }
 

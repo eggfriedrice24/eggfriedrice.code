@@ -156,6 +156,7 @@ fn status_result() -> AdminStatusResult {
         sandbox: None,
         sandbox_paths: None,
         full_mode: None,
+        scratch: None,
     }
 }
 

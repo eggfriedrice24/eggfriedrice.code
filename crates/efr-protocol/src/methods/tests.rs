@@ -11,9 +11,9 @@ use crate::{
     HeldConfig, InputRespond, InputWait, JobId, LateSteer, LoginKind, Mode, ModelInfo, ModelSource,
     ModelsListResult, OverriddenSettings, PageCursor, ProjectInfo, PromptSend, PromptSendResult,
     PromptWithdraw, ProviderStatus, PushTestResult, QuestionReply, RecentCommand, RootSource,
-    SearchKind, SearchPartial, SecretText, Seq, ShellContext, ShellStatusResult, TextRange,
-    TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, UploadId,
-    WithdrawTarget, is_expo_push_token,
+    SCRATCH_WARNING_BYTES, ScratchUsage, SearchKind, SearchPartial, SecretText, Seq, ShellContext,
+    ShellStatusResult, TextRange, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
+    TurnSteerResult, UploadId, WithdrawTarget, is_expo_push_token,
 };
 
 const CONVERSATION: &str = "019a9b1c-3d00-7a10-8b20-000000000001";
@@ -410,6 +410,34 @@ fn an_older_admin_status_without_full_mode_parses() {
     let mut allowed = old;
     allowed["full_mode"] = json!({ "allowed": true });
     assert_eq!(serde_json::to_value(&status).unwrap(), allowed, "no refusal is left out");
+}
+
+#[test]
+fn a_status_without_scratch_parses_and_the_scratch_limit_is_5_gib() {
+    let old = json!({
+        "daemon_id": "019a9b1c-3d00-7a10-8b20-000000000007",
+        "version": "0.1.0",
+        "protocol": 1,
+        "pid": 1234,
+        "started_at": "2026-10-03T08:00:00Z",
+        "screen_backend": "vt100",
+        "conversations": 2,
+        "shells": 1,
+        "providers": [],
+    });
+    let mut status: AdminStatusResult = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!(status.scratch, None);
+    assert_eq!(serde_json::to_value(&status).unwrap(), old, "nothing new is written");
+    let usage = |total_bytes| ScratchUsage { total_bytes, dirs: 0, biggest: None };
+    status.scratch = Some(usage(0));
+    let mut empty = old;
+    empty["scratch"] = json!({ "total_bytes": 0, "dirs": 0 });
+    assert_eq!(serde_json::to_value(&status).unwrap(), empty, "no biggest dir is left out");
+
+    assert_eq!(SCRATCH_WARNING_BYTES, 5_368_709_120);
+    assert!(!usage(SCRATCH_WARNING_BYTES - 1).over_limit());
+    assert!(!usage(SCRATCH_WARNING_BYTES).over_limit());
+    assert!(usage(SCRATCH_WARNING_BYTES + 1).over_limit());
 }
 
 #[test]

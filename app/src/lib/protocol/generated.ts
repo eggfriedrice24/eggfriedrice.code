@@ -6898,6 +6898,12 @@ export interface AdminStatusResult {
    */
   sandbox_paths?: SandboxPaths | null;
   /**
+   * How much disk the scratch dirs of the conversations use, as the scratch
+   * collector last measured it. Absent before its first pass after the daemon's
+   * start, and from an earlier daemon.
+   */
+  scratch?: ScratchUsage | null;
+  /**
    * The screen backend in use: `vt100` or `ghostty`.
    */
   screen_backend: string;
@@ -7163,6 +7169,36 @@ export interface SandboxPaths {
    * The sandbox state: private `/tmp`, cache upper layers, quarantine.
    */
   state: string;
+}
+/**
+ * The disk use of the scratch dirs, one per conversation.
+ */
+export interface ScratchUsage {
+  /**
+   * The scratch dir that uses the most disk. Absent when there is none.
+   */
+  biggest?: ScratchDirUsage | null;
+  /**
+   * How many scratch dirs there are.
+   */
+  dirs: number;
+  /**
+   * The disk use of all scratch dirs, in bytes, from their block counts.
+   */
+  total_bytes: number;
+}
+/**
+ * The disk use of one scratch dir.
+ */
+export interface ScratchDirUsage {
+  /**
+   * Its disk use in bytes.
+   */
+  bytes: number;
+  /**
+   * The scratch dir, an absolute path.
+   */
+  path: string;
 }
 /**
  * The result of `approval.respond`.

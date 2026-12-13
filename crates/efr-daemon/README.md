@@ -1367,7 +1367,10 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   with no lock held and no link followed; a pass also deletes an aside dir that an
   earlier pass left. The pass measures the disk use of each dir that stays
   (`efr_stdx::fs::tree_bytes`) and keeps each size with the time it read, so it walks
-  a dir again only when that time moved or while a job of the conversation runs.
+  a dir again only when that time moved or while a job of the conversation runs. The
+  walks hold no lock; `admin.status` sends the sizes of the last pass as `scratch`
+  (`ScratchSizes::usage`: the sum, the count and the biggest dir), none before the
+  first pass.
 - Port forwards (`jobs/forward.rs`, `jobs/forward/serve.rs`, v0.0.4 live items DL1-DL16):
   a job that runs contained in `auto` with a network namespace of its own
   (`network.mode = "none"` or the proxy, no grant of the whole network, no network

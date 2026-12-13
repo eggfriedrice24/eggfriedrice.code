@@ -29,7 +29,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 use efr_conversation::SCRATCH_MARKER;
-use efr_protocol::ConversationId;
+use efr_protocol::{ConversationId, ScratchDirUsage, ScratchUsage};
 use efr_sandbox::ATTACH_DIR;
 use efr_stdx::fs::{Measure, tree_bytes};
 use jiff::{SignedDuration, Timestamp};
@@ -87,10 +87,11 @@ struct Measured {
     bytes: u64,
 }
 
-/// The sizes that the collector measured, kept from one pass to the next.
+/// The sizes that the collector measured, kept from one pass to the next; `None`
+/// before the first pass.
 #[derive(Debug, Default)]
 pub(crate) struct ScratchSizes {
-    sizes: Mutex<HashMap<PathBuf, Measured>>,
+    sizes: Mutex<Option<HashMap<PathBuf, Measured>>>,
 }
 
 /// How a dir went aside.
@@ -154,8 +155,9 @@ impl ScratchSizes {
                 ),
             }
         }
-        // NOTE: the walks run with no lock held, so `efr status` never waits for one.
-        let mut known = std::mem::take(&mut *self.lock());
+        // NOTE: the walks run with no lock held, so `efr status` never waits for one and
+        // reads the sizes of the last pass meanwhile.
+        let mut known = self.lock().clone().unwrap_or_default();
         let mut next = HashMap::with_capacity(stay.len());
         for (path, stamp, walk) in stay {
             let measured = match known.remove(&path) {
@@ -168,11 +170,26 @@ impl ScratchSizes {
             report.total = report.total.saturating_add(measured.bytes);
             next.insert(path, measured);
         }
-        *self.lock() = next;
+        *self.lock() = Some(next);
         report
     }
 
-    fn lock(&self) -> std::sync::MutexGuard<'_, HashMap<PathBuf, Measured>> {
+    /// The use of the scratch dirs as the last pass measured it, for `admin.status`;
+    /// `None` before the first pass.
+    pub(crate) fn usage(&self) -> Option<ScratchUsage> {
+        let sizes = self.lock();
+        let sizes = sizes.as_ref()?;
+        let total_bytes = sizes.values().fold(0_u64, |sum, dir| sum.saturating_add(dir.bytes));
+        // NOTE: of two dirs of one size, the first path, so one state gives one answer.
+        let biggest = sizes
+            .iter()
+            .max_by(|(a, one), (b, two)| one.bytes.cmp(&two.bytes).then_with(|| b.cmp(a)))
+            .map(|(path, dir)| ScratchDirUsage { path: path.clone(), bytes: dir.bytes });
+        let dirs = u32::try_from(sizes.len()).unwrap_or(u32::MAX);
+        Some(ScratchUsage { total_bytes, dirs, biggest })
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, Option<HashMap<PathBuf, Measured>>> {
         // NOTE: the map is replaced whole, so a poisoned lock still holds a usable one.
         self.sizes.lock().unwrap_or_else(PoisonError::into_inner)
     }

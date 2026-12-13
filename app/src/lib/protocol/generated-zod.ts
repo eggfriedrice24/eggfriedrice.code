@@ -281,6 +281,8 @@ import type {
   SandboxSurfaceRespondResult,
   Scope,
   ScopeName,
+  ScratchDirUsage,
+  ScratchUsage,
   ScreenSnapshot,
   SearchHit,
   SearchIndexState,
@@ -745,6 +747,17 @@ export const sandboxPathsSchema = z.object({
   state: z.string(),
 }) satisfies z.ZodType<SandboxPaths>;
 
+export const scratchDirUsageSchema = z.object({
+  bytes: z.int().nonnegative(),
+  path: z.string(),
+}) satisfies z.ZodType<ScratchDirUsage>;
+
+export const scratchUsageSchema = z.object({
+  biggest: scratchDirUsageSchema.nullable().exactOptional(),
+  dirs: z.uint32(),
+  total_bytes: z.int().nonnegative(),
+}) satisfies z.ZodType<ScratchUsage>;
+
 export const adminStatusResultSchema = z.object({
   catalog: catalogStatusSchema.nullable().exactOptional(),
   config: configStatusSchema.nullable().exactOptional(),
@@ -757,6 +770,7 @@ export const adminStatusResultSchema = z.object({
   roots: daemonRootsSchema.nullable().exactOptional(),
   sandbox: sandboxStatusSchema.nullable().exactOptional(),
   sandbox_paths: sandboxPathsSchema.nullable().exactOptional(),
+  scratch: scratchUsageSchema.nullable().exactOptional(),
   screen_backend: z.string(),
   shells: z.uint32(),
   started_at: z.iso.datetime({ offset: true }),

@@ -64,6 +64,43 @@ pub struct AdminStatusResult {
     /// as before full mode.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub full_mode: Option<FullModeStatus>,
+    /// How much disk the scratch dirs of the conversations use, as the scratch
+    /// collector last measured it. Absent before its first pass after the daemon's
+    /// start, and from an earlier daemon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<ScratchUsage>,
+}
+
+/// Over this many bytes of [`ScratchUsage::total_bytes`] (5 GiB), a client warns that
+/// the scratch dirs use much disk.
+pub const SCRATCH_WARNING_BYTES: u64 = 5 * 1024 * 1024 * 1024;
+
+/// The disk use of the scratch dirs, one per conversation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScratchUsage {
+    /// The disk use of all scratch dirs, in bytes, from their block counts.
+    pub total_bytes: u64,
+    /// How many scratch dirs there are.
+    pub dirs: u32,
+    /// The scratch dir that uses the most disk. Absent when there is none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub biggest: Option<ScratchDirUsage>,
+}
+
+impl ScratchUsage {
+    /// True when the scratch dirs use more than [`SCRATCH_WARNING_BYTES`].
+    pub fn over_limit(&self) -> bool {
+        self.total_bytes > SCRATCH_WARNING_BYTES
+    }
+}
+
+/// The disk use of one scratch dir.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ScratchDirUsage {
+    /// The scratch dir, an absolute path.
+    pub path: PathBuf,
+    /// Its disk use in bytes.
+    pub bytes: u64,
 }
 
 /// Whether a turn may run in full mode.

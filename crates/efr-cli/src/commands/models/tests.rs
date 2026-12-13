@@ -356,6 +356,7 @@ fn signed_out_status() -> AdminStatusResult {
         sandbox: None,
         sandbox_paths: None,
         full_mode: None,
+        scratch: None,
     }
 }
 

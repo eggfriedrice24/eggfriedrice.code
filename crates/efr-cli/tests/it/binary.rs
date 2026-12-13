@@ -166,6 +166,7 @@ fn status_prints_the_daemons_health() {
                 sandbox: None,
                 sandbox_paths: None,
                 full_mode: None,
+                scratch: None,
             },
         );
         // NOTE: the `models` row asks for the list of each account.

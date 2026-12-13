@@ -107,6 +107,7 @@ fn status_result() -> AdminStatusResult {
         sandbox: Some(sandbox()),
         sandbox_paths: None,
         full_mode: Some(FullModeStatus { allowed: true, refused: None }),
+        scratch: None,
     }
 }
 

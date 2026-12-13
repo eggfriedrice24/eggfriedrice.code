@@ -60,16 +60,16 @@ use crate::{
     RecentConversation, RefChange, RepoHint, ReportedFile, RequestId, ResentSteers, Risk, RootDir,
     RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck, SandboxExplain,
     SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus, SandboxSummary,
-    SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScreenSnapshot,
-    SearchHit, SearchIndexState, SearchKind, SearchLine, SearchPartial, SearchRow, SearchStats,
-    SecretFile, SecretText, SentForm, Seq, ServerFrame, ShellCommandEnd, ShellContext,
-    ShellInterrupt, ShellInterruptResult, ShellStatus, ShellStatusResult, Size, SnapshotPhase,
-    StopReason, StoredCopyReason, SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact,
-    TextRange, TurnId, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
-    TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry,
-    UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer,
-    UserAuthorization, Verdict, Watch, WebAction, WebError, WebResult, WebSource, WithdrawTarget,
-    WithdrawnPrompt, WithdrawnSteer, WithheldReason,
+    SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScratchDirUsage,
+    ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind, SearchLine,
+    SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq, ServerFrame,
+    ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
+    ShellStatusResult, Size, SnapshotPhase, StopReason, StoredCopyReason, SurfaceChange, Switch,
+    SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt, TurnInterruptResult,
+    TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult,
+    UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo,
+    Usage, UserAnswer, UserAuthorization, Verdict, Watch, WebAction, WebError, WebResult,
+    WebSource, WithdrawTarget, WithdrawnPrompt, WithdrawnSteer, WithheldReason,
 };
 
 /// The directory of the frozen fixtures.
@@ -2044,6 +2044,15 @@ fn answer_fixtures() -> Vec<Fixture> {
                 full_mode: Some(FullModeStatus {
                     allowed: true,
                     refused: Some(FullRefusal::SnapshotOff),
+                }),
+                scratch: Some(ScratchUsage {
+                    total_bytes: 6_012_354_560,
+                    dirs: 14,
+                    biggest: Some(ScratchDirUsage {
+                        path: "/home/me/.local/share/efr/scratch/2026-10-01-fix-tests-0a1b2c3d"
+                            .into(),
+                        bytes: 5_452_595_200,
+                    }),
                 }),
             },
         ),
