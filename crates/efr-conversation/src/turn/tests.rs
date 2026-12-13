@@ -596,9 +596,10 @@ async fn an_allowed_tool_call_runs_and_its_result_goes_back_to_the_model() {
 async fn a_denied_tool_call_never_runs_and_the_model_reads_the_path_class() {
     let setup = Setup::new();
     let state = setup.live_state(&setup.cwd, "read my key");
-    let key = setup.home().join(".ssh/id_ed25519");
+    let home = setup.home().to_path_buf();
+    let key = home.join(".ssh/id_ed25519");
     let input = json!({ "path": key });
-    let engine = Engine::with_defaults(Locations::new(setup.home()).expect("home"));
+    let engine = Engine::with_defaults(Locations::new(&home).expect("home"));
     let decision = engine.decide(&DecisionInput {
         requirements: Requirements::none().with_read(&key),
         scope: Scope::Machine,
@@ -632,7 +633,7 @@ async fn a_denied_tool_call_never_runs_and_the_model_reads_the_path_class() {
     let Event::ToolCallCompleted { is_error: true, refusal: Some(refusal), .. } = completed else {
         panic!("a refused call fails and says why: {completed:?}");
     };
-    assert_eq!(refusal, approvals::refusal(&decision));
+    assert_eq!(refusal, approvals::refusal(&decision, &home));
     assert!(refusal.starts_with(&format!("read {} (secrets): ", key.display())), "{refusal}");
     h.finish();
 }
@@ -662,12 +663,25 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
     };
     let decision = decide(Requirements::none().with_command(&line).with_needs(needs), Mode::Auto);
     assert_eq!(decision.effect(), Effect::Deny);
-    assert_eq!(approvals::refusal(&decision), "efr's config (floor)");
+    let home = setup.home();
+    assert_eq!(approvals::refusal(&decision, home), "efr's config (floor)");
     let decision = decide(Requirements::none().with_write(&config), Mode::Cautious);
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(
-        approvals::refusal(&decision),
+        approvals::refusal(&decision, home),
         format!("write {} (user config): efr's config", config.display())
+    );
+    // The row of a refused delete says what it removes, in `auto` and in full mode
+    // (efr's r017 plan, T1).
+    for mode in [Mode::Auto, Mode::Full] {
+        let decision = decide(Requirements::none().with_command("rm -rf ~"), mode);
+        assert_eq!(decision.effect(), Effect::Deny, "{mode}");
+        assert_eq!(approvals::refusal(&decision, home), "deletes ~ (your home directory)");
+    }
+    let decision = decide(Requirements::none().with_command("rm -rf ~ /"), Mode::Full);
+    assert_eq!(
+        approvals::refusal(&decision, home),
+        "deletes ~ (your home directory); deletes / (the root directory)"
     );
     assert_eq!(
         approvals::brief(efr_permissions::exits::ONE_COMMAND),
@@ -684,7 +698,7 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
     let decision = decide(line, Mode::Auto);
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(
-        approvals::refusal(&decision),
+        approvals::refusal(&decision, home),
         "needs.unmask ~/.config/gh is not hidden, but these paths in it are: \
          ~/.config/gh/hosts.yml"
     );

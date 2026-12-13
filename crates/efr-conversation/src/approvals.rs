@@ -9,6 +9,7 @@
 //! timed out, the actor stopped) is taken out and recorded as `approval_expired`.
 
 use std::collections::HashMap;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use efr_permissions::{AllowRule, Cause, Decision, Effect, Reason, Subject};
@@ -216,14 +217,16 @@ fn plain(c: char) -> bool {
 /// such as `efr's config (floor)` or `read /etc/shadow (system): a deny rule`.
 ///
 /// NOTE: a path shows, the words of a command line do not: the line shows above it
-/// already, and an argument may be a token.
-pub(crate) fn refusal(decision: &Decision) -> String {
+/// already, and an argument may be a token. A path below `home` shows as `~/...` where
+/// the text says what a refused delete removes, such as `deletes ~ (your home
+/// directory)` (efr's r017 plan, T1).
+pub(crate) fn refusal(decision: &Decision, home: &Path) -> String {
     let floor = |reason: &&Reason| matches!(reason.cause, Cause::Exit { kind } if kind.is_floor());
     // NOTE: a floor says it all: the rule that refuses the same path says less.
     let floors = decision.deciding().any(|reason| floor(&reason));
     let mut parts: Vec<String> = Vec::new();
     for reason in decision.deciding().filter(|reason| !floors || floor(reason)) {
-        let part = refusal_part(reason);
+        let part = refusal_part(reason, home);
         if !parts.contains(&part) {
             parts.push(part);
         }
@@ -232,7 +235,14 @@ pub(crate) fn refusal(decision: &Decision) -> String {
 }
 
 /// One reason of [`refusal`].
-fn refusal_part(reason: &Reason) -> String {
+fn refusal_part(reason: &Reason, home: &Path) -> String {
+    // NOTE: the row of a refused delete says what it removes, in `auto` and in full
+    // mode alike (efr's r017 plan, T1).
+    if let (Cause::GuardedDelete, Subject::CriticalDelete { delete }) =
+        (&reason.cause, &reason.subject)
+    {
+        return format!("deletes {}", delete.describe(home));
+    }
     if let Cause::Exit { kind } = reason.cause {
         let what = match kind {
             ExitKind::Config => "efr's config".to_owned(),
@@ -264,7 +274,6 @@ fn refusal_part(reason: &Reason) -> String {
         Cause::RemoteSettings { .. } => "a remote turn cannot change settings",
         Cause::NotAsJob => "it cannot run as a job",
         Cause::NeedsOutside { .. } => "it needs needs.outside",
-        Cause::GuardedDelete => "only you give up this tree",
         _ => return what,
     };
     format!("{what}: {why}")

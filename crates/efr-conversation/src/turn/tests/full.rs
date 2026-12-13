@@ -434,7 +434,8 @@ async fn full_delete_of_home_is_refused_with_no_question() {
     let rows = completed(&h).await;
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].0, refused);
-    assert!(rows[0].1.is_some(), "the row reads as refused: {rows:?}");
+    // The row says what the delete removes (efr's r017 plan, T1).
+    assert_eq!(rows[0].1.as_deref(), Some("deletes ~ (your home directory)"));
 }
 
 /// Runs a turn of `setup` whose model deletes the home directory four times, and gives
