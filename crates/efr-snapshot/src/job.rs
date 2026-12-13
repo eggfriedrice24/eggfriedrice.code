@@ -25,11 +25,11 @@ use jiff::Timestamp;
 use crate::SnapshotError;
 use crate::capture::Limits;
 use crate::changes::{self, RootChange, Shown};
-use crate::meta::Meta;
+use crate::meta::{Meta, RECORD_REF};
 use crate::runner::Run;
 use crate::snapshots::{CallSnapshot, Snapshots};
 use crate::store::Store;
-use crate::turn::{set_touched, turn_ref};
+use crate::turn::turn_ref;
 
 /// The ref kinds of a turn whose `touched` paths a later write may hold.
 const TURN_KINDS: &[&str] = &["last", "post"];
@@ -137,7 +137,7 @@ impl Snapshots {
                 continue;
             }
             match self.commit_info(&store, id).await {
-                Ok(info) => touched.extend(info.meta.touched),
+                Ok(info) => touched.extend(self.read_record(&store, &info.meta).await.paths),
                 Err(error) => {
                     tracing::debug!(error = %efr_stdx::with_causes(&error), name, "a commit of a job's root could not be read");
                 }
@@ -177,9 +177,9 @@ impl Snapshots {
         let mut meta: Meta = info.meta.clone();
         meta.phase = "last".to_owned();
         meta.failed = true;
-        let mut touched: BTreeSet<String> = meta.touched.iter().cloned().collect();
-        touched.extend(paths);
-        set_touched(&mut meta, &touched);
+        let mut record = self.read_record(&store, &info.meta).await;
+        record.paths.extend(paths);
+        self.write_record(&store, &mut meta, &record).await?;
         let time = format!("{} +0000", self.runner().clock().now().as_second());
         let commit = self.commit(&store, &built, None, meta.message(), &time).await?;
         let last = turn_ref(conversation, turn, "last");
@@ -187,11 +187,12 @@ impl Snapshots {
             Some(old) => format!("update {last} {commit} {old}\n"),
             None => format!("create {last} {commit}\n"),
         };
+        commands.push_str(&meta.record_ref(&turn_ref(conversation, turn, RECORD_REF)));
         if let Some(post) = &has.post {
             commands.push_str(&format!("delete {} {post}\n", turn_ref(conversation, turn, "post")));
         }
         self.runner().update_refs(&store, commands).await?;
-        tracing::info!(root = %root.display(), paths = touched.len(), "a job's files joined the turn that started it");
+        tracing::info!(root = %root.display(), paths = record.paths.len(), "a job's files joined the turn that started it");
         Ok(())
     }
 

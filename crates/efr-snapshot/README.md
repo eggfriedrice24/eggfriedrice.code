@@ -54,9 +54,19 @@ auto spec, section 10).
   `(dev, ino)`, the left-out record and the modes. After a call, the index takes the
   root's changes and is compared with the tree before (`git diff-index --cached`). A
   call that changed files writes its tree, adds its paths to the turn's `touched`
-  paths of the root, and moves `refs/efr/<conversation>/<turn>/last` there (`touched`
-  in its line, at most 5000 paths, then `touched_more`). A change between two calls,
-  such as an edit of the user, is in no call's list, so it never joins `touched`.
+  paths of the root, and moves `refs/efr/<conversation>/<turn>/last` there. A change
+  between two calls, such as an edit of the user, is in no call's list, so it never
+  joins `touched`.
+- The record of the changed paths has no cap (`meta.rs`, `write_record` and
+  `read_record`, the one way to write or read it). The `efr-meta:` line holds the first
+  5000 paths. Past them it says `touched_more` and names a blob of the whole sorted
+  list (`touched_blob`), which the ref `<turn ref>/touched` (of an undo:
+  `<undo ref>/touched`) keeps for the collector; the ref goes with its turn or undo.
+  A call writes the blob again only when the record grew past the cap since the last
+  one (one `hash-object`), so `last` of a turn that efrd stopped holds every path of
+  the calls that ended. A reader reads the blob with one `cat-file`. A commit of an
+  older efr with `touched_more` and no blob gives the paths of its line as a cut
+  record.
 - `Snapshots::before_write`: the turn's first snapshot of a root before a file tool
   writes into it. The tool's own diff lists its change; `Snapshots::after_write` adds
   the files it wrote to `touched` and moves `last` to a snapshot taken then, so a
@@ -297,7 +307,7 @@ core.alternateRefsCommand=`, no automatic gc or maintenance, bounded packing, an
 the commands that the module names. The same `-c` list is in the `--upload-pack` of
 the mirror's fetch, because the `-c` of a fetch does not reach a local `upload-pack`.
 Objects are written by `git add`, `commit-tree`, `hash-object` (the bytes for the undo
-trash) and the fetches in the store, never hardlinked. One snapshot, commit or collection of a store runs at a time. Under that
+trash and the record of more than 5000 paths) and the fetches in the store, never hardlinked. One snapshot, commit or collection of a store runs at a time. Under that
 gate, a lock that a killed git left (the index's or `packed-refs`'s) is removed, so a
 timeout or a stop of efrd cannot block a store for good; a `git add` that a lock still
 stops fails the snapshot instead of listing no changes.
@@ -317,7 +327,8 @@ files, links, ignored, large and build files and the file limit, the left-out re
 the modes, and a project whose config would run code at every git key it can;
 `bytes.rs` exact bytes under any `.gitattributes`; `turns.rs` the turn's refs, `last`,
 `touched`, a failed snapshot, a lost `pre`, and its diff with and without the patch;
-`mirror.rs` the mirror and each reason for none; `cover.rs` the coverage check;
+`record.rs` a turn of 6000 changed paths through undo, redo, a job's end, a stop of
+efrd and the collector, and a cut record of an older efr; `mirror.rs` the mirror and each reason for none; `cover.rs` the coverage check;
 `undo.rs` undo, redo and the stack with an applier of the test that does what the
 daemon's does, the refs by compare and swap and with objects that the project lost,
 and an undo that stopped half way; `home.rs` the home store's copies and its part of

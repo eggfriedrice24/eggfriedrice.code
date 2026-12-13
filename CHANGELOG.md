@@ -46,6 +46,8 @@ into the GitHub release notes, and it stops when the section is missing.
   `efr diff` or in `efr undo`.
 - An interrupted call's files are in the turn's changes, and `efr undo` reverts them
   with no `--force`. The same is true for a call whose snapshot after it failed.
+- `efr undo` takes back each file of a turn that changed more than 5000 files. Before,
+  the files after the first 5000 needed `--force`.
 
 ### Fixed
 

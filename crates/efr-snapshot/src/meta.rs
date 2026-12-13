@@ -4,15 +4,42 @@
 //! the modes it saw, the paths that the turn's calls (or the undo) changed and the
 //! project's refs. A field that an older commit lacks reads as its default.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use crate::SnapshotError;
 use crate::capture::LeftOut;
+use crate::runner::Run;
+use crate::snapshots::Snapshots;
+use crate::store::Store;
 
 /// The most left-out paths, modes and changed paths that one line names; the rest
-/// only counts.
+/// only counts. A record of more changed paths keeps them all in a blob
+/// ([`Snapshots::write_record`]).
 pub(crate) const MAX_LEFT_OUT: usize = 1000;
 pub(crate) const MAX_MODES: usize = 1000;
 pub(crate) const MAX_TOUCHED: usize = 5000;
+
+/// The name of the ref, below the refs of a turn or of an undo, that keeps the blob of
+/// a record over [`MAX_TOUCHED`] paths, so the collector does not prune it.
+pub(crate) const RECORD_REF: &str = "touched";
+
+/// The paths that a turn's calls changed, or that an undo wrote, read back whole.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Record {
+    pub(crate) paths: BTreeSet<String>,
+    /// True when paths are missing: a commit of an older efr cut its record at
+    /// [`MAX_TOUCHED`] and kept no blob, or the blob is gone.
+    pub(crate) cut: bool,
+}
+
+/// What the blob of a record holds.
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+struct RecordBlob {
+    touched: Vec<String>,
+    /// True when paths are missing ([`Record::cut`]).
+    cut: bool,
+}
 
 /// The `efr-meta:` line of one commit.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -44,6 +71,10 @@ pub(crate) struct Meta {
     pub(crate) touched: Vec<String>,
     /// True when the turn's calls changed more paths than [`MAX_TOUCHED`].
     pub(crate) touched_more: bool,
+    /// With `touched_more`: the blob that holds the whole record. A commit of an older
+    /// efr has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(crate) touched_blob: Option<String>,
     /// True when a snapshot of the root failed in the turn, so the record of what the
     /// turn changed is not complete.
     pub(crate) failed: bool,
@@ -88,6 +119,22 @@ impl Meta {
             modes.iter().take(MAX_MODES).map(|(path, mode)| (path.clone(), *mode)).collect();
     }
 
+    /// Sets the record of the line from `paths`: the first [`MAX_TOUCHED`], and
+    /// `touched_more` when there are more. The blob of the whole record is not set
+    /// ([`Snapshots::write_record`] sets it).
+    pub(crate) fn set_touched(&mut self, paths: &BTreeSet<String>) {
+        self.touched = paths.iter().take(MAX_TOUCHED).cloned().collect();
+        self.touched_more = paths.len() > MAX_TOUCHED;
+        self.touched_blob = None;
+    }
+
+    /// The command of `update-ref --stdin` that points `name`, the [`RECORD_REF`] of the
+    /// commit's turn or undo, at the blob of the record; empty when the record has
+    /// none.
+    pub(crate) fn record_ref(&self, name: &str) -> String {
+        self.touched_blob.as_ref().map(|blob| format!("update {name} {blob}\n")).unwrap_or_default()
+    }
+
     /// The commit message of a turn's commit of `phase`, with this line.
     pub(crate) fn message(&self) -> String {
         let line = serde_json::to_string(self).unwrap_or_else(|_| "{}".to_owned());
@@ -100,6 +147,79 @@ impl Meta {
             .find_map(|line| line.strip_prefix("efr-meta: "))
             .and_then(|line| serde_json::from_str(line).ok())
             .unwrap_or_default()
+    }
+}
+
+impl Snapshots {
+    /// Sets the record of `meta` to `paths`, with no cap: the line holds the first
+    /// [`MAX_TOUCHED`], and past them `store` gets one blob of the whole record, which
+    /// `touched_blob` names. The caller points the [`RECORD_REF`] of the turn or undo at
+    /// it ([`Meta::record_ref`]) in the same ref update as the commit. A record within
+    /// the cap runs no git command.
+    pub(crate) async fn write_record(
+        &self,
+        store: &Store,
+        meta: &mut Meta,
+        record: &Record,
+    ) -> Result<(), SnapshotError> {
+        meta.set_touched(&record.paths);
+        // NOTE: a record that was cut stays cut; only its blob can say so.
+        meta.touched_more |= record.cut;
+        if meta.touched_more {
+            meta.touched_blob = Some(self.record_blob(store, &record.paths, record.cut).await?);
+        }
+        Ok(())
+    }
+
+    /// Writes the blob of the record `paths` into `store`, with `cut` when paths are
+    /// missing from it; its id.
+    pub(crate) async fn record_blob(
+        &self,
+        store: &Store,
+        paths: &BTreeSet<String>,
+        cut: bool,
+    ) -> Result<String, SnapshotError> {
+        let blob = RecordBlob { touched: paths.iter().cloned().collect(), cut };
+        let bytes = serde_json::to_vec(&blob)
+            .map_err(|_| SnapshotError::BadOutput { command: "hash-object" })?;
+        let out = self
+            .runner()
+            .checked(
+                store,
+                "hash-object",
+                &["hash-object", "-w", "--stdin"],
+                Run { stdin: Some(bytes), ..Run::default() },
+            )
+            .await?;
+        let id = String::from_utf8_lossy(&out).trim().to_owned();
+        if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(SnapshotError::BadOutput { command: "hash-object" });
+        }
+        Ok(id)
+    }
+
+    /// The record of the commit whose line is `meta`, whole. A line within the cap is
+    /// the record and runs no git command; past it, one `cat-file` reads the blob. A
+    /// commit of an older efr with no blob, or a blob that is gone, gives the paths of
+    /// the line with `cut`.
+    pub(crate) async fn read_record(&self, store: &Store, meta: &Meta) -> Record {
+        let line =
+            || Record { paths: meta.touched.iter().cloned().collect(), cut: meta.touched_more };
+        let Some(blob) = meta.touched_blob.as_deref().filter(|_| meta.touched_more) else {
+            return line();
+        };
+        let read = self
+            .runner()
+            .checked(store, "cat-file", &["cat-file", "blob", blob], Run::default())
+            .await;
+        let parsed = read.ok().and_then(|bytes| serde_json::from_slice::<RecordBlob>(&bytes).ok());
+        match parsed {
+            Some(whole) => Record { paths: whole.touched.into_iter().collect(), cut: whole.cut },
+            None => {
+                tracing::warn!(root = %store.root().display(), blob, "the record of a turn's paths could not be read; undo acts on the paths of its line");
+                line()
+            }
+        }
     }
 }
 

@@ -8,7 +8,7 @@ use efr_protocol::{ConversationId, TurnId};
 
 use crate::SnapshotError;
 use crate::history::split_stores;
-use crate::meta::Meta;
+use crate::meta::{Meta, RECORD_REF};
 use crate::runner::Run;
 use crate::snapshots::Snapshots;
 use crate::store::Store;
@@ -34,6 +34,8 @@ pub(crate) struct UndoHas {
     pub(crate) redone: Option<String>,
     /// The copy of the home paths that the undo changes.
     pub(crate) home: Option<String>,
+    /// The blob of the record of a large undo ([`RECORD_REF`]).
+    pub(crate) touched: Option<String>,
     /// The refs that the undo moves, as the project had them before it: the name below
     /// `mirror/` and the object id.
     pub(crate) mirror: Vec<(String, String)>,
@@ -83,6 +85,7 @@ pub(crate) fn parse(conversation: ConversationId, out: &str) -> Held {
                 "after" => has.after = Some(id),
                 "redone" => has.redone = Some(id),
                 "home" => has.home = Some(id),
+                RECORD_REF => has.touched = Some(id),
                 other => {
                     if let Some(mirrored) = other.strip_prefix("mirror/") {
                         has.mirror.push((mirrored.to_owned(), id));

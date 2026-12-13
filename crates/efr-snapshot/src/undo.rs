@@ -34,7 +34,7 @@ use crate::SnapshotError;
 use crate::capture::{self, LeftOutReason, Limits};
 use crate::cover::recorded;
 use crate::home::HomePlan;
-use crate::meta::{GitMeta, MAX_TOUCHED, Meta};
+use crate::meta::{GitMeta, Meta, RECORD_REF, Record};
 use crate::object::ObjectId;
 use crate::project_git::{GitDirs, Pins};
 use crate::runner::Run;
@@ -456,6 +456,7 @@ impl Snapshots {
                 ("started", &undo.started),
                 ("after", &undo.after),
                 ("redone", &undo.redone),
+                (RECORD_REF, &undo.touched),
                 ("home", &undo.home),
             ];
             let mut refs: Vec<(String, &String)> = named
@@ -604,13 +605,13 @@ impl Snapshots {
             if let Some(newest) = newest
                 && let Ok(info) = self.commit_info(store, newest).await
             {
-                later.extend(info.meta.touched);
+                later.extend(self.read_record(store, &info.meta).await.paths);
             }
         }
-        let touched: BTreeSet<String> = source.meta.touched.iter().cloned().collect();
+        let record = self.read_record(store, &source.meta).await;
         let maybe = if source.meta.failed {
             Some(UndoReason::SnapshotFailed)
-        } else if source.meta.touched_more {
+        } else if record.cut {
             Some(UndoReason::OutsideTurnCalls)
         } else {
             None
@@ -620,7 +621,7 @@ impl Snapshots {
             target: &pre,
             source: &source,
             has_post: has.post.is_some(),
-            touched,
+            touched: record.paths,
             only_touched: false,
             maybe,
             later,
@@ -628,7 +629,7 @@ impl Snapshots {
         };
         let entries = self.plan_paths(&frame).await?;
         let mut plan = self.root_plan(store, &pre, root, entries);
-        plan.touched_more = source.meta.touched_more;
+        plan.touched_more = record.cut;
         // NOTE: the collector drops the mirrors of old turns to keep a store within its
         // limit; the record still says that the turn took one.
         let mirror_gone = pre.meta.mirror.as_deref() == Some(MIRROR_TAKEN) && {
@@ -660,7 +661,7 @@ impl Snapshots {
             target: &before,
             source: &expected,
             has_post: true,
-            touched: before.meta.touched.iter().cloned().collect(),
+            touched: self.read_record(store, &before.meta).await.paths,
             only_touched: true,
             maybe: None,
             later: BTreeSet::new(),
@@ -918,17 +919,19 @@ impl Snapshots {
         meta.files = snap.files;
         meta.set_left_out(&snap.left_out);
         meta.set_modes(&snap.modes);
-        meta.touched = acting.iter().take(MAX_TOUCHED).cloned().collect();
+        let acted = Record { paths: acting.iter().cloned().collect(), cut: false };
+        self.write_record(store, &mut meta, &acted).await?;
         self.set_project_refs(&mut meta, root).await;
         let mut missing = None;
         if !root.refs.is_empty() {
             missing = self.mirror_moved_refs(plan, root, store).await;
             meta.mirror = Some(missing.unwrap_or(MIRROR_TAKEN).to_owned());
         }
+        let record = meta.record_ref(&undo_ref(plan.conversation, &plan.undo_id, RECORD_REF));
         let time = self.commit_time();
         let commit = self.commit_locked(store, &snap.tree, None, meta, &time).await?;
         let name = undo_ref(plan.conversation, &plan.undo_id, "before");
-        self.update_refs(store, format!("create {name} {commit}\n")).await?;
+        self.update_refs(store, format!("create {name} {commit}\n{record}")).await?;
         Ok((commit, missing))
     }
 
@@ -952,7 +955,10 @@ impl Snapshots {
             meta.files = snap.files;
             meta.set_left_out(&snap.left_out);
             meta.set_modes(&snap.modes);
+            // NOTE: "after" names the record of "before", whose blob its ref keeps.
             meta.touched = info.meta.touched;
+            meta.touched_more = info.meta.touched_more;
+            meta.touched_blob = info.meta.touched_blob;
             self.set_project_refs(&mut meta, root).await;
             let time = self.commit_time();
             let after = self.commit_locked(store, &snap.tree, Some(before), meta, &time).await?;

@@ -17,6 +17,7 @@ mod logs;
 mod mirror;
 mod perf;
 mod proof;
+mod record;
 mod refresh;
 mod support;
 mod turns;

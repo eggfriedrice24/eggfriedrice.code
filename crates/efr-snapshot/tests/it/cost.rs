@@ -361,3 +361,44 @@ async fn the_first_snapshot_of_a_turn_on_a_fixture_of_this_repository() {
     // budget of a call is 15 ms and the report shows the real numbers.
     assert!(median(changing) < Duration::from_millis(250));
 }
+
+/// One call of turn `n` in `dir` that runs `call`; the git subcommands that the call's
+/// two snapshots ran, sorted.
+async fn call_runs(world: &World, n: u128, dir: &Path, call: impl FnOnce()) -> Vec<String> {
+    world.git_runs();
+    let before = world
+        .snapshots
+        .before_call(conversation(1), turn(n), vec![crate::support::root(dir)], limits())
+        .await;
+    call();
+    world.snapshots.after_call(before, limits()).await;
+    world.git_runs()
+}
+
+#[tokio::test]
+async fn a_record_over_the_cap_costs_one_blob_only_for_a_call_that_grows_it() {
+    let world = World::with_git_log();
+    let dir = world.dir("p");
+    for n in 0..5001 {
+        write(&dir.join(format!("many/{n:05}.txt")), "old\n");
+    }
+    write(&dir.join("a.txt"), "a\n");
+    // NOTE: the first call of each turn also takes the turn's `pre`.
+    call_runs(&world, 1, &dir, || {}).await;
+    let below = call_runs(&world, 1, &dir, || write(&dir.join("a.txt"), "one\n")).await;
+    assert!(!below.contains(&"hash-object".to_owned()), "{below:?}");
+
+    call_runs(&world, 2, &dir, || {}).await;
+    let over = call_runs(&world, 2, &dir, || {
+        for n in 0..5001 {
+            write(&dir.join(format!("many/{n:05}.txt")), "new\n");
+        }
+    })
+    .await;
+    let mut grown = below.clone();
+    grown.push("hash-object".to_owned());
+    grown.sort();
+    assert_eq!(over, grown, "one blob more for a call whose record grew past the cap");
+    let same = call_runs(&world, 2, &dir, || write(&dir.join("many/00000.txt"), "again\n")).await;
+    assert_eq!(same, below, "a record that did not grow keeps its blob");
+}

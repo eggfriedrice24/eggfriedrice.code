@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use pretty_assertions::assert_eq;
 
-use super::{MAX_LEFT_OUT, Meta};
+use super::{MAX_LEFT_OUT, MAX_TOUCHED, Meta};
 use crate::capture::{LeftOut, LeftOutReason};
 
 #[test]
@@ -16,6 +16,24 @@ fn a_line_of_an_older_commit_reads_with_defaults() {
     assert_eq!(meta.phase, "");
     assert!(meta.left_out.is_empty() && meta.touched.is_empty() && !meta.failed);
     assert_eq!(Meta::of_commit("no line here"), Meta::default());
+}
+
+#[test]
+fn a_record_past_the_cap_keeps_the_first_paths_in_the_line_and_names_its_blob() {
+    let paths: BTreeSet<String> = (0..=MAX_TOUCHED).map(|n| format!("f/{n:05}")).collect();
+    let mut meta = Meta { touched_blob: Some("old".to_owned()), ..Meta::default() };
+    meta.set_touched(&paths);
+    assert_eq!((meta.touched.len(), meta.touched_more), (MAX_TOUCHED, true));
+    assert_eq!(meta.touched_blob, None, "a new record needs its own blob");
+    assert_eq!(meta.record_ref("refs/x/touched"), "");
+    meta.touched_blob = Some("b10b".to_owned());
+    assert_eq!(meta.record_ref("refs/x/touched"), "update refs/x/touched b10b\n");
+    assert_eq!(Meta::of_commit(&meta.message()), meta);
+    let within: BTreeSet<String> = paths.into_iter().take(3).collect();
+    meta.set_touched(&within);
+    assert_eq!((meta.touched.len(), meta.touched_more), (3, false));
+    assert_eq!(meta.touched_blob, None);
+    assert!(!meta.message().contains("touched_blob"), "a line within the cap names no blob");
 }
 
 #[test]

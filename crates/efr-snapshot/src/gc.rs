@@ -31,6 +31,7 @@ use efr_protocol::{ConversationId, TurnId};
 use crate::SnapshotError;
 use crate::capture::Limits;
 use crate::history::{split_stores, stores};
+use crate::meta::RECORD_REF;
 use crate::runner::Run;
 use crate::snapshots::{Slot, Snapshots};
 use crate::store::Store;
@@ -377,7 +378,8 @@ impl Snapshots {
                 seen.turns.insert(key);
             } else if let Some((key, kind)) = undo_key(name) {
                 let commits = undo_commits.entry(key).or_default();
-                if !kind.starts_with("mirror/") {
+                // NOTE: a mirror ref names a project's commit, and the record ref a blob.
+                if !kind.starts_with("mirror/") && kind != RECORD_REF {
                     commits.push(id);
                 }
             }

@@ -13,7 +13,7 @@ use efr_protocol::{ConversationId, FileChanges, TurnId};
 use crate::SnapshotError;
 use crate::capture::{LeftOut, LeftOutReason, Limits};
 use crate::changes::{self, RootChange, Shown};
-use crate::meta::{GitMeta, MAX_TOUCHED, Meta};
+use crate::meta::{GitMeta, Meta, RECORD_REF};
 use crate::mirror::{MIRROR_FETCH_FAILED, Mirror};
 use crate::project_git::{GitDirs, Pins, ProjectGit, ProjectRefs};
 use crate::runner::Run;
@@ -125,10 +125,19 @@ pub(crate) struct Kept {
     /// interrupted call, or one whose compare failed. The end of the turn compares
     /// each with the root, so the window of such a call ends with the turn.
     pub(crate) handed: Vec<(String, Pin)>,
+    /// The blob of the record that `last` names, with the number of its paths, once
+    /// the record is over [`MAX_TOUCHED`](crate::meta::MAX_TOUCHED).
+    pub(crate) blob: Option<(usize, String)>,
     _pin: Pin,
 }
 
 impl Kept {
+    /// The blob that holds the record as it is now: the last one written, when the
+    /// record did not grow since. A record only grows.
+    fn known_blob(&self) -> Option<String> {
+        self.blob.as_ref().filter(|(len, _)| *len == self.touched.len()).map(|(_, id)| id.clone())
+    }
+
     /// Adds the paths of `changes`, and where a renamed file was, to `touched`.
     fn add(&mut self, changes: &[RootChange]) {
         for change in changes {
@@ -227,6 +236,7 @@ impl Snapshots {
                     unfinished: false,
                     mirror,
                     handed: Vec::new(),
+                    blob: None,
                     _pin: Pin::new(self.slot(root.path()), &snap.tree),
                 })),
                 Err(error) => {
@@ -265,15 +275,28 @@ impl Snapshots {
     /// with the root and adds what changed to `touched`. `pin` keeps the tree until
     /// then. Nothing happens for a root that the turn kept no `pre` of.
     pub(crate) fn hand(&self, turn: TurnId, root: &Path, tree: String, pin: Pin) {
+        self.with_kept(turn, root, |_, kept| kept.handed.push((tree, pin)));
+    }
+
+    /// Runs `f` on the kept `pre` of `root` in the running turn `turn`, with the
+    /// conversation of the turn; `None` when the turn kept no `pre` of the root.
+    fn with_kept<T>(
+        &self,
+        turn: TurnId,
+        root: &Path,
+        f: impl FnOnce(ConversationId, &mut Kept) -> T,
+    ) -> Option<T> {
         let mut turns = self.lock_turns();
-        let Some(record) = turns.get_mut(&turn) else { return };
-        let kept = record.roots.iter_mut().find_map(|known| match &mut known.state {
-            State::Kept(kept) if known.root.path() == root => Some(kept),
-            _ => None,
-        });
-        if let Some(kept) = kept {
-            kept.handed.push((tree, pin));
-        }
+        let record = turns.get_mut(&turn)?;
+        let conversation = record.conversation;
+        record
+            .roots
+            .iter_mut()
+            .find_map(|known| match &mut known.state {
+                State::Kept(kept) if known.root.path() == root => Some(kept),
+                _ => None,
+            })
+            .map(|kept| f(conversation, kept))
     }
 
     fn mark(&self, turn: TurnId, root: &Path, unfinished: bool) {
@@ -298,28 +321,33 @@ impl Snapshots {
         changes: &[RootChange],
         tree: &str,
     ) {
-        let meta = {
-            let mut turns = self.lock_turns();
-            let Some(record) = turns.get_mut(&turn) else { return };
-            let conversation = record.conversation;
-            let Some(kept) = record.roots.iter_mut().find_map(|known| match &mut known.state {
-                State::Kept(kept) if known.root.path() == root => Some(kept),
-                _ => None,
-            }) else {
-                return;
-            };
+        let taken = self.with_kept(turn, root, |conversation, kept| {
             kept.add(changes);
             let mut meta = kept.meta.clone();
             meta.phase = "last".to_owned();
-            set_touched(&mut meta, &kept.touched);
+            meta.set_touched(&kept.touched);
             meta.failed = kept.failed;
-            (conversation, meta)
-        };
-        let (conversation, mut meta) = meta;
+            // NOTE: over the cap, the blob of the record is written again only when the
+            // record grew since, so a stop of efrd in the turn keeps every path.
+            meta.touched_blob = kept.known_blob();
+            let grown =
+                (meta.touched_more && meta.touched_blob.is_none()).then(|| kept.touched.clone());
+            (conversation, meta, grown)
+        });
+        let Some((conversation, mut meta, grown)) = taken else { return };
         let slot = self.slot(root);
         meta.set_left_out(&slot.left_out());
         meta.set_modes(&slot.modes());
-        if let Err(error) = self.move_last(conversation, turn, root, tree, meta).await {
+        let moved = async {
+            if let Some(paths) = grown {
+                let id = self.record_blob(&Store::new(self.dir(), root), &paths, false).await?;
+                self.with_kept(turn, root, |_, kept| kept.blob = Some((paths.len(), id.clone())));
+                meta.touched_blob = Some(id);
+            }
+            self.move_last(conversation, turn, root, tree, meta).await
+        }
+        .await;
+        if let Err(error) = moved {
             tracing::warn!(error = %efr_stdx::with_causes(&error), root = %root.display(), "the last snapshot of a call could not be kept");
             self.mark_failed(turn, root);
         }
@@ -474,7 +502,8 @@ impl Snapshots {
         meta.failed = kept.failed;
         meta.set_left_out(&post.left_out);
         meta.set_modes(&post.modes);
-        set_touched(&mut meta, &kept.touched);
+        meta.set_touched(&kept.touched);
+        meta.touched_blob = kept.known_blob();
         if let Some((dirs, pins)) = kept.mirror.as_ref().and_then(|mirror| mirror.git.as_ref()) {
             match self.refs_at_end(dirs, *pins).await {
                 Ok(refs) => {
@@ -498,7 +527,15 @@ impl Snapshots {
                 }
             }
         }
-        match self.keep_post(conversation, turn, &path, &post.tree, &kept.commit, meta).await {
+        let kept_post = async {
+            if meta.touched_more && meta.touched_blob.is_none() {
+                let store = Store::new(self.dir(), &path);
+                meta.touched_blob = Some(self.record_blob(&store, &kept.touched, false).await?);
+            }
+            self.keep_post(conversation, turn, &path, &post.tree, &kept.commit, meta).await
+        }
+        .await;
+        match kept_post {
             Ok(commit) => {
                 end.snapshots.push(SnapshotInfo {
                     root: path.clone(),
@@ -614,15 +651,8 @@ impl Snapshots {
         let time = format!("{} +0000", self.runner().clock().now().as_second());
         let commit = self.commit(&store, tree, None, meta.message(), &time).await?;
         let name = turn_ref(conversation, turn, "last");
-        self.runner()
-            .checked(
-                &store,
-                "update-ref",
-                &["update-ref", name.as_str(), commit.as_str()],
-                Run::default(),
-            )
-            .await?;
-        Ok(())
+        let record = meta.record_ref(&turn_ref(conversation, turn, RECORD_REF));
+        self.runner().update_refs(&store, format!("update {name} {commit}\n{record}")).await
     }
 
     /// Writes the turn's `post` of `root`, a commit of `tree` whose parent is `pre`,
@@ -644,8 +674,9 @@ impl Snapshots {
         let name = turn_ref(conversation, turn, "post");
         // NOTE: `post` holds all that `last` held, so `last` goes in the same step.
         let last = turn_ref(conversation, turn, "last");
+        let record = meta.record_ref(&turn_ref(conversation, turn, RECORD_REF));
         self.runner()
-            .update_refs(&store, format!("create {name} {commit}\ndelete {last}\n"))
+            .update_refs(&store, format!("create {name} {commit}\ndelete {last}\n{record}"))
             .await?;
         Ok(commit)
     }
@@ -728,12 +759,6 @@ pub(crate) fn refs_with_head(refs: &ProjectRefs) -> BTreeMap<String, String> {
         all.insert("HEAD".to_owned(), head);
     }
     all
-}
-
-/// Sets the `touched` paths of `meta`, cut at [`MAX_TOUCHED`].
-pub(crate) fn set_touched(meta: &mut Meta, touched: &BTreeSet<String>) {
-    meta.touched = touched.iter().take(MAX_TOUCHED).cloned().collect();
-    meta.touched_more = touched.len() > MAX_TOUCHED;
 }
 
 #[cfg(test)]
