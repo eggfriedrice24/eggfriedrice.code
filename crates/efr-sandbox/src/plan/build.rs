@@ -612,7 +612,7 @@ impl Builder<'_> {
         }
         if !resolved.exists {
             self.notes.push(PlanNote::MissingFloor(path.to_path_buf()));
-            let guarded = !git_rules_check(kind)
+            let guarded = !has_own_surface_rule(kind)
                 && self.writes_through(&resolved.path)
                 && self.hides(&resolved.path).is_none()
                 && !self.missing_floors.contains(&resolved.path);
@@ -1140,7 +1140,7 @@ impl Builder<'_> {
 /// surface (`hook_planted`, `config_code_key` and the rest) and an agent or editor
 /// config at a project root (`protected_name_created`). Such a missing floor stays out
 /// of [`MountPlan::missing_floors`], so one change gets one rule.
-fn git_rules_check(kind: FloorKind) -> bool {
+fn has_own_surface_rule(kind: FloorKind) -> bool {
     matches!(
         kind,
         FloorKind::GitConfig | FloorKind::GitHooks | FloorKind::GitFile | FloorKind::ProtectedName

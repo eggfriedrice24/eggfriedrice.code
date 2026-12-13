@@ -23,7 +23,7 @@
 //! efrd.
 
 use std::collections::HashMap;
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::os::fd::OwnedFd;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -110,11 +110,7 @@ impl ScratchSizes {
         let mut aside = left_aside(pass.root);
         let mut stay = Vec::with_capacity(found.len());
         for (index, dir) in found.into_iter().enumerate() {
-            let is_aside = dir
-                .path
-                .file_name()
-                .is_some_and(|name| name.to_string_lossy().starts_with(ASIDE_PREFIX));
-            if is_aside {
+            if dir.path.file_name().is_some_and(is_aside) {
                 continue;
             }
             let stamp = dir.updated_at.or_else(|| changed(&dir.path)).unwrap_or(pass.now);
@@ -266,11 +262,12 @@ fn aside_name(now: Timestamp, index: usize) -> OsString {
 /// blocks.
 fn left_aside(root: &Path) -> Vec<OsString> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    entries
-        .flatten()
-        .map(|entry| entry.file_name())
-        .filter(|name| name.to_string_lossy().starts_with(ASIDE_PREFIX))
-        .collect()
+    entries.flatten().map(|entry| entry.file_name()).filter(|name| is_aside(name)).collect()
+}
+
+/// True for the name of a dir that a pass set aside ([`aside_name`]).
+fn is_aside(name: &OsStr) -> bool {
+    name.as_encoded_bytes().starts_with(ASIDE_PREFIX.as_bytes())
 }
 
 /// The flags of an open of a dir below the scratch root.

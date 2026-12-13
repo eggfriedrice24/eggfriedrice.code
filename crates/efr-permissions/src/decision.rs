@@ -125,8 +125,9 @@ impl Decision {
     }
 
     /// The deletes of the call that the delete guard refused, in the order the engine
-    /// found them.
-    pub fn critical(&self) -> impl Iterator<Item = &CriticalDelete> {
+    /// found them. Only tests read them so; a client reads each reason with its cause.
+    #[cfg(test)]
+    pub(crate) fn critical(&self) -> impl Iterator<Item = &CriticalDelete> {
         self.reasons.iter().filter_map(|reason| match &reason.subject {
             Subject::CriticalDelete { delete } => Some(delete),
             _ => None,
