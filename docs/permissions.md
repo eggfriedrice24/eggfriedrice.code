@@ -850,8 +850,10 @@ dir: a pattern of a tree form with no dir (`rm -rf *` in `~` is a delete of `~`)
 `$PWD`, and the root of a `find` whose names go to `xargs` (`find ~ | xargs rm -rf`
 is a delete of `~`). A plain `rm` behind `xargs` counts too when a `find` of `/`,
 `~` or a dir above `~` gives it the names: `find ~ -type f | xargs rm` removes each
-file of `~`. A `cd` is also `builtin cd`, `command cd` and `chdir`. The program of a
-`find -exec` is also read behind a wrapper: `find ~ -exec sudo rm -rf {} +`.
+file of `~`. A `cd` is also `builtin cd`, `command cd` and `chdir`, and the dir of
+`env -C`, `sudo -D` and `run0 -D` (also `--chdir`) for the command that they run. The
+program of a `find -exec` is also read behind a wrapper:
+`find ~ -exec sudo rm -rf {} +`.
 
 `rm -rf build`, `rm -rf ~/x`, `rm -rf build/*`, `rm *.o` and `rm -rf ~/.cache/pip`
 are not critical. A plain `rm` with a pattern is critical only in `/`, `~`, a dir
@@ -903,7 +905,7 @@ These forms are refused in full mode:
   work tree;
 - `rm -rf .`, `rm -rf ./`, `rm -rf *`, `rm -rf $PWD`, `rm -rf "$PWD"/*` and
   `rm -rf $(pwd)` where the dir of the command is `~` or `/`; `cd / && rm -rf *`,
-  `builtin cd ~ && rm -rf *` and `chdir ~ && rm -rf *`;
+  `builtin cd ~ && rm -rf *`, `chdir ~ && rm -rf *` and `env -C ~ rm -rf .`;
 - by the empty reading: `rm -rf "$X"/*`, `rm -rf $X/`, `rm -rf "$HOME/$DIR"`,
   `rm -rf ~/$X`, `rm -rf ~/../$USER` and `cd $BUILD && rm -rf *`.
 

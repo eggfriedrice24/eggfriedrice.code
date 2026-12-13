@@ -176,10 +176,26 @@ impl Guard<'_> {
             }
             let producer = at.checked_sub(1).and_then(|before| segments.get(before));
             let commands = placed_commands(&segment.words);
+            let mut moved: Option<Vec<Option<PathBuf>>> = None;
             for (index, (command, _)) in commands.iter().enumerate() {
                 let words = with_raw(segment, command);
                 let via_xargs =
                     commands[..index].iter().any(|(outer, _)| program(outer) == "xargs");
+                // NOTE: `env -C ~ rm -rf .` runs `rm` in `~`, as `cd ~ && rm -rf .`.
+                if let Some((outer, _)) = index.checked_sub(1).and_then(|at| commands.get(at))
+                    && let Some(cd) = wrapper_dir(&with_raw(segment, outer))
+                {
+                    let from = moved.as_deref().unwrap_or(dirs);
+                    let mut next: Vec<Option<PathBuf>> = Vec::new();
+                    for dir in from {
+                        let dir = after_cd(&cd, dir.as_deref(), self.locations, self.empty);
+                        if !next.contains(&dir) {
+                            next.push(dir);
+                        }
+                    }
+                    moved = Some(next);
+                }
+                let dirs = moved.as_deref().unwrap_or(dirs);
                 let cx = Command { words: &words, starts, dirs, part: &part, depth, whole: true };
                 self.command(&cx, segment, via_xargs.then_some(producer));
             }
@@ -512,6 +528,38 @@ fn with_raw<'s>(segment: &'s Segment, command: &'s [String]) -> Vec<Word<'s>> {
             raw: segment.raw.get(offset + at).map_or(text.as_str(), String::as_str),
         })
         .collect()
+}
+
+/// The options of a wrapper that run its command in another dir: `env -C ~ rm -rf .`.
+const CHDIR_OPTIONS: &[(&str, &[&str])] =
+    &[("env", &["-C", "--chdir"]), ("sudo", &["-D", "--chdir"]), ("run0", &["-D", "--chdir"])];
+
+/// The dir that the wrapper `words` gives the command that it runs, as the target of a
+/// `cd`: the value of `-C dir`, `--chdir dir` or `--chdir=dir`. `None` for another
+/// program and with no such option.
+fn wrapper_dir(words: &[Word<'_>]) -> Option<CdTarget> {
+    let (first, rest) = words.split_first()?;
+    let program = base_name(first.text);
+    let (_, options) = CHDIR_OPTIONS.iter().find(|(name, _)| *name == program)?;
+    let mut found = None;
+    let mut at = 0;
+    while let Some(word) = rest.get(at) {
+        if word.text == "--" || !word.text.starts_with('-') || word.text.len() == 1 {
+            break;
+        }
+        if options.contains(&word.text) {
+            let value = rest.get(at + 1)?;
+            found = Some(CdTarget { word: value.text.to_owned(), raw: value.raw.to_owned() });
+            at += 2;
+        } else if let Some(value) = word.text.strip_prefix("--chdir=") {
+            let raw = word.raw.strip_prefix("--chdir=").unwrap_or(value);
+            found = Some(CdTarget { word: value.to_owned(), raw: raw.to_owned() });
+            at += 1;
+        } else {
+            at += 1;
+        }
+    }
+    found
 }
 
 /// The dirs where a command after the `cd`s `cds` may run, for a line that starts in

@@ -531,6 +531,8 @@ fn guarded(decision: &Decision) -> Vec<String> {
 #[case::builtin_cd("builtin cd ~ && rm -rf *", APP)]
 #[case::command_cd("command cd ~ && rm -rf *", APP)]
 #[case::chdir("chdir ~ && rm -rf *", APP)]
+#[case::env_chdir("env -C ~ rm -rf .", APP)]
+#[case::env_chdir_long("env --chdir=/ rm -rf ./*", APP)]
 #[case::star_at_home("rm -rf *", HOME)]
 #[case::pwd_at_home("rm -rf $PWD", HOME)]
 #[case::pwd_star_at_root("rm -rf \"$PWD\"/*", "/")]
@@ -592,6 +594,7 @@ fn full_refuses_a_delete_of_home_or_root(#[case] line: &str, #[case] dir: &str) 
 #[case::plain_rm_of_a_list("cat list | xargs rm")]
 #[case::home_alternative("rm -rf ${HOME:+/tmp/x}")]
 #[case::build("rm -rf build")]
+#[case::env_chdir_build("env -C build rm -rf .")]
 #[case::home_child("rm -rf ~/x")]
 #[case::git_clean_in_the_project("git clean -fdx")]
 fn full_runs_a_delete_that_it_does_not_refuse(#[case] line: &str) {
