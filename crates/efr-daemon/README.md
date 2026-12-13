@@ -476,7 +476,10 @@ after the proof it holds its device's scopes, at most `read`, `operate` and `app
   finds the shell and moves it to the user's directory by its own rule; when the
   prompt fails, the shell ends. A job keeps running, and its notices go
   to the new terminal, because they follow the projection's `tty`. A `held` answer
-  keeps no receipt, so the client asks and sends a new command with `take`.
+  keeps no receipt, so the client asks and sends a new command with `take`. The
+  `resumed` answer names the conversation's `mode`: the `mode_pick` of its newest
+  `turn_started` (one indexed read, `newest_settings`), also `full`, so the terminal
+  takes the mode through the plugin's `,mode` path (efr's r017 plan, D13).
 - `prompt.send` refuses settings that ask for a `mode` and for `default_mode` together
   (`invalid`).
 - `conversation.delete` (`methods/conversation_delete.rs`, scope `terminal`) deletes a

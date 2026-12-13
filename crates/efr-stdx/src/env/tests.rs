@@ -158,6 +158,7 @@ fn all_lists_every_variant() {
         Var::Prompt,
         Var::TerminalBg,
         Var::DraftFile,
+        Var::ModeFile,
         Var::Corner,
         Var::ResumeWords,
         Var::QueuedPrompts,
@@ -194,6 +195,7 @@ fn all_lists_every_variant() {
             | Var::Prompt
             | Var::TerminalBg
             | Var::DraftFile
+            | Var::ModeFile
             | Var::Corner
             | Var::ResumeWords
             | Var::QueuedPrompts

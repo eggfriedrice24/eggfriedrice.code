@@ -779,6 +779,60 @@ fn effective(overridden: OverriddenSettings) -> EffectiveSettings {
     }
 }
 
+/// Answers the prompt, then starts its turn with `settings` and completes it.
+async fn answer_started(conn: &mut Conn, settings: EffectiveSettings) {
+    let (id, _) = conn.request().await;
+    conn.reply(id, &sent(false)).await;
+    let (sub, method) = conn.request().await;
+    assert!(matches!(method, Method::ConversationSubscribe(_)));
+    let started = Event::TurnStarted {
+        turn_id: turn(),
+        cwd: "/etc".into(),
+        scope: efr_protocol::Scope::Machine,
+        settings: Some(settings),
+        unread_attachments: Vec::new(),
+    };
+    conn.item(sub, &item(11, started)).await;
+    let completed = Event::TurnCompleted {
+        turn_id: turn(),
+        usage: None,
+        changes: None,
+        context: None,
+        stop: None,
+        undo: None,
+    };
+    conn.item(sub, &item(12, completed)).await;
+    conn.until_closed().await;
+}
+
+#[tokio::test]
+async fn a_turn_in_the_conversations_mode_hands_the_mode_to_the_plugin() {
+    let carried = EffectiveSettings {
+        mode_pick: Some(Mode::Full),
+        ..effective(OverriddenSettings::default())
+    };
+    let named = EffectiveSettings {
+        mode_pick: Some(Mode::Auto),
+        ..effective(OverriddenSettings { mode: true, ..OverriddenSettings::default() })
+    };
+    for (settings, handed) in [(carried, Some("auto")), (named, None)] {
+        let env = TestEnv::new();
+        let daemon = env.listen();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drafts").join("4242.1.9.mode");
+        let ctx = Context { env: Env::fixed([(Var::ModeFile, file.as_os_str())]), ..env.context() };
+        let (mut out, _captured) = capture();
+        let script = async {
+            let mut conn = daemon.accept().await;
+            answer_started(&mut conn, settings).await;
+        };
+        let line = command(&["send", "--", "go on"]);
+        let (exit, ()) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+        assert_eq!(exit, Exit::Success);
+        assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), handed);
+    }
+}
+
 #[tokio::test]
 async fn overridden_settings_write_no_first_line() {
     let env = TestEnv::new();

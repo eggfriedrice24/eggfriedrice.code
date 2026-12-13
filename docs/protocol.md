@@ -1421,3 +1421,8 @@ No protocol version has shipped yet.
   `mode` (`invalid`). A phone prompt ignores `default_mode`. The fixtures
   `events/turn_started.json` and `prompt_send_result.json` now set `mode_pick`, and
   `events/prompt_queued.json` sets `default_mode`.
+- Version 1, additive (unreleased, v0.0.17): the `resumed` result of
+  `conversation.resume` gains an optional `mode`, the `mode_pick` of the newest turn of
+  the conversation; absent means no pick. efr gives it to the terminal, also `full`,
+  through the plugin's own `,mode` path. The fixture `conversation_resume_result.json`
+  now sets it.

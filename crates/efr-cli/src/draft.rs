@@ -52,8 +52,8 @@ pub(crate) async fn hand_back(ctx: &Context, text: &str) -> Option<String> {
 }
 
 /// Writes `bytes` to `path` with mode 0600, after it creates the directory that holds
-/// it (one level, mode 0700) when it is missing.
-fn write(path: &Path, bytes: &[u8]) -> Result<(), StdxError> {
+/// it (one level, mode 0700) when it is missing. `mode_file.rs` writes the same way.
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> Result<(), StdxError> {
     if let Some(dir) = path.parent()
         && !dir.as_os_str().is_empty()
         && !dir.is_dir()

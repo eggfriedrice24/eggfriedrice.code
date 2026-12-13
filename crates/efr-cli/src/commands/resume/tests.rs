@@ -6,7 +6,7 @@ use efr_protocol::{
     ConversationHistoryResult, ConversationId, ConversationResume, ConversationResumeResult,
     ConversationStatus, ConversationSummary, ConversationsListResult, ConversationsRecent,
     ConversationsRecentResult, ConversationsSearch, ConversationsSearchResult, ErrorBody,
-    ErrorCode, Method, RecentConversation, RouteLabel, RouteScope, SearchRow, Seq,
+    ErrorCode, Method, Mode, RecentConversation, RouteLabel, RouteScope, SearchRow, Seq,
 };
 use efr_stdx::env::{Env, Var};
 use pretty_assertions::assert_eq;
@@ -65,6 +65,11 @@ fn recent() -> ConversationsRecentResult {
 }
 
 fn resumed(n: u64) -> ConversationResumeResult {
+    resumed_in(n, None)
+}
+
+/// A resume of a conversation whose mode is `mode`.
+fn resumed_in(n: u64, mode: Option<Mode>) -> ConversationResumeResult {
     ConversationResumeResult::Resumed {
         conversation_id: id(n),
         scope: RouteLabel { scope: RouteScope::Outside, name: None, dir: PathBuf::from("/srv") },
@@ -73,6 +78,7 @@ fn resumed(n: u64) -> ConversationResumeResult {
         shell_dir: None,
         here: false,
         continues_here: true,
+        mode,
     }
 }
 
@@ -269,6 +275,22 @@ async fn resume_n_resumes_row_n_of_the_list_that_efrd_computes() {
     assert_eq!(resume.context.shell_pid, Some(4242));
     // NOTE: the test's locale is not UTF-8, so the marks are the ASCII ones.
     assert_eq!(ran.stdout, "=> resumed \"why is the build slow\" (~ home, just now)\n");
+}
+
+#[tokio::test]
+async fn resume_hands_the_mode_of_the_conversation_to_the_plugin_also_full() {
+    for (mode, handed) in [(Some(Mode::Full), Some("full")), (None, None)] {
+        let env = TestEnv::new();
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("drafts").join("4242.1.9.2.mode");
+        let context = format!(r#"{{"pwd":"/srv","tty":"{TTY}","shell_pid":4242}}"#);
+        let vars = vec![(Var::Context, context), (Var::ModeFile, file.display().to_string())];
+        let ctx = Context { env: Env::fixed(vars), ..env.context() };
+        let answers = vec![Ok(resumed_in(2, mode))];
+        let ran = Box::pin(resume_with(ctx, &env, &["2"], Vec::new(), answers, None)).await;
+        assert_eq!(ran.exit, Exit::Success, "{}", ran.stderr);
+        assert_eq!(std::fs::read_to_string(&file).ok().as_deref(), handed);
+    }
 }
 
 #[tokio::test]

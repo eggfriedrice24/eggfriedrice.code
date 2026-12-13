@@ -7,7 +7,7 @@ use jiff::Timestamp;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{CommandId, ConversationId, RouteLabel, ShellContext};
+use crate::{CommandId, ConversationId, Mode, RouteLabel, ShellContext};
 
 /// The params of `conversation.resume`, an operate method.
 ///
@@ -64,6 +64,13 @@ pub enum ConversationResumeResult {
         /// the directory is in its scope, or `conversation.follow_project` is off.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         continues_here: bool,
+        /// The mode that the conversation's newest turn holds as its pick
+        /// ([`EffectiveSettings::mode_pick`](crate::EffectiveSettings::mode_pick)), also
+        /// `full`. The zsh plugin gives it to the terminal through its own `,mode`
+        /// path, which checks the gate of full mode. Absent when the conversation has
+        /// no pick.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mode: Option<Mode>,
     },
     /// Another open terminal holds the conversation, and `take` was not set: nothing
     /// moved.

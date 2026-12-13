@@ -112,6 +112,10 @@ pub enum Var {
     /// that is still in the input row of a turn when they end. The zsh plugin sets it
     /// and puts the text back on the command line.
     DraftFile,
+    /// `EFR_MODE_FILE`: an absolute path where `efr send` writes the mode that a turn
+    /// took from the conversation, and `efr resume` the mode of the conversation that it
+    /// resumed, so the terminal takes it. The zsh plugin sets it and reads the file.
+    ModeFile,
     /// `EFR_CORNER`: `1` when the user's zsh prompt has efr's corner, which shows the
     /// scope and the permission mode of the next prompt. The zsh plugin sets it for
     /// `efr send` and `efr new`, so the status row of the turn does not show them again.
@@ -162,6 +166,7 @@ impl Var {
         Var::Prompt,
         Var::TerminalBg,
         Var::DraftFile,
+        Var::ModeFile,
         Var::Corner,
         Var::ResumeWords,
         Var::QueuedPrompts,
@@ -223,6 +228,7 @@ impl Var {
             Var::Prompt => "EFR_PROMPT",
             Var::TerminalBg => "EFR_TERMINAL_BG",
             Var::DraftFile => "EFR_DRAFT_FILE",
+            Var::ModeFile => "EFR_MODE_FILE",
             Var::Corner => "EFR_CORNER",
             Var::ResumeWords => "EFR_RESUME_WORDS",
             Var::QueuedPrompts => "EFR_QUEUED_PROMPTS",

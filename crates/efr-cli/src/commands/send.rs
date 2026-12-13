@@ -308,7 +308,12 @@ async fn send_and_follow(
     let after = Seq::new(result.seq.get().saturating_sub(1));
     let target = Target { conversation, turn: result.turn_id, after };
     let row = reader.take().map(|reader| Row { compose, reader, origin });
-    follow::follow(ctx, &client, out, &mut view, target, row).await?;
+    let followed = follow::follow(ctx, &client, out, &mut view, target, row).await;
+    // NOTE: also when the follow ends with an error: the turn ran in the mode.
+    if let Some(mode) = view.carried_mode() {
+        crate::mode_file::hand_over(ctx, mode).await;
+    }
+    followed?;
     Ok(conversation)
 }
 

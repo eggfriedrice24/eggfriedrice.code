@@ -22,7 +22,9 @@ use pretty_assertions::assert_eq;
 /// `set:` or `unset:`. It prints `$EFR_ARGS.out.<first argument>` when that file exists,
 /// such as `args.out.settings` for `efr settings`. The first call copies
 /// `$EFR_ARGS.draft`, when it exists, to `$EFR_DRAFT_FILE`, as efr hands back the text
-/// of its input row. The record file is written last,
+/// of its input row. The first call with `$EFR_MODE_FILE` moves `$EFR_ARGS.mode`, when it
+/// exists, there, as efr hands over the mode of the conversation. The record file is
+/// written last,
 /// because its existence numbers the calls. It exits with 2 when one of its arguments
 /// is a line of `$EFR_ARGS.refuse`, as efr refuses a value, and otherwise with
 /// `$FAKE_EXIT` (0 when unset).
@@ -34,7 +36,10 @@ cat /proc/$$/cmdline > "$record.cmdline"
 if [ "$n" = 0 ] && [ -f "$EFR_ARGS.draft" ] && [ -n "$EFR_DRAFT_FILE" ]; then
   mkdir -p "${EFR_DRAFT_FILE%/*}" && cat "$EFR_ARGS.draft" > "$EFR_DRAFT_FILE"
 fi
-for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_CORNER EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT; do
+if [ -f "$EFR_ARGS.mode" ] && [ -n "$EFR_MODE_FILE" ]; then
+  mkdir -p "${EFR_MODE_FILE%/*}" && mv "$EFR_ARGS.mode" "$EFR_MODE_FILE"
+fi
+for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_MODE_FILE EFR_CORNER EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT; do
   eval "isset=\${$var+x} value=\${$var-}"
   if [ -n "$isset" ]; then printf 'set:%s' "$value"; else printf unset:; fi > "$record.$var"
 done
@@ -65,6 +70,8 @@ struct Call {
     effort: Option<String>,
     /// Where efr hands back the text of its input row.
     draft_file: Option<String>,
+    /// Where efr hands over the mode of the conversation.
+    mode_file: Option<String>,
     /// `1` when the prompt has efr's corner, else `0`.
     corner: Option<String>,
     /// The words of `,resume`.
@@ -102,6 +109,7 @@ impl Call {
             model: var("EFR_MODEL"),
             effort: var("EFR_EFFORT"),
             draft_file: var("EFR_DRAFT_FILE"),
+            mode_file: var("EFR_MODE_FILE"),
             corner: var("EFR_CORNER"),
             resume_words: var("EFR_RESUME_WORDS"),
             queued_prompts: var("EFR_QUEUED_PROMPTS"),
@@ -1536,6 +1544,106 @@ fn e2e_a_bare_setting_shows_its_line_in_the_terminals_words() {
             ",mode: auto from the next prompt; the config decides",
         ]
     );
+}
+
+/// A4 (D13): a prompt with no mode that ran in the mode of its conversation hands that
+/// mode over. The terminal takes it, says so in the muted line of `,mode`, and names it
+/// from then on; the corner shows it. Only the 4 mode words count, and a pick-up never
+/// makes a terminal full.
+#[test]
+fn e2e_a_pick_up_gives_the_terminal_the_mode_that_its_turn_ran_in() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let cases =
+        [("auto", Some("auto")), ("manual", Some("manual")), ("full", None), ("yolo", None)];
+    for (word, taken) in cases {
+        let home = Home::new();
+        std::fs::write(format!("{}.mode", home.records().display()), word).unwrap();
+        let script = ", go on\n_efr_mode_now\nprint -r -- \"corner $REPLY\"\n, and then\n";
+        let stdout = run_in(&home, script);
+        let calls = home.calls();
+        let file = calls[0].mode_file.clone().unwrap();
+        assert!(file.ends_with(".1.mode"), "{file}");
+        assert!(!Path::new(&file).exists(), "the plugin removes the file: {word}");
+        let expected: Vec<String> = match taken {
+            Some(mode) => vec![
+                format!(",mode: {mode} for this terminal from the next prompt"),
+                format!("corner {mode}"),
+            ],
+            None => vec!["corner cautious".to_owned()],
+        };
+        assert_eq!(stdout.lines().collect::<Vec<_>>(), expected, "{word}");
+        assert_eq!(calls[1].mode.as_deref(), Some(taken.unwrap_or("")), "{word}");
+    }
+}
+
+/// A4 (D13): after `,resume` the terminal takes the mode of the conversation, also
+/// `full`, through `,mode full`: efr checks the gate there and says what full mode
+/// does. A refusal keeps the terminal's mode.
+#[test]
+fn e2e_resume_gives_the_terminal_the_mode_of_the_conversation_through_mode() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    for refused in [false, true] {
+        let home = Home::new();
+        home.output(
+            "settings",
+            &SETTINGS.replace("mode = cautious  # default", "mode = full  # --mode"),
+        );
+        std::fs::write(format!("{}.mode", home.records().display()), "full").unwrap();
+        if refused {
+            std::fs::write(format!("{}.refuse", home.records().display()), "--mode=full\n")
+                .unwrap();
+        }
+        let script = r#"
+            ,mode cautious
+            ,resume 2
+            print -r -- "code $?"
+            _efr_mode_now
+            print -r -- "corner $REPLY"
+            , next
+        "#;
+        let stdout = run_in(&home, script);
+        let calls = home.calls();
+        assert_eq!(
+            args(&calls),
+            [
+                vec!["settings", "--mode=cautious"],
+                vec!["resume"],
+                vec!["settings", "--mode=full"],
+                vec!["send"]
+            ]
+        );
+        let file = calls[1].mode_file.clone().unwrap();
+        assert!(!Path::new(&file).exists(), "the plugin removes the file");
+        let mode = if refused { "cautious" } else { "full" };
+        assert_eq!(calls[3].mode.as_deref(), Some(mode));
+        assert!(stdout.contains("code 0\n"), "the code of efr resume: {stdout}");
+        assert!(stdout.contains(&format!("corner {mode}\n")), "{stdout}");
+        // The plugin adds no line of its own for full mode: efr says it on stderr.
+        assert!(!stdout.contains(",mode: full"), "{stdout}");
+    }
+}
+
+/// A mode file that an interrupted run left is no text for the command line.
+#[test]
+fn e2e_a_left_mode_file_never_reaches_the_command_line() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let script = r#"
+        mkdir -p $XDG_RUNTIME_DIR/efr/drafts
+        print -rn -- auto > $XDG_RUNTIME_DIR/efr/drafts/$_efr_draft_name.1.mode
+        _efr_take_draft
+        [[ -e $XDG_RUNTIME_DIR/efr/drafts/$_efr_draft_name.1.mode ]] && print -r -- left
+        print -rz -- marker
+        read -rz got
+        print -r -- "[$got] [$_efr_turn_mode]"
+    "#;
+    assert_eq!(run_in(&home, script), "[marker] []\n");
 }
 
 #[test]

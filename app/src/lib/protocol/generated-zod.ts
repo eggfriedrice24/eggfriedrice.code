@@ -2506,6 +2506,7 @@ export const conversationResumeResultSchema = z
       conversation_id: conversationIdSchema,
       here: z.boolean().exactOptional(),
       kind: z.literal("resumed"),
+      mode: modeSchema.nullable().exactOptional(),
       scope: routeLabelSchema,
       shell_dir: z.string().nullable().exactOptional(),
       title: z.string().nullable().exactOptional(),

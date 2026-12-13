@@ -13,5 +13,6 @@
   "updated_at": "2026-10-03T10:00:05Z",
   "shell_dir": "/home/me/p/app/src",
   "here": true,
-  "continues_here": true
+  "continues_here": true,
+  "mode": "full"
 }

@@ -29,6 +29,10 @@
 //! with the hint `efr resume --take N`. `--take` moves the conversation of N or an id
 //! with no question. A daemon from before this command refuses the methods; efr then
 //! says to restart it.
+//!
+//! After a resume, efr writes the mode of the conversation to the plugin's
+//! `EFR_MODE_FILE`, also `full` (`mode_file.rs`): the plugin gives it to the terminal
+//! through its own `,mode` path, which checks the gate of full mode.
 
 use efr_protocol::{
     ConversationHistory, ConversationHistoryResult, ConversationId, ConversationResume,
@@ -404,6 +408,7 @@ async fn resume_loop(
                 updated_at,
                 here,
                 continues_here,
+                mode,
                 ..
             } => {
                 let resumed = resume::Resumed {
@@ -415,7 +420,12 @@ async fn resume_loop(
                 };
                 let now = ctx.clock.now();
                 let line = resume::resumed_line(&resumed, now, ctx.home.as_deref(), &options);
-                return out.out(&format!("{line}\n"));
+                out.out(&format!("{line}\n"))?;
+                // NOTE: after the line, so the plugin's `,mode` lines come below it.
+                if let Some(mode) = mode {
+                    crate::mode_file::hand_over(ctx, mode).await;
+                }
+                return Ok(());
             }
             ConversationResumeResult::Held { tty, title } if !take => {
                 if !ctx.keys.available() {

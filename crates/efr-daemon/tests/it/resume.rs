@@ -216,6 +216,28 @@ async fn resume_moves_the_conversation_to_this_terminal() {
 }
 
 #[tokio::test]
+async fn resume_names_the_mode_that_the_conversation_picked() {
+    let place = Place::start().await;
+    let plain = place.at(1, &place.app, "pts-1", 100).await;
+    let mut named = Place::prompt(2, &place.home, "pts-3", 300);
+    named.settings.mode = Some(Mode::Manual);
+    let named = place.send(named).await;
+    place.procs.kill(100);
+    place.procs.kill(300);
+    place.procs.peer_on_tty("pts-2");
+    let mode = |result: ConversationResumeResult| match result {
+        ConversationResumeResult::Resumed { mode, .. } => mode,
+        other => panic!("not resumed: {other:?}"),
+    };
+
+    let picked = place.resume(params(1, named.conversation_id, &place.home, "pts-2", 200, false));
+    assert_eq!(mode(picked.await.unwrap()), Some(Mode::Manual), "the terminal's pick");
+    let none = place.resume(params(2, plain.conversation_id, &place.app, "pts-2", 200, false));
+    assert_eq!(mode(none.await.unwrap()), None, "a prompt that named no mode picked none");
+    place.stop().await;
+}
+
+#[tokio::test]
 async fn resume_of_a_held_conversation_answers_held_and_moves_nothing() {
     let place = Place::start().await;
     let one = place.at(1, &place.app, "pts-1", 100).await;

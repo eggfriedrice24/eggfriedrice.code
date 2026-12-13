@@ -10,6 +10,7 @@
 //! - `keys`: the key thread, for one-key answers to approvals, for answer lines and for
 //!   the input row of a turn; `answer`: the line typed for a command that waits for
 //!   input; `row`: the line of the input row; `draft`: its text back to the shell;
+//!   `mode_file`: the mode that the terminal takes from its conversation;
 //!   `quit`: `Ctrl+\`, which opens an answer line for a silent command; `terminal`: the
 //!   terminal facts and size.
 //! - `picker`: the fzf picker of `,resume`, inline below the command line.
@@ -41,6 +42,7 @@ mod follow;
 mod format;
 mod keys;
 mod live;
+mod mode_file;
 mod notify;
 mod output;
 mod picker;

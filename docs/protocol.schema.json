@@ -3049,6 +3049,17 @@
               "const": "resumed",
               "type": "string"
             },
+            "mode": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Mode"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The mode that the conversation's newest turn holds as its pick\n([`EffectiveSettings::mode_pick`](crate::EffectiveSettings::mode_pick)), also\n`full`. The zsh plugin gives it to the terminal through its own `,mode`\npath, which checks the gate of full mode. Absent when the conversation has\nno pick."
+            },
             "scope": {
               "$ref": "#/$defs/RouteLabel",
               "description": "Its scope: the slot of the terminal that holds it now."

@@ -212,7 +212,8 @@ typeset -g _efr_sticky=0
 # `auto`, and `default` (`,mode default`) means the config's mode. They start from
 # EFR_MODE, EFR_MODEL and EFR_EFFORT; re-sourcing keeps what the terminal chose since.
 # Full mode is never inherited: a terminal becomes full only through the `,mode full`
-# path, which checks the gate and says what full mode does.
+# path, which checks the gate and says what full mode does. `,resume` of a full
+# conversation also runs that path (see _efr_take_mode).
 if (( ! ${+_efr_turn_mode} )); then
   if [[ ${EFR_MODE-} == full ]]; then
     typeset -g _efr_turn_mode=
@@ -524,7 +525,8 @@ _efr_rewrite_line() {
 # the last command line $2, the prompt $3, the prompts to queue behind it (see
 # _efr_queue) one per line, the terminal's recent command lines (see
 # _efr_recent) as a JSON array, the terminal's turn settings, the file for the text
-# of the input row (see _efr_draft_file) and whether the prompt has the corner
+# of the input row (see _efr_draft_file), the file for the mode of the conversation
+# (see _efr_take_mode) and whether the prompt has the corner
 # (EFR_CORNER, so the status row does not show the scope and the mode again) in its
 # environment. The last command and the
 # recent ones travel on their own, never inside the context: they can hold a secret,
@@ -535,15 +537,40 @@ _efr_call() {
   # NOTE: not named prompt, which is zsh's special parameter for PS1.
   local context=$1 last_command=$2 text=$3
   shift 3
-  local REPLY draft= recent= queued=${(pj:\n:)_efr_queue}
+  local REPLY draft= mode_file= recent= queued=${(pj:\n:)_efr_queue}
   _efr_queue=()
-  _efr_draft_file && draft=$REPLY
+  _efr_draft_file && draft=$REPLY && mode_file=$REPLY.mode
   _efr_recent_json && recent=$REPLY
   _efr_called=1
   EFR_CONTEXT=$context EFR_LAST_COMMAND=$last_command EFR_RECENT_COMMANDS=$recent \
     EFR_PROMPT=$text EFR_QUEUED_PROMPTS=$queued \
     EFR_MODE=$_efr_turn_mode EFR_MODEL=$_efr_turn_model EFR_EFFORT=$_efr_turn_effort \
-    EFR_DRAFT_FILE=$draft EFR_CORNER=$_efr_has_corner efr "$@"
+    EFR_DRAFT_FILE=$draft EFR_MODE_FILE=$mode_file EFR_CORNER=$_efr_has_corner efr "$@"
+  local code=$?
+  [[ -n $mode_file ]] && _efr_take_mode $mode_file
+  return $code
+}
+
+# Gives this terminal the mode of its conversation, which efr wrote to the file $1,
+# then removes the file. zsh reads it with $(<file), without a fork, and takes only the
+# 4 mode words. After a prompt that named no mode and ran in the conversation's mode,
+# the terminal takes that mode, never `full`, and prints the muted line of `,mode`.
+# With $2 `resume` the word goes through `,mode <word>`, so `full` too: that path
+# checks the gate of full mode and prints its lines, and a refusal keeps the mode.
+_efr_take_mode() {
+  emulate -L zsh
+  local file=$1 word
+  [[ -f $file ]] || return 0
+  word=$(<$file)
+  zf_rm -f -- $file 2>/dev/null
+  [[ $word == (manual|cautious|auto|full) && $word != $_efr_turn_mode ]] || return 0
+  if [[ $2 == resume ]]; then
+    _efr_turn_setting mode $word
+  elif [[ $word != full ]]; then
+    typeset -g _efr_turn_mode=$word
+    _efr_print_painted muted ",mode: $word for this terminal from the next prompt"
+  fi
+  return 0
 }
 
 # Sets REPLY to the recent commands (see _efr_recent) as one JSON array, or to an empty
@@ -600,7 +627,8 @@ _efr_draft_file() {
 # Puts the text that efr handed back on the command line as a prompt: `, ` and the
 # texts of this shell's files, oldest first, which may span several lines. Each file
 # goes once it is read, so the text comes back once. $(<file) is read by zsh itself,
-# without a fork.
+# without a fork. A mode file (see _efr_take_mode) that an interrupted run left goes
+# unread: it holds no text.
 _efr_take_draft() {
   emulate -L zsh
   local REPLY
@@ -608,6 +636,10 @@ _efr_take_draft() {
   local file text
   local -a texts
   for file in $REPLY/drafts/$_efr_draft_name.*(N.non); do
+    if [[ $file == *.mode ]]; then
+      zf_rm -f -- $file 2>/dev/null
+      continue
+    fi
     text=$(<$file)
     zf_rm -f -- $file 2>/dev/null
     [[ -n ${text//[[:space:]]/} ]] && texts+=($text)
@@ -651,7 +683,8 @@ _efr_settings() {
 # corner shows: the terminal's own value (`,mode`, where `default` counts as none),
 # else the default that efrd wrote to prompt.tsv (see _efr_read_prompt_file), else,
 # before efrd ever ran, the one of efr's config.toml (see _efr_config_mode), else
-# `cautious`. efrd decides the mode of each turn.
+# `cautious`. efrd decides the mode of each turn: a terminal with no value takes the
+# mode of its conversation after its first turn there (see _efr_take_mode).
 _efr_mode_now() {
   if [[ -n $_efr_turn_mode && $_efr_turn_mode != default ]]; then
     REPLY=$_efr_turn_mode
@@ -859,12 +892,14 @@ function ,context {
 # shell context, so efr knows the terminal, its shell and the directory, and nothing
 # else: no prompt, no last command and no turn settings. A word that starts with `-`,
 # such as --take, is an option of `efr resume`; the other words reach efr joined by
-# blanks in EFR_RESUME_WORDS, never in its arguments, as a prompt does.
+# blanks in EFR_RESUME_WORDS, never in its arguments, as a prompt does. After a resume
+# the terminal takes the mode of the conversation, also `full`, through `,mode` (see
+# _efr_take_mode).
 function ,resume {
   emulate -L zsh
   _efr_available || { _efr_missing; return 127 }
   local -a options words
-  local word
+  local word REPLY mode_file=
   for word in "$@"; do
     if [[ $word == -* ]]; then
       options+=($word)
@@ -872,8 +907,13 @@ function ,resume {
       words+=($word)
     fi
   done
+  _efr_draft_file && mode_file=$REPLY.mode
   _efr_context_json ''
-  EFR_CONTEXT=$REPLY EFR_RESUME_WORDS=${(j: :)words} efr resume "${options[@]}"
+  EFR_CONTEXT=$REPLY EFR_RESUME_WORDS=${(j: :)words} EFR_MODE_FILE=$mode_file \
+    efr resume "${options[@]}"
+  local code=$?
+  [[ -n $mode_file ]] && _efr_take_mode $mode_file resume
+  return $code
 }
 
 # Shows the last turn of this terminal's conversation in full, through `efr history

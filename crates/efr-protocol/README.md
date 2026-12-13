@@ -197,6 +197,13 @@ and without a final newline. The plugin's `precmd` reads the file, removes it an
 pushes `, <text>` with `print -z`. Without `EFR_DRAFT_FILE`, `efr` prints the text as
 one muted note.
 
+The plugin also sets `EFR_MODE_FILE` to a path in the same directory. `efr` writes one
+mode word there, mode 0600, without a newline: after a turn that ran in the
+conversation's `mode_pick` because its prompt named no mode (never `full`), and after
+a `conversation.resume` whose result names a `mode` (also `full`). The plugin reads
+the file after `efr` returns, removes it and takes only the 4 mode words: after a
+resume through its own `,mode` path, which checks the gate of full mode.
+
 ### Frozen fixtures
 
 `fixtures/v1/` holds one JSON file per method's params (the `method` and `params`

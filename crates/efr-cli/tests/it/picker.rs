@@ -298,6 +298,7 @@ fn answer(conn: &mut Conn, id: RequestId, method: &Method) {
                 shell_dir: None,
                 here: false,
                 continues_here: true,
+                mode: None,
             };
             conn.reply(id, &resumed);
         }

@@ -2829,6 +2829,14 @@ export type ConversationResumeResult =
       here?: boolean;
       kind: "resumed";
       /**
+       * The mode that the conversation's newest turn holds as its pick
+       * ([`EffectiveSettings::mode_pick`](crate::EffectiveSettings::mode_pick)), also
+       * `full`. The zsh plugin gives it to the terminal through its own `,mode`
+       * path, which checks the gate of full mode. Absent when the conversation has
+       * no pick.
+       */
+      mode?: Mode | null;
+      /**
        * Its scope: the slot of the terminal that holds it now.
        */
       scope: RouteLabel;

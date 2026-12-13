@@ -77,13 +77,18 @@ variables reach no child process (`efr`
 starts only `xdg-open`, through `efr_stdx::process::command`, which removes them) and
 no log: `LastCommand` and `efr_stdx::env::Env` show them in `Debug` by length only.
 The plugin also sets `EFR_DRAFT_FILE`, where `efr send` and `efr new` put the text that
-is still in the input row when they end (`draft.rs`, below).
+is still in the input row when they end (`draft.rs`, below), and `EFR_MODE_FILE`, where
+`efr` puts the mode that the terminal takes from its conversation (`mode_file.rs`):
+`efr send` and `efr new` after a turn that ran in the conversation's mode because its
+prompt named no mode (never `full`; nothing after a turn that fell back), and `efr
+resume` after a resume of a conversation with a mode (also `full`).
 
 Turn settings: `efr send` and `efr new` ask for a permission mode, a model and a
 reasoning effort with `--mode`, `--model` and `--effort`, else with `EFR_MODE`,
 `EFR_MODEL` and `EFR_EFFORT`, in which the plugin hands over the terminal's choice.
 The plugin does not take `full` from an `EFR_MODE` that it inherits when it loads:
-only the `,mode full` path makes a terminal full. `efr send` with `EFR_MODE=full` in a script
+only the `,mode full` path makes a terminal full, which `,resume` of a full
+conversation also runs. `efr send` with `EFR_MODE=full` in a script
 still asks for full mode for that prompt, and efrd checks the gate. A
 flag wins over its variable, and an empty variable counts as unset. Each value left
 out is not sent, and the daemon's config decides it when the turn starts
@@ -2062,7 +2067,11 @@ mode) and on (the warning on stderr once per `,mode full`, and never for a bare
 `,mode` or another setting). The fake prints canned output for `efr settings` and `efr models`, so the tests cover
 `,mode`, `,model` and `,effort` (a value is kept only when `efr settings` accepts it,
 `default` clears it, a bare one prints its line; `,mode default` stays the terminal's
-`default` and goes with each prompt), the handover of `EFR_MODE`,
+`default` and goes with each prompt), the mode that the terminal takes from
+`EFR_MODE_FILE` (a pick-up takes the mode word with the muted line of `,mode`, never
+`full` and no word that is no mode; `,resume` runs `,mode <word>`, also for `full`, and
+a refusal keeps the mode; a mode file that an interrupted run left never reaches the
+command line), the handover of `EFR_MODE`,
 `EFR_MODEL` and `EFR_EFFORT` to `,` and `,new` and not to `,!` or `,compact`,
 `,compact` with its focus in `EFR_PROMPT` and no last command (a bare one too, and
 one typed at a terminal with quotes, `$`, `*` and `!!`, which arrive as typed, and

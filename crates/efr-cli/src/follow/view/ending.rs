@@ -54,6 +54,7 @@ impl TurnView {
         self.ending.full_exits.clear();
         self.ending.switch = None;
         self.ending.chips = None;
+        self.ending.carried = settings.as_ref().and_then(crate::mode_file::carried);
         if settings.is_some() {
             self.ending.settings.clone_from(settings);
         }
@@ -126,6 +127,12 @@ impl TurnView {
     pub(crate) fn with_settings(mut self, settings: Option<EffectiveSettings>) -> TurnView {
         self.ending.settings = settings;
         self
+    }
+
+    /// The mode that the newest turn that started took from the conversation's pick,
+    /// which the terminal takes too (`mode_file.rs`); `None` when it took none.
+    pub(crate) fn carried_mode(&self) -> Option<Mode> {
+        self.ending.carried
     }
 
     /// The same view, which says the reset of a limit in the time zone `zone`.
@@ -689,6 +696,9 @@ pub(super) struct Ending {
     /// The settings of the followed turn: from the `prompt.send` result, then from its
     /// `turn_started`.
     settings: Option<EffectiveSettings>,
+    /// The mode that the newest turn that started took from the conversation's pick
+    /// ([`mode_file::carried`](crate::mode_file::carried)), for the terminal.
+    carried: Option<Mode>,
     /// The `⇄` line of the turn, while it waits in the live zone.
     switch: Option<Box<Switch>>,
     /// The time zone of the user, for the reset of a limit; UTC when the view has none.

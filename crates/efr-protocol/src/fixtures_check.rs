@@ -2330,6 +2330,7 @@ fn answer_fixtures() -> Vec<Fixture> {
                 shell_dir: Some("/home/me/p/app/src".into()),
                 here: true,
                 continues_here: true,
+                mode: Some(Mode::Full),
             },
         ),
         fixture("shell_interrupt_result.json", &ShellInterruptResult {}),

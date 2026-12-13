@@ -28,6 +28,10 @@
 //! turn moves the shell to the user's directory only when that differs from the last
 //! turn's, as always.
 //!
+//! The answer names the conversation's mode pick, as its newest `turn_started`
+//! recorded it, also `full`: the zsh plugin gives it to the terminal through its own
+//! `,mode` path, which checks the gate of full mode.
+//!
 //! A retried command id answers from its receipt. A `held` answer keeps no receipt:
 //! the client asks the user and sends a new command with `take`.
 
@@ -43,6 +47,7 @@ use efr_transport::{ConnectionContext, Responder};
 use serde_json::Value;
 
 use crate::conversations::{self, Slot};
+use crate::methods::conversation_context::newest_settings;
 use crate::methods::prompt_send::read_place;
 use crate::methods::search;
 use crate::routing;
@@ -117,6 +122,9 @@ async fn resume(
         };
     }
     let planned = shell_dir(state, conversation_id, summary.cwd.as_deref(), &shell.pwd).await;
+    // NOTE: the pick, also `full`: `,resume` is an explicit act, and the plugin runs its
+    // own `,mode` path with the gate check (efr's r017 plan, D13).
+    let mode = newest_settings(state, conversation_id).await.and_then(|newest| newest.mode_pick);
     let answer = |shell_dir: Option<PathBuf>| {
         let result = ConversationResumeResult::Resumed {
             conversation_id,
@@ -126,6 +134,7 @@ async fn resume(
             shell_dir,
             here,
             continues_here,
+            mode,
         };
         serde_json::to_value(&result)
             .map_err(|source| DaemonError::EncodeResult { method: METHOD, source })

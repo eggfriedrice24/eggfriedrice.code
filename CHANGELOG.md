@@ -38,6 +38,10 @@ into the GitHub release notes, and it stops when the section is missing.
   held after the turn ends. Only `efr config reload` loads it.
 - 3 refused deletes in a row stop the turn, in `auto` and in full mode. The row of a
   refused delete says what it deletes.
+- The permission mode stays with the conversation. `,resume` in another terminal gives
+  that terminal the conversation's mode, also `full`. A new terminal that continues a
+  conversation with no `,resume` takes its mode too, but at most `auto`. `,mode
+  default` ends it. `efr send --mode` is for one prompt.
 
 ### Fixed
 
