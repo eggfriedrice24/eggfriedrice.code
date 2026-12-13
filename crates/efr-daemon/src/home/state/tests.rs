@@ -73,6 +73,7 @@ impl Machine {
             clock: self.clock.shared(),
             excludes_file: None,
             timeout: DEFAULT_SNAPSHOT_TIMEOUT,
+            scratch: None,
         })
     }
 

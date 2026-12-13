@@ -46,24 +46,27 @@ pub struct SnapshotParts {
     pub excludes_file: Option<PathBuf>,
     /// How long one git run may take.
     pub timeout: Duration,
+    /// The parent dir of every conversation's `$SCRATCH`. efr takes no snapshot of
+    /// `$SCRATCH`, so a store of a root below it is from an older efr: no list of a
+    /// conversation's stores holds it, and the collector deletes it.
+    pub scratch: Option<PathBuf>,
 }
 
-/// A directory whose files a call can change: the turn's project, `$SCRATCH` or a
-/// project that a line names.
+/// A directory whose files a call can change: the turn's project or a project that a
+/// line names.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Root {
     path: PathBuf,
     shown: String,
     mode: Option<String>,
     dirs: Option<GitDirs>,
-    skip: Vec<String>,
 }
 
 impl Root {
     /// The root at `path`, whose changed files show as `shown` and their path, such as
-    /// `""`, `"$SCRATCH/"` or `"~/p/app/"` ([`shown_prefix`](crate::shown_prefix)).
+    /// `""` or `"~/p/app/"` ([`shown_prefix`](crate::shown_prefix)).
     pub fn new(path: impl Into<PathBuf>, shown: impl Into<String>) -> Self {
-        Root { path: path.into(), shown: shown.into(), mode: None, dirs: None, skip: Vec::new() }
+        Root { path: path.into(), shown: shown.into(), mode: None, dirs: None }
     }
 
     /// The root with the git dirs of its project that the daemon trusts. Only a root
@@ -79,20 +82,6 @@ impl Root {
     pub fn with_mode(mut self, mode: impl Into<String>) -> Self {
         self.mode = Some(mode.into());
         self
-    }
-
-    /// The root with the directories `names` at its top left out of every snapshot of
-    /// it, such as `jobs` of `$SCRATCH`, whose files efrd writes and keeps itself. A
-    /// file below one of them never enters a tree, and one that an older snapshot took
-    /// leaves the store's index at the next snapshot that starts fresh.
-    pub fn with_skip(mut self, names: impl IntoIterator<Item = impl Into<String>>) -> Self {
-        self.skip = names.into_iter().map(Into::into).collect();
-        self
-    }
-
-    /// The directories at the root's top that its snapshots leave out.
-    pub fn skip(&self) -> &[String] {
-        &self.skip
     }
 
     /// The root's path.
@@ -275,6 +264,8 @@ struct Inner {
     reported: Reported,
     /// The digest of each project index that a git stamp read.
     digests: Arc<IndexDigests>,
+    /// [`SnapshotParts::scratch`].
+    scratch: Option<PathBuf>,
 }
 
 impl Snapshots {
@@ -290,6 +281,7 @@ impl Snapshots {
                 turns: Mutex::default(),
                 reported: Reported::default(),
                 digests: Arc::default(),
+                scratch: parts.scratch,
             }),
         }
     }
@@ -297,6 +289,11 @@ impl Snapshots {
     /// The directory of the stores.
     pub fn dir(&self) -> &Path {
         &self.inner.dir
+    }
+
+    /// The parent dir of every `$SCRATCH` ([`SnapshotParts::scratch`]).
+    pub(crate) fn scratch(&self) -> Option<PathBuf> {
+        self.inner.scratch.clone()
     }
 
     pub(crate) fn runner(&self) -> &Runner {
@@ -548,12 +545,7 @@ impl Snapshots {
             })
             .await;
         match resolved {
-            Ok(roots) => {
-                for root in roots.iter().filter(|root| !root.skip.is_empty()) {
-                    self.slot(&root.path).add_skip(&root.skip);
-                }
-                roots
-            }
+            Ok(roots) => roots,
             Err(error) => {
                 tracing::warn!(error = %efr_stdx::with_causes(&error), "the roots of a snapshot could not be read");
                 Vec::new()
@@ -580,7 +572,6 @@ impl Snapshots {
         let store = Store::new(self.dir(), root);
         let watch = Stopwatch::start();
         let cached = slot.tree();
-        let skip = slot.skip_list();
         let mut listed = Vec::new();
         let taken: Result<Result<String, &str>, SnapshotError> = async {
             let captured = capture::stage(
@@ -592,7 +583,6 @@ impl Snapshots {
                     ignored,
                     refresh: taking == Taking::First,
                     fresh: cached.is_none(),
-                    skip: &skip,
                 },
                 &slot.ready,
             )
@@ -657,19 +647,13 @@ impl Snapshots {
         let store = Store::new(self.dir(), root);
         let watch = Stopwatch::start();
         let cached = slot.tree();
-        let skip = slot.skip_list();
         let compared: Result<Result<_, &str>, SnapshotError> = async {
             let captured = capture::stage(
                 self.runner(),
                 &self.inner.reported,
                 &store,
                 limits,
-                capture::Take {
-                    ignored: false,
-                    refresh: false,
-                    fresh: cached.is_none(),
-                    skip: &skip,
-                },
+                capture::Take { ignored: false, refresh: false, fresh: cached.is_none() },
                 &slot.ready,
             )
             .await?;

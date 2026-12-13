@@ -95,13 +95,11 @@ fn merge_of_nothing_is_none() {
 }
 
 #[test]
-fn a_root_shows_as_the_project_scratch_home_or_absolute() {
+fn a_root_shows_as_the_project_home_or_absolute() {
     let home = Path::new("/home/u");
     let project = Path::new("/home/u/p/app");
-    let scratch = Path::new("/home/u/.local/share/efr/scratch/s1");
-    let prefix = |root: &str| shown_prefix(Path::new(root), Some(project), Some(scratch), home);
+    let prefix = |root: &str| shown_prefix(Path::new(root), Some(project), home);
     assert_eq!(prefix("/home/u/p/app"), "");
-    assert_eq!(prefix("/home/u/.local/share/efr/scratch/s1"), "$SCRATCH/");
     assert_eq!(prefix("/home/u/p/other"), "~/p/other/");
     assert_eq!(prefix("/home/u"), "~/");
     assert_eq!(prefix("/etc/nixos"), "/etc/nixos/");

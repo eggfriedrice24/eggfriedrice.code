@@ -1096,6 +1096,8 @@ async fn turn_end_names_running_job() {
     let fifo = setup.fifo("go");
     let line = format!("read answer < {}", fifo.display());
     let daemon = setup.start(JobModel::shell(vec![background(&line)])).await;
+    // NOTE: a turn outside every project has no root, so nothing waits for its job.
+    crate::perf::register(&daemon, daemon.cwd()).await;
     let (sent, events) = auto_turn(&daemon, "start it").await;
     let undo = events.iter().find_map(|envelope| match &envelope.event {
         Event::TurnCompleted { undo, .. } => undo.clone(),

@@ -760,7 +760,8 @@ impl DaemonToolbox {
     /// it runs. A snapshot ask is answered from a snapshot of its root taken now, under
     /// the root's plan lock, so no call writes in between (the turn's `pre` when the
     /// turn has none yet); a home ask outside the roots from its sizes and the masks;
-    /// a home ask inside a root gets no answer, since the snapshot covers it. `projects`
+    /// a home ask inside a root gets no answer, since the snapshot covers it, and none
+    /// below `$SCRATCH`, which needs no cover. `projects`
     /// are the registered projects besides the turn's own that the call may write: the
     /// same that its check under the lock reads.
     async fn cover_facts(

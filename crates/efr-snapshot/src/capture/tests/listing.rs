@@ -64,17 +64,15 @@ impl Fixture {
     /// Brings the index up to the root, as a snapshot does: with `refresh` as the
     /// turn's first, with `fresh` as the first of a new store.
     async fn stage(&self, refresh: bool, fresh: bool) {
-        let skip = ["jobs".to_owned()];
-        let take = Take { ignored: false, refresh, fresh, skip: &skip };
+        let take = Take { ignored: false, refresh, fresh };
         let limits = Limits { max_file_bytes: 4096, ..Limits::default() };
         stage(&self.runner, &self.reported, &self.store, &limits, take, &self.ready).await.unwrap();
     }
 
     /// Both listings of the root now.
     async fn listings(&self) -> (Listing, Listing) {
-        let skip = ["jobs".to_owned()];
-        let one = one_listing(&self.runner, &self.store, &self.root, &skip).await.unwrap();
-        let split = split_listing(&self.runner, &self.store, &self.root, &skip).await.unwrap();
+        let one = one_listing(&self.runner, &self.store, &self.root).await.unwrap();
+        let split = split_listing(&self.runner, &self.store, &self.root).await.unwrap();
         (one, split)
     }
 
@@ -100,8 +98,8 @@ fn write(path: &Path, bytes: &[u8]) {
     fs::write(path, bytes).unwrap();
 }
 
-/// The regular files and links below `root` that a snapshot takes: not in `jobs`, a
-/// nested repository, `.gitignore` or an ignored `*.log`, and with a UTF-8 name.
+/// The regular files and links below `root` that a snapshot takes: not in a nested
+/// repository, not `.gitignore` or an ignored `*.log`, and with a UTF-8 name.
 fn taken_files(root: &Path) -> Vec<String> {
     let mut found = Vec::new();
     let mut stack = vec![PathBuf::new()];
@@ -111,7 +109,7 @@ fn taken_files(root: &Path) -> Vec<String> {
             let relative = at.join(entry.file_name());
             let Some(text) = relative.to_str().map(str::to_owned) else { continue };
             if entry.file_type().unwrap().is_dir() {
-                if text != "jobs" && !root.join(&relative).join(".git").exists() {
+                if !root.join(&relative).join(".git").exists() {
                     stack.push(relative);
                 }
             } else if text != ".gitignore" && !text.ends_with(".log") {
@@ -181,7 +179,7 @@ fn change(root: &Path, rng: &TestRng, n: u64) {
             let _ = fs::remove_file(root.join(&path));
             write(&root.join(&path).join("inner.txt"), b"inner\n");
         }
-        8 => write(&root.join(format!("jobs/out{n}")), b"job\n"),
+        8 => write(&root.join(format!("deep/d{}/out{n}", n % 2)), b"out\n"),
         9 => write(&root.join(format!("d{}/run{n}.log", n % 3)), b"log\n"),
         10 => {
             fs::create_dir_all(root.join(format!("nested{n}/.git"))).unwrap();

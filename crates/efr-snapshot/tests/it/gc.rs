@@ -1,12 +1,15 @@
-//! The collector: the newest turns of each conversation stay, idle stores go.
+//! The collector: the newest turns of each conversation stay, idle stores go, and so
+//! does each store of a scratch dir.
 
 use std::time::Duration;
 
+use efr_snapshot::Root;
 use pretty_assertions::assert_eq;
 
 use crate::support::{
     World, conversation, git, git_root, limits, noise, project, refs, root, stores, turn, write,
 };
+use crate::undo::undo_id;
 
 const KEEP_LONG: Duration = Duration::from_secs(30 * 24 * 3600);
 
@@ -492,4 +495,56 @@ async fn forget_deletes_the_refs_of_a_conversation_and_the_store_that_only_it_us
     // A second forget finds nothing to do.
     let again = world.snapshots.forget_conversation(conversation(1)).await;
     assert_eq!((again.refs_deleted, again.stores_deleted, again.failed), (0, 0, 0));
+}
+
+/// A turn of an older efr that also took `$SCRATCH` and the project: its scratch dir
+/// of `n` holds `notes.md`, and both roots change in turn `turn_n`.
+async fn turn_with_scratch(world: &World, n: u128, turn_n: u128, dir: &std::path::Path) {
+    let scratch = world.scratch_root().join(format!("s{n}"));
+    write(&scratch.join("notes.md"), "0\n");
+    let scratch = std::fs::canonicalize(scratch).unwrap();
+    let roots = vec![root(dir), Root::new(&scratch, "$SCRATCH/")];
+    let call = world.snapshots.before_call(conversation(n), turn(turn_n), roots, limits()).await;
+    write(&scratch.join("notes.md"), "1\n");
+    write(&dir.join("a.txt"), &format!("{turn_n}\n"));
+    world.snapshots.after_call(call, limits()).await;
+    world.snapshots.finish_turn(turn(turn_n), limits()).await.unwrap();
+}
+
+#[tokio::test]
+async fn the_store_of_a_scratch_dir_is_read_by_nothing_and_goes_at_once() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "0\n");
+    turn_with_scratch(&world, 1, 1, &dir).await;
+    assert_eq!(stores(&world.store_dir()).len(), 2);
+
+    // NOTE: until the collector deletes it, the scratch store is in no list of the
+    // conversation's stores, so an old turn has the diff and the undo of a new one.
+    let diff = world.snapshots.turn_diff(conversation(1), Some(turn(1)), true, 100).await;
+    let diff = diff.unwrap().unwrap();
+    let paths: Vec<&str> = diff.changes.files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(paths, ["a.txt"]);
+    assert!(!diff.diff.unwrap().contains("notes.md"));
+    let plan = world
+        .snapshots
+        .plan_undo(conversation(1), turn(1), &[], false, &undo_id(1), limits())
+        .await
+        .unwrap();
+    let planned: Vec<&std::path::Path> =
+        plan.roots.iter().map(|root| root.root.as_path()).collect();
+    assert_eq!(planned, [dir.as_path()]);
+    let turns = world.snapshots.turns_with_refs(conversation(1)).await;
+    assert_eq!(turns.len(), 1);
+
+    // The start of efrd deletes it, whatever its age.
+    assert_eq!(world.snapshots.drop_scratch_stores().await, 1);
+    assert_eq!(stores(&world.store_dir()), [store_of(&world, &dir)]);
+    assert_eq!(world.snapshots.drop_scratch_stores().await, 0);
+
+    // So does each pass of the collector, with the turns of the other stores kept.
+    turn_with_scratch(&world, 2, 2, &dir).await;
+    let report = world.snapshots.gc(50, KEEP_LONG).await;
+    assert_eq!((report.stores_deleted, report.refs_deleted), (1, 0));
+    assert_eq!(stores(&world.store_dir()), [store_of(&world, &dir)]);
 }

@@ -106,12 +106,11 @@ auto spec, section 10).
   scrollback get the patch. `turn_end` records these paths in the `efr-meta:` line of
   `post` (`hidden`). A turn with only `pre`, which efrd stopped before its end, has no
   record after the turn and shows no changes.
-- `Root::with_skip`: directories at the top of a root that no snapshot of it takes.
-  efrd gives `$SCRATCH` the skip `jobs`, where it writes the output of each background
-  job and keeps it itself. The listings of a snapshot leave such a directory out with
-  an exclude pathspec, and the first snapshot of a store in a process (with no known
-  tree) drops from the index what an older snapshot took below it
-  (`git rm --cached`). The store's format does not change.
+- No root is `$SCRATCH`: efr takes no snapshot of the model's own dir.
+  `SnapshotParts::scratch` names the parent dir of every `$SCRATCH`. A store of a root
+  below it is from an older efr: the lists of a conversation's stores (`turn_diff`,
+  the undo planner) leave it out, and `Snapshots::drop_scratch_stores` (at the start
+  of efrd) and each pass of the collector delete it whole, whatever its age.
 - `Snapshots::after_job` (`job.rs`): at the end of a background job, the files that
   the job changed join the turn that started it. The job's start call takes a
   `CallSnapshot` of the job's roots right after the start; at the job's end each root
@@ -144,8 +143,7 @@ auto spec, section 10).
   (`ForgetReport`) deletes every ref of a deleted conversation in every store (its
   turns, mirrors, home copies and undos), with the same prune, and deletes whole each
   root store that held refs of it and holds no ref of another conversation and no
-  tree of a running turn or call, such as the store of its `$SCRATCH`. The home store
-  stays. It returns the undo ids that the refs named, for the undo trash.
+  tree of a running turn or call. The home store stays. It returns the undo ids that the refs named, for the undo trash.
 - Undo (`undo.rs`): `Snapshots::plan_undo` plans the undo of one turn in each root
   whose store holds its `pre`. It acts only on the paths that the turn's calls changed
   (`touched` of `post`, or of `last` when efrd stopped in the turn). For each path it
@@ -250,8 +248,7 @@ also in `efr diff`. The plan lock of `auto` does not cover the snapshot after a 
 and the other modes take no lock for a `shell` call.
 
 A changed path shows with its root's prefix (`shown_prefix`): nothing for the turn's
-project, `$SCRATCH/` for the conversation's scratch directory, `~/...` below the home
-directory, else the absolute path.
+project, `~/...` below the home directory, else the absolute path.
 
 ## Tier
 
@@ -320,7 +317,7 @@ the modes, and a project whose config would run code at every git key it can;
 daemon's does, the refs by compare and swap and with objects that the project lost,
 and an undo that stopped half way; `home.rs` the home store's copies and its part of
 an undo, a copy of a dir with a repository and the missing parents of a path; `gc.rs` the bounds of the collector across stores, the mirror cap, the undo
-refs, the packing and the home store; `jobs.rs` the skip of the job outputs, the files
+refs, the packing, the home store and the stores of a scratch dir; `jobs.rs` the files
 of a job that join its start turn at its end without the paths of a later turn, and
 the collector's keep set; `proof.rs` the proof of a call: a clean call is complete, a
 root that is too large or that fails, a left-out path that changed, a nested repository

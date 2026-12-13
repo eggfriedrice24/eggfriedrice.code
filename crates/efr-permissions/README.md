@@ -216,9 +216,10 @@ Modules:
   home store that copies each home write, the mount view, the network view).
   `sandbox.ask_destructive` no longer changes it (r015). A full call decides with
   `AutoSupport::for_full`: the host's mounts and network, and `undo` and the home store
-  as efrd set them; it needs no probe. With `undo`, a delete or a move of a file tool in `auto`
-  asks no question when each path that it writes is covered: by the turn's snapshot
-  in the turn's project and `$SCRATCH`, by the home store elsewhere.
+  as efrd set them; it needs no probe. A delete or a move of a file tool in `auto`
+  asks no question when each path that it writes lies below `$SCRATCH`, the model's
+  own dir, which no snapshot takes, or, with `undo`, is covered: by the turn's
+  snapshot in the turn's project, by the home store elsewhere.
   `Engine::path_facts` tells where a path stands for a call in `auto` (`PathFacts`: its
   class, whether it lies in a write root, on a floor or in a synced folder, and what
   can make it again, `Rebuild`: a cache, the build output of a registered project or

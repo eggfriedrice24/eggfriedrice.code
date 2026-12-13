@@ -1,5 +1,5 @@
 //! The applier of `efr undo` in efrd: turns of `write_file` and `apply_patch` calls in
-//! `$SCRATCH` and in the home directory, then `Toolbox::undo`.
+//! the turn's project and in the home directory, then `Toolbox::undo`.
 
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
@@ -16,7 +16,9 @@ use efr_protocol::{
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use crate::tools::tests::{Kept, call_of, canonical_temp, home_write, kept, kept_in};
+use crate::tools::tests::{
+    Kept, canonical_temp, home_write, kept, kept_call, kept_in, kept_project as project,
+};
 use crate::tools::undo::{NOTE_MANUAL, NOTE_SPECIAL, NOTE_STOPPED};
 
 fn id(n: u128) -> uuid::Uuid {
@@ -25,17 +27,6 @@ fn id(n: u128) -> uuid::Uuid {
 
 fn conversation() -> ConversationId {
     ConversationId::from_uuid(id(1))
-}
-
-/// Where the calls of a test run: `home/work`, whose `$SCRATCH` is `home/work/scratch`.
-fn work(kept: &Kept) -> PathBuf {
-    let work = kept.home.join("work");
-    std::fs::create_dir_all(work.join("scratch")).unwrap();
-    work
-}
-
-fn scratch(kept: &Kept) -> PathBuf {
-    work(kept).join("scratch")
 }
 
 /// One call of the turn `turn` (call `n`) with the approved exits `exits`.
@@ -47,7 +38,7 @@ async fn run(
     input: serde_json::Value,
     exits: Vec<efr_permissions::ExitNeed>,
 ) {
-    let mut call = call_of(turn, n, name, input, &work(kept));
+    let mut call = kept_call(kept, turn, n, name, input);
     call.context = call.context.with_exits(exits);
     let mut sink = |_: &str, _: u64| {};
     let outcome = kept.toolbox.invoke(call, &mut sink).await;
@@ -154,26 +145,23 @@ fn files_below(dir: &Path) -> Vec<(PathBuf, String, u32)> {
 async fn undo_restores_modified_and_trashes_created() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n"), (&scratch.join("b.txt"), "made\n")])
-        .await;
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n"), (&app.join("b.txt"), "made\n")]).await;
     let preview = undo(&kept, &[2], 1, |params| params.dry_run = true).await.unwrap();
     let done = undo(&kept, &[2], 1, |_| {}).await.unwrap();
 
-    let expected = [
-        entry(UndoAction::Restore, "$SCRATCH/a.txt", None),
-        entry(UndoAction::Trash, "$SCRATCH/b.txt", None),
-    ];
+    let expected =
+        [entry(UndoAction::Restore, "a.txt", None), entry(UndoAction::Trash, "b.txt", None)];
     assert_eq!(preview.entries, expected);
     assert!(!preview.applied);
     assert_eq!(done.entries, expected);
     assert!(done.applied, "{done:?}");
     assert_eq!(done.turn_id, Some(TurnId::from_uuid(id(2))));
     assert!(done.notes.contains(&NOTE_SPECIAL.to_owned()));
-    assert_eq!(read(&scratch.join("a.txt")), "old\n");
-    assert!(!scratch.join("b.txt").exists());
+    assert_eq!(read(&app.join("a.txt")), "old\n");
+    assert!(!app.join("b.txt").exists());
     let trash = done.trash.unwrap();
     let kept_files: Vec<String> =
         files_below(&trash).into_iter().map(|(_, text, _)| text).collect();
@@ -195,11 +183,11 @@ fn with_wake(mut request: UndoRequest, wake: &[u128]) -> UndoRequest {
 async fn undo_passes_over_empty_wake_turn() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
     // The wake turn writes what is there already.
-    write_turn(&kept, 3, &[(&scratch.join("a.txt"), "new\n")]).await;
+    write_turn(&kept, 3, &[(&app.join("a.txt"), "new\n")]).await;
 
     let preview = with_wake(request(&[2, 3], 1, |params| params.dry_run = true), &[3]);
     let preview = kept.toolbox.undo(preview).await.unwrap();
@@ -207,7 +195,7 @@ async fn undo_passes_over_empty_wake_turn() {
     let done = kept.toolbox.undo(with_wake(request(&[2, 3], 1, |_| {}), &[3])).await.unwrap();
     assert!(done.applied, "{done:?}");
     assert_eq!(done.turn_id, Some(TurnId::from_uuid(id(2))));
-    assert_eq!(read(&scratch.join("a.txt")), "old\n");
+    assert_eq!(read(&app.join("a.txt")), "old\n");
 }
 
 /// The rule holds only for wake turns: a turn of a prompt that changed nothing stays
@@ -216,14 +204,14 @@ async fn undo_passes_over_empty_wake_turn() {
 async fn undo_takes_wake_turn_that_changed_something() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
-    write_turn(&kept, 3, &[(&scratch.join("a.txt"), "new\n")]).await;
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
+    write_turn(&kept, 3, &[(&app.join("a.txt"), "new\n")]).await;
     let prompt = kept.toolbox.undo(request(&[2, 3], 1, |params| params.dry_run = true)).await;
     assert_eq!(prompt.unwrap().turn_id, Some(TurnId::from_uuid(id(3))));
 
-    write_turn(&kept, 4, &[(&scratch.join("b.txt"), "made\n")]).await;
+    write_turn(&kept, 4, &[(&app.join("b.txt"), "made\n")]).await;
     let preview = with_wake(request(&[2, 3, 4], 1, |params| params.dry_run = true), &[4]);
     let preview = kept.toolbox.undo(preview).await.unwrap();
     assert_eq!(preview.turn_id, Some(TurnId::from_uuid(id(4))));
@@ -233,34 +221,34 @@ async fn undo_takes_wake_turn_that_changed_something() {
 async fn undo_skips_changed_after_turn() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
-    std::fs::write(scratch.join("a.txt"), "mine\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
+    std::fs::write(app.join("a.txt"), "mine\n").unwrap();
     let done = undo(&kept, &[2], 1, |_| {}).await.unwrap();
 
     assert!(!done.applied, "nothing to write: {done:?}");
     assert_eq!(
         done.entries,
-        [entry(UndoAction::Skip, "$SCRATCH/a.txt", Some(UndoReason::ChangedAfterTurn))]
+        [entry(UndoAction::Skip, "a.txt", Some(UndoReason::ChangedAfterTurn))]
     );
-    assert_eq!(read(&scratch.join("a.txt")), "mine\n");
+    assert_eq!(read(&app.join("a.txt")), "mine\n");
 }
 
 #[tokio::test]
 async fn undo_force_overrides() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
-    std::fs::write(scratch.join("a.txt"), "mine\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
+    std::fs::write(app.join("a.txt"), "mine\n").unwrap();
     let done = undo(&kept, &[2], 1, |params| params.force = true).await.unwrap();
 
     assert!(done.applied, "{done:?}");
-    assert_eq!(read(&scratch.join("a.txt")), "old\n");
+    assert_eq!(read(&app.join("a.txt")), "old\n");
     let trashed: Vec<String> =
         files_below(&done.trash.unwrap()).into_iter().map(|(_, text, _)| text).collect();
     assert_eq!(trashed, ["mine\n"], "the change after the turn goes to the trash");
@@ -270,8 +258,8 @@ async fn undo_force_overrides() {
 async fn undo_keeps_private_mode_of_env_file() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    let env = scratch.join(".env");
+    let app = project(&kept);
+    let env = app.join(".env");
     std::fs::write(&env, "TOKEN=1\n").unwrap();
     std::fs::set_permissions(&env, std::fs::Permissions::from_mode(0o600)).unwrap();
 
@@ -287,8 +275,8 @@ async fn undo_keeps_private_mode_of_env_file() {
 async fn undo_drops_set_id_bits() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    let tool = scratch.join("tool");
+    let app = project(&kept);
+    let tool = app.join("tool");
     std::fs::write(&tool, "#!/bin/sh\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o4755)).unwrap();
     if mode(&tool) & 0o4000 == 0 {
@@ -307,8 +295,8 @@ async fn undo_drops_set_id_bits() {
 async fn undo_makes_a_missing_dir_private() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    let private = scratch.join("private");
+    let app = project(&kept);
+    let private = app.join("private");
     std::fs::create_dir_all(&private).unwrap();
     std::fs::set_permissions(&private, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::write(private.join("notes.md"), "old\n").unwrap();
@@ -326,8 +314,8 @@ async fn undo_makes_a_missing_dir_private() {
 async fn undo_trash_lands_in_undo_trash_with_modes() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    let file = scratch.join("a.txt");
+    let app = project(&kept);
+    let file = app.join("a.txt");
     std::fs::write(&file, "old\n").unwrap();
 
     write_turn(&kept, 2, &[(&file, "new\n")]).await;
@@ -358,14 +346,14 @@ async fn undo_trash_works_across_file_systems() {
     let exe = std::env::current_exe().unwrap();
     let data = tempfile::tempdir_in(exe.parent().unwrap()).unwrap();
     let kept = kept_in(&root, data.path(), Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
     let done = undo(&kept, &[2], 1, |_| {}).await.unwrap();
 
     assert!(done.applied, "{done:?}");
-    assert_eq!(read(&scratch.join("a.txt")), "old\n");
+    assert_eq!(read(&app.join("a.txt")), "old\n");
     let trash = done.trash.unwrap();
     assert!(trash.starts_with(data.path()));
     assert_eq!(files_below(&trash).len(), 1);
@@ -375,61 +363,58 @@ async fn undo_trash_works_across_file_systems() {
 async fn undo_takes_the_plan_lock() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
     let (sandbox, _) = kept.toolbox.sandbox.as_ref().unwrap();
-    let guard = sandbox.locks().lock(std::slice::from_ref(&scratch)).await;
+    let guard = sandbox.locks().lock(std::slice::from_ref(&app)).await;
 
     let undoing = undo(&kept, &[2], 1, |_| {});
     tokio::pin!(undoing);
     let waited = tokio::time::timeout(Duration::from_millis(300), &mut undoing).await;
-    let before = read(&scratch.join("a.txt"));
+    let before = read(&app.join("a.txt"));
     drop(guard);
     let done = undoing.await.unwrap();
 
     assert!(waited.is_err(), "the undo waits for the plan lock");
     assert_eq!(before, "new\n", "nothing written while another plan holds the lock");
     assert!(done.applied);
-    assert_eq!(read(&scratch.join("a.txt")), "old\n");
+    assert_eq!(read(&app.join("a.txt")), "old\n");
 }
 
 #[tokio::test]
 async fn undo_refuses_a_replaced_root() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "new\n")]).await;
-    std::fs::rename(&scratch, kept.home.join("work/scratch.old")).unwrap();
-    std::fs::create_dir(&scratch).unwrap();
-    std::fs::write(scratch.join("a.txt"), "new\n").unwrap();
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "new\n")]).await;
+    std::fs::rename(&app, kept.home.join("work/app.old")).unwrap();
+    std::fs::create_dir(&app).unwrap();
+    std::fs::write(app.join("a.txt"), "new\n").unwrap();
     let refused = undo(&kept, &[2], 1, |_| {}).await.unwrap();
-    let kept_text = read(&scratch.join("a.txt"));
+    let kept_text = read(&app.join("a.txt"));
     let forced = undo(&kept, &[2], 1, |params| params.force = true).await.unwrap();
 
-    assert_eq!(
-        refused.entries,
-        [entry(UndoAction::Skip, "$SCRATCH/a.txt", Some(UndoReason::RootReplaced))]
-    );
+    assert_eq!(refused.entries, [entry(UndoAction::Skip, "a.txt", Some(UndoReason::RootReplaced))]);
     assert_eq!(kept_text, "new\n", "a replaced root waits for force");
     assert!(forced.applied, "{forced:?}");
-    assert_eq!(read(&scratch.join("a.txt")), "old\n", "force writes into the new root");
+    assert_eq!(read(&app.join("a.txt")), "old\n", "force writes into the new root");
 }
 
 #[tokio::test]
 async fn undo_never_follows_symlinks() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::create_dir_all(scratch.join("sub")).unwrap();
-    std::fs::write(scratch.join("sub/a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::create_dir_all(app.join("sub")).unwrap();
+    std::fs::write(app.join("sub/a.txt"), "old\n").unwrap();
 
-    write_turn(&kept, 2, &[(&scratch.join("sub/a.txt"), "new\n")]).await;
+    write_turn(&kept, 2, &[(&app.join("sub/a.txt"), "new\n")]).await;
     let outside = root.join("outside");
-    std::fs::rename(scratch.join("sub"), &outside).unwrap();
-    std::os::unix::fs::symlink(&outside, scratch.join("sub")).unwrap();
+    std::fs::rename(app.join("sub"), &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, app.join("sub")).unwrap();
     let done = undo(&kept, &[2], 1, |params| params.force = true).await;
 
     assert_eq!(read(&outside.join("a.txt")), "new\n", "the write never goes through the link");
@@ -446,43 +431,39 @@ async fn undo_write_error_stops_and_reports() {
     }
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::create_dir_all(scratch.join("sub")).unwrap();
-    std::fs::write(scratch.join("b.txt"), "old b\n").unwrap();
-    std::fs::write(scratch.join("sub/a.txt"), "old a\n").unwrap();
+    let app = project(&kept);
+    std::fs::create_dir_all(app.join("sub")).unwrap();
+    std::fs::write(app.join("b.txt"), "old b\n").unwrap();
+    std::fs::write(app.join("sub/a.txt"), "old a\n").unwrap();
 
-    write_turn(
-        &kept,
-        2,
-        &[(&scratch.join("b.txt"), "new b\n"), (&scratch.join("sub/a.txt"), "new a\n")],
-    )
-    .await;
-    std::fs::set_permissions(scratch.join("sub"), std::fs::Permissions::from_mode(0o555)).unwrap();
+    write_turn(&kept, 2, &[(&app.join("b.txt"), "new b\n"), (&app.join("sub/a.txt"), "new a\n")])
+        .await;
+    std::fs::set_permissions(app.join("sub"), std::fs::Permissions::from_mode(0o555)).unwrap();
     let stopped = undo(&kept, &[2], 1, |_| {}).await.unwrap();
-    std::fs::set_permissions(scratch.join("sub"), std::fs::Permissions::from_mode(0o755)).unwrap();
+    std::fs::set_permissions(app.join("sub"), std::fs::Permissions::from_mode(0o755)).unwrap();
     let resumed = undo(&kept, &[2], 2, |_| {}).await.unwrap();
 
     assert!(!stopped.applied && stopped.stopped, "{stopped:?}");
     assert_eq!(
         stopped.entries,
         [
-            entry(UndoAction::Restore, "$SCRATCH/b.txt", None),
-            entry(UndoAction::Skip, "$SCRATCH/sub/a.txt", Some(UndoReason::Unknown)),
+            entry(UndoAction::Restore, "b.txt", None),
+            entry(UndoAction::Skip, "sub/a.txt", Some(UndoReason::Unknown)),
         ]
     );
     assert!(stopped.notes.iter().any(|note| note.starts_with(NOTE_STOPPED)), "{:?}", stopped.notes);
     assert!(resumed.resumed && resumed.applied, "{resumed:?}");
     assert_eq!(resumed.undo_id, stopped.undo_id, "the next undo resumes the one that stopped");
-    assert_eq!(read(&scratch.join("b.txt")), "old b\n");
-    assert_eq!(read(&scratch.join("sub/a.txt")), "old a\n");
+    assert_eq!(read(&app.join("b.txt")), "old b\n");
+    assert_eq!(read(&app.join("sub/a.txt")), "old a\n");
 }
 
 #[tokio::test]
 async fn redo_takes_back_an_undo_of_root_and_home_files() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
     let notes = kept.home.join("notes.md");
     std::fs::write(&notes, "old notes\n").unwrap();
 
@@ -491,7 +472,7 @@ async fn redo_takes_back_an_undo_of_root_and_home_files() {
         2,
         1,
         "write_file",
-        json!({"path": scratch.join("a.txt"), "content": "new\n"}),
+        json!({"path": app.join("a.txt"), "content": "new\n"}),
         Vec::new(),
     )
     .await;
@@ -506,14 +487,14 @@ async fn redo_takes_back_an_undo_of_root_and_home_files() {
     .await;
     end(&kept, 2).await;
     let undone = undo(&kept, &[2], 1, |_| {}).await.unwrap();
-    let after_undo = (read(&scratch.join("a.txt")), read(&notes));
+    let after_undo = (read(&app.join("a.txt")), read(&notes));
     let redone = undo(&kept, &[2], 2, |params| params.redo = true).await.unwrap();
     let no_more = undo(&kept, &[2], 3, |params| params.redo = true).await;
 
     assert!(undone.applied && redone.applied, "{undone:?} {redone:?}");
     assert_eq!(after_undo, ("old\n".to_owned(), "old notes\n".to_owned()));
     assert_eq!(
-        (read(&scratch.join("a.txt")), read(&notes)),
+        (read(&app.join("a.txt")), read(&notes)),
         ("new\n".to_owned(), "new notes\n".to_owned())
     );
     assert_eq!(redone.undo_id, undone.undo_id, "a redo takes back that undo");
@@ -524,10 +505,10 @@ async fn redo_takes_back_an_undo_of_root_and_home_files() {
 async fn undo_lists_and_refuses_what_it_cannot_take() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
+    let app = project(&kept);
 
-    write_turn(&kept, 2, &[(&scratch.join("a.txt"), "one\n")]).await;
-    write_turn(&kept, 3, &[(&scratch.join("a.txt"), "two\n")]).await;
+    write_turn(&kept, 2, &[(&app.join("a.txt"), "one\n")]).await;
+    write_turn(&kept, 3, &[(&app.join("a.txt"), "two\n")]).await;
     let listed = undo(&kept, &[2, 3], 1, |params| params.list = true).await.unwrap();
     let older =
         undo(&kept, &[2, 3], 1, |params| params.turn_id = Some(TurnId::from_uuid(id(2)))).await;
@@ -673,10 +654,10 @@ async fn undo_trashes_new_home_file_instead_of_deleting() {
 async fn undo_of_a_manual_turn_says_that_outside_writes_are_not_covered() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
-    let input = json!({"path": scratch.join("a.txt"), "content": "new\n"});
-    let mut call = call_of(2, 1, "write_file", input, &work(&kept));
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    let input = json!({"path": app.join("a.txt"), "content": "new\n"});
+    let mut call = kept_call(&kept, 2, 1, "write_file", input);
     call.context = call.context.with_mode(Mode::Cautious);
     let mut sink = |_: &str, _: u64| {};
     assert!(!kept.toolbox.invoke(call, &mut sink).await.is_error);
@@ -687,7 +668,7 @@ async fn undo_of_a_manual_turn_says_that_outside_writes_are_not_covered() {
     let listed = undo(&kept, &[2], 1, |params| params.list = true).await.unwrap();
     assert!(!listed.turns[0].auto, "{listed:?}");
 
-    write_turn(&kept, 3, &[(&scratch.join("a.txt"), "auto\n")]).await;
+    write_turn(&kept, 3, &[(&app.join("a.txt"), "auto\n")]).await;
     let auto = undo(&kept, &[2, 3], 2, |params| params.dry_run = true).await.unwrap();
     assert_eq!(auto.turn_id, Some(TurnId::from_uuid(id(3))));
     assert!(!auto.notes.contains(&NOTE_MANUAL.to_owned()), "{:?}", auto.notes);
@@ -697,17 +678,17 @@ async fn undo_of_a_manual_turn_says_that_outside_writes_are_not_covered() {
 async fn full_snapshot_root_says_full() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    std::fs::write(scratch.join("a.txt"), "old\n").unwrap();
-    let input = json!({"path": scratch.join("a.txt"), "content": "new\n"});
-    let mut call = call_of(2, 1, "write_file", input, &work(&kept));
+    let app = project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    let input = json!({"path": app.join("a.txt"), "content": "new\n"});
+    let mut call = kept_call(&kept, 2, 1, "write_file", input);
     call.context = call.context.with_mode(Mode::Full);
     let mut sink = |_: &str, _: u64| {};
     assert!(!kept.toolbox.invoke(call, &mut sink).await.is_error);
     end(&kept, 2).await;
 
     // NOTE: after a restart of efrd only the store knows the mode: the turn wrote only
-    // in $SCRATCH, so no home copy marks it.
+    // in the project, so no home copy marks it.
     let turns =
         kept.toolbox.snapshots.as_ref().unwrap().store().turns_with_refs(conversation()).await;
     let modes: Vec<(TurnId, bool)> = turns.iter().map(|refs| (refs.turn, refs.auto)).collect();
@@ -773,7 +754,7 @@ async fn a_home_write_beside_a_repository_runs_is_covered_and_undone() {
     let mut need = home_write(&x);
     need.copies = vec![CoverAsk::Home(x.clone()), CoverAsk::HomeDir(notes.clone())];
     let asks = need.copies.clone();
-    let call = call_of(2, 1, "write_file", json!({"path": x, "content": "x\n"}), &work(&kept));
+    let call = kept_call(&kept, 2, 1, "write_file", json!({"path": x, "content": "x\n"}));
 
     let answers = kept.toolbox.cover_facts(&call.context, &asks, Vec::new()).await;
     run(&kept, 2, 1, "write_file", json!({"path": x, "content": "x\n"}), vec![need]).await;
@@ -814,8 +795,8 @@ fn bytes_below(dir: &Path) -> Vec<(Vec<u8>, u32)> {
 async fn undo_trash_holds_the_bytes_of_each_file_byte_for_byte() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let scratch = scratch(&kept);
-    let (file, made) = (scratch.join("a.txt"), scratch.join("made.txt"));
+    let app = project(&kept);
+    let (file, made) = (app.join("a.txt"), app.join("made.txt"));
     let notes = kept.home.join("notes.md");
     std::fs::write(&file, "old\n").unwrap();
     std::fs::write(&notes, "old\n").unwrap();

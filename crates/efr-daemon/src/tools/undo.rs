@@ -40,6 +40,7 @@ use crate::home::state::{self, StateCopy};
 use crate::sandbox::fs::{Beneath, Node};
 use crate::sandbox::units;
 use crate::tools::DaemonToolbox;
+use crate::tools::snapshot::root_name;
 
 /// The largest file that undo reads again before it writes over it.
 const MAX_READ_BYTES: usize = 512 * 1024 * 1024;
@@ -710,7 +711,7 @@ impl DaemonToolbox {
                 entries.push(entry_of(&entry.action, path, step));
             }
             let ref_done = applied.and_then(|applied| applied.refs.get(n));
-            let name = root_name(&root.root, &root.shown);
+            let name = root_name(&root.root);
             for ref_plan in &root.refs {
                 git = true;
                 let outcome = ref_done
@@ -948,15 +949,6 @@ fn put_trash(trash: &Path, at: &Path, bytes: &[u8], mode: u32) -> std::io::Resul
 fn root_id(root: &Path) -> String {
     let digest = Sha256::digest(root.as_os_str().as_encoded_bytes());
     digest.iter().take(8).map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// The name of a root that a person sees.
-fn root_name(root: &Path, shown: &str) -> String {
-    if shown.starts_with("$SCRATCH") {
-        return "$SCRATCH".to_owned();
-    }
-    root.file_name()
-        .map_or_else(|| root.display().to_string(), |name| name.to_string_lossy().into_owned())
 }
 
 /// The undo id of a plan as the wire names it.

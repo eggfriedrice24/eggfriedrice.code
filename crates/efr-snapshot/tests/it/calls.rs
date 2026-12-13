@@ -461,15 +461,15 @@ async fn a_skipped_root_is_not_scanned_again_for_a_while() {
 async fn two_roots_show_their_paths_with_their_prefixes() {
     let world = World::new();
     let project = world.dir("p/app");
-    let scratch = world.dir("scratch");
+    let named = world.dir("p/lib");
     write(&project.join("a.rs"), "x\n");
-    let roots = vec![Root::new(&project, ""), Root::new(&scratch, "$SCRATCH/")];
+    let roots = vec![Root::new(&project, ""), Root::new(&named, "~/p/lib/")];
     let call = world.snapshots.before_call(conversation(1), turn(1), roots, limits()).await;
     write(&project.join("a.rs"), "y\n");
-    write(&scratch.join("notes.md"), "n\n");
+    write(&named.join("notes.md"), "n\n");
     let changes = world.snapshots.after_call(call, limits()).await.unwrap();
     let paths: Vec<&str> = changes.files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["$SCRATCH/notes.md", "a.rs"]);
+    assert_eq!(paths, ["a.rs", "~/p/lib/notes.md"]);
 }
 
 #[tokio::test]

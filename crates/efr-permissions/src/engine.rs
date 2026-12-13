@@ -616,26 +616,29 @@ impl Engine {
             .collect()
     }
 
-    /// True when `efr undo` can bring back every file that a file tool call of
-    /// `requirements` writes, deletes or moves, so its delete or move needs no question
-    /// in `auto` (phase B, plan PB21): the machine has undo
-    /// ([`AutoSupport::undo`]), and each path it writes is covered, the destination of
-    /// a move too: by the turn's snapshot inside the turn's project and `$SCRATCH`, by
-    /// the home store elsewhere ([`exits::tool_fact_requests`]).
+    /// True when each file that a file tool call of `requirements` writes, deletes or
+    /// moves is the model's own or `efr undo` can bring it back, so its delete or move
+    /// needs no question in `auto` (phase B, plan PB21): each path it writes, the
+    /// destination of a move too, lies below `$SCRATCH` (r017 D21) or is covered while
+    /// the machine has undo ([`AutoSupport::undo`]): by the turn's snapshot inside the
+    /// turn's project, by the home store elsewhere ([`exits::tool_fact_requests`]).
     fn undoable_tool_call(
         &self,
         envelope: &Envelope<'_>,
         requirements: &crate::Requirements,
     ) -> bool {
-        let Some(facts) = requirements.facts.as_ref().filter(|_| self.support.undo) else {
-            return false;
-        };
-        let facts = Facts::new(facts);
+        let facts = requirements.facts.as_ref().filter(|_| self.support.undo).map(Facts::new);
         let mut writes =
             requirements.paths.iter().filter(|access| access.access == Access::Write).peekable();
         writes.peek().is_some()
             && writes.all(|access| {
                 let Some(path) = normalize(&access.path) else { return false };
+                // NOTE: `$SCRATCH` is the model's own dir, as `/tmp` is: no snapshot
+                // takes it, and nothing there needs an undo.
+                if envelope.in_scratch(&path) {
+                    return true;
+                }
+                let Some(facts) = &facts else { return false };
                 let ask = envelope.tool_cover_ask(&path);
                 let allowed = match &ask {
                     crate::CoverAsk::Path(_) => envelope.may_cover(&ask),

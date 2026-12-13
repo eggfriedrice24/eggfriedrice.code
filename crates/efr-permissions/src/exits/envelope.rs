@@ -27,13 +27,14 @@ pub(crate) struct Envelope<'a> {
     /// private tmp and the cache overlays.
     real_roots: Vec<PathBuf>,
     /// The roots of [`real_roots`](Self::real_roots) that efrd keeps a snapshot of: the
-    /// turn's project, `$SCRATCH` and the registered projects, never a
-    /// `sandbox.write_roots` entry (phase B).
+    /// turn's project and the registered projects, never `$SCRATCH` or a
+    /// `sandbox.write_roots` entry (phase B, r017 B2).
     snapshot_roots: Vec<PathBuf>,
-    /// The turn's project and `$SCRATCH`, where a file tool writes with no exit.
-    turn_roots: Vec<PathBuf>,
+    /// `$SCRATCH`, in the same form: the model's own dir, which no snapshot takes.
+    scratch: Option<PathBuf>,
     /// The turn's project, in the same form: the mask of a `.env` file there is the one
-    /// that a job may lift ([`ExitNeed::project_env`]).
+    /// that a job may lift ([`ExitNeed::project_env`]), and its snapshot covers a file
+    /// tool's delete there ([`tool_cover_ask`](Self::tool_cover_ask)).
     project: Option<PathBuf>,
     /// The built-in floors and masks under the home directory.
     floors: Vec<PathBuf>,
@@ -90,15 +91,12 @@ impl<'a> Envelope<'a> {
         let mut roots: Vec<PathBuf> = Vec::new();
         let mut real_roots: Vec<PathBuf> = Vec::new();
         let mut snapshot_roots: Vec<PathBuf> = Vec::new();
-        let turn_roots: Vec<PathBuf> = project_root
-            .into_iter()
-            .chain(scratch)
-            .map(|root| locations.rehome(root).into_owned())
-            .collect();
-        for root in project_root.into_iter().chain(scratch).chain(locations.envelope_roots()) {
-            let root = locations.rehome(root).into_owned();
+        let project = project_root.map(|root| locations.rehome(root).into_owned());
+        let scratch = scratch.map(|root| locations.rehome(root).into_owned());
+        let others = locations.envelope_roots().map(|root| locations.rehome(root).into_owned());
+        for root in project.iter().chain(&scratch).cloned().chain(others) {
             if !locations.is_private_root(&root) && !real_roots.contains(&root) {
-                if turn_roots.contains(&root) || locations.is_project_root(&root) {
+                if project.as_ref() == Some(&root) || locations.is_project_root(&root) {
                     snapshot_roots.push(root.clone());
                 }
                 real_roots.push(root.clone());
@@ -112,8 +110,8 @@ impl<'a> Envelope<'a> {
             roots,
             real_roots,
             snapshot_roots,
-            turn_roots,
-            project: project_root.map(|root| locations.rehome(root).into_owned()),
+            scratch,
+            project,
             floors: persistence_floors(home),
             masks: sandbox_masks(home),
         }
@@ -153,8 +151,8 @@ impl<'a> Envelope<'a> {
     /// engine can check by name alone (phase B). The daemon checks the files.
     ///
     /// A path must lie strictly below a root that efrd keeps a snapshot of (the turn's
-    /// project, `$SCRATCH`, a registered project), never at or above a write root, in a
-    /// git dir or on a floor. The directory of a git command must be such a root or lie
+    /// project, a registered project; never `$SCRATCH`), never at or above a write root,
+    /// in a git dir or on a floor. The directory of a git command must be such a root or lie
     /// below one, and not in a git dir. Any other ask never counts here.
     pub(crate) fn may_cover(&self, ask: &CoverAsk) -> bool {
         match ask {
@@ -564,13 +562,21 @@ impl<'a> Envelope<'a> {
         need
     }
 
+    /// True when `path` lies strictly below `$SCRATCH`, the model's own dir: a delete
+    /// or a move there needs no undo in `auto` (r017 D21), and no snapshot takes it.
+    pub(crate) fn in_scratch(&self, path: &Path) -> bool {
+        let path = self.locations.rehome(path);
+        self.scratch.as_deref().is_some_and(|scratch| path.starts_with(scratch) && path != scratch)
+    }
+
     /// The ask that covers a file tool's write of `path` when the call deletes or moves
-    /// a file (phase B): the snapshot of the turn's project or `$SCRATCH` for a path
-    /// strictly below one, else the copy in the home store, which the write exit of
-    /// such a path copies.
+    /// a file (phase B): the snapshot of the turn's project for a path strictly below
+    /// it, else the copy in the home store, which the write exit of such a path copies.
+    /// A path below `$SCRATCH` needs no cover ([`in_scratch`](Self::in_scratch)).
     pub(crate) fn tool_cover_ask(&self, path: &Path) -> CoverAsk {
         let path = self.locations.rehome(path).into_owned();
-        let below = self.turn_roots.iter().any(|root| path.starts_with(root) && path != *root);
+        let below =
+            self.project.as_ref().is_some_and(|root| path.starts_with(root) && path != *root);
         if below { CoverAsk::Path(path) } else { CoverAsk::Home(path) }
     }
 

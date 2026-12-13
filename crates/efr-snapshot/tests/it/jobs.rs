@@ -1,59 +1,20 @@
-//! Background jobs (efr's auto spec, section 3.18): the job outputs in `$SCRATCH/jobs`
-//! stay out of every snapshot, a job's files join the turn that started it at the
-//! job's end without the paths of a later turn, and the collector keeps the turn of a
-//! job that still runs.
+//! Background jobs (efr's auto spec, section 3.18): a job's files join the turn that
+//! started it at the job's end without the paths of a later turn, and the collector
+//! keeps the turn of a job that still runs.
 
 use std::time::Duration;
 
 use efr_protocol::UndoReason;
-use efr_snapshot::{CallSnapshot, PlanAction, Root, RootPlan};
+use efr_snapshot::{CallSnapshot, PlanAction, RootPlan};
 use efr_stdx::time::Clock as _;
 use pretty_assertions::assert_eq;
 
-use crate::support::{
-    World, conversation, limits, refs, root, store, tree_of, turn, turn_ref, write,
-};
+use crate::support::{World, conversation, limits, refs, root, tree_of, turn, turn_ref, write};
 use crate::undo::undo_id;
-
-/// The root of `$SCRATCH`, as efrd names it: its `jobs` dir stays out.
-fn scratch(path: &std::path::Path) -> Root {
-    Root::new(path, "$SCRATCH/").with_skip(["jobs"])
-}
 
 /// The paths of a plan's root with what undo does with each.
 fn actions(root: &RootPlan) -> Vec<(String, PlanAction)> {
     root.entries.iter().map(|entry| (entry.path.clone(), entry.action.clone())).collect()
-}
-
-#[tokio::test]
-async fn snapshot_skips_job_output() {
-    let world = World::new();
-    let dir = world.dir("scratch");
-    write(&dir.join("notes.txt"), "a\n");
-    write(&dir.join("jobs/j1.out"), "old output\n");
-    // NOTE: a store that took the outputs before efr left them out: the first snapshot
-    // of a new process drops them from its index.
-    let older = store(world.base.path(), &world.clock);
-    let call = older.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
-    older.after_call(call, limits()).await;
-    older.turn_end(turn(1), limits()).await;
-    let git_dir = world.only_store();
-    let home = world.home();
-    assert!(tree_of(&git_dir, &home, &turn_ref(1, "post")).await.contains_key("jobs/j1.out"));
-
-    let call =
-        world.snapshots.before_call(conversation(1), turn(2), vec![scratch(&dir)], limits()).await;
-    write(&dir.join("notes.txt"), "b\n");
-    write(&dir.join("jobs/j1.out"), "more output\n");
-    write(&dir.join("jobs/j2.out"), "new output\n");
-    let changes = world.snapshots.after_call(call, limits()).await.unwrap();
-    let paths: Vec<&str> = changes.files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(paths, ["$SCRATCH/notes.txt"]);
-    world.snapshots.turn_end(turn(2), limits()).await;
-    for phase in ["pre", "post"] {
-        let tree = tree_of(&git_dir, &home, &turn_ref(2, phase)).await;
-        assert_eq!(tree.keys().collect::<Vec<_>>(), ["notes.txt"], "{phase}");
-    }
 }
 
 /// The start call of a job in turn `n` of `dir`, as efrd runs it: the snapshot before,

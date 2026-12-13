@@ -873,8 +873,9 @@ fn add_real_paths(list: &mut Vec<PathBuf>, seen: &mut HashSet<PathBuf>, path: &P
 /// that it writes, the [`CoverAsk::Home`] ask of the home store, and when it deletes or
 /// moves a file ([`Requirements::destructive`](crate::Requirements)) also the
 /// [`CoverAsk::Path`] ask of the snapshot. The engine reads the one that fits the place
-/// of the path: the snapshot inside the turn's project and `$SCRATCH`, else the home
-/// store. The daemon still adds the kinds of the paths and their parents to `targets`.
+/// of the path: the snapshot inside the turn's project, else the home store, and none
+/// below `$SCRATCH`, which needs no cover. The daemon still adds the kinds of the paths
+/// and their parents to `targets`.
 pub fn tool_fact_requests(requirements: &Requirements, locations: &Locations) -> FactRequest {
     let mut request = FactRequest::default();
     for PathAccess { path, access } in &requirements.paths {

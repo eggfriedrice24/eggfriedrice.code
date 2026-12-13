@@ -163,17 +163,15 @@ pub(crate) fn parse_listing(out: &[u8]) -> Listing {
 
 /// What one [`stage`] takes besides the changed files.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Take<'a> {
+pub(crate) struct Take {
     /// Also take the small ignored files.
     pub(crate) ignored: bool,
     /// First bring the stat data of the index up to the root ([`refresh`]): the turn's
     /// first snapshot of the root does it.
     pub(crate) refresh: bool,
     /// No tree of the store is known in this process: copy the project's exclude file
-    /// first, and drop what the index holds below `skip`.
+    /// first.
     pub(crate) fresh: bool,
-    /// The directories at the root's top that the snapshot leaves out.
-    pub(crate) skip: &'a [String],
 }
 
 /// Brings the persistent index of `store` up to its root with `limits`, as `take`
@@ -185,10 +183,10 @@ pub(crate) async fn stage(
     reported: &Reported,
     store: &Store,
     limits: &Limits,
-    take: Take<'_>,
+    take: Take,
     ready: &AtomicBool,
 ) -> Result<Captured, SnapshotError> {
-    let Take { ignored, refresh: refreshed, fresh, skip } = take;
+    let Take { ignored, refresh: refreshed, fresh } = take;
     let root = store.root().to_path_buf();
     if !store.exists() {
         let prepared = store.clone();
@@ -213,9 +211,6 @@ pub(crate) async fn stage(
     let stamped = store.clone();
     let now = SystemTime::from(runner.clock().now());
     runner.blocking(&root, move || stamped.stamp(now)).await?;
-    if fresh && !skip.is_empty() {
-        drop_skipped(runner, store, skip).await?;
-    }
 
     // NOTE: with `snapshot.ignored` off, the ignored files are still listed at the
     // first and last snapshot of a turn, only to name them in the record.
@@ -234,12 +229,8 @@ pub(crate) async fn stage(
     // the ignored listing only once the max_files check passed: a root that is too big
     // never pays for it.
     let together = scan_ignored && entries > 0;
-    let (listed, early) = tokio::join!(listing(runner, store, &root, skip, entries), async {
-        if together {
-            ignored_listing(runner, store, &root, skip).await.map(Some)
-        } else {
-            Ok(None)
-        }
+    let (listed, early) = tokio::join!(listing(runner, store, &root, entries), async {
+        if together { ignored_listing(runner, store, &root).await.map(Some) } else { Ok(None) }
     });
     let listing = listed?;
     let early = early?;
@@ -248,7 +239,7 @@ pub(crate) async fn stage(
     }
     let ignored_listed = match early {
         Some(listed) => listed,
-        None if scan_ignored => ignored_listing(runner, store, &root, skip).await?,
+        None if scan_ignored => ignored_listing(runner, store, &root).await?,
         None => Vec::new(),
     };
     let mut record = Record::default();
@@ -483,18 +474,17 @@ const TOO_MANY_FILES: &str = "the root has more files than snapshot.max_files";
 pub(crate) const SPLIT_FROM_ENTRIES: u64 = 1000;
 
 /// The modified, deleted and untracked files of the root of `store`, whose index holds
-/// `entries` entries, without the directories of `skip`.
+/// `entries` entries.
 async fn listing(
     runner: &Runner,
     store: &Store,
     root: &Path,
-    skip: &[String],
     entries: u64,
 ) -> Result<Listing, SnapshotError> {
     if entries >= SPLIT_FROM_ENTRIES {
-        split_listing(runner, store, root, skip).await
+        split_listing(runner, store, root).await
     } else {
-        one_listing(runner, store, root, skip).await
+        one_listing(runner, store, root).await
     }
 }
 
@@ -504,12 +494,8 @@ pub(crate) async fn one_listing(
     runner: &Runner,
     store: &Store,
     root: &Path,
-    skip: &[String],
 ) -> Result<Listing, SnapshotError> {
-    let mut args: Vec<String> = ["ls-files", "-z", "-t", "-m", "-d", "-o", "--exclude-standard"]
-        .map(str::to_owned)
-        .to_vec();
-    args.extend(skipped_pathspecs(skip));
+    let args = ["ls-files", "-z", "-t", "-m", "-d", "-o", "--exclude-standard"];
     let out = runner
         .checked(store, "ls-files", &args, Run { work_tree: Some(root), ..Run::default() })
         .await?;
@@ -528,9 +514,8 @@ pub(crate) async fn split_listing(
     runner: &Runner,
     store: &Store,
     root: &Path,
-    skip: &[String],
 ) -> Result<Listing, SnapshotError> {
-    let mut changed: Vec<String> = [
+    let changed = [
         "diff-files",
         "-z",
         "--name-only",
@@ -538,13 +523,8 @@ pub(crate) async fn split_listing(
         "--no-ext-diff",
         "--no-textconv",
         "--ignore-submodules=dirty",
-    ]
-    .map(str::to_owned)
-    .to_vec();
-    changed.extend(skipped_pathspecs(skip));
-    let mut others: Vec<String> =
-        ["ls-files", "-z", "-o", "--exclude-standard"].map(str::to_owned).to_vec();
-    others.extend(skipped_pathspecs(skip));
+    ];
+    let others = ["ls-files", "-z", "-o", "--exclude-standard"];
     let run = || Run { work_tree: Some(root), ..Run::default() };
     let (changed, others) = tokio::join!(
         runner.checked(store, "diff-files", &changed, run()),
@@ -580,46 +560,14 @@ async fn refresh(runner: &Runner, store: &Store, root: &Path) -> Result<(), Snap
     Ok(())
 }
 
-/// The ignored files and directories of the root of `store`, from `ls-files`, without
-/// the directories of `skip`.
+/// The ignored files and directories of the root of `store`, from `ls-files`.
 async fn ignored_listing(
     runner: &Runner,
     store: &Store,
     root: &Path,
-    skip: &[String],
 ) -> Result<Vec<u8>, SnapshotError> {
-    let mut args: Vec<String> = ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory"]
-        .map(str::to_owned)
-        .to_vec();
-    args.extend(skipped_pathspecs(skip));
+    let args = ["ls-files", "-z", "-o", "-i", "--exclude-standard", "--directory"];
     runner.checked(store, "ls-files", &args, Run { work_tree: Some(root), ..Run::default() }).await
-}
-
-/// The pathspecs that leave the directories of `skip` out of a listing: `--` and one
-/// exclude for each, read literally from the root's top. A listing with only excludes
-/// lists the rest of the root.
-pub(crate) fn skipped_pathspecs(skip: &[String]) -> Vec<String> {
-    if skip.is_empty() {
-        return Vec::new();
-    }
-    let mut args = vec!["--".to_owned()];
-    args.extend(skip.iter().map(|name| format!(":(top,exclude,literal){name}")));
-    args
-}
-
-/// Drops from the index of `store` what an older snapshot took below the directories
-/// of `skip`, so no later tree holds it.
-async fn drop_skipped(
-    runner: &Runner,
-    store: &Store,
-    skip: &[String],
-) -> Result<(), SnapshotError> {
-    let mut args: Vec<String> =
-        ["rm", "--cached", "-r", "-q", "--ignore-unmatch", "--"].map(str::to_owned).to_vec();
-    args.extend(skip.iter().map(|name| format!(":(top,literal){name}")));
-    let root = store.root().to_path_buf();
-    runner.checked(store, "rm", &args, Run { work_tree: Some(&root), ..Run::default() }).await?;
-    Ok(())
 }
 
 /// Fails when a `command` that failed left the index as it was because another git

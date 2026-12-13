@@ -1,11 +1,13 @@
 //! What the toolbox's calls changed in files: the snapshots before and after a call
 //! that can write, the change of a file tool from its own diff, and the end of a turn.
 //!
-//! The roots of a call are the turn's registered project and `$SCRATCH`, in every
-//! mode, and in `auto` the registered projects that the line names (the plan's project
-//! roots). A file tool's write snapshots the roots that hold its targets before it
-//! writes, so the turn's first snapshot is there; its own changes come from its diffs,
-//! in every directory. Nothing outside these roots is snapshotted.
+//! The roots of a call are the turn's registered project, in every mode, and in `auto`
+//! the registered projects that the line names (the plan's project roots). `$SCRATCH`
+//! is no root: it is the model's own dir, as `/tmp` is, so its files are in no changes
+//! row, no diff, no proof and no undo. A file tool's write snapshots the roots that hold
+//! its targets before it writes, so the turn's first snapshot is there; its own changes
+//! come from its diffs, in every directory. Nothing outside these roots is
+//! snapshotted.
 //!
 //! A root's git dirs come from efrd, never from a `.git` file that the store reads
 //! (plan PB6): the worktree record when it still matches, else `<root>/.git` when it is
@@ -125,8 +127,7 @@ impl CallSnapshots {
             if shown.iter().any(|(known, _)| *known == path) {
                 continue;
             }
-            let prefix =
-                shown_prefix(&path, project.as_deref(), Some(&call.scratch), self.home.path());
+            let prefix = shown_prefix(&path, project.as_deref(), self.home.path());
             shown.push((path, prefix));
         }
         let mut roots = self.undo_roots(shown).await;
@@ -146,36 +147,34 @@ impl CallSnapshots {
         roots
     }
 
-    /// The turn's project and `$SCRATCH`, then `named`.
-    /// The roots that efrd snapshots before every call of `call`: the turn's project and
-    /// `$SCRATCH`. Empty when snapshots are off.
+    /// The root that efrd snapshots before every call of `call`: the turn's project.
+    /// Empty when snapshots are off.
     pub(crate) fn base_roots(&self, call: &CallContext) -> Vec<PathBuf> {
         if self.limits().is_none() {
             return Vec::new();
         }
-        let mut paths: Vec<PathBuf> = self.turn_project(call).into_iter().collect();
-        paths.push(call.scratch.clone());
-        paths
+        self.turn_project(call).into_iter().collect()
     }
 
+    /// The turn's project, then `named`, as roots of `call`.
     async fn call_roots(&self, call: &CallContext, named: &[PathBuf]) -> Vec<Root> {
-        let mut paths: Vec<PathBuf> = self.turn_project(call).into_iter().collect();
-        paths.push(call.scratch.clone());
-        paths.extend(named.iter().cloned());
-        self.roots(call, paths).await
+        self.roots(call, self.project_and(call, named)).await
     }
 
-    /// The roots that `asks` of `call` need, among the turn's project, `$SCRATCH` and
-    /// `projects`: the paths that the caller locks before [`covers`](Self::covers).
+    /// The turn's project, then `projects`.
+    fn project_and(&self, call: &CallContext, projects: &[PathBuf]) -> Vec<PathBuf> {
+        self.turn_project(call).into_iter().chain(projects.iter().cloned()).collect()
+    }
+
+    /// The roots that `asks` of `call` need, among the turn's project and `projects`:
+    /// the paths that the caller locks before [`covers`](Self::covers).
     pub(crate) fn cover_roots(
         &self,
         call: &CallContext,
         asks: &[CoverAsk],
         projects: &[PathBuf],
     ) -> Vec<PathBuf> {
-        let mut paths: Vec<PathBuf> = self.turn_project(call).into_iter().collect();
-        paths.push(call.scratch.clone());
-        paths.extend(projects.iter().cloned());
+        let paths = self.project_and(call, projects);
         let mut needed: Vec<PathBuf> = Vec::new();
         for ask in asks {
             if let Some((root, _)) = root_of(ask, &paths)
@@ -205,9 +204,7 @@ impl CallSnapshots {
         let Some(limits) = self.limits() else {
             return asks.into_iter().map(|ask| (ask.clone(), Coverage::NoSnapshot)).collect();
         };
-        let mut paths: Vec<PathBuf> = self.turn_project(call).into_iter().collect();
-        paths.push(call.scratch.clone());
-        paths.extend(projects.iter().cloned());
+        let paths = self.project_and(call, projects);
         let mut answers: Vec<(CoverAsk, Coverage)> = Vec::new();
         let mut by_root: Vec<(PathBuf, Vec<(CoverAsk, RootCover)>)> = Vec::new();
         for ask in asks {
@@ -260,6 +257,7 @@ impl CallSnapshots {
     ) -> (Option<FileChanges>, Option<CallProof>) {
         let Some((taken, limits)) = before else { return (None, Some(CallProof::Off)) };
         let compared = taken.compared();
+        let no_root = taken.is_empty();
         let watch = Stopwatch::start();
         let after = self.snapshots.after_call_state(taken, limits).await;
         tracing::debug!(phase = "snapshot_after", elapsed_ms = %watch, "phase=snapshot_after elapsed_ms={}", watch);
@@ -267,7 +265,15 @@ impl CallSnapshots {
             Reach::Unconfined => true,
             Reach::Contained(writable) => !all_compared(writable.clone(), compared).await,
         };
-        let proof = proof_of(after.state, outside, after.changes.is_some());
+        let state = match after.state {
+            // NOTE: a contained call with no root, such as one outside every project,
+            // could write only `$SCRATCH`, `/tmp` and the cache layers, which no proof
+            // compares (r017 plan, 4.5). The store says that it compared nothing; here
+            // nothing was left to compare.
+            CallState::Incomplete if no_root && !outside => CallState::Complete,
+            state => state,
+        };
+        let proof = proof_of(state, outside, after.changes.is_some());
         (after.changes, proof)
     }
 
@@ -284,7 +290,7 @@ impl CallSnapshots {
     }
 
     /// Before a file tool writes `target`: the turn's first snapshot of each root that
-    /// holds it, among the turn's project, `$SCRATCH` and `projects`.
+    /// holds it, among the turn's project and `projects`.
     pub(crate) async fn before_write(
         &self,
         call: &CallContext,
@@ -341,8 +347,8 @@ impl CallSnapshots {
                     .iter()
                     .find(|(path, _)| std::fs::canonicalize(path).ok().as_ref() == Some(&root))
                     .map(|(_, shown)| shown.clone())
-                    .unwrap_or_else(|| shown_prefix(&root, None, None, &home));
-                roots.push((root_name(&root, &prefix), prefix, root));
+                    .unwrap_or_else(|| shown_prefix(&root, None, &home));
+                roots.push((root_name(&root), prefix, root));
             }
             roots
         })
@@ -362,9 +368,7 @@ impl CallSnapshots {
     }
 
     /// The roots of `paths` with the git dirs that efrd trusts and their prefixes as
-    /// `shown` gives them, for an undo. `$SCRATCH` leaves its `jobs` and `attachments`
-    /// dirs out: efrd writes the job outputs and the copies of the attachments there and
-    /// keeps them itself.
+    /// `shown` gives them, for an undo.
     pub(crate) async fn undo_roots(&self, paths: Vec<(PathBuf, String)>) -> Vec<Root> {
         let state = self.state.clone();
         tokio::task::spawn_blocking(move || {
@@ -372,13 +376,7 @@ impl CallSnapshots {
                 .into_iter()
                 .map(|(path, shown)| {
                     let dirs = state.as_deref().and_then(|state| git_dirs(state, &path));
-                    let scratch = shown.starts_with("$SCRATCH");
-                    let root = Root::new(path, shown).with_git(dirs);
-                    if scratch {
-                        root.with_skip([efr_sandbox::JOB_DIR, efr_sandbox::ATTACH_DIR])
-                    } else {
-                        root
-                    }
+                    Root::new(path, shown).with_git(dirs)
                 })
                 .collect()
         })
@@ -614,11 +612,8 @@ fn coverage_of(result: CoverResult) -> Coverage {
     }
 }
 
-/// The name of a root that a person sees: `$SCRATCH`, else the name of its directory.
-fn root_name(root: &Path, prefix: &str) -> String {
-    if prefix.starts_with("$SCRATCH") {
-        return "$SCRATCH".to_owned();
-    }
+/// The name of a root that a person sees: the name of its directory.
+pub(crate) fn root_name(root: &Path) -> String {
     root.file_name()
         .map_or_else(|| root.display().to_string(), |name| name.to_string_lossy().into_owned())
 }

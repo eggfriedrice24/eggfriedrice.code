@@ -164,8 +164,11 @@ impl Snapshots {
     async fn holders(&self, conversation: ConversationId) -> Result<Vec<Holder>, SnapshotError> {
         let dir = self.dir().to_path_buf();
         let name = conversation.to_string();
-        let candidates =
-            self.runner().blocking(&dir.clone(), move || candidates(&dir, &name)).await?;
+        let scratch = self.scratch();
+        let candidates = self
+            .runner()
+            .blocking(&dir.clone(), move || candidates(&dir, &name, scratch.as_deref()))
+            .await?;
         let mut holders = Vec::new();
         let prefix = format!("refs/efr/{conversation}/");
         for store in candidates {
@@ -195,10 +198,12 @@ impl Snapshots {
 }
 
 /// The stores in `dir` that may hold refs of the conversation `name`: a loose ref
-/// directory or a line in `packed-refs`.
-fn candidates(dir: &Path, name: &str) -> Vec<Store> {
+/// directory or a line in `packed-refs`. A store below `scratch` is never one
+/// ([`split_stores`]).
+fn candidates(dir: &Path, name: &str, scratch: Option<&Path>) -> Vec<Store> {
     let needle = format!("refs/efr/{name}/");
-    stores(dir)
+    split_stores(dir, scratch)
+        .0
         .into_iter()
         .filter(|store| {
             let git_dir = store.git_dir();
@@ -234,6 +239,19 @@ pub(crate) fn stores(dir: &Path) -> Vec<Store> {
     }
     found.sort_by_key(Store::git_dir);
     found
+}
+
+/// The root stores in `dir` ([`stores`]) in two lists: the stores of the other roots,
+/// then those of a root at or below `scratch`, the parent dir of every `$SCRATCH`. efr
+/// takes no snapshot of `$SCRATCH`, so a store of the second list is from an older efr:
+/// nothing reads it, and the collector deletes it. It blocks.
+pub(crate) fn split_stores(dir: &Path, scratch: Option<&Path>) -> (Vec<Store>, Vec<Store>) {
+    // NOTE: a root file names the canonical path of its root.
+    let scratch =
+        scratch.map(|scratch| fs::canonicalize(scratch).unwrap_or_else(|_| scratch.into()));
+    stores(dir).into_iter().partition(|store| {
+        !scratch.as_deref().is_some_and(|scratch| store.root().starts_with(scratch))
+    })
 }
 
 /// `text` cut after `max_lines` lines with a last line `... N more lines`.

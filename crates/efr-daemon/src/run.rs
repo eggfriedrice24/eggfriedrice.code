@@ -770,6 +770,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
         clock: Arc::clone(&clock),
         excludes_file,
         timeout: DEFAULT_SNAPSHOT_TIMEOUT,
+        scratch: Some(dirs.data().join(SCRATCH_DIR)),
     });
     let call_snapshots = CallSnapshots::new(
         snapshots.clone(),
@@ -1218,8 +1219,11 @@ async fn collect_sandbox_layers(state: Arc<State>, stop: CancellationToken) {
 /// home store too, the mirrors of a store stay within four times
 /// `snapshot.mirror_max_mib`, and a store without a snapshot for
 /// `snapshot.max_age_days` goes. The undo trash and the legacy backups of phase A go by
-/// the same age (plan PB27, PB28).
+/// the same age (plan PB27, PB28). At the start, before the first hour, the stores of
+/// the scratch dirs go, which an older efr took and nothing reads (r017 B2).
 async fn collect_snapshots(state: Arc<State>, stop: CancellationToken) {
+    // NOTE: the store logs each store that it deletes.
+    state.snapshots.drop_scratch_stores().await;
     loop {
         tokio::select! {
             () = stop.cancelled() => return,

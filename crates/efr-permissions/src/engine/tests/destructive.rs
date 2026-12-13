@@ -1,6 +1,7 @@
 //! A delete or a move of a file: it asks in every mode but full, from every origin and
 //! whatever the rules say, except in `auto` when `efr undo` can bring back each file
-//! that it writes (phase B), and its paths are still judged as writes.
+//! that it writes (phase B) or each lies below `$SCRATCH` (r017 D21), and its paths are
+//! still judged as writes.
 
 use std::path::{Path, PathBuf};
 
@@ -200,6 +201,34 @@ fn apply_patch_move_onto_existing_file_asks_coverage() {
     assert!(!asks_destructive(&decision));
     // The write out of the project is still a `write` exit for the classifier.
     assert!(decision.exits().any(|need| need.kind == ExitKind::Write));
+}
+
+#[test]
+fn apply_patch_delete_in_scratch_needs_no_cover_in_auto() {
+    // Efr's r017 plan, D21: no snapshot takes `$SCRATCH`, the model's own dir, and a
+    // delete or a move there needs no undo, with or without undo on the machine.
+    let gone = format!("{SCRATCH}/plan.md");
+    let kept = format!("{SCRATCH}/notes/plan.md");
+    let in_scratch = || Requirements::none().with_write(&gone).with_write(&kept).with_destructive();
+    let without_undo = Engine::with_defaults(locations())
+        .with_support(AutoSupport { floor_backup: true, ..AutoSupport::default() });
+    for engine in [undo_engine(), without_undo] {
+        let decision = in_auto(&engine, in_scratch());
+        assert!(!asks_destructive(&decision), "{decision:?}");
+        assert_eq!(decision.effect(), Effect::Allow);
+    }
+    // A move from `$SCRATCH` into the project still needs the project's snapshot.
+    let into = || Requirements::none().with_write(&gone).with_write(NEW).with_destructive();
+    assert!(asks_destructive(&in_auto(&undo_engine(), into())));
+    assert!(!asks_destructive(&in_auto(&undo_engine(), answered(into(), &[NEW]))));
+    // `$SCRATCH` itself is no path below it.
+    let whole = Requirements::none().with_write(SCRATCH).with_destructive();
+    assert!(asks_destructive(&in_auto(&undo_engine(), whole)));
+    // `cautious` and `manual` ask as for any delete.
+    for mode in [Mode::Cautious, Mode::Manual] {
+        let decision = decide(&undo_engine(), in_scratch(), mode, Origin::Shell, Policy::empty());
+        assert!(asks_destructive(&decision), "{mode}");
+    }
 }
 
 #[rstest]

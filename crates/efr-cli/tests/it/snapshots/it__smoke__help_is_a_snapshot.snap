@@ -14,7 +14,7 @@ Commands:
   resume        Find a recent conversation, or make one this terminal's conversation again
   conversation  Delete a conversation and everything that efr keeps of it
   search        Find the conversations whose titles or text match some words, best first
-  diff          Show what the last turn changed in the files of its project and $SCRATCH
+  diff          Show what the last turn changed in the files of its project
   undo          Take back what the last turn changed in files and branches
   compact       Make room in the model's context of this terminal's conversation now
   context       Show what fills the model's context of this terminal's conversation

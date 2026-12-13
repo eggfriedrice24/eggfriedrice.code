@@ -160,20 +160,11 @@ pub(crate) fn deeper_roots(root: &Path, all: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// The prefix that shows a path below `root`, as the protocol's
-/// [`FileChange::path`] says: empty for the turn's project root, `$SCRATCH/` for the
-/// conversation's scratch directory, `~/...` below the home directory, else the
-/// absolute path, each with a final `/`.
-pub fn shown_prefix(
-    root: &Path,
-    project: Option<&Path>,
-    scratch: Option<&Path>,
-    home: &Path,
-) -> String {
+/// [`FileChange::path`] says: empty for the turn's project root, `~/...` below the home
+/// directory, else the absolute path, each with a final `/`.
+pub fn shown_prefix(root: &Path, project: Option<&Path>, home: &Path) -> String {
     if project == Some(root) {
         return String::new();
-    }
-    if scratch == Some(root) {
-        return "$SCRATCH/".to_owned();
     }
     match root.strip_prefix(home) {
         Ok(below) if below.as_os_str().is_empty() => "~/".to_owned(),

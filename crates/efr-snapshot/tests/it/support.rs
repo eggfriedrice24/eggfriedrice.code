@@ -76,6 +76,7 @@ impl World {
             clock: self.clock.shared(),
             excludes_file: None,
             timeout: DEFAULT_SNAPSHOT_TIMEOUT,
+            scratch: Some(self.scratch_root()),
         });
         World { snapshots, ..self }
     }
@@ -97,6 +98,11 @@ impl World {
     /// The store directory, `$D/snapshots`.
     pub(crate) fn store_dir(&self) -> PathBuf {
         self.base.path().join("data/snapshots")
+    }
+
+    /// The parent dir of every `$SCRATCH`, `$D/scratch`.
+    pub(crate) fn scratch_root(&self) -> PathBuf {
+        scratch_root(self.base.path())
     }
 
     /// A new directory below the home directory.
@@ -124,7 +130,13 @@ pub(crate) fn store(base: &Path, clock: &TestClock) -> Snapshots {
         clock: clock.shared(),
         excludes_file: None,
         timeout: DEFAULT_SNAPSHOT_TIMEOUT,
+        scratch: Some(scratch_root(base)),
     })
+}
+
+/// The parent dir of every `$SCRATCH` of a world in `base`.
+fn scratch_root(base: &Path) -> PathBuf {
+    base.join("data/scratch")
 }
 
 /// Every store's git directory below `dir`.

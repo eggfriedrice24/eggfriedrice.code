@@ -1227,10 +1227,10 @@ async fn shell_a_contained_call_cannot_reach_the_snapshot_store() {
         .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
-    // NOTE: one store for the project and one for $SCRATCH, each with its repository,
-    // its index and its root file.
+    // NOTE: one store for the project, with its repository, its index and its root
+    // file; no store for $SCRATCH.
     let stores = names.iter().filter(|name| name.ends_with(".git")).count();
-    assert_eq!((stores, names.len()), (2, 6), "{names:?}");
+    assert_eq!((stores, names.len()), (1, 3), "{names:?}");
     assert!(!store.join("planted").exists());
     let changes = events.iter().find_map(|envelope| match &envelope.event {
         Event::ToolCallCompleted { changes, .. } => changes.clone(),

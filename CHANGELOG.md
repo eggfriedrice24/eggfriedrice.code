@@ -42,6 +42,8 @@ into the GitHub release notes, and it stops when the section is missing.
   that terminal the conversation's mode, also `full`. A new terminal that continues a
   conversation with no `,resume` takes its mode too, but at most `auto`. `,mode
   default` ends it. `efr send --mode` is for one prompt.
+- Files in the turn's scratch directory are no longer in the changes row, in
+  `efr diff` or in `efr undo`.
 
 ### Fixed
 
@@ -56,6 +58,8 @@ into the GitHub release notes, and it stops when the section is missing.
   once with the reason, before a review.
 - The note of a failed call and the start answer of a job name a project that the call
   could write.
+- The snapshot stores of the scratch directories are removed at the first start after
+  the update.
 
 ## [0.0.16] - 2026-12-09
 

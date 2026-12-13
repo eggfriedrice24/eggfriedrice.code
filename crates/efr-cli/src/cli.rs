@@ -81,7 +81,7 @@ pub(crate) enum Command {
     /// read the words of a command line in the process list; the words of ,resume stay
     /// out of it.
     Search(SearchArgs),
-    /// Show what the last turn changed in the files of its project and $SCRATCH.
+    /// Show what the last turn changed in the files of its project.
     Diff(DiffArgs),
     /// Take back what the last turn changed in files and branches.
     ///

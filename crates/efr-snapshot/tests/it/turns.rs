@@ -76,16 +76,16 @@ async fn the_diff_of_a_turn_comes_back_with_and_without_the_patch() {
 }
 
 #[tokio::test]
-async fn a_scratch_turn_diff_shows_the_scratch_prefix() {
+async fn a_turn_diff_shows_the_prefix_of_a_named_project() {
     let world = World::new();
-    let scratch = world.dir("scratch");
-    let roots = vec![efr_snapshot::Root::new(&scratch, "$SCRATCH/")];
+    let named = world.dir("p/lib");
+    let roots = vec![efr_snapshot::Root::new(&named, "~/p/lib/")];
     world.snapshots.before_call(conversation(1), turn(1), roots, limits()).await.discard();
-    write(&scratch.join("plot.py"), "print(1)\n");
+    write(&named.join("plot.py"), "print(1)\n");
     world.snapshots.finish_turn(turn(1), limits()).await.unwrap();
     let diff = world.snapshots.turn_diff(conversation(1), None, true, 100).await.unwrap().unwrap();
-    assert_eq!(diff.changes.files[0].path, "$SCRATCH/plot.py");
-    assert!(diff.diff.unwrap().contains("+++ b/$SCRATCH/plot.py\n"));
+    assert_eq!(diff.changes.files[0].path, "~/p/lib/plot.py");
+    assert!(diff.diff.unwrap().contains("+++ b/~/p/lib/plot.py\n"));
 }
 
 #[tokio::test]

@@ -7,7 +7,7 @@ use std::path::Path;
 use efr_protocol::{ConversationId, TurnId};
 
 use crate::SnapshotError;
-use crate::history::stores;
+use crate::history::split_stores;
 use crate::meta::Meta;
 use crate::runner::Run;
 use crate::snapshots::Snapshots;
@@ -112,7 +112,11 @@ impl Snapshots {
     ) -> Result<Vec<(Store, Held)>, SnapshotError> {
         let dir = self.dir().to_path_buf();
         let name = conversation.to_string();
-        let found = self.runner().blocking(&dir.clone(), move || candidates(&dir, &name)).await?;
+        let scratch = self.scratch();
+        let found = self
+            .runner()
+            .blocking(&dir.clone(), move || candidates(&dir, &name, scratch.as_deref()))
+            .await?;
         let mut all = Vec::new();
         for store in found {
             let held = self.held_in(&store, conversation).await?;
@@ -178,10 +182,12 @@ pub(crate) struct CommitInfo {
 }
 
 /// The root stores in `dir` that may hold refs of the conversation `name`: a loose ref
-/// directory or a line in `packed-refs`, of its turns or of its undos.
-fn candidates(dir: &Path, name: &str) -> Vec<Store> {
+/// directory or a line in `packed-refs`, of its turns or of its undos. A store below
+/// `scratch` is never one ([`split_stores`]).
+fn candidates(dir: &Path, name: &str, scratch: Option<&Path>) -> Vec<Store> {
     let needles = [format!("refs/efr/{name}/"), format!("refs/efr-undo/{name}/")];
-    stores(dir)
+    split_stores(dir, scratch)
+        .0
         .into_iter()
         .filter(|store| {
             let git_dir = store.git_dir();

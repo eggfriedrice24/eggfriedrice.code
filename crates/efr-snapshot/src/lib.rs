@@ -15,8 +15,8 @@
 //!   [`Snapshots::after_write`] for a file tool, whose own diff lists its change;
 //!   [`Snapshots::turn_end`] ([`TurnEnd`], [`SnapshotInfo`]): `/post`, the turn's
 //!   changes, what its snapshots left out ([`LeftOut`]) and the roots it does not
-//!   cover. A root with trusted [`GitDirs`] gets a mirror of its project's refs, and
-//!   [`Root::with_skip`] leaves directories at its top out, such as `$SCRATCH/jobs`.
+//!   cover. A root with trusted [`GitDirs`] gets a mirror of its project's refs. No
+//!   root is `$SCRATCH`, the model's own dir: efr takes no snapshot of it.
 //! - [`Snapshots::after_call_state`] ([`CallAfter`], [`CallState`]): whether the
 //!   snapshots prove that a call changed nothing: no left-out path that changed and the
 //!   same git stamp (`HEAD`, refs, reflogs, config, index entries) in each root.
@@ -39,7 +39,8 @@
 //! - [`Snapshots::gc`], [`Snapshots::gc_capped`] and [`Snapshots::gc_keeping`]
 //!   ([`GcReport`]): the newest turns of each conversation stay whole across every
 //!   store, and the turns that the daemon names, the mirrors of a store stay within
-//!   their limit, and a store unused for too long goes; [`Snapshots::forget_conversation`]
+//!   their limit, and a store unused for too long goes, and a store of a scratch dir at
+//!   once ([`Snapshots::drop_scratch_stores`]); [`Snapshots::forget_conversation`]
 //!   ([`ForgetReport`]): every ref of a deleted conversation, and each root store that
 //!   no other conversation uses.
 //! - [`Limits`], [`SKIPPED_DIRS`], [`MAX_IGNORED_BYTES`]: what a snapshot takes;

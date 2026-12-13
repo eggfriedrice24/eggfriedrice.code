@@ -1470,8 +1470,12 @@ pub(super) fn home_write(target: &Path) -> efr_permissions::ExitNeed {
     }
 }
 
+/// The project of a [`Kept`] toolbox, at `home/work/app`.
+pub(super) const KEPT_PROJECT: ProjectId =
+    ProjectId::from_uuid(uuid::Uuid::from_u128(0x0192_f0c1_7a00_7000_8000_0000_0000_0042));
+
 /// A toolbox with the sandbox service, the snapshot store and the undo trash, all below
-/// `root`, whose home is `root/home`.
+/// `root`, whose home is `root/home`, with the project [`KEPT_PROJECT`].
 pub(super) struct Kept {
     pub(super) toolbox: DaemonToolbox,
     pub(super) home: PathBuf,
@@ -1488,6 +1492,9 @@ pub(super) async fn kept_in(root: &Path, data: &Path, settings: Settings) -> Kep
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
     let (sandbox, engines, clock, _store) = sandbox_in(root, data, &home).await;
+    let locations =
+        Locations::new(&home).unwrap().with_project(KEPT_PROJECT, home.join("work/app"));
+    engines.send_replace(Arc::new(Engine::with_defaults(locations.unwrap())));
     let engine = engines.subscribe();
     let (toolbox, sender) = toolbox_with(&home, settings);
     let snapshots = efr_snapshot::Snapshots::new(efr_snapshot::SnapshotParts {
@@ -1497,6 +1504,7 @@ pub(super) async fn kept_in(root: &Path, data: &Path, settings: Settings) -> Kep
         clock: clock.shared(),
         excludes_file: None,
         timeout: efr_snapshot::DEFAULT_SNAPSHOT_TIMEOUT,
+        scratch: Some(data.join(crate::state::SCRATCH_DIR)),
     });
     let call_snapshots = crate::tools::CallSnapshots::new(
         snapshots.clone(),
@@ -1531,6 +1539,26 @@ pub(super) fn call_of(
     )
     .with_mode(Mode::Auto);
     ToolCall::new(name, input, context)
+}
+
+/// The project [`KEPT_PROJECT`] of `kept`, made if it is not there.
+pub(super) fn kept_project(kept: &Kept) -> PathBuf {
+    let app = kept.home.join("work/app");
+    std::fs::create_dir_all(&app).unwrap();
+    app
+}
+
+/// [`call_of`] from `home/work`, in a turn of the project [`KEPT_PROJECT`].
+pub(super) fn kept_call(
+    kept: &Kept,
+    turn: u128,
+    n: u128,
+    name: &str,
+    input: serde_json::Value,
+) -> ToolCall {
+    let mut call = call_of(turn, n, name, input, &kept.home.join("work"));
+    call.context = call.context.with_scope(Scope::Project(KEPT_PROJECT));
+    call
 }
 
 /// Runs `write_file` of `content` to `path` with the approved exits `exits`.
@@ -1698,22 +1726,21 @@ async fn facts_answer_cover_asks_for_root_and_home() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
     let home = &kept.home;
-    let work = home.join("work");
-    let scratch = work.join("scratch");
-    std::fs::create_dir_all(scratch.join("build")).unwrap();
-    std::fs::write(scratch.join("build/out.txt"), "out\n").unwrap();
+    let app = kept_project(&kept);
+    std::fs::create_dir_all(app.join("build")).unwrap();
+    std::fs::write(app.join("build/out.txt"), "out\n").unwrap();
     std::fs::write(home.join("notes.md"), "notes\n").unwrap();
     std::fs::create_dir_all(home.join(".ssh")).unwrap();
     std::fs::write(home.join(".ssh/id"), "KEY\n").unwrap();
-    let call = call_of(2, 1, "shell", json!({"command": "rm -r build"}), &work);
+    let call = kept_call(&kept, 2, 1, "shell", json!({"command": "rm -r app/build"}));
     let asks = [
-        CoverAsk::Path(scratch.join("build")),
-        CoverAsk::Path(scratch.join("never-made")),
-        CoverAsk::Path(scratch.clone()),
+        CoverAsk::Path(app.join("build")),
+        CoverAsk::Path(app.join("never-made")),
+        CoverAsk::Path(app.clone()),
         CoverAsk::Path(home.join("elsewhere")),
         CoverAsk::Home(home.join("notes.md")),
         CoverAsk::Home(home.join(".ssh/id")),
-        CoverAsk::Home(scratch.join("build/out.txt")),
+        CoverAsk::Home(call.context.scratch.join("out.txt")),
     ];
 
     let mut answers = kept.toolbox.cover_facts(&call.context, &asks, Vec::new()).await;
@@ -1728,7 +1755,7 @@ async fn facts_answer_cover_asks_for_root_and_home() {
         (asks[5].clone(), Coverage::Masked),
     ];
     expected.sort_by_key(|(ask, _)| format!("{ask:?}"));
-    assert_eq!(answers, expected, "a home ask inside a root gets no answer");
+    assert_eq!(answers, expected, "a home ask below $SCRATCH gets no answer");
 }
 
 #[tokio::test]
@@ -1739,17 +1766,16 @@ async fn covered_line_stops_when_coverage_changes_under_the_lock() {
     let mut settings = Settings::default();
     settings.snapshot.max_file_mib = 1;
     let kept = kept(&root, settings).await;
-    let work = kept.home.join("work");
-    let scratch = work.join("scratch");
-    std::fs::create_dir_all(scratch.join("build")).unwrap();
-    std::fs::write(scratch.join("build/out.txt"), "out\n").unwrap();
-    let call = call_of(2, 1, "shell", json!({"command": "rm -r build"}), &work);
-    let ask = CoverAsk::Path(scratch.join("build"));
+    let app = kept_project(&kept);
+    std::fs::create_dir_all(app.join("build")).unwrap();
+    std::fs::write(app.join("build/out.txt"), "out\n").unwrap();
+    let call = kept_call(&kept, 2, 1, "shell", json!({"command": "rm -r app/build"}));
+    let ask = CoverAsk::Path(app.join("build"));
 
     let answers =
         kept.toolbox.cover_facts(&call.context, std::slice::from_ref(&ask), Vec::new()).await;
     assert!(answers[0].1.is_covered(), "{answers:?}");
-    std::fs::write(scratch.join("build/big.bin"), vec![1_u8; 2 * 1024 * 1024]).unwrap();
+    std::fs::write(app.join("build/big.bin"), vec![1_u8; 2 * 1024 * 1024]).unwrap();
     let stop = kept.toolbox.check_covered(&call.context, &[]).await;
 
     assert_eq!(stop.as_deref(), Some(crate::tools::COVERAGE_CHANGED));
@@ -1763,18 +1789,16 @@ async fn covered_line_names_the_root_of_its_target_and_keeps_its_answers() {
 
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let work = kept.home.join("work");
-    let scratch = work.join("scratch");
-    std::fs::create_dir_all(&scratch).unwrap();
-    std::fs::write(scratch.join("db.sqlite"), "data\n").unwrap();
-    let call = call_of(2, 1, "shell", json!({"command": "dd of=scratch/db.sqlite"}), &work);
-    let asks = [CoverAsk::Path(scratch.join("db.sqlite")), CoverAsk::Home(work.join("x"))];
+    let app = kept_project(&kept);
+    std::fs::write(app.join("db.sqlite"), "data\n").unwrap();
+    let call = kept_call(&kept, 2, 1, "shell", json!({"command": "dd of=app/db.sqlite"}));
+    let asks = [CoverAsk::Path(app.join("db.sqlite")), CoverAsk::Home(kept.home.join("work/x"))];
 
     let answers = kept.toolbox.cover_facts(&call.context, &asks, Vec::new()).await;
     assert!(answers[0].1.is_covered(), "{answers:?}");
 
     // The plan names the root of a covered target, so it locks and writes it.
-    assert_eq!(kept.toolbox.covered_root_paths(&call.context), [scratch.join("db.sqlite")]);
+    assert_eq!(kept.toolbox.covered_root_paths(&call.context), [app.join("db.sqlite")]);
     let stop = kept.toolbox.check_covered(&call.context, &[]).await;
     assert_eq!(stop, None, "the answers stay for the check under the lock");
 }
@@ -1785,17 +1809,16 @@ async fn covered_line_stops_when_the_capture_fails() {
 
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let work = kept.home.join("work");
-    let scratch = work.join("scratch");
-    std::fs::create_dir_all(scratch.join("build")).unwrap();
-    std::fs::write(scratch.join("build/out.txt"), "out\n").unwrap();
-    let call = call_of(2, 1, "shell", json!({"command": "rm -r build"}), &work);
-    let ask = CoverAsk::Path(scratch.join("build"));
+    let app = kept_project(&kept);
+    std::fs::create_dir_all(app.join("build")).unwrap();
+    std::fs::write(app.join("build/out.txt"), "out\n").unwrap();
+    let call = kept_call(&kept, 2, 1, "shell", json!({"command": "rm -r app/build"}));
+    let ask = CoverAsk::Path(app.join("build"));
 
     let answers =
         kept.toolbox.cover_facts(&call.context, std::slice::from_ref(&ask), Vec::new()).await;
     assert!(answers[0].1.is_covered(), "{answers:?}");
-    std::fs::remove_dir_all(&scratch).unwrap();
+    std::fs::remove_dir_all(&app).unwrap();
     let stop = kept.toolbox.check_covered(&call.context, &[]).await;
 
     assert_eq!(stop.as_deref(), Some(crate::tools::COVERAGE_CHANGED));
@@ -1809,18 +1832,17 @@ async fn full_covered_line_stops_when_coverage_changes_before_it_runs() {
     let mut settings = Settings::default();
     settings.snapshot.max_file_mib = 1;
     let kept = kept(&root, settings).await;
-    let work = kept.home.join("work");
-    let scratch = work.join("scratch");
-    std::fs::create_dir_all(scratch.join("build")).unwrap();
-    std::fs::write(scratch.join("build/out.txt"), "out\n").unwrap();
-    let mut call = call_of(2, 1, "shell", json!({"command": "false && rm -r build"}), &work);
+    let app = kept_project(&kept);
+    std::fs::create_dir_all(app.join("build")).unwrap();
+    std::fs::write(app.join("build/out.txt"), "out\n").unwrap();
+    let mut call = kept_call(&kept, 2, 1, "shell", json!({"command": "false && rm -r app/build"}));
     call.context = call.context.with_mode(Mode::Full);
-    let ask = CoverAsk::Path(scratch.join("build"));
+    let ask = CoverAsk::Path(app.join("build"));
 
     let answers =
         kept.toolbox.cover_facts(&call.context, std::slice::from_ref(&ask), Vec::new()).await;
     assert!(answers[0].1.is_covered(), "{answers:?}");
-    std::fs::write(scratch.join("build/big.bin"), vec![1_u8; 2 * 1024 * 1024]).unwrap();
+    std::fs::write(app.join("build/big.bin"), vec![1_u8; 2 * 1024 * 1024]).unwrap();
     let mut sink = |_: &str, _: u64| {};
     let outcome = kept.toolbox.invoke(call, &mut sink).await;
 
@@ -1828,7 +1850,7 @@ async fn full_covered_line_stops_when_coverage_changes_before_it_runs() {
     // snapshot and before the line reaches the shell.
     assert!(outcome.is_error, "{outcome:?}");
     assert_eq!(outcome.output, crate::tools::COVERAGE_CHANGED);
-    assert!(scratch.join("build/out.txt").exists());
+    assert!(app.join("build/out.txt").exists());
 }
 
 #[tokio::test]
@@ -1867,12 +1889,11 @@ async fn turn_end_counts_home_files() {
 async fn turn_end_not_undoable_while_a_call_runs() {
     let (_temp, root) = canonical_temp();
     let kept = kept(&root, Settings::default()).await;
-    let work = kept.home.join("work");
-    std::fs::create_dir_all(work.join("scratch")).unwrap();
-    let file = work.join("scratch/a.txt");
+    let file = kept_project(&kept).join("a.txt");
     let id = |n: u128| uuid::Uuid::from_u128(n);
     let turn = async |turn: u128| {
-        let write = call_of(turn, 1, "write_file", json!({"path": file, "content": "x\n"}), &work);
+        let write =
+            kept_call(&kept, turn, 1, "write_file", json!({"path": file, "content": "x\n"}));
         let mut sink = |_: &str, _: u64| {};
         kept.toolbox.invoke(write, &mut sink).await;
         kept.toolbox
@@ -1889,10 +1910,10 @@ async fn turn_end_not_undoable_while_a_call_runs() {
     assert!(idle.undoable, "{idle:?}");
     assert_eq!(
         idle.roots,
-        [efr_protocol::RootFiles { shown: "$SCRATCH".to_owned(), files: 1, refs: 0 }]
+        [efr_protocol::RootFiles { shown: "app".to_owned(), files: 1, refs: 0 }]
     );
     assert!(!busy.undoable, "{busy:?}");
-    assert_eq!(busy.not_covered, ["$SCRATCH (a call still runs)"]);
+    assert_eq!(busy.not_covered, ["app (a call still runs)"]);
     assert!(kept.toolbox.call_runs(ConversationId::from_uuid(id(1))));
 }
 

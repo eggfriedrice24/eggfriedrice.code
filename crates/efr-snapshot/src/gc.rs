@@ -15,6 +15,9 @@
 //!   which each snapshot touches at most once an hour) is deleted whole: its
 //!   repository, its index and its root file. The home store has its own stamp,
 //!   `home.root`; a home store without one gets one, and is never deleted for it.
+//! - Scratch: a store of a root below the parent dir of every `$SCRATCH` is from an
+//!   efr that still took snapshots there. It is deleted whole at once, whatever its
+//!   age.
 //!
 //! Only `<16 hex>.git` is a root store, and `home.git` the home store; another
 //! repository in the directory is no business of this collector.
@@ -27,9 +30,9 @@ use efr_protocol::{ConversationId, TurnId};
 
 use crate::SnapshotError;
 use crate::capture::Limits;
-use crate::history::stores;
+use crate::history::{split_stores, stores};
 use crate::runner::Run;
-use crate::snapshots::Snapshots;
+use crate::snapshots::{Slot, Snapshots};
 use crate::store::Store;
 
 /// The refs that pin the trees of running turns and calls during a collection.
@@ -91,9 +94,10 @@ struct Seen {
 
 impl Snapshots {
     /// Deletes the refs of all but the newest `keep_turns` turns of each conversation,
-    /// counted across every store, and every store without a snapshot for `max_age`.
-    /// The mirrors of a store stay under four times the default `mirror_max_bytes`. A
-    /// running turn has no refs yet, so it loses nothing.
+    /// counted across every store, every store without a snapshot for `max_age`, and
+    /// every store of a scratch dir ([`Snapshots::drop_scratch_stores`]). The mirrors of
+    /// a store stay under four times the default `mirror_max_bytes`. A running turn has
+    /// no refs yet, so it loses nothing.
     pub async fn gc(&self, keep_turns: usize, max_age: Duration) -> GcReport {
         self.gc_capped(keep_turns, max_age, Limits::default().mirror_max_bytes).await
     }
@@ -119,16 +123,12 @@ impl Snapshots {
         mirror_max_bytes: u64,
         keep: &[(ConversationId, TurnId)],
     ) -> GcReport {
-        let dir = self.dir().to_path_buf();
-        let roots = match self.runner().blocking(&dir.clone(), move || stores(&dir)).await {
-            Ok(all) => all,
-            Err(error) => {
-                tracing::warn!(error = %efr_stdx::with_causes(&error), "the snapshot stores could not be listed");
-                return GcReport::default();
-            }
+        let Some((roots, scratch)) = self.listed_stores().await else {
+            return GcReport::default();
         };
         let now = SystemTime::from(self.runner().clock().now());
-        let mut report = GcReport::default();
+        let mut report =
+            GcReport { stores_deleted: self.drop_scratch(scratch).await, ..GcReport::default() };
         let mut kept: Vec<(Store, bool)> = Vec::new();
         for store in roots {
             if self.drop_if_idle(&store, now, max_age, false).await {
@@ -178,11 +178,70 @@ impl Snapshots {
         report
     }
 
+    /// Deletes each store of a root below the parent dir of every `$SCRATCH`
+    /// ([`SnapshotParts::scratch`](crate::SnapshotParts::scratch)), which an older efr
+    /// took, at once and not by its age: nothing reads it, and one can be large.
+    /// [`Snapshots::gc_keeping`] does it too; the daemon calls this at its start.
+    /// Returns how many went.
+    pub async fn drop_scratch_stores(&self) -> usize {
+        match self.listed_stores().await {
+            Some((_, scratch)) => self.drop_scratch(scratch).await,
+            None => 0,
+        }
+    }
+
+    /// The root stores, split as [`split_stores`] does; `None`, with a line in the log,
+    /// when the directory could not be read.
+    async fn listed_stores(&self) -> Option<(Vec<Store>, Vec<Store>)> {
+        let dir = self.dir().to_path_buf();
+        let scratch = self.scratch();
+        let listed = self
+            .runner()
+            .blocking(&dir.clone(), move || split_stores(&dir, scratch.as_deref()))
+            .await;
+        match listed {
+            Ok(split) => Some(split),
+            Err(error) => {
+                tracing::warn!(error = %efr_stdx::with_causes(&error), "the snapshot stores could not be listed");
+                None
+            }
+        }
+    }
+
+    /// Deletes each store of `scratch`; returns how many went.
+    async fn drop_scratch(&self, scratch: Vec<Store>) -> usize {
+        let mut deleted = 0;
+        for store in scratch {
+            let slot = self.slot(store.root());
+            let _turn = slot.enter().await;
+            if self.remove_whole(&store, &slot).await {
+                tracing::info!(root = %store.root().display(), "deleted the snapshot store of a scratch dir");
+                deleted += 1;
+            }
+        }
+        deleted
+    }
+
+    /// Deletes `store` whole while the caller holds the turn of its `slot`; true when it
+    /// went.
+    async fn remove_whole(&self, store: &Store, slot: &Slot) -> bool {
+        let removed = store.clone();
+        let gone = self
+            .runner()
+            .blocking(&store.git_dir(), move || remove_store(&removed))
+            .await
+            .unwrap_or(false);
+        if gone {
+            slot.forget_store();
+        }
+        gone
+    }
+
     /// Deletes every ref of `conversation` in every store: its turns, their mirrors and
     /// home copies, and its undos, with the objects that nothing else reaches (as the
     /// collector prunes them, older than an hour). A root store that holds no ref of
     /// another conversation after that, and no tree of a running turn or call, goes
-    /// whole, such as the store of the conversation's `$SCRATCH`; the home store stays.
+    /// whole; the home store stays.
     /// The daemon calls it when the user deletes the conversation, after its turns and
     /// jobs stopped.
     pub async fn forget_conversation(&self, conversation: ConversationId) -> ForgetReport {
@@ -255,14 +314,8 @@ impl Snapshots {
         if !left.is_empty() || !slot.live_trees().is_empty() {
             return Ok((deleted, undo_ids, false));
         }
-        let removed = store.clone();
-        let gone = self
-            .runner()
-            .blocking(&store.git_dir(), move || remove_store(&removed))
-            .await
-            .unwrap_or(false);
+        let gone = self.remove_whole(store, &slot).await;
         if gone {
-            slot.forget_store();
             tracing::info!(root = %store.root().display(), "deleted the snapshot store of a deleted conversation");
         }
         Ok((deleted, undo_ids, gone))
@@ -299,14 +352,8 @@ impl Snapshots {
         if idle < max_age {
             return false;
         }
-        let removed = store.clone();
-        let gone = self
-            .runner()
-            .blocking(&store.git_dir(), move || remove_store(&removed))
-            .await
-            .unwrap_or(false);
+        let gone = self.remove_whole(store, &slot).await;
         if gone {
-            slot.forget_store();
             tracing::info!(root = %store.root().display(), "deleted an idle snapshot store");
         }
         gone

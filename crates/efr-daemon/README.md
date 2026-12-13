@@ -1325,8 +1325,8 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   end, before the job leaves the table, the snapshot of its roots right after its
   start is compared with the roots now, and what the job changed joins the turn that
   started it, without the paths that another turn or an undo changed since the job's
-  start. Snapshots of `$SCRATCH` leave `jobs` out (`tools/snapshot.rs`), and the hourly
-  snapshot collector keeps the turn of each running job.
+  start. No snapshot takes `$SCRATCH`, so the job's output file is in none, and the
+  hourly snapshot collector keeps the turn of each running job.
 - Undo (`jobs/undo.rs`, `Toolbox::job_blocks_undo`): `turn.undo` is `busy` while a job
   of the conversation runs (`job j3 runs; stop it first (efr jobs stop j3)`), or a job
   of another conversation can write in a root of a turn that the undo may act on (the
@@ -1669,15 +1669,17 @@ A model-side peer holds no `approve` scope at all.
 `$XDG_DATA_HOME/efr/snapshots/`, which the sandbox masks:
 
 - A `shell` call: a snapshot of each root before and after it, and the changes go to
-  `tool_call_completed`. The roots are the turn's registered project and `$SCRATCH`
-  in every mode, and in `auto` the registered projects that the line names (the
+  `tool_call_completed`. The roots are the turn's registered project in every mode,
+  and in `auto` the registered projects that the line names (the
   plan's project roots; that snapshot is taken under the plan lock). A `full` call
   runs with no plan; it takes the plan lock and the snapshot of each registered
   project that holds a target which its facts said a snapshot covers, and asks the
   covered asks again under that lock. Nothing outside these roots is snapshotted, git
-  repository or not. The first snapshot of a root in a turn records the turn's mode
-  for `auto` and `full`, so a later efrd knows that undo covers what the turn wrote
-  outside the roots.
+  repository or not. `$SCRATCH` is never a root (r017 B2): it is the model's own dir,
+  as `/tmp` is, so its files are in no changes row, no `efr diff`, no proof and no
+  undo; only the row of a file tool names a file there. The first snapshot of a root
+  in a turn records the turn's mode for `auto` and `full`, so a later efrd knows that
+  undo covers what the turn wrote outside the roots.
 - The proof of a `shell` call (`tool_call_completed.proof`, `proof_of`): `off` when
   snapshots are off; else from the `CallState` of `Snapshots::after_call_state` and
   what the call could write (`Reach`): `too_large`, `failed`, `runs_on`, then
@@ -1685,7 +1687,9 @@ A model-side peer holds no `approve` scope at all.
   or a write grant below no compared path (`CallSnapshot::compared`: each root and its
   trusted git dirs; `$SCRATCH`, `/tmp` and the cache layers need none), or for an
   incomplete compare; then `git_changed`, and `unchanged` last. The first reason
-  wins. A call with `changes` keeps only `too_large`. A call that starts a job proves
+  wins. A contained call with no root and no other write root, such as one outside
+  every project, could write only `$SCRATCH`, `/tmp` and the cache layers, so it is
+  `unchanged`. A call with `changes` keeps only `too_large`. A call that starts a job proves
   nothing. A call of another tool gets `off` when snapshots are off and `too_large`
   when the turn or a recent snapshot found a root of the call too large
   (`Snapshots::knows_too_large`, which counts no file); else no proof.

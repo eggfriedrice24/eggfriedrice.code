@@ -4,7 +4,9 @@ use std::sync::Arc;
 use efr_config::Settings;
 use efr_conversation::CallContext;
 use efr_permissions::{Engine, Locations};
-use efr_protocol::{BusKind, CallId, CallProof, ChangeKind, ConversationId, Grant, TurnId};
+use efr_protocol::{
+    BusKind, CallId, CallProof, ChangeKind, ConversationId, Grant, ProjectId, Scope, TurnId,
+};
 use efr_scope::{Git, Home};
 use efr_snapshot::{
     CallState, DEFAULT_SNAPSHOT_TIMEOUT, NOT_COVERED_REFS, SnapshotParts, Snapshots,
@@ -15,6 +17,21 @@ use pretty_assertions::assert_eq;
 
 use super::{CallSnapshots, Reach, proof_of, reach, with_shown_header, with_shown_paths};
 
+/// The registered project of the tests, `<home>/p`.
+fn project_id() -> ProjectId {
+    ProjectId::from_uuid(uuid::Uuid::from_u128(9))
+}
+
+/// The root of [`project_id`] below `home`.
+fn project(home: &Path) -> PathBuf {
+    home.join("p")
+}
+
+/// The parent dir of every `$SCRATCH` below `home`.
+fn scratch_root(home: &Path) -> PathBuf {
+    home.join("data/scratch")
+}
+
 fn snapshots(home: &Path, settings: Settings) -> CallSnapshots {
     let clock = TestClock::new();
     let store = Snapshots::new(SnapshotParts {
@@ -24,35 +41,121 @@ fn snapshots(home: &Path, settings: Settings) -> CallSnapshots {
         clock: clock.shared(),
         excludes_file: None,
         timeout: DEFAULT_SNAPSHOT_TIMEOUT,
+        scratch: Some(scratch_root(home)),
     });
-    let engine = Engine::with_defaults(Locations::new(home).unwrap());
+    let locations = Locations::new(home).unwrap().with_project(project_id(), project(home));
+    let engine = Engine::with_defaults(locations.unwrap());
     let (_, engine) = tokio::sync::watch::channel(Arc::new(engine));
     let (_, settings) = tokio::sync::watch::channel(Arc::new(settings));
     CallSnapshots::new(store, engine, settings, Home::new(home).unwrap())
 }
 
+/// A call of a turn in the project [`project`], with its `$SCRATCH` below
+/// [`scratch_root`].
 fn call(home: &Path) -> CallContext {
+    let mut call = call_outside(home);
+    call.scope = Scope::Project(project_id());
+    call
+}
+
+/// A call of a turn outside every project.
+fn call_outside(home: &Path) -> CallContext {
     CallContext::new(
         ConversationId::from_uuid(uuid::Uuid::from_u128(1)),
         TurnId::from_uuid(uuid::Uuid::from_u128(2)),
         CallId::from_uuid(uuid::Uuid::from_u128(3)),
         home,
-        home.join("scratch"),
+        scratch_root(home).join("s1"),
     )
 }
 
+/// `count` files in `$SCRATCH` of `call`.
+fn fill_scratch(call: &CallContext, count: usize) {
+    std::fs::create_dir_all(&call.scratch).unwrap();
+    for n in 0..count {
+        std::fs::write(call.scratch.join(format!("f{n}")), format!("{n}\n")).unwrap();
+    }
+}
+
 #[tokio::test]
-async fn an_undo_of_scratch_leaves_the_dirs_of_efrd_alone() {
+async fn a_turn_counts_and_undoes_its_project_files_and_no_scratch_file() {
     let home = tempfile::tempdir().unwrap();
-    let snapshots = snapshots(home.path(), Settings::default());
-    let paths = vec![
-        (home.path().join("scratch"), "$SCRATCH".to_owned()),
-        (home.path().join("p"), "~/p".to_owned()),
-    ];
-    let roots = snapshots.undo_roots(paths).await;
-    let skips: Vec<&[String]> = roots.iter().map(|root| root.skip()).collect();
-    let owned = [efr_sandbox::JOB_DIR.to_owned(), efr_sandbox::ATTACH_DIR.to_owned()];
-    assert_eq!(skips, [owned.as_slice(), &[]]);
+    let home = std::fs::canonicalize(home.path()).unwrap();
+    std::fs::create_dir_all(project(&home)).unwrap();
+    let snapshots = snapshots(&home, Settings::default());
+    let call = call(&home);
+    fill_scratch(&call, 1);
+    let before = snapshots.before_call(&call, &[]).await;
+    fill_scratch(&call, 300);
+    std::fs::write(project(&home).join("a.txt"), "a\n").unwrap();
+    let (changes, _) = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+    let paths: Vec<String> = changes.unwrap().files.into_iter().map(|file| file.path).collect();
+    assert_eq!(paths, ["a.txt"]);
+
+    let ended = snapshots.turn_end(call.turn_id).await;
+    let turn: Vec<String> = ended.end.changes.unwrap().files.into_iter().map(|f| f.path).collect();
+    assert_eq!(turn, ["a.txt"]);
+    let kept: Vec<&Path> = ended.roots.iter().map(|(_, _, root)| root.as_path()).collect();
+    assert_eq!(kept, [project(&home).as_path()]);
+    let roots = snapshots.undo_roots(vec![(project(&home), String::new())]).await;
+    let limits = snapshots.limits().unwrap();
+    let plan = snapshots
+        .store()
+        .plan_undo(call.conversation_id, call.turn_id, &roots, false, "u-1", limits)
+        .await
+        .unwrap();
+    let undone: Vec<(&Path, &str)> = plan
+        .roots
+        .iter()
+        .flat_map(|root| {
+            root.entries.iter().map(|entry| (root.root.as_path(), entry.path.as_str()))
+        })
+        .collect();
+    assert_eq!(undone, [(project(&home).as_path(), "a.txt")]);
+    let stores = std::fs::read_dir(home.join("data/snapshots")).unwrap();
+    let git_dirs =
+        stores.filter(|entry| entry.as_ref().unwrap().path().extension() == Some("git".as_ref()));
+    assert_eq!(git_dirs.count(), 1, "no store of $SCRATCH");
+}
+
+#[tokio::test]
+async fn a_contained_call_that_writes_only_scratch_proves_unchanged() {
+    let home = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(home.path()).unwrap();
+    std::fs::create_dir_all(project(&home)).unwrap();
+    let snapshots = snapshots(&home, Settings::default());
+    for call in [call(&home), call_outside(&home)] {
+        let before = snapshots.before_call(&call, &[]).await;
+        fill_scratch(&call, 3);
+        let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+        assert_eq!(after, (None, Some(CallProof::Unchanged)), "{:?}", call.scope);
+    }
+    // A call outside every project that could write elsewhere, or that ran with the
+    // user's rights, proves nothing.
+    let call = call_outside(&home);
+    let elsewhere = Reach::Contained(vec![PathBuf::from("/var/tmp/elsewhere")]);
+    for reach in [elsewhere, Reach::Unconfined] {
+        let before = snapshots.before_call(&call, &[]).await;
+        let after = snapshots.after_call(before, &reach).await;
+        assert_eq!(after, (None, Some(CallProof::Uncovered)), "{reach:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_scratch_over_max_files_makes_no_call_too_large() {
+    let home = tempfile::tempdir().unwrap();
+    let home = std::fs::canonicalize(home.path()).unwrap();
+    std::fs::create_dir_all(project(&home)).unwrap();
+    let mut settings = Settings::default();
+    settings.snapshot.max_files = 5;
+    let snapshots = snapshots(&home, settings);
+    let call = call(&home);
+    fill_scratch(&call, 20);
+    let before = snapshots.before_call(&call, &[]).await;
+    fill_scratch(&call, 40);
+    let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
+    assert_eq!(after, (None, Some(CallProof::Unchanged)));
+    assert_eq!(snapshots.tool_proof(&call).await, None);
 }
 
 #[test]
@@ -98,7 +201,7 @@ fn a_write_shows_as_a_change_with_its_diff_under_scratch_home_or_absolute() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let snapshots = snapshots(home, Settings::default());
-    let call = call(home);
+    let call = call_outside(home);
     let file = |path: PathBuf, old: Option<&str>| {
         vec![WrittenFile {
             diff: written_diff(&path, old, "one\ntwo\n", 2000),
@@ -108,7 +211,7 @@ fn a_write_shows_as_a_change_with_its_diff_under_scratch_home_or_absolute() {
         }]
     };
 
-    let (changes, diff) = snapshots.written(&call, &file(home.join("scratch/notes.md"), None));
+    let (changes, diff) = snapshots.written(&call, &file(call.scratch.join("notes.md"), None));
     let changes = changes.unwrap();
     assert_eq!(changes.files[0].path, "$SCRATCH/notes.md");
     assert_eq!(changes.files[0].kind, ChangeKind::Added);
@@ -146,7 +249,7 @@ fn a_patch_shows_every_file_with_its_kind_and_one_diff_after_another() {
     let home = tempfile::tempdir().unwrap();
     let home = home.path();
     let snapshots = snapshots(home, Settings::default());
-    let call = call(home);
+    let call = call_outside(home);
     let diff =
         |text: String, added: usize, removed: usize| Some(WrittenDiff { text, added, removed });
     let (a, gone, from, to) =
@@ -215,22 +318,22 @@ async fn snapshots_off_take_none() {
     settings.snapshot.enabled = false;
     let snapshots = snapshots(home.path(), settings);
     let call = call(home.path());
-    std::fs::create_dir_all(home.path().join("scratch")).unwrap();
+    std::fs::create_dir_all(project(home.path())).unwrap();
     assert!(snapshots.before_call(&call, &[]).await.is_none());
     assert!(!home.path().join("data/snapshots").exists());
 }
 
 #[tokio::test]
-async fn a_shell_call_lists_what_it_changed_in_scratch() {
+async fn a_shell_call_lists_what_it_changed_in_the_project() {
     let home = tempfile::tempdir().unwrap();
     let snapshots = snapshots(home.path(), Settings::default());
     let call = call(home.path());
-    std::fs::create_dir_all(home.path().join("scratch")).unwrap();
+    std::fs::create_dir_all(project(home.path())).unwrap();
     let before = snapshots.before_call(&call, &[]).await;
-    std::fs::write(home.path().join("scratch/out.txt"), "1\n2\n").unwrap();
+    std::fs::write(project(home.path()).join("out.txt"), "1\n2\n").unwrap();
     let (changes, proof) = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
     let changes = changes.unwrap();
-    assert_eq!(changes.files[0].path, "$SCRATCH/out.txt");
+    assert_eq!(changes.files[0].path, "out.txt");
     assert_eq!(proof, None, "a call with changes has no proof");
     let turn = snapshots.finish_turn(call.conversation_id, call.turn_id).await.unwrap();
     assert_eq!(turn, changes);
@@ -260,7 +363,7 @@ async fn git_init(dir: &Path) {
 async fn mirror_max_mib_zero_turns_the_mirror_off() {
     let home = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(home.path()).unwrap();
-    git_init(&home.join("scratch")).await;
+    git_init(&project(&home)).await;
     let end_with = async |mib: u32, turn: u128| {
         let mut settings = Settings::default();
         settings.snapshot.mirror_max_mib = mib;
@@ -302,15 +405,17 @@ fn the_first_reason_against_a_proof_wins_and_changes_keep_only_too_large() {
     }
 }
 
-/// The store of a home whose `$SCRATCH` is a git repository with one commit, and a
-/// call there.
-async fn in_repository(settings: Settings) -> (tempfile::TempDir, CallSnapshots, CallContext) {
+/// The store of a home whose project is a git repository with one commit, a call
+/// there, and the repository.
+async fn in_repository(
+    settings: Settings,
+) -> (tempfile::TempDir, CallSnapshots, CallContext, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
     let home = std::fs::canonicalize(temp.path()).unwrap();
-    git_init(&home.join("scratch")).await;
+    git_init(&project(&home)).await;
     let snapshots = snapshots(&home, settings).with_state(home.join("state"));
     let call = call(&home);
-    (temp, snapshots, call)
+    (temp, snapshots, call, project(&home))
 }
 
 /// The changes and the proof of a call that runs the git commands `lines` in the
@@ -319,10 +424,9 @@ async fn proof_of_git(
     lines: &[&[&str]],
     reach: &Reach,
 ) -> (Option<efr_protocol::FileChanges>, Option<CallProof>) {
-    let (_temp, snapshots, call) = in_repository(Settings::default()).await;
-    std::fs::write(call.scratch.join("b.txt"), "b\n").unwrap();
+    let (_temp, snapshots, call, repo) = in_repository(Settings::default()).await;
+    std::fs::write(repo.join("b.txt"), "b\n").unwrap();
     let before = snapshots.before_call(&call, &[]).await;
-    let repo = call.scratch.clone();
     for args in lines {
         let status = efr_stdx::process::command("git", &repo)
             .args(["-c", "user.name=t", "-c", "user.email=t@t"])
@@ -370,9 +474,9 @@ async fn a_call_that_could_write_outside_the_compared_roots_is_uncovered() {
 
 #[tokio::test]
 async fn the_git_dir_of_a_root_counts_as_compared() {
-    let (_temp, snapshots, call) = in_repository(Settings::default()).await;
+    let (_temp, snapshots, call, repo) = in_repository(Settings::default()).await;
     let before = snapshots.before_call(&call, &[]).await;
-    let reach = Reach::Contained(vec![call.scratch.join(".git"), call.scratch.join("new")]);
+    let reach = Reach::Contained(vec![repo.join(".git"), repo.join("new")]);
     assert_eq!(snapshots.after_call(before, &reach).await, (None, Some(CallProof::Unchanged)));
 }
 
@@ -380,7 +484,7 @@ async fn the_git_dir_of_a_root_counts_as_compared() {
 async fn snapshots_off_say_off_on_every_call() {
     let mut settings = Settings::default();
     settings.snapshot.enabled = false;
-    let (_temp, snapshots, call) = in_repository(settings).await;
+    let (_temp, snapshots, call, _) = in_repository(settings).await;
     let before = snapshots.before_call(&call, &[]).await;
     let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
     assert_eq!(after, (None, Some(CallProof::Off)));
@@ -391,8 +495,8 @@ async fn snapshots_off_say_off_on_every_call() {
 async fn a_root_over_max_files_is_too_large_and_a_later_read_says_so() {
     let mut settings = Settings::default();
     settings.snapshot.max_files = 1;
-    let (_temp, snapshots, call) = in_repository(settings).await;
-    std::fs::write(call.scratch.join("b.txt"), "b\n").unwrap();
+    let (_temp, snapshots, call, repo) = in_repository(settings).await;
+    std::fs::write(repo.join("b.txt"), "b\n").unwrap();
     assert_eq!(snapshots.tool_proof(&call).await, None, "no snapshot ran yet");
     let before = snapshots.before_call(&call, &[]).await;
     let after = snapshots.after_call(before, &Reach::Contained(Vec::new())).await;
