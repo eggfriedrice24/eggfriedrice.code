@@ -114,9 +114,9 @@ pub struct NeedFact {
     pub name: String,
     /// The kind of the exit that the need makes.
     pub kind: ExitKind,
-    /// What the entry really opens, such as the directory of a named file, so that a
-    /// program can replace the file. Empty for an entry that opens no grant, such as a
-    /// run outside the sandbox.
+    /// What the entry really opens, such as the first missing directory that efrd makes
+    /// for a deeper path, or the whole network for a host that the proxy cannot carry.
+    /// Empty for an entry that opens no grant, such as a run outside the sandbox.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub grants: Vec<Grant>,
 }
