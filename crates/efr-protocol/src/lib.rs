@@ -146,7 +146,9 @@ pub use methods::device_push_set::{
     DevicePushSet, DevicePushSetResult, EXPO_TOKEN_MAX_INSIDE, is_expo_push_token,
 };
 pub use methods::device_revoke::{DeviceRevoke, DeviceRevokeResult};
-pub use methods::hello::{DaemonPaths, Hello, HelloResult};
+pub use methods::hello::{
+    DaemonPaths, Hello, HelloResult, SCRATCH_COUNTERS, SCRATCH_TAILS, scratch_name_is_of,
+};
 pub use methods::input_respond::{InputRespond, InputRespondResult};
 pub use methods::jobs_list::{JobsList, JobsListResult};
 pub use methods::jobs_stop::{JobsStop, JobsStopResult};

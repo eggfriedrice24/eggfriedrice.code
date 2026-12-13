@@ -16,7 +16,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{ConversationId, ConversationSummary};
+use efr_protocol::{ConversationId, ConversationSummary, SCRATCH_COUNTERS, SCRATCH_TAILS};
 use efr_stdx::fs::{Claim, claim_dir, write_atomic};
 use jiff::Timestamp;
 use jiff::civil::Date;
@@ -32,13 +32,6 @@ const SLUG_WORDS: usize = 5;
 
 /// The longest slug, in bytes.
 const SLUG_MAX: usize = 48;
-
-/// The id tails tried in order, in hex digits. A UUIDv7 ends in random bits, so eight
-/// digits rarely collide and the whole id never does.
-const TAILS: [usize; 3] = [8, 12, 32];
-
-/// The counters tried after the whole id, for a name that something else holds.
-const COUNTERS: std::ops::RangeInclusive<u32> = 2..=9;
 
 /// The scratch directory of one conversation.
 #[derive(Debug, Clone)]
@@ -156,15 +149,17 @@ fn exists(path: &Path) -> bool {
     }
 }
 
-/// The names the directory of `conversation_id` may take, in the order they are tried.
+/// The names the directory of `conversation_id` may take, in the order they are tried:
+/// the id tails of [`SCRATCH_TAILS`], then the counters of [`SCRATCH_COUNTERS`], the
+/// rule that a client reads back with [`efr_protocol::scratch_name_is_of`].
 pub(crate) fn names(began: Date, slug: &str, conversation_id: ConversationId) -> Vec<String> {
     let hex: String = conversation_id.to_string().chars().filter(|c| *c != '-').collect();
     let base = |tail: &str| match slug {
         "" => format!("{began}-{tail}"),
         slug => format!("{began}-{slug}-{tail}"),
     };
-    let tails = TAILS.iter().map(|len| base(&hex[hex.len().saturating_sub(*len)..]));
-    let counted = COUNTERS.map(|counter| format!("{}-{counter}", base(&hex)));
+    let tails = SCRATCH_TAILS.iter().map(|len| base(&hex[hex.len().saturating_sub(*len)..]));
+    let counted = SCRATCH_COUNTERS.map(|counter| format!("{}-{counter}", base(&hex)));
     tails.chain(counted).collect()
 }
 

@@ -428,7 +428,12 @@ Replies:
   for the edit tool of a Claude model, `settings ...` for the settings tool,
   `<tool>: <detail>` for any other. An `apply_patch` call is named by its files: one
   file gives `edit <path>`, `write <path>` (a new file), `delete <path>` or `move <a>
-  → <b>`, more files give `patch 3 files`. The first column is a scan line of one
+  → <b>`, more files give `patch 3 files`. The path of a file tool shows as the user
+  knows it (`format::call::short_path`, also in `efr history` and in the diff of a
+  file tool's question): `$SCRATCH/plan.md` in the conversation's scratch dir (the
+  scratch root of `hello` and a name that passes `efr_protocol::scratch_name_is_of`,
+  with no file read), relative to the turn's directory below it, `~/` below the home
+  directory, else whole. The first column is a scan line of one
   glyph (`Glyphs`): `✓` (`success`) went well, `✗` (bold `error`) failed, `!`
   (`warning`) refused before it ran, `·` (`muted`) denied, `→` (`accent`) moved to a
   job or left running in the hidden shell; the spinner while it runs. The name is

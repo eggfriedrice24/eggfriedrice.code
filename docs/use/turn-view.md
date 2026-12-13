@@ -183,6 +183,11 @@ A shell call shows by one of these names:
   one after a whole word, with `…`.
 - With no purpose, the programs of the command, such as `which, systemctl ×2, rg ×3`.
 
+A call of a file tool shows by its word and its file, such as `read src/main.rs` or
+`write $SCRATCH/plan.md`. A file in the scratch directory of the conversation starts
+with `$SCRATCH/`. A file in the directory of the turn is relative to it. A file in your
+home directory starts with `~/`. Other files show with the whole path.
+
 A name that is not the whole command gets a command row under it, at column 6: `$ `
 and the start of the command, cut after a whole word. A line of several commands ends
 with `(3 commands)`, and a here-document with `(here-doc, 12 lines)`:

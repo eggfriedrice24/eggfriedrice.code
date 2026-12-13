@@ -265,6 +265,7 @@ async fn send_and_follow(
     let notices = Notices::of(&ctx.settings.notify, &ctx.term, place);
     let mut view = TurnView::new(result.turn_id, options)
         .with_home(ctx.home.clone())
+        .with_scratch(format::ScratchDir::new(&client.hello().paths.scratch_root, conversation))
         .with_look(look)
         .with_notices(notices)
         .with_scope(scope)

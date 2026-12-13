@@ -87,6 +87,7 @@ fn history(ran: &Ran, events: &[(i64, Event)], depth: Depth, verbose: bool) -> S
         options: &options,
         verbose,
         home: Some(Path::new("/home/user")),
+        scratch_root: None,
         zone: &TimeZone::UTC,
         head: Some(&head),
         file_links: true,

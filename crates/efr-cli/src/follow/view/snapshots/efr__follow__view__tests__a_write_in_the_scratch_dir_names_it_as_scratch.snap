@@ -1,0 +1,6 @@
+---
+source: crates/efr-cli/src/follow/view/tests.rs
+expression: err
+---
+✓ write $SCRATCH/plan.md
+✓ write ~/.local/share/efr/scratch/2026-10-04-fix-tests-00000009/plan.md

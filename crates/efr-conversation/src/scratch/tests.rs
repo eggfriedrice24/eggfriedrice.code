@@ -1,7 +1,7 @@
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 
-use efr_protocol::ConversationId;
+use efr_protocol::{ConversationId, scratch_name_is_of};
 use efr_stdx::id::uuid_v7;
 use efr_test_support::{TestClock, TestDirs, TestRng};
 use jiff::civil::{Date, date};
@@ -43,6 +43,20 @@ fn names_try_longer_id_tails_then_counters() {
     assert_eq!(names[2], format!("2026-10-04-fix-tests-{hex}"));
     assert_eq!(names[3], format!("2026-10-04-fix-tests-{hex}-2"));
     assert_eq!(names[10], format!("2026-10-04-fix-tests-{hex}-9"));
+}
+
+/// A client reads the name of a scratch dir back with the rule of efr-protocol: each
+/// name that efrd may take is the conversation's, and no name of another one is.
+#[test]
+fn each_name_passes_the_rule_of_the_protocol_for_its_conversation_only() {
+    let id = conversation(1);
+    let other = conversation(2);
+    for slug in ["fix-tests", ""] {
+        for name in names(DAY, slug, id) {
+            assert!(scratch_name_is_of(&name, id), "{name}");
+            assert!(!scratch_name_is_of(&name, other), "{name}");
+        }
+    }
 }
 
 #[test]

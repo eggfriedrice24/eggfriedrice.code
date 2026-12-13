@@ -31,6 +31,7 @@ fn shown_in(options: &RenderOptions) -> Shown<'_> {
         verbose: false,
         last: false,
         home: None,
+        scratch_root: None,
         zone: &UTC,
         head: None,
         file_links: true,
@@ -1727,6 +1728,47 @@ fn history_names_the_files_of_another_program() {
     let text = transcript(conversation(), &page, &shown_in(&options));
     let row = "1 file changed by another program \u{b7} shot.png \u{b7} efr undo leaves it\n";
     assert!(text.contains(row), "{text}");
+}
+
+/// B4 (T9): the transcript names a file tool's file in the conversation's `$SCRATCH` as
+/// the view does, from the scratch root of `hello`.
+#[test]
+fn history_names_a_write_in_the_scratch_dir_as_scratch() {
+    let root = Path::new("/home/user/.local/share/efr/scratch");
+    let path = root.join("2026-10-04-fix-tests-00000001/plan.md");
+    let page = page_of(vec![
+        Event::ToolCallStarted {
+            turn_id: turn(),
+            call_id: call(),
+            tool: "write_file".to_owned(),
+            input: json!({ "path": path, "content": "# plan\n" }),
+            manual_input: false,
+            launch: None,
+            freeform: false,
+        },
+        Event::ToolCallCompleted {
+            turn_id: turn(),
+            call_id: call(),
+            output: String::new(),
+            truncated: false,
+            is_error: false,
+            exit_code: None,
+            sandbox: None,
+            refusal: None,
+            changes: None,
+            diff: None,
+            proof: None,
+            quiet: false,
+            left_running: false,
+            attachments: Vec::new(),
+        },
+    ]);
+    let options = RenderOptions::new(80).with_terminal(false);
+    let shown = Shown { scratch_root: Some(root), ..shown_in(&options) };
+    let text = transcript(conversation(), &page, &shown);
+    assert!(text.contains("write $SCRATCH/plan.md\n"), "{text}");
+    let text = transcript(conversation(), &page, &shown_in(&options));
+    assert!(text.contains(&format!("write {}\n", path.display())), "{text}");
 }
 
 #[test]

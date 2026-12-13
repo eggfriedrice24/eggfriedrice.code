@@ -1,6 +1,7 @@
 //! The naming of a shell call (the spec row "Naming", T2 of the Lanes build): its
 //! label, its command row, and the text of the model that a view reads.
 
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
@@ -12,8 +13,11 @@ use efr_test_support::design::turns::{
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::{CallText, LABEL_COLUMNS, Label, MODEL_TEXT, call_text, plain_words, purpose};
+use super::{
+    Bases, CallText, LABEL_COLUMNS, Label, MODEL_TEXT, ScratchDir, call_text, plain_words, purpose,
+};
 use crate::format::{COMMAND, Tone, row_room};
+use crate::testing::conversation;
 
 const METHOD: WidthMethod = WidthMethod::CodePoint;
 
@@ -258,6 +262,48 @@ fn the_text_of_a_purpose_is_kept_once_for_every_surface() {
     // Another tool has neither.
     let read = call_text("read_file", &json!({ "path": "a.rs", "purpose": "x" }));
     assert_eq!((read.purpose, read.facts), (None, None));
+}
+
+const SCRATCH_ROOT: &str = "/home/user/.local/share/efr/scratch";
+
+/// The scratch dir of the test conversation, whose id ends in `00000001`.
+const OWN_SCRATCH: &str = "/home/user/.local/share/efr/scratch/2026-10-04-fix-tests-00000001";
+
+fn written(path: &str, scratch: Option<&ScratchDir>, cwd: Option<&str>) -> String {
+    let bases = Bases { scratch, cwd: cwd.map(Path::new), home: Some(Path::new("/home/user")) };
+    call_text("write_file", &json!({ "path": path, "content": "x" }))
+        .shortened(&bases)
+        .lines
+        .remove(0)
+}
+
+/// `path` below `/home/user` in the form of the home directory.
+fn from_home(path: &str) -> String {
+    format!("~/{}", path.strip_prefix("/home/user/").unwrap())
+}
+
+/// B4 (T9): a file tool's path in the conversation's own scratch dir shows as
+/// `$SCRATCH/...`, also when the turn's directory is inside it; the dir of another
+/// conversation, a path that leaves the dir and a turn with no scratch dir keep the
+/// form of the home directory.
+#[test]
+fn a_path_in_the_conversations_scratch_dir_shows_as_scratch() {
+    let own = ScratchDir::new(Path::new(SCRATCH_ROOT), conversation()).unwrap();
+    let scratch = Some(&own);
+    let plan = format!("{OWN_SCRATCH}/notes/plan.md");
+    assert_eq!(written(&plan, scratch, Some("/home/user/p/app")), "$SCRATCH/notes/plan.md");
+    assert_eq!(written(&plan, scratch, Some(OWN_SCRATCH)), "$SCRATCH/notes/plan.md");
+    assert_eq!(written(&plan, None, None), from_home(&plan));
+
+    let other = format!("{SCRATCH_ROOT}/2026-10-04-fix-tests-00000009/plan.md");
+    assert_eq!(written(&other, scratch, None), from_home(&other));
+    let left = format!("{OWN_SCRATCH}/../2026-10-04-fix-tests-00000009/plan.md");
+    assert_eq!(written(&left, scratch, None), from_home(&left));
+    // The dir itself is no file of it, and a relative path stays as it is.
+    assert_eq!(written(OWN_SCRATCH, scratch, None), from_home(OWN_SCRATCH));
+    assert_eq!(written("plan.md", scratch, None), "plan.md");
+    // A connection that names no paths has no scratch dir.
+    assert_eq!(ScratchDir::new(Path::new(""), conversation()), None);
 }
 
 #[test]

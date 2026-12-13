@@ -113,9 +113,7 @@ impl TurnView {
         // NOTE: a patch shows the diff of each of its files after a row that names it,
         // so a delete or a move stands out before the user answers. An edit is a patch
         // of one file.
-        let diff = request.diff.map(|diff| {
-            format::patch::short_paths(diff, self.kept.cwd.as_deref(), self.home.as_deref())
-        });
+        let diff = request.diff.map(|diff| format::patch::short_paths(diff, &self.bases()));
         let diff_rows = match (diff.as_deref(), tool) {
             (Some(diff), Some(format::patch::TOOL | format::EDIT_TOOL)) => card::patch_rows(diff),
             (Some(diff), _) => vec![card::Row::Diff(diff.to_owned())],

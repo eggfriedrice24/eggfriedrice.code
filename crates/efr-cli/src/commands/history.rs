@@ -140,6 +140,7 @@ pub(crate) async fn run(
         verbose: args.verbose,
         last: args.last,
         home: ctx.home.as_deref(),
+        scratch_root: Some(&client.hello().paths.scratch_root),
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
@@ -325,6 +326,9 @@ pub(crate) struct Shown<'a> {
     pub(crate) last: bool,
     /// The home directory, which paths of the sandbox's lines start with as `~`.
     pub(crate) home: Option<&'a Path>,
+    /// The scratch root that `hello` names: a file tool's path in the conversation's
+    /// dir below it shows as `$SCRATCH/...`.
+    pub(crate) scratch_root: Option<&'a Path>,
     /// The time zone of the times of the prompts.
     pub(crate) zone: &'a TimeZone,
     /// What the head says of the conversation, when efrd named it.
@@ -430,7 +434,7 @@ pub(crate) fn print(
         );
         let _ = writeln!(out, "{}", format::paint(&earlier, Tone::Dim, options));
     }
-    let mut transcript = Transcript::new(shown, out);
+    let mut transcript = Transcript::new(conversation_id, shown, out);
     for group in in_turn_order(&page.events) {
         transcript.home_changes(&group);
         transcript.web_group(&group);
@@ -590,6 +594,9 @@ struct Transcript<'a> {
     inner: RenderOptions,
     verbose: bool,
     home: Option<&'a Path>,
+    /// The conversation's `$SCRATCH`, which the row of a file tool names as
+    /// `$SCRATCH/`.
+    scratch: Option<format::ScratchDir>,
     out: String,
     spacing: Spacing,
     tools: HashMap<CallId, String>,
@@ -729,13 +736,16 @@ struct WebSteps {
 struct Noted(Option<StoredCopyReason>);
 
 impl<'a> Transcript<'a> {
-    fn new(shown: &Shown<'a>, out: String) -> Transcript<'a> {
+    fn new(conversation_id: ConversationId, shown: &Shown<'a>, out: String) -> Transcript<'a> {
         let width = shown.options.width();
         Transcript {
             options: shown.options,
             inner: shown.options.clone().with_width(width.saturating_sub(2).max(1)),
             verbose: shown.verbose,
             home: shown.home,
+            scratch: shown
+                .scratch_root
+                .and_then(|root| format::ScratchDir::new(root, conversation_id)),
             out,
             spacing: Spacing::default(),
             tools: HashMap::new(),
@@ -1059,7 +1069,12 @@ impl<'a> Transcript<'a> {
                 }
                 // NOTE: the row of a call says how it ended (TM-Commands frame 4), so it
                 // shows at the call's end, as the view writes it.
-                let text = format::call_text(tool, input).shortened(self.cwd.as_deref(), self.home);
+                let bases = format::Bases {
+                    scratch: self.scratch.as_ref(),
+                    cwd: self.cwd.as_deref(),
+                    home: self.home,
+                };
+                let text = format::call_text(tool, input).shortened(&bases);
                 let mut call = Call::new(*call_id, text, self.at);
                 if input.get("background").and_then(serde_json::Value::as_bool) == Some(true) {
                     call = call.in_background();

@@ -373,6 +373,7 @@ async fn print(
         verbose: false,
         last: false,
         home: ctx.home.as_deref(),
+        scratch_root: Some(&client.hello().paths.scratch_root),
         zone: &ctx.time_zone,
         head: head.as_ref(),
         file_links: !ctx.term.ssh,

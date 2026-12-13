@@ -74,6 +74,7 @@ into the GitHub release notes, and it stops when the section is missing.
   could write.
 - The snapshot stores of the scratch directories are removed at the first start after
   the update.
+- The row of a file tool shows a scratch file as `$SCRATCH/...`.
 
 ## [0.0.16] - 2026-12-09
 

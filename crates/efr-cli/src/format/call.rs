@@ -17,8 +17,9 @@
 //!     $ rg -n 'Exec=(imv' ~/.local/share/applications
 //! ```
 
-use std::path::Path;
+use std::path::{Component, Path, PathBuf};
 
+use efr_protocol::{ConversationId, scratch_name_is_of};
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 use efr_stdx::shell_words::{self, LineFacts};
 use efr_stdx::text::is_format;
@@ -348,15 +349,16 @@ impl CallText {
     }
 
     /// The same text, with the path of a file tool's call as the user knows it
-    /// ([`short_path`]): `crates/app/src/lib.rs` in the turn's directory and
-    /// `~/.ssh/config` in the home directory, as the Calls board draws them, also when
-    /// the model wrote the whole path.
+    /// ([`short_path`]): `$SCRATCH/plan.md` in the conversation's scratch dir,
+    /// `crates/app/src/lib.rs` in the turn's directory and `~/.ssh/config` in the home
+    /// directory, as the Calls board draws them, also when the model wrote the whole
+    /// path.
     #[must_use]
-    pub(crate) fn shortened(mut self, cwd: Option<&Path>, home: Option<&Path>) -> CallText {
+    pub(crate) fn shortened(mut self, bases: &Bases<'_>) -> CallText {
         if PATH_WORDS.contains(&self.name.as_str())
             && let Some(path) = self.lines.first_mut()
         {
-            *path = short_path(path, cwd, home);
+            *path = short_path(path, bases);
         }
         self
     }
@@ -365,22 +367,68 @@ impl CallText {
 /// The words of a call whose first line is the path of one file.
 const PATH_WORDS: &[&str] = &["read", "write", EDIT_TOOL];
 
-/// `path` relative to `cwd` when it is an absolute path below it, else with `~` for
-/// `home` when it is below that, else as it is.
-pub(crate) fn short_path(path: &str, cwd: Option<&Path>, home: Option<&Path>) -> String {
+/// The `$SCRATCH` of one conversation as a client knows it: the scratch root that
+/// `hello` names and the conversation. The name of the dir is the conversation's when
+/// [`scratch_name_is_of`] says so; no file is read.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ScratchDir {
+    root: PathBuf,
+    conversation: ConversationId,
+}
+
+impl ScratchDir {
+    /// The scratch dirs of `conversation` below `root`; `None` for an empty root, which
+    /// a connection that names no paths gets.
+    pub(crate) fn new(root: &Path, conversation: ConversationId) -> Option<ScratchDir> {
+        (!root.as_os_str().is_empty())
+            .then(|| ScratchDir { root: root.to_path_buf(), conversation })
+    }
+
+    /// The part of `path` below the conversation's dir, with no `..` in it; `None` for
+    /// the dir itself and for a path outside it.
+    fn rest<'p>(&self, path: &'p Path) -> Option<&'p Path> {
+        let mut parts = path.strip_prefix(&self.root).ok()?.components();
+        let Some(Component::Normal(name)) = parts.next() else { return None };
+        let rest = parts.as_path();
+        let plain = rest.components().all(|part| matches!(part, Component::Normal(_)));
+        (plain
+            && !rest.as_os_str().is_empty()
+            && name.to_str().is_some_and(|name| scratch_name_is_of(name, self.conversation)))
+        .then_some(rest)
+    }
+}
+
+/// The places that a path of a file tool shows from, in this order: the conversation's
+/// scratch dir as `$SCRATCH/`, the turn's directory, the home directory as `~/`.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Bases<'a> {
+    pub(crate) scratch: Option<&'a ScratchDir>,
+    pub(crate) cwd: Option<&'a Path>,
+    pub(crate) home: Option<&'a Path>,
+}
+
+/// `path` as `$SCRATCH/<rest>` when it is an absolute path below the conversation's
+/// scratch dir, else relative to `cwd` when it is below that, else with `~` for `home`
+/// when it is below that, else as it is. A scratch dir comes first, so a turn whose
+/// directory is in `$SCRATCH` still names its files there as `$SCRATCH/...`.
+pub(crate) fn short_path(path: &str, bases: &Bases<'_>) -> String {
     let whole = Path::new(path);
     if !whole.is_absolute() {
         return path.to_owned();
+    }
+    if let Some(rest) = bases.scratch.and_then(|scratch| scratch.rest(whole)).and_then(Path::to_str)
+    {
+        return format!("$SCRATCH/{rest}");
     }
     let below = |root: Option<&Path>| {
         root.and_then(|root| whole.strip_prefix(root).ok())
             .filter(|rest| !rest.as_os_str().is_empty())
             .and_then(Path::to_str)
     };
-    if let Some(rest) = below(cwd) {
+    if let Some(rest) = below(bases.cwd) {
         return rest.to_owned();
     }
-    match below(home) {
+    match below(bases.home) {
         Some(rest) => format!("~/{rest}"),
         None => path.to_owned(),
     }

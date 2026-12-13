@@ -1,11 +1,12 @@
 //! `hello`: the first request on every connection.
 
+use std::ops::RangeInclusive;
 use std::path::PathBuf;
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Capabilities, DaemonId, DeviceId, Origin, ProveContext};
+use crate::{Capabilities, ConversationId, DaemonId, DeviceId, Origin, ProveContext};
 
 /// The params of `hello`, the first request on every connection.
 ///
@@ -70,4 +71,52 @@ pub struct DaemonPaths {
     pub scratch_root: PathBuf,
     /// The daemon's data directory: the database, recordings and secrets.
     pub data_dir: PathBuf,
+}
+
+/// The id tails that the name of a scratch directory ends in, in hex digits, in the
+/// order that efrd tries them. A UUIDv7 ends in random bits, so 8 digits rarely collide
+/// and the whole id never does.
+pub const SCRATCH_TAILS: [usize; 3] = [8, 12, 32];
+
+/// The counters that efrd tries after the whole id, for a name that something else
+/// holds: `<...>-<whole id>-2` to `-9`.
+pub const SCRATCH_COUNTERS: RangeInclusive<u32> = 2..=9;
+
+/// True when `name`, one directory below [`DaemonPaths::scratch_root`], can be the
+/// `$SCRATCH` of conversation `id` by its tail: the name ends in `-` and the last 8, 12
+/// or 32 hex digits of the id, or in `-<whole id>-<n>` for an `n` of
+/// [`SCRATCH_COUNTERS`]. The part before the tail (the day and the title) does not
+/// count, because a title that changed gives another name. It reads no file, so the
+/// marker in the directory stays the only proof; two ids with the same last 8 digits
+/// are rare, but each passes for the dir of the other.
+///
+/// ```
+/// use efr_protocol::{ConversationId, scratch_name_is_of};
+///
+/// let id: ConversationId = "019a9b11-2c3d-7e4f-8a5b-6c7d8e9f0a1b".parse().unwrap();
+/// assert!(scratch_name_is_of("2026-10-04-fix-tests-8e9f0a1b", id));
+/// assert!(scratch_name_is_of("2026-10-04-6c7d8e9f0a1b", id));
+/// assert!(scratch_name_is_of("2026-10-04-fix-tests-019a9b112c3d7e4f8a5b6c7d8e9f0a1b-2", id));
+/// assert!(!scratch_name_is_of("2026-10-04-fix-tests-00000000", id));
+/// assert!(!scratch_name_is_of("8e9f0a1b", id));
+/// assert!(!scratch_name_is_of("2026-10-04-fix-tests-019a9b112c3d7e4f8a5b6c7d8e9f0a1b-10", id));
+/// ```
+#[must_use]
+pub fn scratch_name_is_of(name: &str, id: ConversationId) -> bool {
+    let mut buffer = uuid::Uuid::encode_buffer();
+    let hex: &str = id.as_uuid().simple().encode_lower(&mut buffer);
+    let ends_in = |name: &str, tail: &str| {
+        name.strip_suffix(tail)
+            .and_then(|head| head.strip_suffix('-'))
+            .is_some_and(|head| !head.is_empty())
+    };
+    let counted = name
+        .rsplit_once('-')
+        // NOTE: efrd writes the counter as one plain digit; `+5` and `05` parse too.
+        .filter(|(_, counter)| {
+            !counter.starts_with(['0', '+'])
+                && counter.parse::<u32>().is_ok_and(|counter| SCRATCH_COUNTERS.contains(&counter))
+        })
+        .is_some_and(|(head, _)| ends_in(head, hex));
+    counted || SCRATCH_TAILS.iter().any(|len| ends_in(name, &hex[hex.len().saturating_sub(*len)..]))
 }

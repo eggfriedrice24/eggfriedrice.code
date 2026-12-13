@@ -677,7 +677,10 @@ began, up to five words of its title (lowercase ASCII, at most 48 bytes) and the
 `.efr-conversation` file that holds the conversation id. The name is a function of the
 conversation, so after a restart the same names are tried in order and the marked one
 is found again; a name that something else holds falls back to 12 digits, the whole
-id, then the whole id with `-2` to `-9`. A symbolic link is never taken as scratch.
+id, then the whole id with `-2` to `-9`. The tails and the counters are
+`efr_protocol::SCRATCH_TAILS` and `SCRATCH_COUNTERS`, so a client knows the dir of a
+conversation by its name with `efr_protocol::scratch_name_is_of`, and a test holds
+that each name passes it. A symbolic link is never taken as scratch.
 The directory is made again, under the same name, when it goes missing.
 `scratch_dirs` finds every scratch directory of a conversation by its marker (never
 through a link, whatever the name), for the delete of the conversation.

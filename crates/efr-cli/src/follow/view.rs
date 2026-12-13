@@ -761,6 +761,9 @@ pub(crate) struct TurnView {
     left: Option<Box<Left>>,
     /// The home directory, which the sandbox's lines print as `~`.
     home: Option<PathBuf>,
+    /// The conversation's `$SCRATCH`, which the row of a file tool prints as
+    /// `$SCRATCH/`.
+    scratch: Option<format::ScratchDir>,
     /// The scope of the prompt, such as `app` or `⌂ ~/notes`, at the end of the status
     /// row (DV52).
     scope: Option<String>,
@@ -895,6 +898,7 @@ impl TurnView {
             flagged: HashSet::new(),
             left: None,
             home: None,
+            scratch: None,
             scope: None,
             corner: false,
             in_project: false,
@@ -1214,6 +1218,23 @@ impl TurnView {
     pub(crate) fn with_home(mut self, home: Option<PathBuf>) -> TurnView {
         self.home = home;
         self
+    }
+
+    /// The same view, which prints a file tool's path below the conversation's
+    /// `scratch` as `$SCRATCH/...`.
+    pub(crate) fn with_scratch(mut self, scratch: Option<format::ScratchDir>) -> TurnView {
+        self.scratch = scratch;
+        self
+    }
+
+    /// Where the path of a file tool shows from: `$SCRATCH`, the turn's directory and
+    /// the home directory.
+    fn bases(&self) -> format::Bases<'_> {
+        format::Bases {
+            scratch: self.scratch.as_ref(),
+            cwd: self.kept.cwd.as_deref(),
+            home: self.home.as_deref(),
+        }
     }
 
     /// True while an approval, the quarantine question, the model's question or the

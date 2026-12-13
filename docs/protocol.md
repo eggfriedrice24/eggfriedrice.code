@@ -17,6 +17,10 @@ page by hand. Add a line to the changelog below for each change of the protocol.
   `{id, item}`, `{id, end}`, `{id, error}`, and `{ack: id}` on streams that ask for it.
 - `hello` comes first; both sides send `PROTOCOL_VERSION`, and a mismatch fails with
   `ProtocolMismatch` before any method runs. Additive changes do not bump the version.
+- A client may show a path below `paths.scratch_root/<name>/` of the `hello` result
+  as `$SCRATCH/...` when `efr_protocol::scratch_name_is_of(name, conversation_id)`
+  holds for the conversation of the path. The rule reads only the end of the name: a
+  dash and the last 8, 12 or 32 hex digits of the id, or the whole id and `-2` to `-9`.
 - A new value of an enum that a released client decodes is not additive. The 0.0.10
   and 0.0.11 apps decode `status` of a conversation with a closed list, and one row
   with a value that they do not know fails the whole list. So a new state travels in a

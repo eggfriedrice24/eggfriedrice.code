@@ -1530,6 +1530,55 @@ fn a_failure_in_the_sandbox_names_its_exit_and_the_turn_says_once_where_it_ran()
     insta::assert_snapshot!(err);
 }
 
+/// B4 (T9): the row of a file tool names a file in the conversation's own `$SCRATCH` as
+/// `write $SCRATCH/<rest>`; the dir of another conversation keeps the home form.
+#[test]
+fn a_write_in_the_scratch_dir_names_it_as_scratch() {
+    let root = PathBuf::from("/home/user/.local/share/efr/scratch");
+    let scratch = crate::format::ScratchDir::new(&root, crate::testing::conversation());
+    let mut view = sandbox_view(false).with_scratch(scratch);
+    let project = Scope::Project("019a9b1c-3d00-7a10-8b20-0000000000e1".parse().unwrap());
+    let write = |id: CallId, dir: &str| Event::ToolCallStarted {
+        turn_id: turn(),
+        call_id: id,
+        tool: "write_file".to_owned(),
+        input: json!({ "path": root.join(dir).join("plan.md"), "content": "# plan\n" }),
+        manual_input: false,
+        launch: None,
+        freeform: false,
+    };
+    let done = |id: CallId| Event::ToolCallCompleted {
+        turn_id: turn(),
+        call_id: id,
+        output: "wrote 7 bytes".to_owned(),
+        truncated: false,
+        is_error: false,
+        exit_code: None,
+        sandbox: None,
+        refusal: None,
+        changes: None,
+        diff: None,
+        proof: None,
+        quiet: false,
+        left_running: false,
+        attachments: Vec::new(),
+    };
+    let other: CallId = "019a9b1c-3d00-7a10-8b20-0000000000f2".parse().unwrap();
+    let (_, err, _) = feed(
+        &mut view,
+        &[
+            started_in(project, None),
+            write(call(), "2026-10-04-fix-tests-00000001"),
+            done(call()),
+            write(other, "2026-10-04-fix-tests-00000009"),
+            done(other),
+            turn_completed(),
+        ],
+        true,
+    );
+    insta::assert_snapshot!(err);
+}
+
 #[test]
 fn a_setup_failure_says_why_on_its_own_line() {
     let mut view = sandbox_view(false);
