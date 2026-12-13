@@ -49,11 +49,11 @@ use crate::{
     JobsStopResult, JudgeKind, Judgement, LateSteer, Launch, LeaseReport, LeaseReportResult,
     LimitKind, LimitReached, LimitWindow, LiveTurn, LoginKind, Method, MissingUploads, Mode,
     ModeFallback, ModelInfo, ModelSource, ModelsList, ModelsListResult, MovedCall, NeedFact,
-    NetworkMode, NewReason, NotSavedReason, NoticeKind, Origin, OtherAccount, OthersFull,
-    OverriddenSettings, PROTOCOL_VERSION, PageCursor, PairEnd, PairingId, PairingQr, PathClassName,
-    PauseReason, PortForward, Presence, PresenceSet, PresenceSetResult, PresenceSource,
-    ProgramFact, ProjectId, ProjectInfo, ProjectsList, ProjectsListResult, PromptSend,
-    PromptSendResult, PromptWithdraw, PromptWithdrawResult, ProveContext, ProveMessage,
+    NetworkMode, NewReason, NotSavedReason, NoticeKind, Origin, OtherAccount, OtherFiles,
+    OthersFull, OverriddenSettings, PROTOCOL_VERSION, PageCursor, PairEnd, PairingId, PairingQr,
+    PathClassName, PauseReason, PortForward, Presence, PresenceSet, PresenceSetResult,
+    PresenceSource, ProgramFact, ProjectId, ProjectInfo, ProjectsList, ProjectsListResult,
+    PromptSend, PromptSendResult, PromptWithdraw, PromptWithdrawResult, ProveContext, ProveMessage,
     ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize,
     PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult, PushTestRow, QuestionId,
     QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult, RecentCommand,
@@ -424,6 +424,7 @@ fn turn_undo_info() -> TurnUndoInfo {
         home_files: 2,
         not_covered: vec!["target/ (ignored, large)".into(), "refs of app (shallow)".into()],
         not_covered_more: 1,
+        other_files: Some(OtherFiles { files: 2, first: "docs/shot.png".into() }),
     }
 }
 

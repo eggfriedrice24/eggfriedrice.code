@@ -358,6 +358,7 @@ fn undo(roots: &[(&str, u32)], home_files: u32) -> efr_protocol::TurnUndoInfo {
         home_files,
         not_covered: Vec::new(),
         not_covered_more: 0,
+        other_files: None,
     }
 }
 
@@ -407,6 +408,24 @@ fn the_undo_line_counts_a_file_outside_the_roots_once() {
         line(Some(&home), undo(&[], 1)),
         "changed 1 file  in ~ \u{b7} efr undo reverts this turn"
     );
+}
+
+#[test]
+fn the_row_of_another_programs_files_names_the_first_while_it_fits() {
+    let others = |files| efr_protocol::OtherFiles { files, first: "docs/shot.png".to_owned() };
+    let row = |files, room| super::other_files_row(&others(files), room, &options());
+    assert_eq!(
+        row(1, 80),
+        "1 file changed by another program \u{b7} docs/shot.png \u{b7} efr undo leaves it"
+    );
+    assert_eq!(
+        row(2, 80),
+        "2 files changed by another program \u{b7} docs/shot.png \u{b7} efr undo leaves them"
+    );
+    assert_eq!(row(1, 60), "1 file changed by another program \u{b7} efr undo leaves it");
+    let hostile = efr_protocol::OtherFiles { files: 1, first: "a\u{1b}[2J".to_owned() };
+    let row = super::other_files_row(&hostile, 80, &options());
+    assert!(row.contains("a\u{241b}[2J"), "{row}");
 }
 
 #[test]

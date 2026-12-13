@@ -26,8 +26,8 @@ use std::path::PathBuf;
 
 use efr_config::DiffGroups;
 use efr_protocol::{
-    ChangeKind, Event, FileChange, FileChanges, RefChange, RootFiles, SnapshotPhase, TurnId,
-    TurnUndoInfo,
+    ChangeKind, Event, FileChange, FileChanges, OtherFiles, RefChange, RootFiles, SnapshotPhase,
+    TurnId, TurnUndoInfo,
 };
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
@@ -583,6 +583,24 @@ fn joined(names: &[String]) -> String {
         [] => String::new(),
         [only] => only.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The muted row of the files that changed in the turn's roots with no call of the
+/// turn (LN7-Ends, "Another program"): `1 file changed by another program ·
+/// docs/shot.png · efr undo leaves it`, and for more files the first path and `efr undo
+/// leaves them`. The path goes when the row is wider than `room` columns.
+pub(crate) fn other_files_row(others: &OtherFiles, room: usize, options: &RenderOptions) -> String {
+    let separator = options.glyphs().separator;
+    let count = usize::try_from(others.files).unwrap_or(usize::MAX);
+    let them = if count == 1 { "it" } else { "them" };
+    let head = format!("{} changed by another program", files(count));
+    let tail = format!("{separator} efr undo leaves {them}");
+    let named = format!("{head} {separator} {} {tail}", one_line(&others.first));
+    if text_width(&named, options.width_method()) <= room {
+        named
+    } else {
+        format!("{head} {tail}")
     }
 }
 

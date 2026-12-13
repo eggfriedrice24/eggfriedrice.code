@@ -1748,8 +1748,8 @@ impl<'a> Transcript<'a> {
     }
 
     /// The lines of a turn's end: for a turn that `efr undo` could take back, what it
-    /// changed and what no snapshot covers; for another turn, the count of the files that
-    /// it changed, such as `3 files changed  +24 -7`.
+    /// changed, the files of another program and what no snapshot covers; for another
+    /// turn, the count of the files that it changed, such as `3 files changed  +24 -7`.
     fn undo_lines(&mut self, changes: Option<&FileChanges>, undo: Option<&TurnUndoInfo>) {
         let Some(undo) = undo.filter(|undo| undo.undoable) else {
             // NOTE: the rows of the calls above name the files (TM-Commands 4).
@@ -1759,10 +1759,15 @@ impl<'a> Transcript<'a> {
             return;
         };
         self.pieces(&changes::undo_line(changes, undo, self.options));
-        let lines: Vec<String> =
-            changes::not_covered_line(&undo.not_covered, undo.not_covered_more)
-                .into_iter()
-                .collect();
+        let room = format::lane_fit(&self.inner);
+        let others = undo
+            .other_files
+            .as_ref()
+            .map(|others| changes::other_files_row(others, room, self.options));
+        let lines: Vec<String> = others
+            .into_iter()
+            .chain(changes::not_covered_line(&undo.not_covered, undo.not_covered_more))
+            .collect();
         if !lines.is_empty() {
             self.dim_lines(&lines);
         }

@@ -968,7 +968,14 @@ Replies:
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
   failure or an interrupt. Another turn keeps the line of its files. A completed turn
   with a changes row shows the changes row in place of the first of these lines
-  (`Ending::counted`); the `not covered:` line stays.
+  (`Ending::counted`); the `not covered:` line stays. Below the changes row (or the
+  undo line) a muted row names the files that changed in the turn's roots with no call
+  of the turn (`undo.other_files`, LN7-Ends): `1 file changed by another program ·
+  docs/shot.png · efr undo leaves it`, or `2 files changed by another program · <first
+  path> · efr undo leaves them`. When the row does not fit the window, such as at 60
+  columns, the path goes (`format::changes::other_files_row`). A turn where only
+  another program changed files shows this row and no changes row. `efr history` and
+  `,last` show it too.
 - `efr history` shows an undo (`undo_applied`) as one line, such as `undid turn <id>: 2
   files restored, 1 moved to the undo trash, 1 skipped (changed after the turn)`, and a
   redo as `redid the undo of turn <id>: ...`. `--verbose` adds each snapshot:

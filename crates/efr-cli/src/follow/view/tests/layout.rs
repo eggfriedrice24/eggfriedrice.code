@@ -1530,6 +1530,7 @@ fn undo_info(roots: &[(&str, u32)], home: u32, not_covered: &[&str], more: u32) 
         home_files: home,
         not_covered: not_covered.iter().map(|name| (*name).to_owned()).collect(),
         not_covered_more: more,
+        other_files: None,
     }
 }
 
@@ -1743,6 +1744,27 @@ fn turn_line_names_refs_not_covered() {
         err.contains("\nnot covered: refs of app (shallow), ~/big (over 2000 files)\n"),
         "{err}"
     );
+}
+
+/// LN7-Ends, "Another program": a muted row below the answer and below the changes row;
+/// a turn with no change of its own has no changes row and no undo hint, and at 60
+/// columns the row has no path.
+#[test]
+fn the_files_of_another_program_have_a_muted_row_of_their_own() {
+    let others = |files| Some(efr_protocol::OtherFiles { files, first: "docs/shot.png".into() });
+    let only = TurnUndoInfo { other_files: others(1), ..undo_info(&[], 0, &[], 0) };
+    let both = TurnUndoInfo { other_files: others(2), ..undo_info(&[("app", 3)], 0, &[], 0) };
+    let mut shown = Vec::new();
+    for (name, changes, undo) in [("only", None, only), ("with its own", Some(three_files()), both)]
+    {
+        let acts = [
+            Sent(0, turn_started()),
+            Sent(500, message(0, "The bindgen step of efr-sbx takes 31 of the 48 s.")),
+            Sent(1_000, turn_undone(changes, undo)),
+        ];
+        shown.push(format!("##### {name}\n{}", every_way_in(turn(), LOOK, &[60, 100], &acts)));
+    }
+    insta::assert_snapshot!(shown.join("\n"));
 }
 
 #[test]

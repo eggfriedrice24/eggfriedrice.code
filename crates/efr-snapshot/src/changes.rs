@@ -7,7 +7,7 @@ use std::fs;
 use std::iter::once;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{ChangeKind, FileChange, FileChanges};
+use efr_protocol::{ChangeKind, FileChange, FileChanges, OtherFiles};
 
 use crate::SnapshotError;
 use crate::snapshots::Snapshots;
@@ -108,19 +108,18 @@ pub(crate) struct Own {
     /// of `post` itself when each path of the plain compare is in the record, and of
     /// `pre` when none is.
     pub(crate) tree: String,
-    /// The paths of the plain compare (and where a renamed file was) that are not in
-    /// the record, sorted.
-    pub(crate) foreign: Vec<String>,
+    /// The files of the plain compare that are not the turn's, sorted, one path for
+    /// each: a rename that no call made counts once, at its new path.
+    pub(crate) others: Vec<String>,
 }
 
 impl Snapshots {
     /// The one rule of the changes row, `efr diff` and `efr undo`: the turn's changes
     /// of a root are the diff of `pre` against the own tree, which is `pre` with each
     /// path of `record` as `post` (a tree id) has it. `plain` is the compare of `pre`
-    /// and `post`.
-    /// When each of its paths is in `record`, it is the result and no git command
-    /// runs; when none is, nothing is. Else this builds the own tree as `post` with
-    /// the other paths as `pre` has them, so the list and the patch come from one
+    /// and `post`. When each of its paths is in `record`, it is the result and no git
+    /// command runs; when none is, nothing is. Else this builds the own tree as `post`
+    /// with the other paths as `pre` has them, so the list and the patch come from one
     /// diff, and git pairs a rename only between the turn's own paths.
     pub(crate) async fn own_changes(
         &self,
@@ -130,14 +129,30 @@ impl Snapshots {
         plain: Vec<RootChange>,
         record: &BTreeSet<String>,
     ) -> Result<Own, SnapshotError> {
+        let outside = |path: &String| !record.contains(path);
         let paths = || plain.iter().flat_map(|change| once(&change.path).chain(&change.from));
-        let foreign: BTreeSet<&String> = paths().filter(|path| !record.contains(*path)).collect();
+        let foreign: Vec<String> = paths()
+            .filter(|path| outside(path))
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .cloned()
+            .collect();
         if foreign.is_empty() {
-            return Ok(Own { changes: plain, tree: post.to_owned(), foreign: Vec::new() });
+            return Ok(Own { changes: plain, tree: post.to_owned(), others: Vec::new() });
         }
-        let foreign: Vec<String> = foreign.into_iter().cloned().collect();
+        let others: BTreeSet<String> = plain
+            .iter()
+            .filter_map(|change| {
+                if outside(&change.path) {
+                    Some(change.path.clone())
+                } else {
+                    change.from.clone().filter(outside)
+                }
+            })
+            .collect();
+        let others = others.into_iter().collect();
         if !paths().any(|path| record.contains(path)) {
-            return Ok(Own { changes: Vec::new(), tree: pre.to_owned(), foreign });
+            return Ok(Own { changes: Vec::new(), tree: pre.to_owned(), others });
         }
         let tree = {
             let slot = self.slot(store.root());
@@ -145,7 +160,7 @@ impl Snapshots {
             self.with_paths(store, post, pre, &foreign).await?
         };
         let changes = self.diff_trees(store, pre, &tree).await?;
-        Ok(Own { changes, tree, foreign })
+        Ok(Own { changes, tree, others })
     }
 }
 
@@ -203,6 +218,36 @@ pub(crate) fn merge(roots: Vec<Shown>) -> Option<FileChanges> {
         }
     }
     (!files.is_empty()).then(|| FileChanges::from_files(files))
+}
+
+/// The paths of one root that changed with no call of the turn and that git does not
+/// ignore, sorted, with the prefix that shows them.
+#[derive(Debug, Clone)]
+pub(crate) struct Others {
+    pub(crate) root: PathBuf,
+    pub(crate) shown: String,
+    pub(crate) paths: Vec<String>,
+}
+
+/// The files of another program of each root ([`TurnEnd::other_files`]): the count and
+/// the first path. A path below a deeper root of `all` counts for that root alone, as
+/// in [`merge`]. A root with no such path is not in the list.
+///
+/// [`TurnEnd::other_files`]: crate::TurnEnd::other_files
+pub(crate) fn others(roots: Vec<Others>, all: &[PathBuf]) -> Vec<(PathBuf, OtherFiles)> {
+    let mut found = Vec::new();
+    for root in roots {
+        let deeper = deeper_roots(&root.root, all);
+        let mut paths = root
+            .paths
+            .iter()
+            .filter(|path| !deeper.iter().any(|below| Path::new(path).starts_with(below)));
+        let Some(first) = paths.next() else { continue };
+        let files = u32::try_from(paths.count().saturating_add(1)).unwrap_or(u32::MAX);
+        let first = format!("{}{first}", root.shown);
+        found.push((root.root, OtherFiles { files, first }));
+    }
+    found
 }
 
 /// The roots of `all` strictly below `root`, relative to it.

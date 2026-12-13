@@ -1581,6 +1581,7 @@ fn undo_events() -> Vec<EventEnvelope> {
                 home_files: 1,
                 not_covered: vec!["target/ (ignored, large)".to_owned()],
                 not_covered_more: 0,
+                other_files: None,
             }),
         },
         Event::UndoApplied {
@@ -1696,6 +1697,7 @@ fn history_names_a_floor_file_that_the_changes_row_lists_once() {
                 home_files: 1,
                 not_covered: Vec::new(),
                 not_covered_more: 0,
+                other_files: None,
             }),
         },
     ]);
@@ -1704,6 +1706,27 @@ fn history_names_a_floor_file_that_the_changes_row_lists_once() {
     let text = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     assert!(text.contains("1 file changed  +1  ~/.zshrc \u{b7} efr undo reverts it\n"), "{text}");
     assert!(!text.contains("changed ~/.zshrc \u{b7}"), "{text}");
+}
+
+/// As in the view (LN7-Ends): the muted row of the files of another program.
+#[test]
+fn history_names_the_files_of_another_program() {
+    let page = page_of(vec![Event::TurnCompleted {
+        turn_id: turn(),
+        usage: None,
+        context: None,
+        changes: None,
+        stop: None,
+        undo: Some(efr_protocol::TurnUndoInfo {
+            undoable: true,
+            other_files: Some(efr_protocol::OtherFiles { files: 1, first: "shot.png".into() }),
+            ..Default::default()
+        }),
+    }]);
+    let options = RenderOptions::new(80).with_terminal(false);
+    let text = transcript(conversation(), &page, &shown_in(&options));
+    let row = "1 file changed by another program \u{b7} shot.png \u{b7} efr undo leaves it\n";
+    assert!(text.contains(row), "{text}");
 }
 
 #[test]

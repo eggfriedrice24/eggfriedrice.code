@@ -206,8 +206,8 @@ pub use settings::{
 };
 pub use shell_context::{DesktopEnv, ShellContext};
 pub use undo::{
-    MAX_NOT_COVERED, MAX_UNDO_ENTRIES, RefChange, RootFiles, SnapshotPhase, TurnUndoInfo,
-    UndoAction, UndoEntry, UndoReason, UndoRefused, UndoableTurn,
+    MAX_NOT_COVERED, MAX_UNDO_ENTRIES, OtherFiles, RefChange, RootFiles, SnapshotPhase,
+    TurnUndoInfo, UndoAction, UndoEntry, UndoReason, UndoRefused, UndoableTurn,
 };
 pub use version::PROTOCOL_VERSION;
 pub use web::{

@@ -8,11 +8,11 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{ConversationId, FileChanges, TurnId};
+use efr_protocol::{ConversationId, FileChanges, OtherFiles, TurnId};
 
 use crate::SnapshotError;
 use crate::capture::{LeftOut, LeftOutReason, Limits};
-use crate::changes::{self, RootChange, Shown};
+use crate::changes::{self, Others, RootChange, Shown};
 use crate::meta::{GitMeta, Meta, RECORD_REF};
 use crate::mirror::{MIRROR_FETCH_FAILED, Mirror};
 use crate::project_git::{GitDirs, Pins, ProjectGit, ProjectRefs};
@@ -65,6 +65,11 @@ pub struct TurnEnd {
     /// The roots whose project's refs the turn moved, and how many, when the turn's
     /// mirror holds them, so undo can move them back.
     pub refs_moved: Vec<(PathBuf, u32)>,
+    /// The files that changed in a root with no call of the turn, such as a file that
+    /// another program saved between two calls, and that git does not ignore: per root,
+    /// their count and the first path in sorted order, in the form of the changes row.
+    /// Only for a root whose record of the turn is complete.
+    pub other_files: Vec<(PathBuf, OtherFiles)>,
 }
 
 /// The reason in [`TurnEnd::not_covered`] for a root whose snapshot failed in the turn.
@@ -387,12 +392,15 @@ impl Snapshots {
     pub async fn turn_end(&self, turn: TurnId, limits: Limits) -> TurnEnd {
         let Some(record) = self.lock_turns().remove(&turn) else { return TurnEnd::default() };
         let conversation = record.conversation;
+        let all: Vec<PathBuf> =
+            record.roots.iter().map(|known| known.root.path().to_path_buf()).collect();
         let ended = futures::future::join_all(
             record.roots.into_iter().map(|known| self.end_root(conversation, turn, known, limits)),
         )
         .await;
         let mut end = TurnEnd::default();
         let mut shown = Vec::new();
+        let mut others = Vec::new();
         let mut left_seen = HashSet::new();
         for root in ended {
             end.snapshots.extend(root.snapshots);
@@ -403,8 +411,10 @@ impl Snapshots {
             end.kept |= root.kept;
             end.refs_moved.extend(root.refs_moved);
             shown.extend(root.changes);
+            others.extend(root.others);
         }
         end.changes = changes::merge(shown);
+        end.other_files = changes::others(others, &all);
         end
     }
 
@@ -485,14 +495,21 @@ impl Snapshots {
             Some(plain) if !plain.is_empty() => self.ignored(&path, plain).await,
             _ => Vec::new(),
         };
+        let mut others = Vec::new();
         if let Some(plain) = plain.filter(|plain| !plain.is_empty()) {
             let store = Store::new(self.dir(), &path);
             match self.own_changes(&store, &kept.pre.tree, &post.tree, plain, &kept.touched).await {
-                Ok(own) if !own.changes.is_empty() => {
-                    let shown = root.shown().to_owned();
-                    end.changes = Some(Shown { root: path.clone(), shown, changes: own.changes });
+                Ok(own) => {
+                    if !own.changes.is_empty() {
+                        let (root, shown) = (path.clone(), root.shown().to_owned());
+                        end.changes = Some(Shown { root, shown, changes: own.changes });
+                    }
+                    // NOTE: a new ignored file, such as a fresh `.env` that a shell call
+                    // made, is no file of another program.
+                    let ignored: HashSet<&String> = hidden.iter().collect();
+                    others = own.others;
+                    others.retain(|path| !ignored.contains(path));
                 }
-                Ok(_) => {}
                 Err(error) => {
                     tracing::warn!(error = %efr_stdx::with_causes(&error), root = %path.display(), "the turn's own changes could not be found");
                 }
@@ -558,6 +575,13 @@ impl Snapshots {
                     end.not_covered.push((path.clone(), why.to_owned()));
                 } else {
                     end.kept = true;
+                    // NOTE: a root whose record is not complete names no file of
+                    // another program: such a file can be a call's.
+                    end.others = (!others.is_empty()).then(|| Others {
+                        root: path.clone(),
+                        shown: root.shown().to_owned(),
+                        paths: others,
+                    });
                 }
             }
             Err(error) => {
@@ -717,6 +741,7 @@ struct RootEnd {
     not_covered: Vec<(PathBuf, String)>,
     kept: bool,
     refs_moved: Vec<(PathBuf, u32)>,
+    others: Option<Others>,
 }
 
 /// How many refs differ between the `pre` line `pre` and the `post` line `post`: a

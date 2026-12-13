@@ -1091,10 +1091,12 @@ async fn lost_launcher_marked_in_ended_event() {
 }
 
 #[tokio::test]
-async fn turn_end_names_running_job() {
+async fn turn_end_names_running_job_and_no_file_of_another_program() {
     let setup = Setup::new();
     let fifo = setup.fifo("go");
-    let line = format!("read answer < {}", fifo.display());
+    // NOTE: the job writes a file at once: it joins the turn's record only at the job's
+    // end, so the end of the turn must not name it as a file of another program.
+    let line = format!("echo early > early.txt; read answer < {}", fifo.display());
     let daemon = setup.start(JobModel::shell(vec![background(&line)])).await;
     // NOTE: a turn outside every project has no root, so nothing waits for its job.
     crate::perf::register(&daemon, daemon.cwd()).await;
@@ -1109,6 +1111,11 @@ async fn turn_end_names_running_job() {
         "{:?}",
         undo.not_covered
     );
+    assert_eq!(undo.other_files, None);
+    Wait::new("the job wrote its file")
+        .until(|| daemon.cwd().join("early.txt").exists())
+        .await
+        .unwrap();
     release(&fifo).await;
     ended(&daemon, sent.conversation_id, "j1").await;
     daemon.stop().await.unwrap();

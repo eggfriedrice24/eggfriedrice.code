@@ -1426,3 +1426,14 @@ No protocol version has shipped yet.
   the conversation; absent means no pick. efr gives it to the terminal, also `full`,
   through the plugin's own `,mode` path. The fixture `conversation_resume_result.json`
   now sets it.
+- Version 1, additive (unreleased, v0.0.17): the `undo` of `turn_completed`,
+  `turn_failed` and `turn_interrupted` gains an optional `other_files` (`files`, the
+  count, and `first`, the first path in sorted order in the form of a path of
+  `changes`): the files that changed in the turn's roots with no call of the turn, such
+  as a file that another program saved between two calls. `efr undo` leaves them, and
+  `changes` does not list them. Only files that git does not ignore, in the roots whose
+  record of the turn is complete and where no job of the turn runs; absent means none.
+  An older reader shows no row for them. The `changes` of a turn and of
+  `conversation.diff` now hold only the files that a call of the turn changed. The
+  fixtures `events/turn_completed.json`, `events/turn_failed.json` and
+  `events/turn_interrupted.json` now set it.

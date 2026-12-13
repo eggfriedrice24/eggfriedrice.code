@@ -73,6 +73,23 @@ pub struct TurnUndoInfo {
     /// How many names `not_covered` leaves out. Absent when none.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub not_covered_more: u32,
+    /// The files that changed in the turn's roots with no call of the turn, such as a
+    /// file that another program saved between two calls: `efr undo` leaves them. Only
+    /// files that git does not ignore, in the roots whose record of the turn is
+    /// complete and where no job of the turn runs. Absent when none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub other_files: Option<OtherFiles>,
+}
+
+/// The files that changed in a turn's roots with no call of the turn
+/// ([`TurnUndoInfo::other_files`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct OtherFiles {
+    /// How many.
+    pub files: u32,
+    /// The first of them in sorted order, in the form of a path of the changes row
+    /// ([`FileChange::path`](crate::FileChange::path)).
+    pub first: String,
 }
 
 /// What `turn.undo` does with one path.

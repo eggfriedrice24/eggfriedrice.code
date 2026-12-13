@@ -1,9 +1,10 @@
 //! The one rule of the changes row, `efr diff` and `efr undo`: a file is the turn's when
 //! the turn's record names it. A file that another program changed between two calls
-//! or after the last one is in no row, no patch and no undo, also with `force`; each
-//! fixture checks that the row and `efr diff` list the same changes.
+//! or after the last one is in no row, no patch and no undo, also with `force`, and the
+//! end of the turn counts it; each fixture checks that the row and `efr diff` list the
+//! same changes.
 
-use efr_protocol::{ChangeKind, UndoReason};
+use efr_protocol::{ChangeKind, OtherFiles, UndoReason};
 use efr_snapshot::{PlanAction, TurnEnd, UndoPlan};
 use pretty_assertions::assert_eq;
 
@@ -120,4 +121,36 @@ async fn a_file_that_another_program_writes_while_a_call_runs_is_the_calls_and_i
     let trash = apply(&world, &undo).await;
     assert!(!dir.join("shot.png").exists());
     assert!(trash.contains(&("shot.png".to_owned(), b"another program's\n".to_vec())), "{trash:?}");
+}
+
+#[tokio::test]
+async fn the_end_counts_the_files_of_another_program_but_no_ignored_file_and_no_incomplete_root() {
+    for runs_on in [false, true] {
+        let world = World::new();
+        let dir = world.dir("p");
+        write(&dir.join(".gitignore"), "*.log\n");
+        write(&dir.join("a.txt"), "old\n");
+        write(&dir.join("c.txt"), "one\ntwo\nthree\nfour\n");
+        call(&world, 1, &dir, false, || {
+            write(&dir.join("a.txt"), "new\n");
+            // NOTE: a new ignored file of a shell call is not the turn's (D19), and it
+            // is no file of another program either.
+            write(&dir.join("fresh.log"), "a log\n");
+        })
+        .await;
+        write(&dir.join("theirs.txt"), "another program's\n");
+        write(&dir.join("b/shot.png"), "another program's\n");
+        std::fs::rename(dir.join("c.txt"), dir.join("d.txt")).unwrap();
+        call(&world, 1, &dir, runs_on, || {}).await;
+        let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+        assert_eq!(row(&world, 1, &end).await, ["a.txt"]);
+        let others: Vec<&OtherFiles> = end.other_files.iter().map(|(_, others)| others).collect();
+        if runs_on {
+            assert_eq!(others, Vec::<&OtherFiles>::new(), "the file can be the call's");
+        } else {
+            let first = "b/shot.png".to_owned();
+            assert_eq!(others, [&OtherFiles { files: 3, first }], "a rename counts once");
+        }
+    }
 }

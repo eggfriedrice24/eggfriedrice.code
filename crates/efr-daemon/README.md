@@ -1744,7 +1744,10 @@ A model-side peer holds no `approve` scope at all.
   that changed, refs without a mirror, a home path over the limits or masked, a call
   that still runs). `undoable` is true only for an `auto` or a `full` turn with a
   kept snapshot while `undo.enabled` holds and no launcher of the conversation runs
-  (`SandboxService::launcher_runs`, plan PB39).
+  (`SandboxService::launcher_runs`, plan PB39). `other_files` sums the files of
+  another program of the roots (`TurnEnd::other_files`) and keeps the first path of
+  all; it is absent while a job of the turn runs, because the job's files join the
+  turn's record only at the job's end.
 - Undo (`tools/undo.rs`, `Toolbox::undo`): `efr-snapshot` plans; efrd writes. It
   refuses with `undo.enabled = false`, from a phone, while a newer turn is not undone
   (unless `force`), and lists the turns. An undo that stopped half way resumes first.

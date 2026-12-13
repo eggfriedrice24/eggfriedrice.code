@@ -213,6 +213,7 @@ import type {
   NoticeKind,
   Origin,
   OtherAccount,
+  OtherFiles,
   OthersFull,
   OverriddenSettings,
   PageCursor,
@@ -1954,6 +1955,11 @@ export const turnStopSchema = z.object({
   reason: stopReasonSchema,
 }) satisfies z.ZodType<TurnStop>;
 
+export const otherFilesSchema = z.object({
+  files: z.uint32(),
+  first: z.string(),
+}) satisfies z.ZodType<OtherFiles>;
+
 export const rootFilesSchema = z.object({
   files: z.uint32(),
   refs: z.uint32().exactOptional(),
@@ -1964,6 +1970,7 @@ export const turnUndoInfoSchema = z.object({
   home_files: z.uint32().exactOptional(),
   not_covered: z.array(z.string()).exactOptional(),
   not_covered_more: z.uint32().exactOptional(),
+  other_files: otherFilesSchema.nullable().exactOptional(),
   roots: z.array(rootFilesSchema).exactOptional(),
   undoable: z.boolean().exactOptional(),
 }) satisfies z.ZodType<TurnUndoInfo>;

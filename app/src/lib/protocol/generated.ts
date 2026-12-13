@@ -5476,6 +5476,13 @@ export interface TurnUndoInfo {
    */
   not_covered_more?: number;
   /**
+   * The files that changed in the turn's roots with no call of the turn, such as a
+   * file that another program saved between two calls: `efr undo` leaves them. Only
+   * files that git does not ignore, in the roots whose record of the turn is
+   * complete and where no job of the turn runs. Absent when none.
+   */
+  other_files?: OtherFiles | null;
+  /**
    * The roots whose files the turn changed. Absent when none.
    */
   roots?: RootFiles[];
@@ -5485,6 +5492,21 @@ export interface TurnUndoInfo {
    * when absent.
    */
   undoable?: boolean;
+}
+/**
+ * The files that changed in a turn's roots with no call of the turn
+ * ([`TurnUndoInfo::other_files`]).
+ */
+export interface OtherFiles {
+  /**
+   * How many.
+   */
+  files: number;
+  /**
+   * The first of them in sorted order, in the form of a path of the changes row
+   * ([`FileChange::path`](crate::FileChange::path)).
+   */
+  first: string;
 }
 /**
  * How many files of one root a turn changed, for the line at the end of the turn.

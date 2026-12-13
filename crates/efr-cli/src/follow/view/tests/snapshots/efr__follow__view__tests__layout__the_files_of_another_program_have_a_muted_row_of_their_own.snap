@@ -1,0 +1,88 @@
+---
+source: crates/efr-cli/src/follow/view/tests/layout.rs
+expression: "shown.join(\"\\n\")"
+---
+##### only
+=== 60 columns, colour
+[end]
+
+\e[33m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  \e[2m1 file changed by another program · efr undo leaves it\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
+=== 60 columns, NO_COLOR
+[end]
+
+\e[1m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  \e[2m1 file changed by another program · efr undo leaves it\e[0m
+  ✓ done  \e[2m1s\e[0m
+
+=== 100 columns, colour
+[end]
+
+\e[33m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  \e[2m1 file changed by another program · docs/shot.png · efr undo leaves it\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
+=== 100 columns, NO_COLOR
+[end]
+
+\e[1m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  \e[2m1 file changed by another program · docs/shot.png · efr undo leaves it\e[0m
+  ✓ done  \e[2m1s\e[0m
+
+=== not a terminal
+[end]
+stdout:
+The bindgen step of efr-sbx takes 31 of the 48 s.
+stderr:
+1 file changed by another program · docs/shot.png · efr undo leaves it
+
+##### with its own
+=== 60 columns, colour
+[end]
+
+\e[33m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  3 files changed  \e[32m+24\e[0m\e[2m \e[0m\e[31m-7\e[0m  \e[2ma.rs, notes.txt, old.rs\e[0m
+  \e[2m2 files changed by another program · efr undo leaves them\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
+=== 60 columns, NO_COLOR
+[end]
+
+\e[1m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  3 files changed  +24\e[2m \e[0m\e[1m-7\e[0m  \e[2ma.rs, notes.txt, old.rs\e[0m
+  \e[2m2 files changed by another program · efr undo leaves them\e[0m
+  ✓ done  \e[2m1s\e[0m
+
+=== 100 columns, colour
+[end]
+
+\e[33m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  3 files changed  \e[32m+24\e[0m\e[2m \e[0m\e[31m-7\e[0m  \e[2ma.rs, notes.txt, old.rs\e[0m
+  \e[2m2 files changed by another program · docs/shot.png · efr undo leaves them\e[0m
+  \e[32m✓\e[0m done  \e[2m1s\e[0m
+
+=== 100 columns, NO_COLOR
+[end]
+
+\e[1m●\e[0m The bindgen step of efr-sbx takes 31 of the 48 s.
+
+  3 files changed  +24\e[2m \e[0m\e[1m-7\e[0m  \e[2ma.rs, notes.txt, old.rs\e[0m
+  \e[2m2 files changed by another program · docs/shot.png · efr undo leaves them\e[0m
+  ✓ done  \e[2m1s\e[0m
+
+=== not a terminal
+[end]
+stdout:
+The bindgen step of efr-sbx takes 31 of the 48 s.
+stderr:
+3 files changed  +24 -7  a.rs, notes.txt, old.rs
+2 files changed by another program · docs/shot.png · efr undo leaves them

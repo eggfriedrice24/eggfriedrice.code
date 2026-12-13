@@ -122,6 +122,12 @@ auto spec, section 10).
   `pre` and `post` of each root (`SnapshotInfo`), what they left out, and the roots
   whose record is not complete: a snapshot that failed, or a `pre` ref that is gone,
   as when an approved command outside the sandbox changed the store.
+  `TurnEnd::other_files` names, for each root whose record is complete, the files that
+  changed with no call of the turn: the paths of the plain compare that the rule above
+  leaves out (a rename once, at its new path), less the ignored ones, so a fresh
+  `.env` that a shell call made is not one. It holds their count and the first path in
+  the form of the changes row, and a path below a deeper root counts for that root
+  alone. It costs no git command more: `turn_end` finds the ignored paths already.
   `Snapshots::finish_turn` returns only the changes.
 - `Snapshots::turn_diff`: a finished turn's changes and unified diff, for
   `conversation.diff`, with every root's paths under its prefix. When one root lies

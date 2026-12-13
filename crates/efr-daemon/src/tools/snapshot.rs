@@ -26,8 +26,8 @@ use efr_config::{IgnoredFiles, Settings};
 use efr_conversation::{CallContext, SnapshotRecord};
 use efr_permissions::{CoverAsk, Coverage, Engine};
 use efr_protocol::{
-    CallProof, ChangeKind, FileChange, FileChanges, Grant, MAX_NOT_COVERED, Mode, RootFiles, Scope,
-    SnapshotPhase, TurnId, TurnUndoInfo,
+    CallProof, ChangeKind, FileChange, FileChanges, Grant, MAX_NOT_COVERED, Mode, OtherFiles,
+    RootFiles, Scope, SnapshotPhase, TurnId, TurnUndoInfo,
 };
 use efr_sandbox::WorktreeCheck;
 use efr_scope::Home;
@@ -684,6 +684,16 @@ pub(crate) fn undo_info(
         home_files,
         not_covered,
         not_covered_more: u32::try_from(more).unwrap_or(u32::MAX),
+        other_files: other_files(&end.other_files),
+    })
+}
+
+/// The files of another program across the roots of a turn: the sum of the counts and
+/// the first path of all. `None` when no root names one.
+fn other_files(roots: &[(PathBuf, OtherFiles)]) -> Option<OtherFiles> {
+    roots.iter().map(|(_, others)| others).cloned().reduce(|all, root| OtherFiles {
+        files: all.files.saturating_add(root.files),
+        first: all.first.min(root.first),
     })
 }
 

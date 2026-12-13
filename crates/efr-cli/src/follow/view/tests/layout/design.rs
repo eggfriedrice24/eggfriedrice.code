@@ -1415,6 +1415,7 @@ fn the_changes_line_of_a_turn_is_the_board() {
             home_files: 2,
             not_covered: Vec::new(),
             not_covered_more: 0,
+            other_files: None,
         };
         let twelve = changes(vec![file("a.rs", ChangeKind::Modified, 12, 3)]);
         let twelve = FileChanges { more: 3, ..twelve };

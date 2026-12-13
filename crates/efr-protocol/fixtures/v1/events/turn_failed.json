@@ -82,6 +82,10 @@
       "target/ (ignored, large)",
       "refs of app (shallow)"
     ],
-    "not_covered_more": 1
+    "not_covered_more": 1,
+    "other_files": {
+      "files": 2,
+      "first": "docs/shot.png"
+    }
   }
 }

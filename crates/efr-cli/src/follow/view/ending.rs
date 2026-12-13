@@ -603,6 +603,11 @@ impl TurnView {
             let line = format::changes::undo_line(changes.as_ref(), &undo, &self.options_now());
             lines.extend(Some(line).filter(|line| !line.is_empty()));
         }
+        // NOTE: the files of another program stand below the changes row (LN7-Ends).
+        if let Some(others) = undoable.as_ref().and_then(|(_, undo)| undo.other_files.as_ref()) {
+            let room = format::lane_fit(&self.options_of(Block::End, self.size));
+            lines.push(muted(format::changes::other_files_row(others, room, &self.options_now())));
+        }
         for change in std::mem::take(&mut self.ending.home_changes) {
             let real = change.real.as_deref();
             if let Some(backup) = change.backup.as_deref() {

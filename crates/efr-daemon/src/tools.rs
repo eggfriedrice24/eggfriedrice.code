@@ -2026,7 +2026,8 @@ fn is_background(input: &Value) -> bool {
 }
 
 /// Says in the end of the turn `turn` which job of it still runs, in place of "a call
-/// did not finish": the job's writes reach the roots after the turn's end.
+/// did not finish": the job's writes reach the roots after the turn's end. While one
+/// runs, the end names no file of another program.
 fn name_running_jobs(
     undo: &mut efr_protocol::TurnUndoInfo,
     jobs: &JobTable,
@@ -2042,6 +2043,9 @@ fn name_running_jobs(
     if running.is_empty() {
         return;
     }
+    // NOTE: a job's files join the turn's record only at the job's end, so a file that
+    // changed with no call of the turn can still be the job's.
+    undo.other_files = None;
     running.sort_unstable();
     let names: Vec<String> =
         running.iter().map(|number| efr_protocol::JobId::nth(*number).to_string()).collect();
