@@ -591,8 +591,11 @@ fn not_critical_find_xargs_with_literal_root() {
     assert_eq!(targets("find \"$X\" | xargs rm -rf"), [unreadable("xargs rm -rf")]);
     assert_eq!(targets("find ~/p | xargs rm -rf"), [unreadable("xargs rm -rf")]);
     assert_eq!(targets("find /etc -name x | xargs rm -rf"), [unreadable("xargs rm -rf")]);
-    // A plain `xargs rm` of what `find ~` prints removes no tree.
-    assert_eq!(targets("find ~ | xargs rm"), []);
+    // A plain `xargs rm` of what `find ~` prints removes each file of the tree, as
+    // `find ~ -type f -delete` does. Of any other input it reads nothing.
+    assert_eq!(targets("find ~ | xargs rm"), [path(HOME, CriticalWhy::Home)]);
+    assert_eq!(targets("find ~/p | xargs rm"), []);
+    assert_eq!(targets("cat list | xargs rm"), []);
 }
 
 #[rstest]

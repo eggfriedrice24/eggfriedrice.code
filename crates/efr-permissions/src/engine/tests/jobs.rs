@@ -219,6 +219,8 @@ fn what_outlives_a_job_stays_refused_outside_auto(#[case] mode: Mode) {
             (job("at now"), ExitKind::Persistence),
             (job("batch"), ExitKind::Persistence),
             (job("loginctl enable-linger"), ExitKind::Persistence),
+            (job("bash -c 'docker run x'"), ExitKind::Privilege),
+            (job("sh -c 'sudo true'"), ExitKind::Privilege),
             (floor.clone(), ExitKind::Persistence),
         ] {
             let line = requirements.command.clone();
@@ -244,7 +246,6 @@ fn a_job_outside_auto_that_outlives_nothing_asks(#[case] mode: Mode) {
         job("docker ps"),
         job("yay -Syu"),
         job("crontab -l"),
-        job("bash -c 'docker run x'"),
     ] {
         let line = requirements.command.clone();
         let decision = decide_in(&engine(), requirements, mode, Origin::Shell);
@@ -316,6 +317,9 @@ fn full_job_starts_without_a_question() {
 #[case::sudo(job("sudo ls"), ExitKind::Privilege)]
 #[case::persistence(job("crontab -e"), ExitKind::Persistence)]
 #[case::user_start(job("systemctl --user start x.service"), ExitKind::Persistence)]
+#[case::sh_c_sudo(job("sh -c 'sudo true'"), ExitKind::Privilege)]
+#[case::bash_c_docker(job("bash -c 'docker run x'"), ExitKind::Privilege)]
+#[case::eval_sudo(job("eval 'sudo true'"), ExitKind::Privilege)]
 fn full_job_refusals_hold(#[case] requirements: Requirements, #[case] kind: ExitKind) {
     // D8: the job rule of every mode; the same line runs in the foreground.
     for engine in [engine(), bus_proxy_engine()] {

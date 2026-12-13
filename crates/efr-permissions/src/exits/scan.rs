@@ -124,7 +124,12 @@ fn scan_to(line: &str, max_depth: usize) -> Vec<Segment> {
         let Some(at) = segment.words.iter().position(|word| !is_assignment(word)) else {
             continue;
         };
-        let program = segment.words[at].as_str();
+        let Some(at) = past_builtin(&segment.words, at) else { continue };
+        // NOTE: `chdir` is the zsh name of `cd`.
+        let program = match segment.words[at].as_str() {
+            "chdir" => "cd",
+            program => program,
+        };
         if matches!(program, "cd" | "pushd" | "popd") {
             after_cd = true;
             let target = if program == "popd" { None } else { cd_target(segment, at + 1) };
@@ -141,6 +146,24 @@ fn scan_to(line: &str, max_depth: usize) -> Vec<Segment> {
         segment.cds = end.map(|end| Cds { all: Arc::clone(&all), end });
     }
     out
+}
+
+/// Where the program of `words` stands, from `at`: past `builtin` and `command` with
+/// their options, so `builtin cd ~` is a `cd`. `None` for `command -v` and `command
+/// -V`, which only look a name up.
+fn past_builtin(words: &[String], mut at: usize) -> Option<usize> {
+    while words.get(at).is_some_and(|word| matches!(word.as_str(), "builtin" | "command")) {
+        at += 1;
+        while let Some(option) =
+            words.get(at).filter(|word| word.starts_with('-') && word.len() > 1)
+        {
+            if matches!(option.as_str(), "-v" | "-V") {
+                return None;
+            }
+            at += 1;
+        }
+    }
+    (at < words.len()).then_some(at)
 }
 
 /// The one literal directory that a `cd` or `pushd` whose operands start at `from`

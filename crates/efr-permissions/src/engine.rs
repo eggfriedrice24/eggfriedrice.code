@@ -1019,6 +1019,14 @@ impl Judge<'_> {
                 }
                 // NOTE: `analyze` returns at least one part, and no parts would deny.
                 let (effect, cause) = strictest.unwrap_or((Effect::Deny, Cause::NoRule));
+                // NOTE: full mode asks nothing for `sudo git push` or `if x; then git
+                // push; fi`, so a user's rule is the only guard: it also reads the
+                // command behind a reserved word, a wrapper and a `sh -c` string.
+                let (effect, cause) = if self.mode() == Mode::Full {
+                    self.tightened(line, commands, false, effect, cause)
+                } else {
+                    (effect, cause)
+                };
                 let (effect, cause) = self.contained_line(effect, cause);
                 if several && effect >= Effect::Ask {
                     deciding = commands
@@ -1032,7 +1040,7 @@ impl Judge<'_> {
             }
             Err(construct) => {
                 let (effect, cause) = self.by_rules(&Target::Opaque, None);
-                let (effect, cause) = self.tightened_opaque(line, false, effect, cause);
+                let (effect, cause) = self.tightened(line, &[], false, effect, cause);
                 let cause = match cause {
                     Cause::Rule { layer, index } => {
                         Cause::Opaque { construct: construct.clone(), layer, index }
@@ -1110,25 +1118,30 @@ impl Judge<'_> {
         strictest.unwrap_or_else(|| {
             let (effect, cause) = self.by_rules(&Target::Network { part: None }, None);
             match opaque {
-                Some(line) => self.tightened_opaque(line, true, effect, cause),
+                Some(line) => self.tightened(line, &[], true, effect, cause),
                 None => (effect, cause),
             }
         })
     }
 
-    /// For the line `line` that [`command::analyze`] cannot split, judged `effect` for
-    /// `cause` by the rules for every command line: a stricter effect when a command rule
-    /// that asks or denies matches a command that the lenient split of the exits finds
-    /// in it, or the network access of one when `network` is true (OQL9). Where such a
-    /// command runs is unknown, so a rule with `under` matches too. Such a match never
-    /// makes the effect less strict, as a read form does ([`Policy::last_match`]); with
-    /// the same effect, it names the rule.
+    /// For the line `line` that [`command::analyze`] cannot split, or any line in full
+    /// mode, judged `effect` for `cause` by the rules: a stricter effect when a command
+    /// rule that asks or denies matches a command that the lenient split of the exits
+    /// finds in it ([`exits::lenient_commands`]: past the reserved words and the
+    /// wrappers, and one level into `eval` and a shell's `-c` string), or the network
+    /// access of one when `network` is true (OQL9). Where such a command runs is
+    /// unknown, so a rule with `under` matches too. Such a match never makes the effect
+    /// less strict, as a read form does ([`Policy::last_match`]); with the same effect,
+    /// it names the rule.
     ///
     /// NOTE: a variable or a substitution that stands for the program or a word of the
-    /// rule's `args`, as in `$GIT push`, still hides the command from the rule.
-    fn tightened_opaque(
+    /// rule's `args`, as in `$GIT push`, still hides the command from the rule, and so
+    /// do a second level of `sh -c`, `python3 -c`, a script and an alias. A command of
+    /// `known`, which the rules already judged in its place, is not read again.
+    fn tightened(
         &self,
         line: &str,
+        known: &[SimpleCommand],
         network: bool,
         effect: Effect,
         cause: Cause,
@@ -1144,7 +1157,10 @@ impl Judge<'_> {
             return (effect, cause);
         }
         let mut strictest = (effect, cause);
-        for words in exits::lenient_commands(line) {
+        for words in exits::rule_commands(line) {
+            if known.iter().any(|command| command.words == words) {
+                continue;
+            }
             let part =
                 Part { words: &words, pattern: false, privileged: false, place: Place::Unknown };
             let target =

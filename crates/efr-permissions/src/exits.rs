@@ -51,7 +51,7 @@ pub(crate) use self::facts::Facts;
 pub(crate) use self::names::floor_names;
 pub use self::names::{GENERIC_STEMS, NAME_PHRASES, names_match};
 pub(crate) use self::needs::{is_credential_agent, named_desktop};
-use self::scan::{OPAQUE, Segment, is_assignment};
+use self::scan::{OPAQUE, Segment};
 use crate::command;
 use crate::network::{HostList, Preset};
 use crate::path_class::normalize;
@@ -712,18 +712,29 @@ pub struct FactRequest {
 }
 
 /// The words of each simple command that the lenient split finds in `line`, program
-/// first, without the assignments before it, the commands of its substitutions
-/// included: what a rule that asks or denies reads in a line that
-/// [`command::analyze`](crate::command::analyze) cannot split (OQL9). A substitution or
-/// an expansion stands in its word as [`OPAQUE`].
+/// first, without the reserved words and the assignments before it, the commands of its
+/// substitutions included, and one level down the commands of an `eval` or of a shell's
+/// `-c` string, as the delete guard reads them: what a row of [`crate::rows`] reads. A
+/// substitution or an expansion stands in its word as [`OPAQUE`].
 pub(crate) fn lenient_commands(line: &str) -> Vec<Vec<String>> {
-    scan::scan(line)
-        .into_iter()
-        .filter_map(|mut segment| {
-            let at = segment.words.iter().position(|word| !is_assignment(word))?;
-            Some(segment.words.split_off(at))
-        })
-        .collect()
+    commands_of(line, false)
+}
+
+/// [`lenient_commands`] and also each command behind a wrapper such as `sudo`, `doas`
+/// or `env`: what a rule that asks or denies reads in a line that
+/// [`command::analyze`](crate::command::analyze) cannot split (OQL9), and in full mode
+/// in every line.
+pub(crate) fn rule_commands(line: &str) -> Vec<Vec<String>> {
+    commands_of(line, true)
+}
+
+/// See [`lenient_commands`] and [`rule_commands`].
+fn commands_of(line: &str, behind: bool) -> Vec<Vec<String>> {
+    let mut found = Vec::new();
+    for segment in scan::scan(line) {
+        critical::segment_commands(&segment, 0, behind, &mut found);
+    }
+    found
 }
 
 impl FactRequest {

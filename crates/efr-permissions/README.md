@@ -181,12 +181,14 @@ Modules:
   rule that allows matches only in `Place::Start`, before any change of directory; of
   a rule that asks or denies, in any dir of the place and of git's or cargo's `-C`, and
   in every dir for `Place::Unknown` (OQL9), as a read form, so such a match only
-  makes the effect stricter. For a line that `analyze` cannot split, the engine also
-  reads each command that the lenient split of `exits/scan.rs` finds in it
-  (`exits::lenient_commands`) against the command rules that ask or deny, with an
-  unknown place (`Engine` `tightened_opaque`): the strictest one that matches decides
-  when it is at least as strict as the rules for every command line, so
-  `cd "$DIR" && git push` meets `deny git push`, also in full mode.
+  makes the effect stricter. For a line that `analyze` cannot split, and for every
+  line in full mode, the engine also reads each command that the lenient split of
+  `exits/scan.rs` finds in it (`exits::lenient_commands`: past the reserved words and
+  the wrappers such as `sudo`, and one level into `eval` and a shell's `-c` string)
+  against the command rules that ask or deny, with an unknown place (`Engine`
+  `tightened`): the strictest one that matches decides when it is at least as strict
+  as the rules for every command line, so `cd "$DIR" && git push`, `sudo git push`
+  and `if x; then git push; fi` meet `deny git push` in full mode.
   `Policy::base(mode)` is the built-in policy of a mode: `manual` is `any any ask`
   and the secrets rule; `cautious` is `Policy::defaults()`, the table above as eight
   rules followed by the read-only commands of `policy/defaults.rs` (`ls`, `cat`, `rg`,

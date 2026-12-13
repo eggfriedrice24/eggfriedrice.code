@@ -243,6 +243,41 @@ fn full_user_ask_rule_refuses() {
     assert_eq!(kinds(&decision), []);
 }
 
+/// A user's rule reads the command behind a reserved word, a wrapper, an `eval` and a
+/// shell's `-c` string, as the delete guard does: in full mode the rule is the only
+/// guard of such a line.
+#[rstest]
+#[case::if_then("if cargo test; then git push; fi")]
+#[case::for_loop("for r in a b; do git push $r; done")]
+#[case::while_not("while ! git push; do sleep 1; done")]
+#[case::until("until git push; do sleep 1; done")]
+#[case::if_condition("if git push; then echo ok; fi")]
+#[case::negated("! git push")]
+#[case::sudo("sudo git push")]
+#[case::doas("doas git push")]
+#[case::env("env GIT_TRACE=1 git push")]
+#[case::sh_c("sh -c 'git push'")]
+#[case::bash_c("bash -c \"git push origin main\"")]
+#[case::eval_words("eval git push")]
+#[case::eval_string("eval 'git push'")]
+#[case::and("cargo test && git push")]
+#[case::subshell("( git push )")]
+#[case::group("{ git push; }")]
+fn full_user_rules_read_each_command_of_the_line(#[case] line: &str) {
+    let push = CommandPattern::new("git").with_args(["push"]);
+    for effect in [Effect::Deny, Effect::Ask] {
+        let resource = Resource::Command(push.clone());
+        let engine = with_rules(vec![rule(Action::Execute, resource, effect)]);
+        let decision = engine.decide(&in_full(shell(line)));
+        assert_eq!(
+            decision.effect(),
+            Effect::Deny,
+            "{effect:?} {line:?}: {:?}",
+            reasons(&decision)
+        );
+    }
+}
+
 #[test]
 fn full_conversation_rules_still_decide() {
     for (effect, refused) in [(Effect::Deny, Effect::Deny), (Effect::Ask, Effect::Deny)] {
@@ -459,19 +494,43 @@ fn guarded(decision: &Decision) -> Vec<String> {
 #[case::substitution("echo $(rm -rf ~)", APP)]
 #[case::find_delete("find / -delete", APP)]
 #[case::find_exec("find ~ -exec rm -rf {} +", APP)]
+#[case::find_exec_sudo("find ~ -exec sudo rm -rf {} +", APP)]
+#[case::find_exec_env("find ~ -exec env rm -rf {} +", APP)]
+#[case::find_exec_command("find ~ -exec command rm -rf {} +", APP)]
 #[case::find_mindepth("find / -mindepth 1 -delete", APP)]
 #[case::find_type("find ~ -type f -delete", APP)]
 #[case::find_xdev("find / -xdev -type f -exec rm {} +", APP)]
 #[case::find_negated("find ~ ! -name keep -delete", APP)]
 #[case::find_star("find ~ -name '*' -delete", APP)]
+#[case::find_path_every("find ~ -path '*/*' -delete", APP)]
+#[case::find_path_home("find ~ -path '/home/*' -delete", APP)]
+#[case::find_path_variable("find ~ -path \"$HOME/*\" -delete", APP)]
+#[case::find_path_dot("find ~ -path './*' -delete", APP)]
+#[case::find_regex_every("find ~ -regex '.*/.*' -delete", APP)]
 #[case::find_xargs("find ~ -maxdepth 1 -print0 | xargs -0 rm -rf", APP)]
 #[case::find_root_xargs("find / | xargs rm -rf", APP)]
+#[case::find_xargs_plain_rm("find ~ -type f | xargs rm", APP)]
+#[case::find_xargs_plain_rm_print0("find ~ -type f -print0 | xargs -0 rm -f", APP)]
+#[case::find_root_xargs_plain_rm("find / -type f | xargs rm -f", APP)]
+#[case::find_xargs_rm_f("find ~ | xargs rm -f", APP)]
+#[case::find_xargs_shred("find ~ -type f | xargs shred -u", APP)]
+#[case::home_unset_check("rm -rf ${HOME:?}", APP)]
+#[case::home_unset_check_quoted("rm -rf \"${HOME:?}\"", APP)]
+#[case::home_unset_message("rm -rf \"${HOME:?HOME is not set}\"", APP)]
+#[case::home_default("rm -rf ${HOME:-/x}", APP)]
+#[case::home_trimmed("rm -rf \"${HOME%/}\"", APP)]
+#[case::home_unset_check_star("rm -rf \"${HOME:?}\"/*", APP)]
+#[case::pwd_backquotes("rm -rf `pwd`", HOME)]
+#[case::pwd_unset_check("rm -rf ${PWD:?}", HOME)]
 #[case::move_away("mv ~ /tmp/x", APP)]
 #[case::rsync("rsync -a --delete empty/ ~/", APP)]
 #[case::git_clean("git -C ~ clean -fdx", APP)]
 #[case::dot_at_home("rm -rf .", HOME)]
 #[case::dot_slash_at_root("rm -rf ./", "/")]
 #[case::cd_root("cd / && rm -rf *", APP)]
+#[case::builtin_cd("builtin cd ~ && rm -rf *", APP)]
+#[case::command_cd("command cd ~ && rm -rf *", APP)]
+#[case::chdir("chdir ~ && rm -rf *", APP)]
 #[case::star_at_home("rm -rf *", HOME)]
 #[case::pwd_at_home("rm -rf $PWD", HOME)]
 #[case::pwd_star_at_root("rm -rf \"$PWD\"/*", "/")]
@@ -527,6 +586,11 @@ fn full_refuses_a_delete_of_home_or_root(#[case] line: &str, #[case] dir: &str) 
 #[case::efr_config("rm -rf ~/.config/efr")]
 #[case::secret("rm -rf ~/.ssh")]
 #[case::named_find("find ~ -name '*.o' -delete")]
+#[case::named_find_xargs("find ~ -name '*.o' | xargs rm")]
+#[case::path_find("find ~ -path '*/build/*' -delete")]
+#[case::path_find_below_home("find ~ -path '/home/u/p/*' -delete")]
+#[case::plain_rm_of_a_list("cat list | xargs rm")]
+#[case::home_alternative("rm -rf ${HOME:+/tmp/x}")]
 #[case::build("rm -rf build")]
 #[case::home_child("rm -rf ~/x")]
 #[case::git_clean_in_the_project("git clean -fdx")]

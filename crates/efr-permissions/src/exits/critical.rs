@@ -199,7 +199,7 @@ impl Guard<'_> {
             }
             "find" => {
                 if let Some(roots) = find_roots(args) {
-                    let cx = Command { whole: !find_narrows(args), ..*cx };
+                    let cx = Command { whole: !find_narrows(args, self.locations.home()), ..*cx };
                     for word in roots {
                         self.target(&cx, word, Reach::Tree);
                     }
@@ -240,46 +240,49 @@ impl Guard<'_> {
                 self.git_clean(cx, segment, args);
                 false
             }
-            "eval" if cx.depth < NESTED => {
-                let line = match args {
-                    [only] => nested_line(*only),
-                    _ => args.iter().map(|word| word.text).collect::<Vec<_>>().join(" "),
-                };
-                self.line(&line, cx.dirs, cx.depth + 1);
-                false
-            }
-            shell if SHELLS.contains(&shell) && cx.depth < NESTED => {
-                if let Some(string) = shell_string(args) {
-                    self.line(&nested_line(string), cx.dirs, cx.depth + 1);
+            _ if cx.depth < NESTED => {
+                if let Some(line) = nested(program, args) {
+                    self.line(&line, cx.dirs, cx.depth + 1);
                 }
                 false
             }
             _ => false,
         };
-        if let (true, Some(producer)) = (tree_form, xargs) {
-            self.xargs_input(cx, producer);
+        match xargs {
+            Some(producer) if tree_form => self.xargs_input(cx, producer, false),
+            // NOTE: `find ~ -type f | xargs rm` deletes each file of the tree too.
+            Some(producer) if FIND_DELETERS.contains(&program) => {
+                self.xargs_input(cx, producer, true);
+            }
+            _ => {}
         }
     }
 
-    /// Reads what `xargs` gives the tree form of `cx` from `producer`, the command
+    /// Reads what `xargs` gives the delete form of `cx` from `producer`, the command
     /// before it in the line. A `find` whose roots efr reads prints what lies below
     /// them: a root that is `/`, the home directory or a dir above it is the target,
-    /// with the `whole` of that `find`, and a plain root is no target. Any other input,
-    /// and any other critical root, is a target that efr cannot read.
-    fn xargs_input(&mut self, cx: &Command<'_>, producer: Option<&Segment>) {
+    /// with the `whole` of that `find`, and a plain root is no target. For a tree form,
+    /// any other input and any other critical root is a target that efr cannot read.
+    /// For a form that deletes only files (`plain`), only such a `find` counts, so
+    /// `auto` gets no new refusal for the input of a plain `rm`.
+    fn xargs_input(&mut self, cx: &Command<'_>, producer: Option<&Segment>, plain: bool) {
         let find = producer.and_then(|producer| {
             let (command, _) = placed_commands(&producer.words).into_iter().next()?;
             (program(command) == "find").then(|| (producer, with_raw(producer, command)))
         });
         let Some((producer, words)) = find else {
-            return self.unreadable(cx.part, cx.part.to_owned());
+            if !plain {
+                self.unreadable(cx.part, cx.part.to_owned());
+            }
+            return;
         };
         let args = words.get(1..).unwrap_or_default();
-        let marks = Marks { whole: cx.whole && !find_narrows(args), resolved: true };
+        let marks =
+            Marks { whole: cx.whole && !find_narrows(args, self.locations.home()), resolved: true };
         let dirs = dirs(cx.starts, producer.cds.as_deref(), self.locations, self.empty);
         let mut unread = false;
         for word in find_roots_of(args) {
-            let (text, _) = home_read(word);
+            let (text, _) = known_read(word);
             if text.contains(OPAQUE) || is_pattern(&text) {
                 unread = true;
                 continue;
@@ -301,7 +304,7 @@ impl Guard<'_> {
                 }
             }
         }
-        if unread {
+        if unread && !plain {
             self.unreadable(cx.part, cx.part.to_owned());
         }
     }
@@ -318,7 +321,7 @@ impl Guard<'_> {
         }
         let mut dirs: Vec<Option<PathBuf>> = cx.dirs.to_vec();
         for word in clean.dirs {
-            let (text, _) = home_read(word);
+            let (text, _) = known_read(word);
             dirs = dirs.iter().map(|dir| resolve(&text, dir.as_deref(), self.locations)).collect();
             if dirs.iter().any(Option::is_none) {
                 self.unreadable(cx.part, shown(word.raw).into_owned());
@@ -348,7 +351,7 @@ impl Guard<'_> {
             return;
         }
         let unreadable = shown(word.raw).into_owned();
-        let (text, resolved) = home_read(word);
+        let (text, resolved) = known_read(word);
         let marks = Marks { whole: cx.whole, resolved };
         if self.empty && text.contains(OPAQUE) {
             let empty = text.replace(OPAQUE, "");
@@ -540,7 +543,7 @@ fn after_cd(
     locations: &Locations,
     empty: bool,
 ) -> Option<PathBuf> {
-    let (text, _) = home_read(Word { text: &cd.word, raw: &cd.raw });
+    let (text, _) = known_read(Word { text: &cd.word, raw: &cd.raw });
     if !text.contains(OPAQUE) {
         resolve(&operand(&text), dir, locations)
     } else if empty {
@@ -602,24 +605,62 @@ const KNOWN_EXPANSIONS: &[(&str, &str, bool)] = &[
     ("${PWD}", ".", true),
     ("$PWD", ".", true),
     ("$(pwd)", ".", true),
+    ("`pwd`", ".", true),
 ];
 
+/// The variables whose `${NAME<op>...}` form efr reads as the variable itself, and what
+/// each reads as, as in [`KNOWN_EXPANSIONS`].
+const KNOWN_VARIABLES: &[(&str, &str, bool)] = &[("HOME", "~", false), ("PWD", ".", true)];
+
+/// The operators of `${NAME<op>...}` that give the value of a set variable, or a part
+/// of it: `${HOME:?}` (ShellCheck SC2115), `${HOME:-x}`, `${HOME:=x}`, `${HOME%/}` and
+/// the rest. `+` and `:+` give their word in place of the value, so they stay
+/// [`OPAQUE`].
+const KEEPS_VALUE: &[char] = &[':', '?', '-', '=', '%', '#'];
+
 /// `word` with an expansion of [`KNOWN_EXPANSIONS`] at its start, also in double
-/// quotes, read as its path, and whether it read the dir of the command. The expansion
+/// quotes, read as its path, and whether it read the dir of the command. `${HOME:?}`,
+/// `${PWD%/}` and the other forms of [`KEEPS_VALUE`] read as the variable. The expansion
 /// must end the word or stand before a `/` or the closing quote. Any other expansion
 /// stays [`OPAQUE`].
-fn home_read(word: Word<'_>) -> (Cow<'_, str>, bool) {
+fn known_read(word: Word<'_>) -> (Cow<'_, str>, bool) {
     let raw = word.raw.strip_prefix('"').unwrap_or(word.raw);
-    if let Some(rest) = word.text.strip_prefix(OPAQUE) {
-        for (form, read, pwd) in KNOWN_EXPANSIONS {
-            if let Some(after) = raw.strip_prefix(form)
-                && (after.is_empty() || after.starts_with(['/', '"']))
-            {
-                return (Cow::Owned(format!("{read}{rest}")), *pwd);
-            }
-        }
+    if let Some(rest) = word.text.strip_prefix(OPAQUE)
+        && let Some((read, pwd, after)) = known_expansion(raw)
+        && (after.is_empty() || after.starts_with(['/', '"']))
+    {
+        return (Cow::Owned(format!("{read}{rest}")), pwd);
     }
     (Cow::Borrowed(word.text), false)
+}
+
+/// The expansion at the start of `raw` that [`known_read`] reads: what it reads as,
+/// whether it is the dir of the command, and the text after it.
+fn known_expansion(raw: &str) -> Option<(&'static str, bool, &str)> {
+    for (form, read, pwd) in KNOWN_EXPANSIONS {
+        if let Some(after) = raw.strip_prefix(form) {
+            return Some((read, *pwd, after));
+        }
+    }
+    let inner = raw.strip_prefix("${")?;
+    for (name, read, pwd) in KNOWN_VARIABLES {
+        let Some(rest) = inner.strip_prefix(name) else { continue };
+        if !rest.starts_with(KEEPS_VALUE) || rest.starts_with(":+") {
+            return None;
+        }
+        // NOTE: the word of the operator may hold braces of its own: `${HOME:-${X}}`.
+        let mut depth = 1_usize;
+        for (at, c) in rest.char_indices() {
+            match c {
+                '{' => depth += 1,
+                '}' if depth == 1 => return Some((read, *pwd, &rest[at + 1..])),
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        return None;
+    }
+    None
 }
 
 /// `text` as a path word for [`resolve`]: a relative word that starts with `-` (after
@@ -686,6 +727,46 @@ fn shown(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// The line that `program` with `args` runs in a shell of its own, one level down: the
+/// words of `eval`, or the `-c` string of a shell of [`SHELLS`]. `None` for another
+/// program, and for a shell that runs a file or its input.
+fn nested(program: &str, args: &[Word<'_>]) -> Option<String> {
+    match program {
+        "eval" => Some(match args {
+            [only] => nested_line(*only),
+            _ => args.iter().map(|word| word.text).collect::<Vec<_>>().join(" "),
+        }),
+        shell if SHELLS.contains(&shell) => shell_string(args).map(nested_line),
+        _ => None,
+    }
+}
+
+/// The commands of `segment`, a segment of the lenient split, into `found`: its
+/// command past the reserved words and the assignments, with `behind` also each
+/// command behind a wrapper such as `sudo` (for a rule, which does not read wrappers),
+/// and one level down the commands of an `eval` or a shell's `-c` string
+/// ([`NESTED`]). Each is the words of the command, program first.
+pub(super) fn segment_commands(
+    segment: &Segment,
+    depth: u8,
+    behind: bool,
+    found: &mut Vec<Vec<String>>,
+) {
+    for (at, (command, _)) in placed_commands(&segment.words).into_iter().enumerate() {
+        if depth < NESTED {
+            let words = with_raw(segment, command);
+            let line =
+                words.split_first().and_then(|(first, args)| nested(base_name(first.text), args));
+            for inner in line.iter().flat_map(|line| scan::scan(line)) {
+                segment_commands(&inner, depth + 1, behind, found);
+            }
+        }
+        if at == 0 || behind {
+            found.push(command.to_vec());
+        }
+    }
+}
+
 /// The literal string of a shell's `-c`, as a line to read: the text of a word in
 /// double quotes as the line wrote it, so the nested read sees `$HOME` and `$(...)`
 /// as the shell does; else the word with its quotes removed.
@@ -730,8 +811,15 @@ fn find_roots<'w>(args: &[Word<'w>]) -> Option<Vec<Word<'w>>> {
         match word.text {
             "-delete" => deletes = true,
             "-exec" | "-execdir" | "-ok" | "-okdir" => {
-                let runs = args.get(at + 1).map(|program| base_name(program.text));
-                deletes |= runs.is_some_and(|runs| FIND_DELETERS.contains(&runs));
+                // NOTE: the program behind a wrapper too: `-exec sudo rm -rf {} +`.
+                let runs: Vec<String> = args[at + 1..]
+                    .iter()
+                    .map(|word| word.text.to_owned())
+                    .take_while(|text| text != ";" && text != "+")
+                    .collect();
+                deletes |= placed_commands(&runs)
+                    .iter()
+                    .any(|(command, _)| FIND_DELETERS.contains(&program(command)));
             }
             _ => {}
         }
@@ -741,22 +829,25 @@ fn find_roots<'w>(args: &[Word<'w>]) -> Option<Vec<Word<'w>>> {
 }
 
 /// The tests of `find` that narrow it to some names, each with the characters that
-/// make its pattern match every name.
-const FIND_NAME_TESTS: &[(&str, &str)] = &[
-    ("-name", "*?"),
-    ("-iname", "*?"),
-    ("-path", "*?"),
-    ("-ipath", "*?"),
-    ("-regex", ".*+?"),
-    ("-iregex", ".*+?"),
+/// make its pattern match every name, and whether it matches the whole path.
+const FIND_NAME_TESTS: &[(&str, &str, bool)] = &[
+    ("-name", "*?", false),
+    ("-iname", "*?", false),
+    ("-path", "*?", true),
+    ("-ipath", "*?", true),
+    ("-wholename", "*?", true),
+    ("-iwholename", "*?", true),
+    ("-regex", ".*+?", true),
+    ("-iregex", ".*+?", true),
 ];
 
 /// True when a name test narrows `find` with `args` (efr's r017 plan, 3.3): a test of
 /// [`FIND_NAME_TESTS`] stands before the first action, outside parentheses and not
-/// negated (`!`, `-not`), its pattern is not only wildcards, and no `-o`, `-or` or `,`
-/// joins another branch. Each other test (`-type f`, `-maxdepth`, `-user`, the time
-/// tests) leaves the whole tree to the action.
-fn find_narrows(args: &[Word<'_>]) -> bool {
+/// negated (`!`, `-not`), its pattern is not only wildcards ([`path_narrows`] for a
+/// test of the whole path), and no `-o`, `-or` or `,` joins another branch. Each other
+/// test (`-type f`, `-maxdepth`, `-user`, the time tests) leaves the whole tree to the
+/// action. `home` is the home directory.
+fn find_narrows(args: &[Word<'_>], home: &Path) -> bool {
     if args.iter().any(|word| matches!(word.text, "-o" | "-or" | ",")) {
         return false;
     }
@@ -772,10 +863,15 @@ fn find_narrows(args: &[Word<'_>]) -> bool {
                 continue;
             }
             test => {
-                if let Some((_, wildcards)) = FIND_NAME_TESTS.iter().find(|(name, _)| *name == test)
-                {
+                let found = FIND_NAME_TESTS.iter().find(|(name, _, _)| *name == test);
+                if let Some((_, wildcards, whole_path)) = found {
                     let pattern = words.next().unwrap_or_default();
-                    if depth == 0 && !negated && !pattern.chars().all(|c| wildcards.contains(c)) {
+                    let narrows = if *whole_path {
+                        path_narrows(pattern, wildcards, home)
+                    } else {
+                        !pattern.chars().all(|c| wildcards.contains(c))
+                    };
+                    if depth == 0 && !negated && narrows {
                         return true;
                     }
                 }
@@ -784,6 +880,22 @@ fn find_narrows(args: &[Word<'_>]) -> bool {
         negated = false;
     }
     false
+}
+
+/// True when `pattern`, of a test of `find` that matches the whole path, names
+/// something below the root: a part between two `/` with a character that is none of
+/// `wildcards`, besides `.`, `..` and a name of the path of `home` (`/home/*` matches
+/// each path below `~`). A variable or a substitution narrows nothing (`"$HOME/*"`).
+fn path_narrows(pattern: &str, wildcards: &str, home: &Path) -> bool {
+    if pattern.contains(OPAQUE) {
+        return false;
+    }
+    let names: Vec<&str> = home.iter().filter_map(|name| name.to_str()).collect();
+    pattern.split('/').any(|part| {
+        !matches!(part, "" | "." | "..")
+            && !names.contains(&part)
+            && !part.chars().all(|c| wildcards.contains(c))
+    })
 }
 
 /// The roots of `find` with `args`, past its leading options: `.` when it names none.

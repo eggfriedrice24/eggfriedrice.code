@@ -104,6 +104,15 @@ pub(crate) fn outliving_parts(
             .into_iter()
             .collect(),
     };
+    // NOTE: a `sh -c` string or an `eval` hides its program from the split; the lenient
+    // split reads one level of it, as the delete guard does.
+    if parts.is_empty() && command::may_name_any(line, command::PRIVILEGED) {
+        let hidden = crate::exits::rule_commands(line).into_iter().find(|words| {
+            let program = words.first().map_or("", |first| command::base_name(first));
+            command::PRIVILEGED.contains(&program)
+        });
+        parts.extend(hidden.map(|words| (crate::exits::command_text(&words), ExitKind::Privilege)));
+    }
     parts.extend(rows::hits(line).into_iter().map(|hit| (hit.part, hit.row.kind)));
     parts.extend(
         floor_writes.iter().map(|path| (path.display().to_string(), ExitKind::Persistence)),
