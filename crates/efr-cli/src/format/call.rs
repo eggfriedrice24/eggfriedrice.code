@@ -360,6 +360,14 @@ impl CallText {
         {
             *path = short_path(path, bases);
         }
+        // NOTE: an `apply_patch` names its files by whole path too, such as a file in
+        // `$SCRATCH`.
+        for file in &mut self.files {
+            file.path = short_path(&file.path, bases);
+            if let patch::Op::Move(to) = &mut file.op {
+                *to = short_path(to, bases);
+            }
+        }
         self
     }
 }

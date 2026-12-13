@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use super::{
     Bases, CallText, LABEL_COLUMNS, Label, MODEL_TEXT, ScratchDir, call_text, plain_words, purpose,
 };
-use crate::format::{COMMAND, Tone, row_room};
+use crate::format::{COMMAND, Tone, patch, row_room};
 use crate::testing::conversation;
 
 const METHOD: WidthMethod = WidthMethod::CodePoint;
@@ -304,6 +304,30 @@ fn a_path_in_the_conversations_scratch_dir_shows_as_scratch() {
     assert_eq!(written("plan.md", scratch, None), "plan.md");
     // A connection that names no paths has no scratch dir.
     assert_eq!(ScratchDir::new(Path::new(""), conversation()), None);
+}
+
+/// The files of an `apply_patch` in the scratch dir show as `$SCRATCH/...` too, also
+/// the new path of a move.
+#[test]
+fn a_patch_of_a_file_in_the_scratch_dir_shows_it_as_scratch() {
+    let own = ScratchDir::new(Path::new(SCRATCH_ROOT), conversation()).unwrap();
+    let bases = Bases { scratch: Some(&own), cwd: None, home: Some(Path::new("/home/user")) };
+    let patch = format!(
+        "*** Begin Patch\n*** Update File: {OWN_SCRATCH}/plan.md\n*** Move to: \
+         {OWN_SCRATCH}/done.md\n@@\n-a\n+b\n*** Add File: {OWN_SCRATCH}/notes.md\n+x\n\
+         *** End Patch\n"
+    );
+    let text = call_text("apply_patch", &json!({ "input": patch })).shortened(&bases);
+
+    let files: Vec<(&str, &patch::Op)> =
+        text.files.iter().map(|file| (file.path.as_str(), &file.op)).collect();
+    assert_eq!(
+        files,
+        [
+            ("$SCRATCH/plan.md", &patch::Op::Move("$SCRATCH/done.md".to_owned())),
+            ("$SCRATCH/notes.md", &patch::Op::Add),
+        ]
+    );
 }
 
 #[test]
