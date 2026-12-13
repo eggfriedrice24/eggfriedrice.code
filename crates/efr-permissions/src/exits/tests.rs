@@ -33,7 +33,7 @@ fn split(line: &str) -> Vec<Vec<String>> {
 #[case::process_substitution("diff <(ls a) b", &[&["ls", "a"][..], &["diff", "$", "b"]])]
 #[case::group("(cd sub && make)", &[&["cd", "sub"][..], &["make"]])]
 #[case::braces("{ ls; }", &[&["ls"][..]])]
-#[case::expansion("echo ${HOME} $USER", &[&["echo", "$", "$USER"][..]])]
+#[case::expansion("echo ${HOME} $USER $1x $?/y $", &[&["echo", "$", "$", "$x", "$/y", "$"][..]])]
 #[case::comment("make # git push", &[&["make"][..]])]
 #[case::here_document("cat <<EOF\ngit push\nEOF\nls", &[&["cat"][..], &["ls"]])]
 #[case::here_document_with_tabs("cat <<-'EOF'\n\tgit push\n\tEOF\nls", &[&["cat"][..], &["ls"]])]

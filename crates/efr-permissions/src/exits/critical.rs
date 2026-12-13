@@ -13,8 +13,16 @@
 //! dir outside home ([`is_system_dir`]), the turn's project root or a registered
 //! project root, or a dir that holds what [`Envelope::holds`] counts. A target that efr
 //! cannot read is critical too: a word with an expansion (but `$HOME` and `${HOME}` at
-//! its start, which read as `~`), a pattern of a tree form whose literal dir is empty,
-//! critical or unreadable, and a relative word where the dir of the line is not known.
+//! its start, which read as `~`, and `$PWD`, `${PWD}` and `$(pwd)` at its start, which
+//! read as `.`), a pattern of a tree form whose literal dir is critical or unreadable,
+//! and a relative word where the dir of the line is not known.
+//!
+//! Three reads give a path that the line does not show, from the dir where the command
+//! runs ([`CriticalDelete::resolved`]): a pattern with no literal dir in a tree form
+//! (`rm -rf *`), `$PWD`, and the root of a `find` whose names go to `xargs`. Each delete
+//! also says whether it removes the whole tree ([`CriticalDelete::whole`]): not for a
+//! change of modes or owners, a pattern of a plain `rm`, or a `find` that a name test
+//! narrows ([`find_narrows`]).
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -76,6 +84,14 @@ struct Word<'a> {
     raw: &'a str,
 }
 
+/// How one found target counts: see [`CriticalDelete::whole`] and
+/// [`CriticalDelete::resolved`].
+#[derive(Debug, Clone, Copy)]
+struct Marks {
+    whole: bool,
+    resolved: bool,
+}
+
 /// How a target's place decides whether it is critical.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Reach {
@@ -121,7 +137,7 @@ impl Guard<'_> {
             let part = shown(&segment.raw.join(" ")).into_owned();
             if segment.too_deep {
                 // NOTE: a delete may lie in the substitution that the split did not read.
-                self.push(&part, CriticalTarget::Unreadable { word: part.clone() });
+                self.unreadable(&part, part.clone());
                 continue;
             }
             let producer = at.checked_sub(1).and_then(|before| segments.get(before));
@@ -130,7 +146,7 @@ impl Guard<'_> {
                 let words = with_raw(segment, command);
                 let via_xargs =
                     commands[..index].iter().any(|(outer, _)| program(outer) == "xargs");
-                let cx = Command { words: &words, starts, dirs, part: &part, depth };
+                let cx = Command { words: &words, starts, dirs, part: &part, depth, whole: true };
                 self.command(&cx, segment, via_xargs.then_some(producer));
             }
         }
@@ -141,6 +157,9 @@ impl Guard<'_> {
     fn command(&mut self, cx: &Command<'_>, segment: &Segment, xargs: Option<Option<&Segment>>) {
         let Some((first, args)) = cx.words.split_first() else { return };
         let program = base_name(first.text);
+        // NOTE: a change of modes or owners removes nothing.
+        let changes_modes = matches!(program, "chmod" | "chown" | "chgrp" | "setfacl");
+        let cx = &Command { whole: cx.whole && !changes_modes, ..*cx };
         let tree_form = match program {
             "rm" => {
                 let (recursive, operands) = rm_operands(args);
@@ -154,8 +173,9 @@ impl Guard<'_> {
             }
             "find" => {
                 if let Some(roots) = find_roots(args) {
+                    let cx = Command { whole: !find_narrows(args), ..*cx };
                     for word in roots {
-                        self.target(cx, word, Reach::Tree);
+                        self.target(&cx, word, Reach::Tree);
                     }
                 }
                 false
@@ -210,36 +230,54 @@ impl Guard<'_> {
             }
             _ => false,
         };
-        if let (true, Some(producer)) = (tree_form, xargs)
-            && !self.reads_literal_find(producer, cx.starts)
-        {
-            self.push(cx.part, CriticalTarget::Unreadable { word: cx.part.to_owned() });
+        if let (true, Some(producer)) = (tree_form, xargs) {
+            self.xargs_input(cx, producer);
         }
     }
 
-    /// True when `producer`, the command before an `xargs` in a line that starts in one
-    /// of `starts`, is a `find` whose roots efr reads and none of which is critical:
-    /// what it prints lies below them.
-    fn reads_literal_find(&self, producer: Option<&Segment>, starts: &[Option<PathBuf>]) -> bool {
-        let Some(producer) = producer else { return false };
-        let Some((command, _)) = placed_commands(&producer.words).into_iter().next() else {
-            return false;
+    /// Reads what `xargs` gives the tree form of `cx` from `producer`, the command
+    /// before it in the line. A `find` whose roots efr reads prints what lies below
+    /// them: a root that is `/`, the home directory or a dir above it is the target,
+    /// with the `whole` of that `find`, and a plain root is no target. Any other input,
+    /// and any other critical root, is a target that efr cannot read.
+    fn xargs_input(&mut self, cx: &Command<'_>, producer: Option<&Segment>) {
+        let find = producer.and_then(|producer| {
+            let (command, _) = placed_commands(&producer.words).into_iter().next()?;
+            (program(command) == "find").then(|| (producer, with_raw(producer, command)))
+        });
+        let Some((producer, words)) = find else {
+            return self.unreadable(cx.part, cx.part.to_owned());
         };
-        if program(command) != "find" {
-            return false;
+        let args = words.get(1..).unwrap_or_default();
+        let marks = Marks { whole: cx.whole && !find_narrows(args), resolved: true };
+        let dirs = dirs(cx.starts, producer.cds.as_deref(), self.locations);
+        let mut unread = false;
+        for word in find_roots_of(args) {
+            let (text, _) = home_read(word);
+            if text.contains(OPAQUE) || is_pattern(&text) {
+                unread = true;
+                continue;
+            }
+            for dir in &dirs {
+                let found = resolve(&text, dir.as_deref(), self.locations)
+                    .map(|path| (self.why(&path, Reach::Tree), path));
+                match found {
+                    Some((None, _)) => {}
+                    Some((
+                        Some(
+                            why @ (CriticalWhy::Root | CriticalWhy::Home | CriticalWhy::AboveHome),
+                        ),
+                        path,
+                    )) => {
+                        self.push(cx.part, CriticalTarget::Path { path, why }, marks);
+                    }
+                    Some((Some(_), _)) | None => unread = true,
+                }
+            }
         }
-        let words = with_raw(producer, command);
-        let roots = find_roots_of(words.get(1..).unwrap_or_default());
-        let dirs = dirs(starts, producer.cds.as_deref(), self.locations);
-        roots.iter().all(|word| {
-            let text = home_read(*word);
-            !text.contains(OPAQUE)
-                && !is_pattern(&text)
-                && dirs.iter().all(|dir| {
-                    resolve(&text, dir.as_deref(), self.locations)
-                        .is_some_and(|path| self.why(&path, Reach::Tree).is_none())
-                })
-        })
+        if unread {
+            self.unreadable(cx.part, cx.part.to_owned());
+        }
     }
 
     /// `git clean` with `-f` and `-d`: the work tree of its dir, or its pathspecs.
@@ -249,28 +287,24 @@ impl Guard<'_> {
             is_assignment(word)
                 && (word.starts_with("GIT_DIR=") || word.starts_with("GIT_WORK_TREE="))
         }) {
-            self.push(cx.part, CriticalTarget::Unreadable { word: shown(steer.1).into_owned() });
+            self.unreadable(cx.part, shown(steer.1).into_owned());
             return;
         }
         let mut dirs: Vec<Option<PathBuf>> = cx.dirs.to_vec();
         for word in clean.dirs {
-            let text = home_read(word);
+            let (text, _) = home_read(word);
             dirs = dirs.iter().map(|dir| resolve(&text, dir.as_deref(), self.locations)).collect();
             if dirs.iter().any(Option::is_none) {
-                self.push(
-                    cx.part,
-                    CriticalTarget::Unreadable { word: shown(word.raw).into_owned() },
-                );
+                self.unreadable(cx.part, shown(word.raw).into_owned());
                 return;
             }
         }
         if clean.pathspecs.is_empty() {
+            let marks = Marks { whole: cx.whole, resolved: false };
             for dir in &dirs {
                 match dir {
-                    Some(path) => self.path(cx.part, path, Reach::TreeButProject),
-                    None => {
-                        self.push(cx.part, CriticalTarget::Unreadable { word: cx.part.to_owned() });
-                    }
+                    Some(path) => self.path(cx.part, path, Reach::TreeButProject, marks),
+                    None => self.unreadable(cx.part, cx.part.to_owned()),
                 }
             }
             return;
@@ -287,37 +321,46 @@ impl Guard<'_> {
         if word.text.is_empty() || word.text == "{}" {
             return;
         }
-        let unreadable = CriticalTarget::Unreadable { word: shown(word.raw).into_owned() };
-        let text = home_read(word);
+        let unreadable = shown(word.raw).into_owned();
+        let (text, resolved) = home_read(word);
+        let marks = Marks { whole: cx.whole, resolved };
         let Some(texts) = braces(&text) else {
-            return self.pattern(cx, &text, unreadable, reach);
+            return self.pattern(cx, &text, &unreadable, reach, marks);
         };
         for text in texts {
             if text.contains(OPAQUE) {
-                self.push(cx.part, unreadable.clone());
+                self.unreadable(cx.part, unreadable.clone());
             } else if is_pattern(&text) {
-                self.pattern(cx, &text, unreadable.clone(), reach);
+                self.pattern(cx, &text, &unreadable, reach, marks);
             } else {
                 for dir in cx.dirs {
                     match resolve(&operand(&text), dir.as_deref(), self.locations) {
-                        Some(path) => self.path(cx.part, &path, reach),
-                        None => self.push(cx.part, unreadable.clone()),
+                        Some(path) => self.path(cx.part, &path, reach, marks),
+                        None => self.unreadable(cx.part, unreadable.clone()),
                     }
                 }
             }
         }
     }
 
-    /// Reads a pattern `text`, whose word is `unreadable` when efr cannot read it.
-    fn pattern(&mut self, cx: &Command<'_>, text: &str, unreadable: CriticalTarget, reach: Reach) {
+    /// Reads a pattern `text`, whose word is `unreadable` when efr cannot read it. A
+    /// pattern with no literal dir of a tree form, such as `rm -rf *`, deletes in the
+    /// dir where the command runs: each dir that efr knows is its target, and only an
+    /// unknown dir makes it a target that efr cannot read.
+    fn pattern(
+        &mut self,
+        cx: &Command<'_>,
+        text: &str,
+        unreadable: &str,
+        reach: Reach,
+        marks: Marks,
+    ) {
         let prefix = literal_prefix(text);
         if prefix.contains(OPAQUE) {
-            return self.push(cx.part, unreadable);
+            return self.unreadable(cx.part, unreadable.to_owned());
         }
         let here = Path::new(&prefix).components().all(|part| part == std::path::Component::CurDir);
-        if here && reach != Reach::Files {
-            return self.push(cx.part, unreadable);
-        }
+        let marks = Marks { resolved: marks.resolved || (here && reach != Reach::Files), ..marks };
         for dir in cx.dirs {
             let path = if here {
                 dir.clone()
@@ -325,17 +368,19 @@ impl Guard<'_> {
                 resolve(&operand(&prefix), dir.as_deref(), self.locations)
             };
             match path {
-                Some(path) => self.path(cx.part, &path, reach),
-                None => self.push(cx.part, unreadable.clone()),
+                Some(path) => self.path(cx.part, &path, reach, marks),
+                None => self.unreadable(cx.part, unreadable.to_owned()),
             }
         }
     }
 
     /// Adds `path`, a target in normal form under the home directory, when a delete
-    /// of `reach` there is critical.
-    fn path(&mut self, part: &str, path: &Path, reach: Reach) {
+    /// of `reach` there is critical. A pattern of a plain `rm` never removes the whole
+    /// tree.
+    fn path(&mut self, part: &str, path: &Path, reach: Reach, marks: Marks) {
         if let Some(why) = self.why(path, reach) {
-            self.push(part, CriticalTarget::Path { path: path.to_path_buf(), why });
+            let marks = Marks { whole: marks.whole && reach != Reach::Files, ..marks };
+            self.push(part, CriticalTarget::Path { path: path.to_path_buf(), why }, marks);
         }
     }
 
@@ -367,11 +412,18 @@ impl Guard<'_> {
         self.envelope.holds(path)
     }
 
-    fn push(&mut self, part: &str, target: CriticalTarget) {
-        let delete = CriticalDelete { part: part.to_owned(), target };
+    fn push(&mut self, part: &str, target: CriticalTarget, marks: Marks) {
+        let Marks { whole, resolved } = marks;
+        let delete = CriticalDelete { part: part.to_owned(), target, whole, resolved };
         if !self.found.contains(&delete) {
             self.found.push(delete);
         }
+    }
+
+    /// Adds the target `word` that efr cannot read, on the strict side: the whole tree.
+    fn unreadable(&mut self, part: &str, word: String) {
+        let marks = Marks { whole: true, resolved: false };
+        self.push(part, CriticalTarget::Unreadable { word }, marks);
     }
 }
 
@@ -386,6 +438,8 @@ struct Command<'c> {
     /// The simple command of the line that holds it, for [`CriticalDelete::part`].
     part: &'c str,
     depth: u8,
+    /// False for a form that does not remove the whole tree ([`CriticalDelete::whole`]).
+    whole: bool,
 }
 
 /// The program of `command`, its base name.
@@ -439,7 +493,7 @@ fn dirs(
 
 /// The step of [`dirs`] after one `cd`: the dir where `cd` goes from `dir`, or `None`.
 fn after_cd(cd: &CdTarget, dir: Option<&Path>, locations: &Locations) -> Option<PathBuf> {
-    let text = home_read(Word { text: &cd.word, raw: &cd.raw });
+    let (text, _) = home_read(Word { text: &cd.word, raw: &cd.raw });
     if text.contains(OPAQUE) { None } else { resolve(&operand(&text), dir, locations) }
 }
 
@@ -481,23 +535,33 @@ impl DirWalk {
     }
 }
 
-/// `word` with a `$HOME` or `${HOME}` at its start, also in double quotes, read as `~`,
-/// as the shell tool reads it. Any other expansion stays [`OPAQUE`].
-fn home_read(word: Word<'_>) -> Cow<'_, str> {
+/// The expansions that efr reads at the start of a word, and what each reads as: the
+/// home directory as the shell tool reads it, and the dir where the command runs. True
+/// for a read of the dir ([`CriticalDelete::resolved`]).
+const KNOWN_EXPANSIONS: &[(&str, &str, bool)] = &[
+    ("${HOME}", "~", false),
+    ("$HOME", "~", false),
+    ("${PWD}", ".", true),
+    ("$PWD", ".", true),
+    ("$(pwd)", ".", true),
+];
+
+/// `word` with an expansion of [`KNOWN_EXPANSIONS`] at its start, also in double
+/// quotes, read as its path, and whether it read the dir of the command. The expansion
+/// must end the word or stand before a `/` or the closing quote. Any other expansion
+/// stays [`OPAQUE`].
+fn home_read(word: Word<'_>) -> (Cow<'_, str>, bool) {
     let raw = word.raw.strip_prefix('"').unwrap_or(word.raw);
-    let opaque_home = format!("{OPAQUE}HOME");
-    if raw.starts_with("${HOME}")
-        && let Some(rest) = word.text.strip_prefix(OPAQUE)
-    {
-        return Cow::Owned(format!("~{rest}"));
+    if let Some(rest) = word.text.strip_prefix(OPAQUE) {
+        for (form, read, pwd) in KNOWN_EXPANSIONS {
+            if let Some(after) = raw.strip_prefix(form)
+                && (after.is_empty() || after.starts_with(['/', '"']))
+            {
+                return (Cow::Owned(format!("{read}{rest}")), *pwd);
+            }
+        }
     }
-    if let Some(after) = raw.strip_prefix("$HOME")
-        && !after.starts_with(|c: char| c.is_ascii_alphanumeric() || c == '_')
-        && let Some(rest) = word.text.strip_prefix(opaque_home.as_str())
-    {
-        return Cow::Owned(format!("~{rest}"));
-    }
-    Cow::Borrowed(word.text)
+    (Cow::Borrowed(word.text), false)
 }
 
 /// `text` as a path word for [`resolve`]: a relative word that starts with `-` (after
@@ -616,6 +680,52 @@ fn find_roots<'w>(args: &[Word<'w>]) -> Option<Vec<Word<'w>>> {
         at += 1;
     }
     deletes.then(|| find_roots_of(args))
+}
+
+/// The tests of `find` that narrow it to some names, each with the characters that
+/// make its pattern match every name.
+const FIND_NAME_TESTS: &[(&str, &str)] = &[
+    ("-name", "*?"),
+    ("-iname", "*?"),
+    ("-path", "*?"),
+    ("-ipath", "*?"),
+    ("-regex", ".*+?"),
+    ("-iregex", ".*+?"),
+];
+
+/// True when a name test narrows `find` with `args` (efr's r017 plan, 3.3): a test of
+/// [`FIND_NAME_TESTS`] stands before the first action, outside parentheses and not
+/// negated (`!`, `-not`), its pattern is not only wildcards, and no `-o`, `-or` or `,`
+/// joins another branch. Each other test (`-type f`, `-maxdepth`, `-user`, the time
+/// tests) leaves the whole tree to the action.
+fn find_narrows(args: &[Word<'_>]) -> bool {
+    if args.iter().any(|word| matches!(word.text, "-o" | "-or" | ",")) {
+        return false;
+    }
+    let (mut depth, mut negated) = (0_usize, false);
+    let mut words = args.iter().map(|word| word.text);
+    while let Some(text) = words.next() {
+        match text {
+            "-delete" | "-exec" | "-execdir" | "-ok" | "-okdir" => return false,
+            "(" => depth += 1,
+            ")" => depth = depth.saturating_sub(1),
+            "!" | "-not" => {
+                negated = true;
+                continue;
+            }
+            test => {
+                if let Some((_, wildcards)) = FIND_NAME_TESTS.iter().find(|(name, _)| *name == test)
+                {
+                    let pattern = words.next().unwrap_or_default();
+                    if depth == 0 && !negated && !pattern.chars().all(|c| wildcards.contains(c)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        negated = false;
+    }
+    false
 }
 
 /// The roots of `find` with `args`, past its leading options: `.` when it names none.

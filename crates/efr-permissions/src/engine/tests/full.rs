@@ -535,7 +535,7 @@ fn guarded(decision: &Decision) -> Vec<String> {
 #[case::project_root("rm -rf ~/p/app", "~/p/app (a project)")]
 #[case::unreadable("rm -rf \"$X\"/*", "\"$X\"/* (efr cannot read the target)")]
 #[case::substitution("rm -rf $(cat l)", "$(cat l) (efr cannot read the target)")]
-#[case::everything_here("rm -rf *", "* (efr cannot read the target)")]
+#[case::everything_here("rm -rf *", "~/p/app (a project)")]
 #[case::find("find ~ -delete", "~ (your home directory)")]
 #[case::chmod("chmod -R 777 ~", "~ (your home directory)")]
 #[case::move_away("mv ~ /tmp/x", "~ (your home directory)")]

@@ -576,6 +576,27 @@ fn the_delete_guard_refuses_large_trees_before_any_review(
     assert_eq!(refused(&outside), outside_refused, "{line:?} outside: {outside:?}");
 }
 
+/// A target that efr knows only from the dir of the command runs in the sandbox at
+/// home, as a target that efr cannot read did before; with `needs.outside` it is
+/// refused, now with its path (efr's r017 plan, D27 and 3.6).
+#[rstest]
+#[case::cd_then_everything("cd sub && rm -rf *")]
+#[case::cd_downloads_then_everything("cd ~/Downloads/x && rm -rf *")]
+#[case::everything_here("rm -rf *")]
+#[case::pwd("rm -rf $PWD")]
+#[case::find_to_xargs("find ~ | xargs rm -rf")]
+fn a_target_from_the_dir_runs_contained_at_home(#[case] line: &str) {
+    let at_home = || shell(line).with_command_dir("/home/u");
+    let contained = decide(at_home());
+    assert_eq!(contained.effect(), Effect::Contain, "{line:?}: {contained:?}");
+    let outside = decide(at_home().with_needs(Needs { outside: true, ..Needs::default() }));
+    assert_eq!(outside.effect(), Effect::Deny, "{line:?}: {outside:?}");
+    let targets: Vec<String> =
+        outside.critical().map(|delete| delete.describe("/home/u".as_ref())).collect();
+    assert!(targets.contains(&"~ (your home directory)".to_owned()), "{line:?}: {targets:?}");
+    assert!(outside.deciding().all(|reason| reason.cause == Cause::GuardedDelete), "{line:?}");
+}
+
 #[test]
 fn an_outside_line_that_deletes_one_project_gets_a_note() {
     let decision =

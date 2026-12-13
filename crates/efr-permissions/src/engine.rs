@@ -566,9 +566,11 @@ impl Engine {
     /// only refuses, with no review.
     ///
     /// A contained call may delete one project root, which the sandbox and the snapshot
-    /// hold, and a target that efr cannot read, which the sandbox holds: such a delete
-    /// runs. An `outside` line gets neither: a target that efr cannot read is refused,
-    /// and a project root goes to the reviewer with a note on the `outside` exit. Every
+    /// hold, a target that efr cannot read, and a target that efr knows only from the
+    /// dir of the command ([`CriticalDelete::resolved`], such as `rm -rf *`), which the
+    /// sandbox holds: such a delete runs. An `outside` line gets none of them: a target
+    /// that efr cannot read or knows only from the dir is refused, and a project root
+    /// that the line shows goes to the reviewer with a note on the `outside` exit. Every
     /// other hit is refused: `~`, `/`, a directory above `~`, a system directory, a
     /// directory that holds two or more projects, efr's files, a secret or a file that
     /// runs code later.
@@ -578,7 +580,10 @@ impl Engine {
         let mut refused = Vec::new();
         for delete in exits::critical_deletes(input) {
             match &delete.target {
-                CriticalTarget::Path { why: CriticalWhy::ProjectRoot, path } if outside => {
+                _ if delete.resolved && !outside => {}
+                CriticalTarget::Path { why: CriticalWhy::ProjectRoot, path }
+                    if outside && !delete.resolved =>
+                {
                     let note = format!("the line deletes the project {}", tilde(path, home));
                     for need in found.iter_mut().filter(|need| need.runs_unsandboxed()) {
                         if !need.notes.contains(&note) {

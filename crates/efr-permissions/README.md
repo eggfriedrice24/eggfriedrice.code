@@ -307,10 +307,21 @@ Modules:
   `Envelope::holds` counts (efr's config or own paths, a secret, a floor, two or more
   projects or real write roots). `Envelope::above_root_approver` reads the same
   `holds`, so the two cannot drift. A target that efr cannot read is critical too: a
-  word with an expansion (`$HOME` and `${HOME}` at its start read as `~`), a pattern
-  of a tree form whose literal dir is empty, critical or unreadable (`*`, `~/*`,
-  `"$X"/*`), a relative word where the dir is not known, and the input of `xargs`
-  unless a `find` with plain roots that are not critical gives it. Two forms are
+  word with an expansion (`$HOME` and `${HOME}` at its start read as `~`, and `$PWD`,
+  `${PWD}` and `$(pwd)` as `.`), a pattern of a tree form whose literal dir is
+  critical or unreadable (`~/*`, `"$X"/*`), a relative word where the dir is not
+  known, and the input of `xargs` unless a `find` gives it. Three reads give a target
+  that the line does not show, from the dir where the command runs, and mark it
+  `CriticalDelete::resolved` (efr's r017 plan, 3.3): a pattern with no literal dir in
+  a tree form (`rm -rf *` is the dir itself; only an unknown dir makes it unreadable),
+  `$PWD`, and the input of `xargs` from a `find` whose root is `/`, `~` or a dir above
+  `~` (any other critical root keeps the input unreadable, and plain roots give no
+  target). Each delete also says whether it removes the whole tree
+  (`CriticalDelete::whole`): not for `chmod -R` and the other changes of modes or
+  owners, a pattern of a plain `rm`, or a `find` that a name test narrows
+  (`find_narrows`: `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` before
+  the action, outside parentheses, not negated, with a pattern that is not only
+  wildcards, and no `-o`, `-or` or `,` in the line). Two forms are
   narrower: a pattern of a plain `rm` is critical only in `/`, `~`, a dir above `~` or
   a system dir (`rm *.o` runs), and `git clean` in the turn's own project root is not
   critical, because the project snapshot covers it. A literal `cd` before a command
@@ -320,9 +331,9 @@ Modules:
   delete inside a script or a program is not seen. `auto` reads the guard too (ADR
   0029): a hit is refused with no review, in a contained call and in an `outside`
   line, except one project root (it runs in a contained call, and an `outside` line
-  goes to the reviewer with the note `the line deletes the project {path}`) and a
-  target that efr cannot read (it runs in a contained call, and an `outside` line is
-  refused).
+  goes to the reviewer with the note `the line deletes the project {path}`), and a
+  target that efr cannot read or knows only from the dir (it runs in a contained call,
+  and an `outside` line is refused, with the path when efr knows it).
 - `needs.view` (ADR 0029): `network` gives `Grant::NetView`, `mounts` the mount view,
   and `system_bus` and `session_bus` give `Grant::BusFilter { bus }`. A view is no
   exit: the engine adds one `Subject::View` reason per grant, which is `Contain`, with

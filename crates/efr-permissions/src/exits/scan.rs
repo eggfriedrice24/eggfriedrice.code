@@ -525,10 +525,30 @@ fn dollar(
             }
             end
         }
-        _ => {
+        next => {
             building.word.push(OPAQUE);
+            parameter_end(chars, at + 1, next.copied())
+        }
+    }
+}
+
+/// Where the name of a plain parameter expansion that starts at `at` ends, after its
+/// `$`: a name of letters, digits and `_`, or one special character such as `?` or
+/// `1`. So `$X/y` gives one [`OPAQUE`] and `/y`, and the empty reading of the delete
+/// guard drops the whole expansion.
+fn parameter_end(chars: &[char], at: usize, first: Option<char>) -> usize {
+    match first {
+        Some(c) if c.is_ascii_alphabetic() || c == '_' => {
+            let mut end = at;
+            while chars.get(end).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') {
+                end += 1;
+            }
+            end
+        }
+        Some(c) if c.is_ascii_digit() || matches!(c, '?' | '$' | '#' | '@' | '*' | '!' | '-') => {
             at + 1
         }
+        _ => at,
     }
 }
 

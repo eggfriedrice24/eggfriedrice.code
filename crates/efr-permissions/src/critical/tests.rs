@@ -10,6 +10,8 @@ fn delete(path: &str, why: CriticalWhy) -> CriticalDelete {
     CriticalDelete {
         part: format!("rm -rf {path}"),
         target: CriticalTarget::Path { path: PathBuf::from(path), why },
+        whole: true,
+        resolved: false,
     }
 }
 
@@ -35,6 +37,8 @@ fn an_unreadable_target_is_the_word_as_the_line_wrote_it() {
     let delete = CriticalDelete {
         part: "rm -rf \"$X\"/*".to_owned(),
         target: CriticalTarget::Unreadable { word: "\"$X\"/*".to_owned() },
+        whole: true,
+        resolved: false,
     };
     assert_eq!(delete.describe(Path::new(HOME)), "\"$X\"/* (efr cannot read the target)");
     assert_eq!(delete.target.to_string(), "\"$X\"/* (efr cannot read the target)");

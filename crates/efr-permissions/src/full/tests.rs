@@ -107,6 +107,8 @@ fn a_critical_delete_keeps_its_question() {
     let delete = CriticalDelete {
         part: "rm -rf ~".to_owned(),
         target: CriticalTarget::Path { path: PathBuf::from("/home/u"), why: CriticalWhy::Home },
+        whole: true,
+        resolved: false,
     };
     let subject = Subject::CriticalDelete { delete };
     assert_eq!(

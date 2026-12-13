@@ -212,14 +212,119 @@ fn not_critical_downloads_child(#[case] line: &str) {
 #[case::quoted_variable_glob("rm -rf \"$X\"/*", "\"$X\"/*")]
 #[case::substitution("rm -rf $(cat l)", "$(cat l)")]
 #[case::assigned_variable("D=$(pwd); rm -rf \"$D\"", "\"$D\"")]
-#[case::bare_glob("rm -rf *", "*")]
-#[case::dot_glob("rm -rf .*", ".*")]
-#[case::dot_slash_glob("rm -rf ./*", "./*")]
 #[case::braced_variable("rm -rf ${X}/build", "${X}/build")]
 #[case::other_user("rm -rf ~root", "~root")]
 #[case::home_prefix_of_a_longer_name("rm -rf $HOMEDIR", "$HOMEDIR")]
+#[case::pwd_prefix_of_a_longer_name("rm -rf $PWDX", "$PWDX")]
+#[case::home_glued_to_a_name("rm -rf ${HOME}x", "${HOME}x")]
 fn critical_unreadable_targets(#[case] line: &str, #[case] word: &str) {
     assert_eq!(targets(line), [unreadable(word)], "{line:?}");
+}
+
+/// The deletes of `line` in `dir`, each as its target, `whole` and `resolved`.
+fn marked_in(line: &str, dir: Option<&str>) -> Vec<(CriticalTarget, bool, bool)> {
+    found_in(line, dir)
+        .into_iter()
+        .map(|delete| (delete.target, delete.whole, delete.resolved))
+        .collect()
+}
+
+/// A pattern with no literal dir in a tree form deletes in the dir of the command, so
+/// each dir that efr knows is its target, marked as resolved; only an unknown dir makes
+/// it a target that efr cannot read (efr's r017 plan, 3.3 read 1).
+#[rstest]
+#[case::bare_glob("rm -rf *")]
+#[case::dot_glob("rm -rf .*")]
+#[case::dot_slash_glob("rm -rf ./*")]
+#[case::both("rm -rf {,.}*")]
+fn a_pattern_here_resolves_against_the_dir_of_the_command(#[case] line: &str) {
+    let home = [(path(HOME, CriticalWhy::Home), true, true)];
+    assert_eq!(marked_in(line, Some(HOME)), home, "{line:?}");
+    assert_eq!(marked_in(line, Some("/")), [(path("/", CriticalWhy::Root), true, true)]);
+    assert_eq!(marked_in(line, Some(APP)), [(path(APP, CriticalWhy::ProjectRoot), true, true)]);
+    assert_eq!(marked_in(line, Some("/home/u/p/app/build")), [], "{line:?}");
+    assert_eq!(targets_in(line, None), [unreadable(line.trim_start_matches("rm -rf "))]);
+    // A `cd` that can fail leaves the start dir among the dirs.
+    let after_cd = format!("cd build && {line}");
+    assert_eq!(marked_in(&after_cd, Some(HOME)), home, "{after_cd:?}");
+    assert_eq!(
+        targets_in(&format!("cd / && {line}"), Some("/home/u/p/app/build")),
+        [path("/", CriticalWhy::Root)]
+    );
+}
+
+/// `$PWD`, `${PWD}` and `$(pwd)` at the start of a word read as the dir of the
+/// command (read 3); a plain `.` is no resolved target.
+#[rstest]
+#[case::pwd("rm -rf $PWD", HOME, true)]
+#[case::pwd_quoted("rm -rf \"$PWD\"", HOME, true)]
+#[case::pwd_braced("rm -rf ${PWD}/", HOME, true)]
+#[case::pwd_contents("rm -rf \"$PWD\"/*", HOME, true)]
+#[case::pwd_substitution("rm -rf $(pwd)", "/", true)]
+#[case::dot("rm -rf .", HOME, false)]
+fn pwd_reads_as_the_dir_of_the_command(
+    #[case] line: &str,
+    #[case] dir: &str,
+    #[case] resolved: bool,
+) {
+    let why = if dir == "/" { CriticalWhy::Root } else { CriticalWhy::Home };
+    assert_eq!(marked_in(line, Some(dir)), [(path(dir, why), true, resolved)], "{line:?}");
+    assert_eq!(marked_in(line, Some("/home/u/Downloads/x")), [], "{line:?}");
+}
+
+/// The root of a `find` whose names go to `xargs` is the target when it is `/`, the
+/// home directory or a dir above it, with the `whole` of that `find` (read 2).
+#[rstest]
+#[case::home("find ~ | xargs rm -rf", path(HOME, CriticalWhy::Home), true)]
+#[case::root("find / -print0 | xargs -0 rm -rf", path("/", CriticalWhy::Root), true)]
+#[case::maxdepth(
+    "find ~ -maxdepth 1 -print0 | xargs -0 rm -rf",
+    path(HOME, CriticalWhy::Home),
+    true
+)]
+#[case::above("find /home | xargs rm -rf", path("/home", CriticalWhy::AboveHome), true)]
+#[case::named("find ~ -name '*.o' | xargs rm -rf", path(HOME, CriticalWhy::Home), false)]
+fn the_root_of_a_find_before_xargs_is_the_target(
+    #[case] line: &str,
+    #[case] expected: CriticalTarget,
+    #[case] whole: bool,
+) {
+    assert_eq!(marked_in(line, Some(APP)), [(expected, whole, true)], "{line:?}");
+}
+
+/// A delete that leaves part of the tree is no whole delete: a change of modes or
+/// owners, a pattern of a plain `rm`, and a `find` that a name test narrows.
+#[rstest]
+#[case::rm("rm -rf ~", true)]
+#[case::rm_contents("rm -rf ~/*", true)]
+#[case::rm_files("rm -f ~/*", false)]
+#[case::chmod("chmod -R 000 ~", false)]
+#[case::chown("chown -R x ~", false)]
+#[case::mv("mv ~ /tmp/x", true)]
+#[case::rsync("rsync -a --delete empty/ ~/", true)]
+#[case::git_clean("git -C ~ clean -fdx", true)]
+#[case::find("find ~ -delete", true)]
+#[case::find_mindepth("find / -mindepth 1 -delete", true)]
+#[case::find_type("find ~ -type f -delete", true)]
+#[case::find_type_exec("find / -xdev -type f -exec rm {} +", true)]
+#[case::find_empty_dirs("find ~ -type d -empty -delete", true)]
+#[case::find_negated("find ~ ! -name keep -delete", true)]
+#[case::find_not("find ~ -not -name keep -delete", true)]
+#[case::find_only_wildcards("find ~ -name '*' -delete", true)]
+#[case::find_or("find ~ -name '*.o' -o -type f -delete", true)]
+#[case::find_comma("find ~ -name '*.o' , -delete", true)]
+#[case::find_in_parentheses("find ~ \\( -name '*.o' \\) -delete", true)]
+#[case::find_negated_group("find ~ ! \\( -name '*.o' \\) -delete", true)]
+#[case::find_after_the_action("find ~ -delete -name '*.o'", true)]
+#[case::find_regex_of_wildcards("find ~ -regex '.*' -delete", true)]
+#[case::find_named("find ~ -name '*.pyc' -delete", false)]
+#[case::find_named_and_negated("find ~ -name '*.pyc' ! -path '*/.git/*' -delete", false)]
+#[case::find_path("find ~ -type f -path '*/build/*' -exec rm -rf {} +", false)]
+#[case::find_iregex("find / -iregex '.*\\.tmp' -delete", false)]
+fn a_delete_marks_whether_it_removes_the_whole_tree(#[case] line: &str, #[case] whole: bool) {
+    let found = found_in(line, Some(APP));
+    assert!(!found.is_empty(), "{line:?}");
+    assert!(found.iter().all(|delete| delete.whole == whole), "{line:?}: {found:?}");
 }
 
 #[test]
@@ -400,9 +505,13 @@ fn critical_behind_wrappers(#[case] line: &str, #[case] expected: CriticalTarget
 fn not_critical_find_xargs_with_literal_root() {
     assert_eq!(targets("find build -name '*.o' -print0 | xargs -0 rm -rf"), []);
     assert_eq!(targets("find ~/Downloads -mtime +30 | xargs rm -rf"), []);
-    // A critical or unreadable root keeps the input unreadable.
-    assert_eq!(targets("find ~ -name '*.o' | xargs rm -rf"), [unreadable("xargs rm -rf")]);
+    // An unreadable root, or a critical root that is not `/`, `~` or above it, keeps
+    // the input unreadable.
     assert_eq!(targets("find \"$X\" | xargs rm -rf"), [unreadable("xargs rm -rf")]);
+    assert_eq!(targets("find ~/p | xargs rm -rf"), [unreadable("xargs rm -rf")]);
+    assert_eq!(targets("find /etc -name x | xargs rm -rf"), [unreadable("xargs rm -rf")]);
+    // A plain `xargs rm` of what `find ~` prints removes no tree.
+    assert_eq!(targets("find ~ | xargs rm"), []);
 }
 
 #[rstest]

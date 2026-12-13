@@ -1,19 +1,31 @@
-//! The deletes that full mode guards: a delete or a move of a tree that the user must
-//! approve at their own machine, whatever the rules say (efr's full mode, DF4). The
-//! detector that finds them in a line is `exits::critical`; these are its types.
+//! The deletes that the delete guard finds: a delete or a move of a tree that only the
+//! user may give up. `auto` refuses most of them before any review; full mode refuses
+//! only a delete of the whole tree of `/`, of the home directory or of a dir above it
+//! ([`CriticalDelete::is_hard_refusal`], efr's r017 plan, 3.3). The detector that finds
+//! them in a line is `exits::critical`; these are its types.
 
 use std::fmt;
 use std::path::{Path, PathBuf};
 
 use crate::path_class::tilde;
 
-/// One delete or move of a line that full mode guards.
+/// One delete or move of a line that the delete guard finds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CriticalDelete {
     /// The simple command, its words joined by spaces.
     pub part: String,
     /// What it deletes.
     pub target: CriticalTarget,
+    /// True when the target and all it holds go. False only for a change of modes or
+    /// owners (`chmod -R` and the like), for a pattern of a plain `rm` (only the files
+    /// at the top go), and for a `find` that a name test narrows. The strict side is
+    /// true.
+    pub whole: bool,
+    /// True when the line does not show the target, and efr knows it from the dir of
+    /// the command: a pattern such as `rm -rf *`, `$PWD`, or the root of a `find` whose
+    /// names go to `xargs`. A contained call of `auto` runs such a delete, as it runs
+    /// a target that efr cannot read.
+    pub resolved: bool,
 }
 
 /// The target of a [`CriticalDelete`].
@@ -75,6 +87,19 @@ impl CriticalWhy {
 }
 
 impl CriticalDelete {
+    /// True for the delete that full mode refuses: the whole tree of `/`, of the home
+    /// directory or of a dir above it (efr's r017 plan, D4).
+    pub fn is_hard_refusal(&self) -> bool {
+        self.whole
+            && matches!(
+                self.target,
+                CriticalTarget::Path {
+                    why: CriticalWhy::Root | CriticalWhy::Home | CriticalWhy::AboveHome,
+                    ..
+                }
+            )
+    }
+
     /// The target and why, for the user, with a path below `home` as `~/...`, such as
     /// `~ (your home directory)` or `"$X"/* (efr cannot read the target)`.
     pub fn describe(&self, home: &Path) -> String {
