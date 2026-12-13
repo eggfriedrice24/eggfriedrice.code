@@ -1633,7 +1633,15 @@ impl<'a> Transcript<'a> {
                     .map(|changes| changes::turn_row(changes, &order, hint, fit, &self.inner))
                     .filter(|pieces| !pieces.is_empty());
                 match row {
-                    Some(row) => self.pieces(&row),
+                    Some(row) => {
+                        self.pieces(&row);
+                        // NOTE: the files of another program stand below the changes
+                        // row, as in the view (LN7-Ends).
+                        let others = undo.as_ref().and_then(|undo| self.other_files_line(undo));
+                        if let Some(others) = others {
+                            self.dim_lines(&[others]);
+                        }
+                    }
                     None => self.undo_lines(changes.as_ref(), undo.as_ref()),
                 }
                 // NOTE: with `--verbose` the tokens stand on the done row.
@@ -1774,18 +1782,22 @@ impl<'a> Transcript<'a> {
             return;
         };
         self.pieces(&changes::undo_line(changes, undo, self.options));
-        let room = format::lane_fit(&self.inner);
-        let others = undo
-            .other_files
-            .as_ref()
-            .map(|others| changes::other_files_row(others, room, self.options));
-        let lines: Vec<String> = others
+        let lines: Vec<String> = self
+            .other_files_line(undo)
             .into_iter()
             .chain(changes::not_covered_line(&undo.not_covered, undo.not_covered_more))
             .collect();
         if !lines.is_empty() {
             self.dim_lines(&lines);
         }
+    }
+
+    /// The muted row of the files that another program changed in a turn that `efr
+    /// undo` could take back: `1 file changed by another program · todo.txt · efr undo
+    /// leaves it` (LN7-Ends).
+    fn other_files_line(&self, undo: &TurnUndoInfo) -> Option<String> {
+        let others = undo.other_files.as_ref().filter(|_| undo.undoable)?;
+        Some(changes::other_files_row(others, format::lane_fit(&self.inner), self.options))
     }
 
     /// An approval: `approval needed:` with the lines of its heading and, after them,

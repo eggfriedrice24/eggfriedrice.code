@@ -1730,6 +1730,72 @@ fn history_names_the_files_of_another_program() {
     assert!(text.contains(row), "{text}");
 }
 
+/// LN7-Ends and plan T4: a turn whose call changed a file gets the changes row, and the
+/// muted row of the files of another program below it, also in `,last` and `efr
+/// history`. At 60 columns the row names no path.
+#[test]
+fn history_names_the_files_of_another_program_below_the_changes_row() {
+    let lib = efr_protocol::FileChanges::from_files(vec![efr_protocol::FileChange {
+        path: "src/lib.rs".to_owned(),
+        kind: efr_protocol::ChangeKind::Modified,
+        from: None,
+        added: 1,
+        removed: 0,
+        binary: false,
+        uncounted: false,
+    }]);
+    let page = page_of(vec![
+        Event::ToolCallStarted {
+            turn_id: turn(),
+            call_id: call(),
+            tool: "shell".to_owned(),
+            input: json!({ "command": "echo fix >> src/lib.rs" }),
+            manual_input: false,
+            launch: None,
+            freeform: false,
+        },
+        Event::ToolCallCompleted {
+            turn_id: turn(),
+            call_id: call(),
+            output: String::new(),
+            truncated: false,
+            is_error: false,
+            exit_code: Some(0),
+            sandbox: None,
+            refusal: None,
+            changes: Some(lib.clone()),
+            diff: None,
+            proof: None,
+            quiet: false,
+            left_running: false,
+            attachments: Vec::new(),
+        },
+        Event::TurnCompleted {
+            turn_id: turn(),
+            usage: None,
+            context: None,
+            changes: Some(lib),
+            stop: None,
+            undo: Some(efr_protocol::TurnUndoInfo {
+                undoable: true,
+                other_files: Some(efr_protocol::OtherFiles { files: 1, first: "todo.txt".into() }),
+                ..Default::default()
+            }),
+        },
+    ]);
+    let changed = "1 file changed  +1  src/lib.rs \u{b7} efr undo reverts it\n";
+    let wide = RenderOptions::new(100).with_terminal(false);
+    let text = transcript(conversation(), &page, &shown_in(&wide));
+    let others = "1 file changed by another program \u{b7} todo.txt \u{b7} efr undo leaves it\n";
+    assert!(text.contains(&format!("{changed}  {others}")), "{text}");
+    // NOTE: on a terminal 60 columns wide the row is wider than the lane, so its path
+    // goes.
+    let narrow = RenderOptions::new(60);
+    let text = readable(&transcript(conversation(), &page, &shown_in(&narrow)));
+    assert!(text.contains("1 file changed by another program \u{b7} efr undo leaves it"), "{text}");
+    assert!(!text.contains("todo.txt"), "{text}");
+}
+
 /// B4 (T9): the transcript names a file tool's file in the conversation's `$SCRATCH` as
 /// the view does, from the scratch root of `hello`.
 #[test]
