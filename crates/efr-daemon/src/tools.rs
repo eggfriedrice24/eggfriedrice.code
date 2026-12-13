@@ -1189,6 +1189,13 @@ impl DaemonToolbox {
     /// Runs a call of any tool, with no proof besides the one of a `shell` call's own
     /// snapshots.
     async fn invoke_tool(&self, call: ToolCall, out: &mut dyn OutputSink) -> ToolOutcome {
+        // NOTE: from the first full call on, a command of the turn can write the config
+        // file, and so can the settings tool, which asks no question in full mode
+        // (efr's r017 plan, 3.4 item 6): a reload holds a change that loosens
+        // permissions (DF17).
+        if call.context.is_full() {
+            self.full.begin_turn(call.context.turn_id);
+        }
         if call.name == settings_tool::NAME {
             return self.settings_tool.invoke(call).await;
         }
@@ -1201,12 +1208,6 @@ impl DaemonToolbox {
         let context = call.context.clone();
         if context.predicts() {
             self.mark_auto(context.turn_id, context.is_full());
-        }
-        // NOTE: from the first full call on, a command of the turn can write the config
-        // file, so a reload holds a change that loosens permissions until the turn ends
-        // (DF17).
-        if context.is_full() {
-            self.full.begin_turn(context.turn_id);
         }
         let copying = match self.copy_before(&context).await {
             Ok(copying) => copying,

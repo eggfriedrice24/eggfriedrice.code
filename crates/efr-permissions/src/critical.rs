@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use crate::path_class::tilde;
 
 /// One delete or move of a line that the delete guard finds.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct CriticalDelete {
     /// The simple command, its words joined by spaces.
     pub part: String,
@@ -29,7 +29,7 @@ pub struct CriticalDelete {
 }
 
 /// The target of a [`CriticalDelete`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum CriticalTarget {
     /// A path that efr reads, and why a delete of it is critical.
     Path {

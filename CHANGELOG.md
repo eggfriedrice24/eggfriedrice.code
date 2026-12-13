@@ -21,6 +21,22 @@ into the GitHub release notes, and it stops when the section is missing.
 - A call with a write grant for a directory can no longer leave a new protected path
   there, such as `~/.config/autostart`. efr moves it to the quarantine.
 
+### Changed
+
+- Full mode asks no question and has no floors. It refuses a delete of your home
+  directory, of `/` or of a directory above your home directory that the command line
+  shows, such as `rm -rf ~` or `rm -rf /*`. It no longer asks before sudo, a
+  container, a cron entry, a write of `~/.zshrc`, a settings change or another delete,
+  and it no longer denies secrets or efr's own files, so a command in full mode can
+  read efr's stored keys and change `config.toml`. `efr undo`, the record, the gate
+  `permissions.allow_full` and the limit for phone turns and job notice turns stay.
+  sudo asks for your password.
+- What full mode still refuses, besides those deletes: a rule of yours that denies; a
+  rule of yours that asks (full mode asks no question, so it is a refusal); and, in a
+  background job, a program that outlives the job and sudo.
+- A change of `config.toml` that a full turn makes and that loosens permissions stays
+  held after the turn ends. Only `efr config reload` loads it.
+
 ### Fixed
 
 - ssh to a host that your allow list has on port 22 works when the call declares the

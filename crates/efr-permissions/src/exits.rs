@@ -17,9 +17,10 @@
 //! the cached password.
 //!
 //! [`critical_deletes`] is the delete guard (`critical.rs`): the deletes of a line of a
-//! tree that only the user may risk, such as `~`, `/`, a system dir or a project. Full
-//! mode asks before them; `auto` refuses them in the sandbox and notes the delete of a
-//! project on a line outside.
+//! tree that only the user may risk, such as `~`, `/`, a system dir or a project.
+//! `auto` refuses them and notes the delete of a project on a line outside; full mode
+//! refuses only the delete of the whole tree of `/`, `~` or a dir above `~`
+//! ([`hard_refusals`]).
 
 mod control;
 mod cover;
@@ -42,7 +43,7 @@ use std::sync::Arc;
 use efr_protocol::{BusKind, ExitKind, ExitSource, Grant, NeedView, Needs};
 
 pub(crate) use self::cover::set_copies;
-pub use self::critical::critical_deletes;
+pub use self::critical::{critical_deletes, hard_refusals};
 pub(crate) use self::envelope::Envelope;
 use self::envelope::{WriteExit, resolve};
 pub(crate) use self::facts::Facts;

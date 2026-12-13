@@ -1,6 +1,7 @@
-//! The deletes of a line that full mode guards (DF4): a delete, a move away, a
-//! recursive change of modes or owners, or an `rsync --delete` of a tree that only the
-//! user may risk.
+//! The delete guard (DF4; efr's r017 plan, 3.3): the deletes of a line, a delete, a
+//! move away, a recursive change of modes or owners, or an `rsync --delete`, of a tree
+//! that only the user may risk. `auto` reads [`critical_deletes`]; full mode refuses
+//! only [`hard_refusals`].
 //!
 //! The guard reads the line through the lenient split (`scan.rs`) and looks through
 //! the wrappers of `placed.rs` (`sudo`, `env`, `nice`, `xargs`, `timeout`,
@@ -22,7 +23,8 @@
 //! (`rm -rf *`), `$PWD`, and the root of a `find` whose names go to `xargs`. Each delete
 //! also says whether it removes the whole tree ([`CriticalDelete::whole`]): not for a
 //! change of modes or owners, a pattern of a plain `rm`, or a `find` that a name test
-//! narrows ([`find_narrows`]).
+//! narrows ([`find_narrows`]). The fourth read, the empty reading, is for full mode
+//! alone ([`hard_refusals`]).
 
 use std::borrow::Cow;
 use std::collections::HashSet;
@@ -38,10 +40,27 @@ use crate::path_class::normalize;
 use crate::tables::is_system_dir;
 use crate::{CriticalDelete, CriticalTarget, CriticalWhy, Locations};
 
-/// The deletes of the line of `input` that full mode guards (DF4), in the order of the
+/// The deletes of the line of `input` that the delete guard finds, in the order of the
 /// line, each target of a simple command once. Pure: it reads the line, the locations
 /// and the turn's roots, never the disk.
 pub fn critical_deletes(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
+    guard(input, false)
+}
+
+/// The deletes of the line of `input` that full mode refuses
+/// ([`CriticalDelete::is_hard_refusal`]): [`critical_deletes`] with the empty reading
+/// too (efr's r017 plan, 3.3, read 4). A word with an expansion that efr cannot read is
+/// read a second time with each expansion as the empty string, and a `cd` that efr
+/// cannot read goes to `~`, as `cd` with an empty word does (the dir before it counts
+/// too, as for each `cd`). No value is read.
+pub fn hard_refusals(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
+    let mut found = guard(input, true);
+    found.retain(CriticalDelete::is_hard_refusal);
+    found
+}
+
+/// Runs the guard on the line of `input`, with the empty reading when `empty` is true.
+fn guard(input: &ExitInput<'_>, empty: bool) -> Vec<CriticalDelete> {
     let locations = input.locations;
     let in_home_form =
         |path: &Path| normalize(path).map(|path| locations.rehome(&path).into_owned());
@@ -49,7 +68,9 @@ pub fn critical_deletes(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
         locations,
         envelope: Envelope::new(locations, input.project_root, input.scratch),
         project_root: input.project_root.and_then(in_home_form),
+        empty,
         found: Vec::new(),
+        seen: HashSet::new(),
     };
     let start = input.command_dir.and_then(in_home_form);
     guard.line(input.line, &[start], 0);
@@ -110,7 +131,12 @@ struct Guard<'a> {
     envelope: Envelope<'a>,
     /// The turn's project root, in normal form under the home directory.
     project_root: Option<PathBuf>,
+    /// True for the empty reading of [`hard_refusals`].
+    empty: bool,
     found: Vec<CriticalDelete>,
+    /// The deletes of `found`, to add each once without a scan of the list: a pattern
+    /// of the dir itself after many `cd`s gives a target for each dir.
+    seen: HashSet<CriticalDelete>,
 }
 
 impl Guard<'_> {
@@ -128,9 +154,9 @@ impl Guard<'_> {
         for (at, segment) in segments.iter().enumerate() {
             let read;
             let dirs: &[Option<PathBuf>] = match (&mut walk, segment.cds.as_deref()) {
-                (Some(walk), Some(cds)) => walk.after(cds, self.locations),
+                (Some(walk), Some(cds)) => walk.after(cds, self.locations, self.empty),
                 (_, cds) => {
-                    read = dirs(starts, cds, self.locations);
+                    read = dirs(starts, cds, self.locations, self.empty);
                     &read
                 }
             };
@@ -250,7 +276,7 @@ impl Guard<'_> {
         };
         let args = words.get(1..).unwrap_or_default();
         let marks = Marks { whole: cx.whole && !find_narrows(args), resolved: true };
-        let dirs = dirs(cx.starts, producer.cds.as_deref(), self.locations);
+        let dirs = dirs(cx.starts, producer.cds.as_deref(), self.locations, self.empty);
         let mut unread = false;
         for word in find_roots_of(args) {
             let (text, _) = home_read(word);
@@ -324,19 +350,32 @@ impl Guard<'_> {
         let unreadable = shown(word.raw).into_owned();
         let (text, resolved) = home_read(word);
         let marks = Marks { whole: cx.whole, resolved };
-        let Some(texts) = braces(&text) else {
-            return self.pattern(cx, &text, &unreadable, reach, marks);
+        if self.empty && text.contains(OPAQUE) {
+            let empty = text.replace(OPAQUE, "");
+            // NOTE: an empty word deletes nothing (`rm -rf "$X"`).
+            if !empty.is_empty() {
+                self.text(cx, &empty, &unreadable, reach, marks);
+            }
+        }
+        self.text(cx, &text, &unreadable, reach, marks);
+    }
+
+    /// Reads `text`, the target of a delete form as efr reads its word, whose word is
+    /// `unreadable` when efr cannot read it.
+    fn text(&mut self, cx: &Command<'_>, text: &str, unreadable: &str, reach: Reach, marks: Marks) {
+        let Some(texts) = braces(text) else {
+            return self.pattern(cx, text, unreadable, reach, marks);
         };
         for text in texts {
             if text.contains(OPAQUE) {
-                self.unreadable(cx.part, unreadable.clone());
+                self.unreadable(cx.part, unreadable.to_owned());
             } else if is_pattern(&text) {
-                self.pattern(cx, &text, &unreadable, reach, marks);
+                self.pattern(cx, &text, unreadable, reach, marks);
             } else {
                 for dir in cx.dirs {
                     match resolve(&operand(&text), dir.as_deref(), self.locations) {
                         Some(path) => self.path(cx.part, &path, reach, marks),
-                        None => self.unreadable(cx.part, unreadable.clone()),
+                        None => self.unreadable(cx.part, unreadable.to_owned()),
                     }
                 }
             }
@@ -415,7 +454,7 @@ impl Guard<'_> {
     fn push(&mut self, part: &str, target: CriticalTarget, marks: Marks) {
         let Marks { whole, resolved } = marks;
         let delete = CriticalDelete { part: part.to_owned(), target, whole, resolved };
-        if !self.found.contains(&delete) {
+        if self.seen.insert(delete.clone()) {
             self.found.push(delete);
         }
     }
@@ -467,11 +506,12 @@ fn with_raw<'s>(segment: &'s Segment, command: &'s [String]) -> Vec<Word<'s>> {
 /// one of `starts`: each start, and the dir after each step of the `cd`s, because a
 /// `cd` can fail, run in a subshell or in a branch that does not run. `None` stands
 /// for a dir that efr does not know, and is the only dir when a `cd` goes where efr
-/// cannot read.
+/// cannot read. With the `empty` reading such a `cd` goes to `~`.
 fn dirs(
     starts: &[Option<PathBuf>],
     cds: Option<&[CdTarget]>,
     locations: &Locations,
+    empty: bool,
 ) -> Vec<Option<PathBuf>> {
     let Some(cds) = cds else { return vec![None] };
     let mut found: Vec<Option<PathBuf>> = Vec::new();
@@ -484,7 +524,7 @@ fn dirs(
         let mut dir = start.clone();
         add(dir.clone());
         for cd in cds {
-            dir = after_cd(cd, dir.as_deref(), locations);
+            dir = after_cd(cd, dir.as_deref(), locations, empty);
             add(dir.clone());
         }
     }
@@ -492,9 +532,22 @@ fn dirs(
 }
 
 /// The step of [`dirs`] after one `cd`: the dir where `cd` goes from `dir`, or `None`.
-fn after_cd(cd: &CdTarget, dir: Option<&Path>, locations: &Locations) -> Option<PathBuf> {
+/// With the `empty` reading, a `cd` that efr cannot read goes to `~`, as `cd $X` does
+/// when `X` is empty.
+fn after_cd(
+    cd: &CdTarget,
+    dir: Option<&Path>,
+    locations: &Locations,
+    empty: bool,
+) -> Option<PathBuf> {
     let (text, _) = home_read(Word { text: &cd.word, raw: &cd.raw });
-    if text.contains(OPAQUE) { None } else { resolve(&operand(&text), dir, locations) }
+    if !text.contains(OPAQUE) {
+        resolve(&operand(&text), dir, locations)
+    } else if empty {
+        Some(locations.home().to_path_buf())
+    } else {
+        None
+    }
 }
 
 /// [`dirs`] from one start for the segments of one line, in their order: each segment
@@ -522,10 +575,15 @@ impl DirWalk {
 
     /// The dirs of [`dirs`] for a segment after the `cd`s `cds`, which start with the
     /// `cd`s that the walk read.
-    fn after(&mut self, cds: &[CdTarget], locations: &Locations) -> &[Option<PathBuf>] {
+    fn after(
+        &mut self,
+        cds: &[CdTarget],
+        locations: &Locations,
+        empty: bool,
+    ) -> &[Option<PathBuf>] {
         debug_assert!(self.read <= cds.len(), "a later segment sees fewer cds");
         for cd in &cds[self.read..] {
-            self.dir = after_cd(cd, self.dir.as_deref(), locations);
+            self.dir = after_cd(cd, self.dir.as_deref(), locations, empty);
             if self.seen.insert(self.dir.clone()) {
                 self.found.push(self.dir.clone());
             }

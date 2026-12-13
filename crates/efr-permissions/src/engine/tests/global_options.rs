@@ -1,6 +1,7 @@
 //! Rules for `systemctl`, `cargo`, `docker` and `kubectl` read past the program's own
 //! options before the subcommand (efr's v0.0.4 live items plan, OQL4): a rule that asks
-//! or denies skips each of them, in every mode; a rule that allows skips none.
+//! or denies skips each of them, in every mode; a rule that allows skips none. In full
+//! mode a rule that asks refuses ([`in_mode`]).
 
 use efr_protocol::{Mode, Origin, Scope};
 use pretty_assertions::assert_eq;
@@ -35,6 +36,22 @@ pub(super) fn decide_in(engine: &Engine, mode: Mode, requirements: Requirements)
     let mut input = input(requirements, Scope::Project(app()), Origin::Shell);
     input.mode = mode;
     engine.decide(&input)
+}
+
+/// What a rule of the user's or of the conversation that gives `effect` with `cause`
+/// decides in `mode`: full mode asks no question, so an `ask` rule refuses there (efr's
+/// r017 plan, D6).
+pub(super) fn in_mode(mode: Mode, effect: Effect, cause: Cause) -> (Effect, Cause) {
+    match (mode, effect, &cause) {
+        (
+            Mode::Full,
+            Effect::Ask,
+            Cause::Rule { layer, index }
+            | Cause::Part { layer, index, .. }
+            | Cause::Opaque { layer, index, .. },
+        ) => (Effect::Deny, Cause::AskRuleInFull { layer: *layer, index: *index }),
+        _ => (effect, cause),
+    }
 }
 
 /// The cause of the rule `back` places before the end of the machine policy of `mode`.
@@ -85,7 +102,7 @@ fn a_tightening_rule_matches_after_the_programs_own_options(
         let decision = decide_in(&engine, mode, shell_in(line, APP));
         assert_eq!(
             command_reason(&decision),
-            (effect, user_rule(&engine, mode, 0)),
+            in_mode(mode, effect, user_rule(&engine, mode, 0)),
             "{line:?} in {mode:?}"
         );
     }

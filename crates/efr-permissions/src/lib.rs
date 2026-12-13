@@ -29,12 +29,12 @@
 //!   outside the sandbox. [`secret_paths`], [`SANDBOX_MASKS`], [`PROTECTED_NAMES`],
 //!   [`PERSISTENCE_FLOOR_GROUPS`] and [`ZSH_STARTUP_FILES`] are the tables the engine and the
 //!   sandbox share.
-//! - Full mode: [`Engine::decide`] judges a full call by the rules of `auto` with
-//!   [`AutoSupport::for_full`], then lets it run with no sandbox and no question where
-//!   only the sandbox or a built-in rule held it. A shell call's exits are its declared
-//!   writes and the commands of the built-in rows of full mode (`rows.rs`), never a
-//!   prediction; floors, privilege, persistence, the user's rules and the deletes that
-//!   full mode guards ([`exits::critical_deletes`], [`CriticalDelete`]) still hold.
+//! - Full mode (skip permissions): [`Engine::decide`] judges a full call by the rules
+//!   of `auto` with [`AutoSupport::for_full`], then lets it run with no sandbox, no
+//!   question and no review. A shell call's exits are its declared writes, for the
+//!   record, never a prediction. Only a delete of the whole tree of `/`, `~` or a dir
+//!   above `~` ([`exits::hard_refusals`], [`CriticalDelete`]), the user's `deny` and
+//!   `ask` rules, the job rule and an input error still refuse.
 //! - Background jobs (phase C): [`job_refusal`] names the exits that no job may hold,
 //!   in every mode; outside `auto` the same refusal reads the strict split, the rows and
 //!   the declared floor writes, and outside `auto` and full mode a job asks the user

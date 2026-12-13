@@ -7,14 +7,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{
-    ApprovalDecision, ErrorCode, Event, FullModeStatus, JudgeKind, Mode, Origin, QuestionReply,
-    UserAnswer, Verdict,
+    ErrorCode, Event, FullModeStatus, JudgeKind, Mode, Origin, QuestionReply, UserAnswer, Verdict,
 };
 use efr_provider::ContentBlock;
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
-use super::review::{count, judgements, publish, push, reviewed, shell};
+use super::review::{count, judgements, publish, push, reviewed};
 use crate::ConversationError;
 use crate::ask::{self, ASK_USER};
 use crate::exit::Unreviewed;
@@ -130,17 +129,18 @@ async fn the_full_gate_stops_a_question_before_it_is_asked() {
     setup.config.mode = Mode::Full;
     setup.config.full_mode = FullModeStatus { allowed: true, refused: None };
     setup.presence.set_question_followed(true);
-    let script = Script::new(vec![shell("sudo true"), ask_db()]);
+    // NOTE: a full call never asks, so the turn waits at a first question of the model.
+    let script = Script::new(vec![ask_db(), ask_db()]);
     let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
     let sent = h.prompt("update").await;
-    let call_id = h.wait_approval().await;
+    let question_id = h.wait_user_question().await;
     reload(&h, |config| config.full_mode = FullModeStatus { allowed: false, refused: None });
-    h.answer(call_id, ApprovalDecision::Allow).await;
+    h.reply(question_id, QuestionReply::Option { index: 0 }).await;
     let end = h.wait_end(sent.turn_id).await;
 
     let Event::TurnFailed { error, .. } = end else { panic!("the turn stops: {end:?}") };
     assert_eq!(error.code, ErrorCode::Forbidden);
-    assert_eq!(count(&h, "user_question_requested").await, 0, "nobody is asked");
+    assert_eq!(count(&h, "user_question_requested").await, 1, "the second is not asked");
     assert_eq!(outputs(&h).await.last(), Some(&(FULL_TURNED_OFF.to_owned(), true)));
     assert_eq!(script.requests().len(), 2, "the model reads nothing after the stop");
 }

@@ -7,6 +7,9 @@
 //! and renaming it over the old one (vim, nvim) replaces the file the watch would hold.
 //! A burst of events (a save is often several) becomes one reload after
 //! [`DEBOUNCE`] of quiet, timed by the injected clock; a read of the file is no event.
+//! A burst with an event that came while full work ran reloads as
+//! [`FILE_DURING_FULL`], so the config hold keeps a change that loosens also when the
+//! work ended during the quiet time.
 //! Before each reload the link is resolved again and the watched directories follow it,
 //! so a link pointed elsewhere is followed too. A removed file reloads as no file, as
 //! at start, and a file created again reloads as itself. When the kernel lost events
@@ -31,7 +34,7 @@ use rustix::fs::inotify::ReadFlags;
 use tokio_util::sync::CancellationToken;
 
 use crate::DaemonError;
-use crate::reload::{file_state, reload};
+use crate::reload::{FILE_DURING_FULL, file_state, reload};
 use crate::state::State;
 
 use self::inotify::{Event, Inotify};
@@ -231,6 +234,9 @@ pub(crate) async fn follow(state: Arc<State>, watching: Watching, stop: Cancella
             Ok(_) => continue,
             Err(source) => return lost(source),
         }
+        // NOTE: a change that full work may have made is held, also when the work ends
+        // before the quiet time does (efr's r017 plan, 10.3 answer 2).
+        let mut during_full = state.full.running();
         let mut quiet = state.clock.sleep(DEBOUNCE);
         loop {
             tokio::select! {
@@ -238,7 +244,10 @@ pub(crate) async fn follow(state: Arc<State>, watching: Watching, stop: Cancella
                 () = stop.cancelled() => return,
                 () = quiet.as_mut() => break,
                 more = inotify.next() => match more {
-                    Ok(more) if watched.concern(&more) => quiet = state.clock.sleep(DEBOUNCE),
+                    Ok(more) if watched.concern(&more) => {
+                        during_full |= state.full.running();
+                        quiet = state.clock.sleep(DEBOUNCE);
+                    }
                     Ok(_) => {}
                     Err(source) => return lost(source),
                 },
@@ -249,7 +258,8 @@ pub(crate) async fn follow(state: Arc<State>, watching: Watching, stop: Cancella
         watched.follow(&inotify, &file_state(&path).await);
         // The outcome is logged and kept for admin.status; a stopped task means the
         // daemon drains.
-        if reload(&state, "file").await.is_err() {
+        let trigger = if during_full { FILE_DURING_FULL } else { "file" };
+        if reload(&state, trigger).await.is_err() {
             return;
         }
     }

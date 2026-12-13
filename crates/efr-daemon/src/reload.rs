@@ -40,7 +40,10 @@
 //! can write `config.toml`. While full work runs ([`crate::full::FullTurns`]), a reload
 //! whose new settings loosen permissions ([`crate::loosens::loosening`]) is held: the
 //! old settings stay, one WARN goes to the log, terminals hear it once, and
-//! `admin.status` names the keys that loosen (`ConfigStatus::held`). The hold is sticky:
+//! `admin.status` names the keys that loosen (`ConfigStatus::held`). A change that the
+//! file watcher saw while full work ran is held also when the work ended before the
+//! watcher's quiet time did ([`FILE_DURING_FULL`]): the end of the full work never
+//! loads it (efr's r017 plan, 10.3 answer 2). The hold is sticky:
 //! after the full work ended, each reload holds again while the file still loosens
 //! against the running settings. Only `admin.config_reload`, which the user's own
 //! `efr config reload` sends, applies a held change, and only when no full work runs;
@@ -158,6 +161,11 @@ pub(crate) struct Outcome {
 /// change, and only while no full work runs.
 const USER_RELOAD: &str = "admin.config_reload";
 
+/// The trigger of the file watcher for a change that it saw while full work ran: the
+/// hold keeps a change that loosens, also when the work ended before the reload
+/// (efr's r017 plan, 10.3 answer 2). Only the user's own reload applies it.
+pub(crate) const FILE_DURING_FULL: &str = "file during full work";
+
 /// What `efr config reload` reads while full work runs and the file loosens
 /// permissions.
 pub(crate) const HELD_WHILE_FULL: &str = "efr does not load a change that loosens \
@@ -179,7 +187,8 @@ pub(crate) enum Hold {
 /// See [`Hold`]. Every trigger but the user's own reload holds: the file watcher,
 /// SIGHUP and the project methods, and also the settings tool and the writer of an
 /// always rule, whose reload reads the whole file and so would apply a held change
-/// that the user never saw.
+/// that the user never saw. A change that the watcher saw while full work ran
+/// ([`FILE_DURING_FULL`]) is held after the work ended too.
 pub(crate) fn hold(
     trigger: &str,
     loosening: Vec<&'static str>,
@@ -192,7 +201,11 @@ pub(crate) fn hold(
     if trigger == USER_RELOAD {
         return if full_runs { Hold::Refuse(loosening) } else { Hold::Apply };
     }
-    if full_runs || held { Hold::Keep(loosening) } else { Hold::Apply }
+    if full_runs || held || trigger == FILE_DURING_FULL {
+        Hold::Keep(loosening)
+    } else {
+        Hold::Apply
+    }
 }
 
 /// The text of a held change with the keys of `held` that loosen, for the log, the

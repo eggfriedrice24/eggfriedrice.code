@@ -5,16 +5,14 @@
 //! when the question parks and again every [`PRESENCE_CHECK`] while it waits. While
 //! nobody is there, the question waits only `presence.away_wait_secs` from the moment
 //! the turn sees it, and the question goes to the user's phones once; a user who comes
-//! back gets the normal wait again: `conversation.approval_timeout_secs`, or no end. A
-//! question about a guarded delete also has a deadline of its own. An answer wins during
-//! the whole wait.
+//! back gets the normal wait again: `conversation.approval_timeout_secs`, or no end. An
+//! answer wins during the whole wait.
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{CallId, Event, Presence, QuestionId};
 use efr_stdx::time::sleep_or_pending;
-use jiff::Timestamp;
 use tokio::sync::oneshot;
 
 use super::Turn;
@@ -42,12 +40,6 @@ pub(super) struct Wait {
     /// The tool call of the question, which the push to the phones names.
     pub(super) call_id: CallId,
     pub(super) answerer: Answerer,
-    /// The longest wait of a question about a guarded delete; `None` for every other
-    /// question.
-    pub(super) deadline: Option<Duration>,
-    /// True for a question with a deadline that nobody is there to answer: it times
-    /// out at once and goes to no phone.
-    pub(super) at_once: bool,
 }
 
 /// How a wait for a person ended.
@@ -58,7 +50,7 @@ pub(super) enum Waited<T> {
     Answer(Option<T>),
     /// The user interrupted the turn.
     Interrupted,
-    /// A timeout passed: the away wait, the approval timeout or the deadline.
+    /// A timeout passed: the away wait or the approval timeout.
     TimedOut,
 }
 
@@ -68,8 +60,6 @@ pub(super) struct Ended<T> {
     pub(super) waited: Waited<T>,
     /// True when nobody was there when the wait ended.
     pub(super) away: bool,
-    /// When the question parked.
-    pub(super) parked: Timestamp,
 }
 
 impl Turn {
@@ -110,9 +100,7 @@ impl Turn {
                 away_from.get_or_insert(elapsed);
                 // NOTE: at each look, because the reader can refuse a push now (you
                 // are still at the terminal) and send it at a later look.
-                if !wait.at_once {
-                    self.shared.deps.presence.push(self.shared.conversation_id, wait.call_id);
-                }
+                self.shared.deps.presence.push(self.shared.conversation_id, wait.call_id);
             } else {
                 away_from = None;
             }
@@ -120,16 +108,6 @@ impl Turn {
                 Some(from) => Some((from + config.away_wait).saturating_sub(elapsed)),
                 None => config.approval_timeout.map(|timeout| timeout.saturating_sub(elapsed)),
             };
-            // NOTE: the smallest of the deadline of a guarded delete and the other waits.
-            let left = match (left, wait.deadline) {
-                _ if wait.at_once => Some(Duration::ZERO),
-                (Some(left), Some(deadline)) => Some(left.min(deadline.saturating_sub(elapsed))),
-                (None, Some(deadline)) => Some(deadline.saturating_sub(elapsed)),
-                (left, None) => left,
-            };
-            if wait.deadline.is_some() && left == Some(Duration::ZERO) {
-                break Waited::TimedOut;
-            }
             tokio::select! {
                 biased;
                 () = interrupt.raised() => break Waited::Interrupted,
@@ -138,7 +116,7 @@ impl Turn {
                 () = clock.sleep(PRESENCE_CHECK) => {}
             }
         };
-        Ended { waited, away: away_from.is_some(), parked }
+        Ended { waited, away: away_from.is_some() }
     }
 
     /// The answer to the question `question_id` of `questions` after its wait ended as

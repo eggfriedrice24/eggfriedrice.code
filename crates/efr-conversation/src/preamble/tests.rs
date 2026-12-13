@@ -438,7 +438,7 @@ fn gate_off_preamble_says_that_full_mode_is_off_and_who_turns_it_on() {
             "{text}"
         );
         // The rule of full mode is for a turn that can run in it.
-        assert!(!text.contains("efr still denies secrets"), "{text}");
+        assert!(!text.contains("efr refuses only a delete of ~ or /"), "{text}");
     }
 }
 
@@ -452,13 +452,19 @@ fn full_preamble_names_full_and_its_rule() {
     assert!(
         text.contains(
             "\n- full: do what the user asks. Commands run as the user, with no sandbox and no \
-             question. efr still denies secrets, its own config and its own dirs, and asks the \
-             user before sudo, before a process that outlives the turn and before a delete of \
-             ~, /, a system dir or a project. If efr refuses an action, do not try it another \
-             way. For long work, call shell with background: true.\n"
+             question. efr refuses only a delete of ~ or / (such as rm -rf ~ or rm -rf /*); \
+             delete narrower paths that you can name. sudo asks for the user's password at \
+             their terminal; when nobody types it, the command stops. If efr refuses an \
+             action, do not try it another way. For long work, call shell with background: \
+             true.\n"
         ),
         "{text}"
     );
+    // Efr's r017 plan, 3.5: the rule promises no question and no floor that full mode
+    // no longer has.
+    for old in ["still denies", "asks the user before", "a system dir or a project"] {
+        assert!(!text.contains(old), "{old}: {text}");
+    }
     // A full turn names full also when the gate went off after the turn started.
     let off = LiveState { full_allowed: false, ..state };
     assert!(off.render().contains("four permission modes"));

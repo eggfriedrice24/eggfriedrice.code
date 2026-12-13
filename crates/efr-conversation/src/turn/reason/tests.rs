@@ -257,20 +257,18 @@ fn the_reason_is_one_line() {
 }
 
 #[test]
-fn full_mode_says_what_it_still_asks_before() {
-    let decision = decide_with(
-        &engine_with(Policy::empty()),
-        shell("rm -rf /home/u"),
-        Mode::Full,
-        Origin::Shell,
-        Policy::empty(),
-    );
-    assert_eq!(decision.effect(), Effect::Ask, "{decision:?}");
-    assert_eq!(
-        approval_reason(&decision, Mode::Full).as_deref(),
-        Some(
-            "Full mode still asks before a delete of this tree, and only the user's own machine \
-             answers."
-        ),
-    );
+fn full_mode_asks_no_question() {
+    // Efr's r017 plan, section 3: a full call runs or is refused, so it has no reason
+    // for a question.
+    for line in ["rm -rf /home/u", "sudo pacman -Syu", "crontab -e"] {
+        let decision = decide_with(
+            &engine_with(Policy::empty()),
+            shell(line),
+            Mode::Full,
+            Origin::Shell,
+            Policy::empty(),
+        );
+        assert_ne!(decision.effect(), Effect::Ask, "{line}: {decision:?}");
+        assert_eq!(approval_reason(&decision, Mode::Full), None, "{line}");
+    }
 }

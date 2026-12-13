@@ -35,15 +35,24 @@ fn decide(engine: &Engine, mode: Mode, origin: Origin, conversation: Policy) -> 
 #[case::shell(Origin::Shell)]
 #[case::cli(Origin::Cli)]
 #[case::proxy(Origin::Proxy)]
-fn a_settings_change_asks_in_every_mode_also_when_every_rule_allows(#[case] origin: Origin) {
+fn a_settings_change_asks_in_every_mode_but_full_also_when_every_rule_allows(
+    #[case] origin: Origin,
+) {
     let engines =
         [Engine::with_defaults(locations()), Engine::with_rules(locations(), allow_everything())];
     for engine in &engines {
         for mode in Mode::ALL {
+            // NOTE: full mode skips permissions (efr's r017 plan, 3.4, row 6); the
+            // settings tool itself still refuses the gate and `mode = "full"`.
+            let wanted = if mode == Mode::Full {
+                (Effect::Allow, Cause::Full)
+            } else {
+                (Effect::Ask, Cause::SettingsChange)
+            };
             for conversation in [Policy::empty(), allow_everything()] {
                 assert_eq!(
                     decide(engine, mode, origin, conversation),
-                    (Effect::Ask, Cause::SettingsChange),
+                    wanted,
                     "{mode} from {origin:?}"
                 );
             }

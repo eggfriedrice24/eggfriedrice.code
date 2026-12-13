@@ -15,7 +15,9 @@ use efr_test_support::{TestClock, TestDirs};
 use pretty_assertions::assert_eq;
 use tokio::sync::watch;
 
-use super::{Hold, Outcome, Reloads, Request, follow_probes, hold, notice, probes_again};
+use super::{
+    FILE_DURING_FULL, Hold, Outcome, Reloads, Request, follow_probes, hold, notice, probes_again,
+};
 use crate::full::FullTurns;
 use crate::testing::{RawClient, Running, deps, logged, serve_with};
 use crate::{ScreenChoice, Settings};
@@ -917,6 +919,32 @@ fn hold_decides_by_the_trigger_the_work_and_the_held_change() {
     }
     assert_eq!(hold("admin.config_reload", rules(), true, true), Hold::Refuse(rules()));
     assert_eq!(hold("admin.config_reload", rules(), false, true), Hold::Apply);
+    // NOTE: the watcher saw the change while full work ran, so the end of the work
+    // never loads it (efr's r017 plan, 10.3 answer 2).
+    assert_eq!(hold(FILE_DURING_FULL, rules(), false, false), held, "after the full work");
+    assert_eq!(hold(FILE_DURING_FULL, Vec::new(), false, false), Hold::Apply, "nothing");
+}
+
+#[tokio::test]
+async fn a_change_seen_during_full_work_stays_held_after_it_ends() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, _) = holding(&dirs, &clock).await;
+
+    // The full work ended before the watcher's quiet time did: no full work runs at
+    // the reload, and no change was held before it.
+    std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
+    let result = reloads.request(FILE_DURING_FULL).await.unwrap();
+
+    assert!(!result.applied);
+    assert!(daemon.settings.borrow().permissions.rules.rules().is_empty(), "the old rules stay");
+    assert_eq!(held(&daemon.socket).await, held_of(&["permissions.rules"]));
+    // Only the user's own reload loads it.
+    assert!(!reloads.request("file").await.unwrap().applied, "the hold is sticky");
+    assert!(reload(&daemon.socket).await.applied);
+    assert_eq!(daemon.settings.borrow().permissions.rules.rules().len(), 1);
+    assert_eq!(held(&daemon.socket).await, None);
+    daemon.stop().await;
 }
 
 #[tokio::test]

@@ -167,7 +167,12 @@ a reload whose new settings loosen permissions against the running ones
 each terminal with a recent conversation hears it once, and `admin.status` names the
 keys in `ConfigStatus::held`. The text: `config.toml changed while a full turn ran,
 and the change loosens permissions.rules. If you did not make this change, take it out
-of the file. Then run efr config reload.` The hold is sticky: after the full work
+of the file. Then run efr config reload.` The end of the full work never loads such a
+change (efr's r017 plan, 10.3 answer 2): the file watcher reloads a burst with an event
+that came while full work ran as `reload::FILE_DURING_FULL`, which holds also when the
+work ended during the watcher's quiet time
+(`a_change_seen_during_full_work_stays_held_when_the_work_ends_first`). The settings
+tool of a full call counts as full work too. The hold is sticky: after the full work
 ended, every reload holds again while the file still loosens against the running
 settings: the file watcher, SIGHUP, `admin.project_add`, `admin.project_rename`,
 `admin.project_icon` and `admin.project_remove`, and also the settings tool and the writer of an always rule,
@@ -354,7 +359,10 @@ offers it after the registry's tools, as `settings`.
 - The tool refuses `permissions.allow_full` and `permissions.mode = "full"`: the user
   sets them by hand or with `efr config set`.
 - The tool never declares the file as a path: config protection still denies every
-  tool's write to it, `write_file` and the shell included.
+  tool's write to it, `write_file` and the shell included, in every mode but full mode,
+  which has no floor on efr's own files (efr's r017 plan, D5).
+- In full mode the tool asks no question: `invoke` plans the change and writes it with
+  no diff that the user saw (efr's r017 plan, 3.4 item 6).
 
 ### Methods
 
@@ -1968,8 +1976,10 @@ uses too).
 
 ### Full mode
 
-Full mode runs the model's commands as the user, with no sandbox and no questions,
-while efr still reads each line for a small set of floors. efrd's part:
+Full mode runs the model's commands as the user, with no sandbox and no questions. It
+refuses only a delete of the whole tree of `~`, `/` or a dir above `~`, a rule of the
+user that denies or asks, the job rule and an input error (efr's r017 plan, section 3).
+efrd's part:
 
 - `full.rs`: `full::status` says whether a turn may run in full mode:
   `permissions.allow_full`, and the first refusal that holds, in this order: efrd runs
@@ -1992,7 +2002,11 @@ while efr still reads each line for a small set of floors. efrd's part:
   the mode `full`, so undo covers what the turn wrote outside its roots. It clears
   sudo's cache before and after its line (`shell.sudo_cache` above).
 - While a full turn or a job that a full call started runs, a reload that loosens
-  permissions is held (the config hold, under Live reload).
+  permissions is held (the config hold, under Live reload), and it stays held until
+  the user runs `efr config reload`.
+- The settings tool of a full call writes its change with no question and no diff
+  that the user saw; it still refuses `permissions.allow_full` and
+  `permissions.mode = "full"`, and the config hold keeps a change that loosens.
 - A reload whose installed settings refuse full mode (the gate off, undo or the
   snapshots off) stops every job that a full call started (`JobStopBy::FullOff`, under
   Background jobs). Such a stop starts no wake turn; its notice rides in the next
@@ -2570,13 +2584,15 @@ quarantine and the peer check on real process trees.
 The `full` module runs full mode end to end: the gate key, the config default with
 and without `permissions.allow_full`, the caps of a phone turn and of a wake turn, the
 refusal of a root efrd, a full turn with no fallback when the sandbox is not available,
-the questions that full mode
-still asks (a guarded delete, a process that outlives the turn, a settings change) and
-who can answer them, and `efr undo` of a full turn. A guard test uses the fake PTY
+what full mode runs with no question (a process that outlives the turn, a settings
+change, a write of a startup file) and the delete of `~` that it refuses with no
+question, and `efr undo` of a full turn. A guard test uses the fake PTY
 holder, so its line never runs, and its delete is a dead branch. Its `shell_` tests
 (`EFR_TEST_ZSH=1`) write only below the stand-in home, find a fake `sudo` first on the
 hidden shell's `PATH`, and check the snapshot before a call, the copy and undo of a
-home file, the config hold against a script, and a model side peer that cannot answer.
+home file, the config hold against a script (held while the turn runs and after it
+ends, until the user's own reload), and a model side peer that cannot reload the
+config.
 Its sandbox twin `sandbox::full` (`just test-sandbox`) checks that an `auto` turn after
 a full turn is contained again and that an `auto` job keeps its proxy while a full turn
 runs.

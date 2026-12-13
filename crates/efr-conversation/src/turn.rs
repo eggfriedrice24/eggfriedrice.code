@@ -39,10 +39,9 @@
 //! before the next call, and its deletes in a private cache layer may reach the real
 //! caches (`cache.rs`).
 //!
-//! In full mode a call runs as the user with no sandbox. The engine lets through what
-//! the sandbox would hold; the turn records the exits that it let through, checks the
-//! gate before each call, and asks the user, at their own machine, before a delete that
-//! full mode guards (`full.rs`).
+//! In full mode a call runs as the user with no sandbox and no question. The engine
+//! runs or refuses each call; the turn records the exits that it let through and checks
+//! the gate before each call (`full.rs`).
 
 mod always;
 mod cache;
@@ -62,7 +61,6 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
-use std::time::Duration;
 
 use efr_permissions::{
     AllowRule, AlwaysVerdict, Approver, Cause, ConversationPolicy, Decision, DecisionInput, Effect,
@@ -1718,13 +1716,6 @@ impl Turn {
                     message: problem.clone(),
                     refusal: Some(approvals::brief(problem)),
                 },
-                // NOTE: after three expired questions about guarded deletes, the turn
-                // asks no more: the model cannot park it on questions nobody reads.
-                None if self.exits.critical_closed()
-                    && ruling.decision.critical().next().is_some() =>
-                {
-                    self.refuse_critical(&ruling)
-                }
                 None => self.ask(call, &ruling).await?,
             },
         };
@@ -1809,6 +1800,9 @@ impl Turn {
         call: &ToolCall,
         ruling: &Ruling,
     ) -> Result<Authorization, ConversationError> {
+        // NOTE: full mode asks no question (efr's r017 plan, section 3): the engine
+        // allows or refuses each full call.
+        debug_assert!(!call.context.is_full(), "a full call reached a question");
         // NOTE: while the reviewer decides alone, `auto` asks nothing that efr raised: a
         // guarded tree and a settings change become refusals with the user's command.
         if let Some(refused) = self.refused_in_auto(call, ruling).await? {
@@ -1854,11 +1848,7 @@ impl Turn {
             }
             events.push(requested(turn_id, call_id, kinds.clone(), ruling, record));
             let home = ruling.engine.locations().home();
-            // NOTE: full mode has no reviewer: only the user answers what it asks.
-            let approver = match ruling.approver {
-                Some(approver) if !call.context.is_full() => approver,
-                _ => Approver::User,
-            };
+            let approver = ruling.approver.unwrap_or(Approver::User);
             let mut info =
                 exit::info(decision, &ruling.requirements, &ruling.launch, home, approver);
             info.always = offer.as_ref().map(AllowRule::describe);
@@ -1866,29 +1856,17 @@ impl Turn {
         };
         let mut summary =
             ruling.summary.clone().unwrap_or_else(|| approvals::summary(&call.name, decision));
-        let home = ruling.engine.locations().home();
         // NOTE: a privilege exit, and a program such as sudo that runs as another user in
         // any mode, needs the password at the terminal, so a phone never answers it
         // (efr's auto spec, section 9.5). Nor does it answer a job's question: its "yes"
-        // is not one-shot, it lasts while nobody watches the job. Nor a delete that full
-        // mode guards: only the user's own machine approves it.
+        // is not one-shot, it lasts while nobody watches the job.
         let privileged = decision
             .reasons()
             .iter()
             .any(|reason| matches!(reason.cause, Cause::Privileged { .. }))
             || ruling.requirements.command.as_deref().is_some_and(runs_as_another_user)
             || kinds.contains(&ExitKind::Privilege);
-        let critical: Vec<String> =
-            decision.critical().map(|delete| delete.describe(home)).collect();
-        let local_only = privileged || !critical.is_empty() || ruling.requirements.background;
-        // NOTE: the floor that full mode still holds comes first, so the user reads why
-        // a mode with no questions asks.
-        if call.context.is_full()
-            && let Some(line) = approvals::full_line(decision, home, privileged)
-        {
-            summary.insert(0, '\n');
-            summary.insert_str(0, &line);
-        }
+        let local_only = privileged || ruling.requirements.background;
         // NOTE: a present user sees that a notice, not the user, led to the question.
         if self.spec.is_wake() {
             summary.insert_str(0, WAKE_QUESTION);
@@ -1900,15 +1878,6 @@ impl Turn {
             summary.push_str(&crate::job_lifetime_fact(minutes));
         }
         let diff_preview = self.shared.deps.toolbox.preview(call).await;
-        // NOTE: read at each call, not at turn start, so a reload reaches the next
-        // approval of a running turn. An answer wins during the whole wait.
-        let config = self.shared.config.current();
-        // NOTE: a question about a guarded delete waits at most `CRITICAL_WAIT`, or the
-        // approval timeout when it is shorter, and not at all when nobody is there.
-        let deadline = (!critical.is_empty()).then(|| {
-            config.approval_timeout.map_or(exit::CRITICAL_WAIT, |t| t.min(exit::CRITICAL_WAIT))
-        });
-        let at_once = deadline.is_some() && self.nobody_there(Answerer::User);
         let answer = self.shared.approvals.park(turn_id, call_id, local_only, offer.clone());
         events.push(Event::ApprovalRequested {
             turn_id,
@@ -1917,9 +1886,7 @@ impl Turn {
             diff_preview,
             interactive,
             exit,
-            expires_in_secs: deadline
-                .filter(|_| !at_once)
-                .map(|deadline| u32::try_from(deadline.as_secs()).unwrap_or(u32::MAX)),
+            expires_in_secs: None,
             local_only,
             reason: reason::approval_reason(decision, call.context.mode),
         });
@@ -1930,8 +1897,8 @@ impl Turn {
         tracing::debug!(phase = "approval_request", elapsed_ms = %watch, "phase=approval_request elapsed_ms={}", watch);
         let mut answer = answer;
         let watch = Stopwatch::start();
-        let wait = Wait { call_id, answerer: Answerer::User, deadline, at_once };
-        let Ended { waited, away, parked } = self.wait_for_person(wait, &mut answer).await;
+        let wait = Wait { call_id, answerer: Answerer::User };
+        let Ended { waited, away } = self.wait_for_person(wait, &mut answer).await;
         tracing::debug!(phase = "approval_wait", elapsed_ms = %watch, "phase=approval_wait elapsed_ms={}", watch);
         // NOTE: the actor takes an `a` only for a question that offers a rule; any
         // other `a` falls to the denial below.
@@ -1953,28 +1920,18 @@ impl Turn {
             // NOTE: a decision added to the protocol later denies, so a newer client
             // can never run a call that this build would not.
             Waited::Answer(Some(_)) if !kinds.is_empty() => {
-                let message =
-                    if call.context.is_full() { exit::EXIT_DENIED_FULL } else { exit::EXIT_DENIED };
-                Authorization::Denied { message: message.to_owned(), refusal: None }
+                Authorization::Denied { message: exit::EXIT_DENIED.to_owned(), refusal: None }
             }
             Waited::Answer(Some(_)) => {
                 Authorization::Denied { message: user_denied(&call.name), refusal: None }
             }
             Waited::Answer(None) => return Ok(Authorization::Expired { away: false }),
             Waited::Interrupted => {
-                self.expire(call_id, false, &kinds, false).await?;
+                self.expire(call_id, false, &kinds).await?;
                 return Ok(Authorization::Interrupted);
             }
             Waited::TimedOut => {
-                let full = call.context.is_full();
-                let expired = self.expire(call_id, away, &kinds, full).await?;
-                if !critical.is_empty() && expired {
-                    let waited = (!at_once).then(|| {
-                        let now = self.shared.deps.clock.now();
-                        Duration::try_from(now.duration_since(parked)).unwrap_or_default()
-                    });
-                    return Ok(self.critical_expired(&critical, waited));
-                }
+                self.expire(call_id, away, &kinds).await?;
                 return Ok(Authorization::Expired { away });
             }
         };
@@ -1998,33 +1955,24 @@ impl Turn {
     }
 
     /// Records that the approval of `call_id` can no longer be answered, unless an
-    /// answer took it first; true when it recorded so. `away` when nobody answered while
-    /// the user was away: a question about exits `kinds` then records that nobody judged
-    /// them. `full` for a question of full mode that timed out: its exits record the
-    /// judge `full` with the category `expired`.
+    /// answer took it first. `away` when nobody answered while the user was away: a
+    /// question about exits `kinds` then records that nobody judged them.
     async fn expire(
         &self,
         call_id: CallId,
         away: bool,
         kinds: &[ExitKind],
-        full: bool,
-    ) -> Result<bool, ConversationError> {
+    ) -> Result<(), ConversationError> {
         if self.shared.approvals.withdraw(call_id) {
             let turn_id = self.turn_id();
             let mut events = vec![Event::ApprovalExpired { turn_id, call_id, away }];
-            let judge = if full {
-                Some(JudgeKind::Full)
-            } else {
-                away.then_some(JudgeKind::PresenceExpired)
-            };
-            if let Some(judge) = judge.filter(|_| !kinds.is_empty()) {
-                let category = full.then(|| "expired".to_owned());
-                events.push(judged(turn_id, call_id, judge, Verdict::Deny, category, None));
+            if away && !kinds.is_empty() {
+                let judge = JudgeKind::PresenceExpired;
+                events.push(judged(turn_id, call_id, judge, Verdict::Deny, None, None));
             }
             self.record(events).await?;
-            return Ok(true);
         }
-        Ok(false)
+        Ok(())
     }
 
     /// Asks the user whether to keep `changes`, which the call of `context` made and the
@@ -2053,12 +2001,7 @@ impl Turn {
         }
         // NOTE: as an approval: while nobody is there, the question ends after the away
         // wait and the change stays in quarantine.
-        let wait = Wait {
-            call_id: context.call_id,
-            answerer: Answerer::User,
-            deadline: None,
-            at_once: false,
-        };
+        let wait = Wait { call_id: context.call_id, answerer: Answerer::User };
         let ended = self.wait_for_person(wait, &mut answer).await;
         let interrupted = self.control.interrupt.is_raised();
         let unanswered =
@@ -2128,7 +2071,7 @@ impl Turn {
             self.shared.user_questions.withdraw(question_id);
             return Err(error);
         }
-        let wait = Wait { call_id, answerer: Answerer::Questions, deadline: None, at_once: false };
+        let wait = Wait { call_id, answerer: Answerer::Questions };
         let ended = self.wait_for_person(wait, &mut answer).await;
         let interrupted = self.control.interrupt.is_raised();
         // NOTE: the wait was short also when no client that can answer follows, but

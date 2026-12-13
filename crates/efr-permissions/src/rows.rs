@@ -1,19 +1,17 @@
-//! The built-in rows of full mode and of a background job outside `auto` (efr's r014
-//! plan, 4.3 and 3.4 item 7).
+//! The built-in rows of a background job outside `auto` (efr's r014 plan, 3.4 item 7;
+//! efr's r017 plan, D8).
 //!
-//! Full mode runs a line with no sandbox. It asks before a program that gives more
-//! rights (`privilege`) and before a change that runs code later or outlives the turn
-//! (`persistence`). Each [`Row`] names such a command by its program and its verb, with
-//! the existing [`CommandPattern`] match. A row marked [`Row::job`] names a command
-//! whose process or change outlives a background job: `job_stop` and the time limit do
-//! not stop a unit, a container, a cron entry or linger. No job outside `auto` holds
-//! such a command, whatever the user answers.
+//! Each [`Row`] names a command whose process or change outlives a background job, by
+//! its program and its verb, with the existing [`CommandPattern`] match: `job_stop` and
+//! the time limit do not stop a unit, a container, a cron entry or linger. No job
+//! outside `auto` holds such a command, whatever the user answers; the same line runs
+//! in the foreground.
 //!
 //! The rows read the line, as the delete guard does: the lenient split of the exits, so
 //! a substitution or a group hides no command. The program counts as written, by its
 //! base name and behind a wrapper such as `nice` ([`command::run_forms`]), and the verb
-//! counts after the program's own options. A row can only ask or refuse. It never gives
-//! a grant, and `auto` never reads it.
+//! counts after the program's own options. A row can only refuse. It never gives a
+//! grant, and `auto` never reads it.
 
 use std::sync::LazyLock;
 
@@ -29,12 +27,9 @@ pub(crate) struct Row {
     /// The program, the words of its verb (none for every invocation) and the words
     /// that must not stand anywhere after the program.
     pattern: CommandPattern,
-    /// The kind of the exit that full mode asks about, and that a job refusal names.
+    /// The kind that the job refusal names: more rights (`privilege`), or a change that
+    /// runs code later or outlives the job (`persistence`).
     pub(crate) kind: ExitKind,
-    /// True when full mode asks about it in the foreground.
-    pub(crate) full: bool,
-    /// True when no background job outside `auto` may hold it.
-    pub(crate) job: bool,
 }
 
 /// One row as the table writes it.
@@ -44,31 +39,16 @@ struct Spec {
     /// prefix, as in [`CommandPattern::args`]. Empty for every invocation.
     verb: &'static [&'static str],
     forbid: &'static [&'static str],
-    min_operands: Option<usize>,
     kind: ExitKind,
-    full: bool,
-    job: bool,
 }
 
 const fn spec(program: &'static str, verb: &'static [&'static str], kind: ExitKind) -> Spec {
-    Spec { program, verb, forbid: &[], min_operands: None, kind, full: true, job: false }
+    Spec { program, verb, forbid: &[], kind }
 }
 
 impl Spec {
-    const fn job(self) -> Spec {
-        Spec { job: true, ..self }
-    }
-
-    const fn job_only(self) -> Spec {
-        Spec { job: true, full: false, ..self }
-    }
-
     const fn forbid(self, forbid: &'static [&'static str]) -> Spec {
         Spec { forbid, ..self }
-    }
-
-    const fn min_operands(self, min: usize) -> Spec {
-        Spec { min_operands: Some(min), ..self }
     }
 }
 
@@ -98,46 +78,23 @@ set-default";
 const SYSTEMCTL_START: &str = "start|restart|try-restart|reload-or-restart|\
 try-reload-or-restart|reload-or-try-restart|condrestart|isolate|enqueue-marked";
 
-/// The verbs of `loginctl` that change a session, a user or a seat.
-const LOGINCTL_CHANGE: &str = "activate|lock-session|unlock-session|lock-sessions|\
-unlock-sessions|terminate-session|kill-session|terminate-user|kill-user|attach|\
-flush-devices|terminate-seat";
-
 /// The rows, in order: the first row that a command matches decides it, so a narrower
 /// row of a program comes before a wider one.
 const SPECS: &[Spec] = &[
-    spec("yay", &[], P),
-    spec("paru", &[], P),
-    spec("pikaur", &[], P),
-    spec("aura", &[], P),
-    spec("docker", &["run"], P).job(),
-    spec("docker", &["container", "run"], P).job(),
-    spec("docker", &[], P),
-    spec("podman", &["run"], P).job(),
-    spec("podman", &["container", "run"], P).job(),
-    spec("podman", &[], P),
-    spec("machinectl", &[], P),
-    spec("nsenter", &[], P),
-    spec("passwd", &[], P),
-    spec("chsh", &[], P),
-    spec("chfn", &[], P),
-    spec("newgrp", &[], P),
-    spec("busctl", &["call|set-property|emit"], P).job(),
-    spec("gdbus", &["call|emit"], P),
-    spec("systemctl", &[SYSTEMCTL_CHANGE], P).forbid(&["--user"]).job(),
-    spec("systemctl", &[SYSTEMCTL_PERSIST], L).job(),
-    spec("systemctl", &[SYSTEMCTL_START], L).job_only(),
-    spec("hostnamectl", &["set-*"], P),
-    spec("hostnamectl", &["hostname"], P).min_operands(1),
-    spec("timedatectl", &["set-*"], P),
-    spec("localectl", &["set-*"], P),
-    spec("loginctl", &["enable-linger|disable-linger"], L).job(),
-    spec("loginctl", &[LOGINCTL_CHANGE], P),
-    spec("systemd-run", &[], P).forbid(&["--user"]).job(),
-    spec("systemd-run", &[], L).job(),
-    spec("crontab", &[], L).forbid(&["-l"]).job(),
-    spec("at", &[], L).job(),
-    spec("batch", &[], L).job(),
+    spec("docker", &["run"], P),
+    spec("docker", &["container", "run"], P),
+    spec("podman", &["run"], P),
+    spec("podman", &["container", "run"], P),
+    spec("busctl", &["call|set-property|emit"], P),
+    spec("systemctl", &[SYSTEMCTL_CHANGE], P).forbid(&["--user"]),
+    spec("systemctl", &[SYSTEMCTL_PERSIST], L),
+    spec("systemctl", &[SYSTEMCTL_START], L),
+    spec("loginctl", &["enable-linger|disable-linger"], L),
+    spec("systemd-run", &[], P).forbid(&["--user"]),
+    spec("systemd-run", &[], L),
+    spec("crontab", &[], L).forbid(&["-l"]),
+    spec("at", &[], L),
+    spec("batch", &[], L),
 ];
 
 /// The rows, built once, and their programs, for the quick check of a line.
@@ -145,13 +102,10 @@ static ROWS: LazyLock<(Vec<Row>, Vec<&'static str>)> = LazyLock::new(|| {
     let rows = SPECS
         .iter()
         .map(|spec| {
-            let mut pattern = CommandPattern::new(spec.program)
+            let pattern = CommandPattern::new(spec.program)
                 .with_args(spec.verb.iter().copied())
                 .with_forbid(spec.forbid.iter().copied());
-            if let Some(min) = spec.min_operands {
-                pattern = pattern.with_min_operands(min);
-            }
-            Row { pattern, kind: spec.kind, full: spec.full, job: spec.job }
+            Row { pattern, kind: spec.kind }
         })
         .collect();
     let mut programs: Vec<&'static str> = SPECS.iter().map(|spec| spec.program).collect();

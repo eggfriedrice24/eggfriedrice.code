@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::auto::command_reason;
-use super::global_options::{MODES, decide_in, rule, user_rule, with_rules};
+use super::global_options::{MODES, decide_in, in_mode, rule, user_rule, with_rules};
 use crate::{
     Action, Cause, CommandPattern, Construct, Effect, Engine, Layer, Requirements, Resource, Rule,
 };
@@ -82,10 +82,11 @@ fn a_tightening_rule_with_under_applies_where_the_dir_is_not_proven_outside(
     for mode in MODES {
         let decision = decide_in(&engine, mode, shell_in(line, dir));
         let (got, cause) = command_reason(&decision);
-        let by_user = cause == decided_by(&engine, mode, line, 0);
+        let (wanted, by) = in_mode(mode, effect, decided_by(&engine, mode, line, 0));
+        let by_user = cause == by;
         assert_eq!(by_user, applies, "{line:?} from {dir:?} in {mode:?}: {cause:?}");
         if applies {
-            assert_eq!(got, effect, "{line:?} from {dir:?} in {mode:?}");
+            assert_eq!(got, wanted, "{line:?} from {dir:?} in {mode:?}");
         }
     }
 }
@@ -179,7 +180,7 @@ fn a_tightening_rule_reads_the_commands_of_a_line_that_cannot_be_split(
         let decision = decide_in(&engine, mode, shell_in(line, Some("/srv")));
         assert_eq!(
             command_reason(&decision),
-            (effect, opaque_by_user(&engine, mode, construct.clone())),
+            in_mode(mode, effect, opaque_by_user(&engine, mode, construct.clone())),
             "{line:?} in {mode:?}"
         );
     }

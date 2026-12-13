@@ -442,3 +442,41 @@ async fn a_lost_queue_arms_the_watches_again_and_reloads_once() {
     assert_eq!(settings.borrow().shell.idle_minutes, 10, "the watches work again");
     daemon.stop().await;
 }
+
+#[tokio::test]
+async fn a_change_seen_during_full_work_stays_held_when_the_work_ends_first() {
+    // Efr's r017 plan, 10.3 answer 2: the end of the full work never loads a change that
+    // loosens; only the user's own reload does.
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let config = dirs.dirs().config();
+    std::fs::create_dir_all(config).unwrap();
+    std::fs::write(config.join("config.toml"), "[shell]\nidle_minutes = 7\n").unwrap();
+    let daemon =
+        crate::start(Settings::default(), deps(&dirs, &clock).with_config_watch()).await.unwrap();
+    let (reloads, full) = (daemon.reloads(), daemon.full_turns());
+    let mut settings = daemon.settings().subscribe();
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let served = tokio::spawn(daemon.serve(shutdown.clone()));
+    until(&mut settings, |settings| settings.shell.idle_minutes == 7).await;
+
+    let turn = efr_protocol::TurnId::from_uuid(uuid::Uuid::from_u128(2));
+    full.begin_turn(turn);
+    std::fs::write(
+        config.join("config.toml"),
+        "[shell]\nidle_minutes = 7\n\n[[permissions.rules]]\naction = \"execute\"\n\
+         resource = { command = { program = \"cargo\" } }\neffect = \"allow\"\n",
+    )
+    .unwrap();
+    // The watcher saw the event while the turn ran; the turn ends in its quiet time.
+    Wait::new("the watcher's quiet time").until(|| quiet_times(&clock) >= 1).await.unwrap();
+    full.end_turn(turn);
+    clock.advance(DEBOUNCE);
+    Wait::new("the watcher's reload").until(|| reloads.last().held.is_some()).await.unwrap();
+
+    assert!(settings.borrow().permissions.rules.rules().is_empty(), "the old rules stay");
+    let held: Vec<String> = reloads.last().held.unwrap().loosens;
+    assert_eq!(held, ["permissions.rules"]);
+    shutdown.cancel();
+    served.await.unwrap().unwrap();
+}

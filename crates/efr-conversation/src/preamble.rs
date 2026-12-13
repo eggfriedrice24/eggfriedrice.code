@@ -501,14 +501,14 @@ const AUTO_RULE_TAIL: &str = " A command that gets a login, or that runs outside
                               and tell the user what is blocked. In the sandbox, tty and $$ \
                               can differ from the host.";
 
-/// The rule of full mode (efr's full mode, DF18): what runs, and what efr still denies or
-/// asks about. It promises no more than efr reads in a line.
+/// The rule of full mode (efr's full mode, DF18; efr's r017 plan, 3.5): what runs, and
+/// what efr still refuses. It promises no more than efr reads in a line.
 const FULL_RULE: &str = "do what the user asks. Commands run as the user, with no sandbox \
-                         and no question. efr still denies secrets, its own config and its \
-                         own dirs, and asks the user before sudo, before a process that \
-                         outlives the turn and before a delete of ~, /, a system dir or a \
-                         project. If efr refuses an action, do not try it another way. For \
-                         long work, call shell with background: true.";
+                         and no question. efr refuses only a delete of ~ or / (such as rm \
+                         -rf ~ or rm -rf /*); delete narrower paths that you can name. sudo \
+                         asks for the user's password at their terminal; when nobody types \
+                         it, the command stops. If efr refuses an action, do not try it \
+                         another way. For long work, call shell with background: true.";
 
 /// What runs without a question in `mode`, as `docs/permissions.md` states it. The rule
 /// of `auto` says how contained commands reach the network: nothing with no proxy

@@ -186,8 +186,11 @@ fn bench_perf_git_forms() {
 
 /// The lines of [`bench_perf_rule_readings`] with `n` words: the program's own options
 /// before the subcommand (OQL4), `cd`s before the command (OQL9), and a substitution
-/// in a line that cannot be split (OQL9).
-fn reading_lines(n: usize) -> [(&'static str, String); 3] {
+/// in a line that cannot be split (OQL9). Two more lines of `cd`s end in a delete for
+/// the delete guard (efr's r017 plan, 3.3): a pattern of the dir itself, which the
+/// guard resolves against every dir of the line, and a word with an expansion, which
+/// full mode also reads as the empty string.
+fn reading_lines(n: usize) -> [(&'static str, String); 5] {
     let mut options = String::from("systemctl");
     let mut cds = String::new();
     let mut opaque = String::from("git push $(echo");
@@ -197,9 +200,30 @@ fn reading_lines(n: usize) -> [(&'static str, String); 3] {
         opaque.push_str(&format!(" w{at}"));
     }
     options.push_str(" restart nginx");
+    let here = format!("{cds}rm -rf *");
+    let empty = format!("{cds}rm -rf $X/*");
     cds.push_str("git push");
     opaque.push(')');
-    [("options", options), ("cds", cds), ("substitution", opaque)]
+    [
+        ("options", options),
+        ("cds", cds),
+        ("substitution", opaque),
+        ("cds here", here),
+        ("cds opaque", empty),
+    ]
+}
+
+/// The effect of the line `at` of [`reading_lines`] in `mode`: a line of the ask rules
+/// asks, and refuses in full mode, which asks no question; a delete of the dir runs
+/// (contained in `auto`); in full mode the empty reading of `$X/*` is `/*`, the hard
+/// refusal.
+fn reading_effect(at: usize, mode: Mode) -> Effect {
+    match (at, mode) {
+        (0..=2, Mode::Full) | (4, Mode::Full) => Effect::Deny,
+        (0..=2, _) => Effect::Ask,
+        (_, Mode::Full) => Effect::Allow,
+        _ => Effect::Contain,
+    }
 }
 
 #[test]
@@ -212,7 +236,9 @@ fn bench_perf_rule_readings() {
     // `auto` and in full mode too, with the exits: each segment of the lenient split
     // copied the targets of the `cd`s before it, so 10k `cd`s took 10.7 s in `auto` (a
     // slope of 2.2), and the guard of full mode read each list again for each segment,
-    // so 2k `cd`s took 41 s there (a slope of 3.0).
+    // so 2k `cd`s took 41 s there (a slope of 3.0). With `rm -rf *` after the `cd`s
+    // the guard finds a target for each dir, and it scanned its list for each one, so
+    // 10k `cd`s took 1.4 s (a slope of 2.0, efr's r017 plan, 3.3).
     let rules = vec![
         Rule::new(Action::Execute, Resource::Any, Effect::Allow),
         Rule::new(
@@ -237,6 +263,10 @@ fn bench_perf_rule_readings() {
         (2, Mode::Cautious, small),
         (1, Mode::Auto, &[1_000, 10_000, 50_000]),
         (1, Mode::Full, &[1_000, 10_000, 50_000]),
+        (3, Mode::Auto, &[1_000, 10_000, 50_000]),
+        (3, Mode::Full, &[1_000, 10_000, 50_000]),
+        (4, Mode::Auto, &[1_000, 10_000, 50_000]),
+        (4, Mode::Full, &[1_000, 10_000, 50_000]),
     ];
     for (at, mode, sizes) in ladders {
         let mut points = Vec::new();
@@ -252,7 +282,7 @@ fn bench_perf_rule_readings() {
             input.mode = mode;
             let mut effect = None;
             let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
-            assert_eq!(effect, Some(Effect::Ask), "{name} with {n} words");
+            assert_eq!(effect, Some(reading_effect(at, mode)), "{name} with {n} words");
             let stats = report.time(&format!("{name} x {n}"), &runs);
             if mode != Mode::Cautious && n == 10_000 {
                 cds_10k.push((name.clone(), stats.p50));
@@ -317,8 +347,9 @@ fn bench_perf_decide_paths() {
             let before = Memory::of_self();
             let mut effect = None;
             let runs = bench::samples(LIMIT, || effect = Some(engine.decide(&input).effect()));
-            // NOTE: the user's rule for `rm` asks.
-            assert_eq!(effect, Some(Effect::Ask), "rm -f of {n} files {place}");
+            // NOTE: the user's rule for `rm` asks, and full mode asks no question, so it
+            // refuses (efr's r017 plan, D6).
+            assert_eq!(effect, Some(Effect::Deny), "rm -f of {n} files {place}");
             let stats = report.time(&format!("rm -f of {n} files {place}"), &runs);
             if let (true, Some(before), Some(after)) = (reset, before, Memory::of_self()) {
                 let growth = after.peak.saturating_sub(before.rss);

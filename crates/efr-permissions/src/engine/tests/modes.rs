@@ -98,11 +98,13 @@ fn cautious_asks_for_sed_that_could_do_more(#[case] line: &str) {
 }
 
 #[test]
-fn a_writer_program_that_writes_a_secret_is_denied_in_every_mode() {
+fn a_writer_program_that_writes_a_secret_is_denied_in_every_mode_but_full() {
     for mode in Mode::ALL {
         let requirements =
             run_in("rm ~/.ssh/known_hosts", APP).with_write("/home/u/.ssh/known_hosts");
-        assert_eq!(decide(mode, requirements), Effect::Deny, "{mode}");
+        // NOTE: full mode has no floor (efr's r017 plan, D5).
+        let effect = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
+        assert_eq!(decide(mode, requirements), effect, "{mode}");
     }
 }
 

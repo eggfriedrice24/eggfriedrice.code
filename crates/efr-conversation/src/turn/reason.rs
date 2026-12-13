@@ -21,9 +21,6 @@ pub(super) fn approval_reason(decision: &Decision, mode: Mode) -> Option<String>
     // NOTE: the number of the mode's own rules: a rule of the machine policy with a
     // lower index is built in, the others are the user's.
     let built_in = Policy::base(mode).rules().len();
-    // NOTE: a guarded delete that undo cannot revert is named once, as the guarded
-    // delete, as the first line of a full question does.
-    let critical = decision.critical().next().is_some();
     let mut mode_parts: Vec<String> = Vec::new();
     let mut exit_parts: Vec<&'static str> = Vec::new();
     let mut sentences: Vec<String> = Vec::new();
@@ -52,7 +49,6 @@ pub(super) fn approval_reason(decision: &Decision, mode: Mode) -> Option<String>
             Cause::Rule { .. } | Cause::Part { .. } | Cause::Opaque { .. } => {
                 add(&mut sentences, "A rule of this conversation asks for this.".to_owned());
             }
-            Cause::Exit { kind: ExitKind::Destructive } | Cause::Destructive if critical => {}
             Cause::Exit { kind } => {
                 let part = exit_part(*kind);
                 if !exit_parts.contains(&part) {
@@ -83,10 +79,7 @@ pub(super) fn approval_reason(decision: &Decision, mode: Mode) -> Option<String>
     }
     if !exit_parts.is_empty() {
         let parts: Vec<String> = exit_parts.iter().map(|part| (*part).to_owned()).collect();
-        line.push(match mode {
-            Mode::Full => format!("full mode still asks before {}.", join(&parts)),
-            _ => format!("The auto sandbox holds back {}.", join(&parts)),
-        });
+        line.push(format!("The auto sandbox holds back {}.", join(&parts)));
     }
     line.extend(sentences);
     if line.is_empty() {
@@ -171,9 +164,6 @@ fn cause_sentence(cause: &Cause) -> Option<String> {
         Cause::JobAsks => {
             "Outside auto, the user approves each background job before it starts.".to_owned()
         }
-        Cause::CriticalDelete => "Full mode still asks before a delete of this tree, and only \
-                                  the user's own machine answers."
-            .to_owned(),
         _ => return None,
     };
     Some(sentence)

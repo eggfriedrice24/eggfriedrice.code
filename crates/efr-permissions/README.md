@@ -24,27 +24,29 @@ the needs alone (`exits::exits`); no read of a line, a script or an output gives
 removes a grant. A read of a line can only refuse a call or make its route stricter.
 Only `needs.outside` gives `Launch::Unsandboxed`.
 
-Full mode (`Mode::Full`) runs the model's commands as the user, with no sandbox and no
-question. `Engine::decide` judges a full call by the rules of `auto` on a machine with
-no sandbox (`AutoSupport::for_full`). A full shell call gets no prediction from its line
-(efr's r014 plan, 4.3, option F1). Its exits (`full::exits`) are a write exit for each
-path that the tool declares as a write outside the write roots
-(`exits::declared_writes`: the record, the home copy before the write, and the question
-for a floor file), and a `privilege` or `persistence` exit for each command of a
-built-in row of full mode (`rows.rs`). Then `settle` (`full.rs`) changes the reasons:
-what the sandbox would hold (`Contain`) and what a built-in rule asks about run with
-`Cause::Full`; each exit runs and keeps its reason, so `Decision::exits` lists it for
-the record; a floor stays denied; a privileged program, a `privilege` or `persistence`
-exit, a change of efr's settings, a file tool delete that undo does not cover and a
-user's or a conversation's `ask` or `deny` rule still decide. A delete in the write
-roots runs with no question: the snapshot and `efr undo` hold it. For a full shell call
-the engine adds one reason per delete that `exits::critical_deletes` finds
-(`exits/critical.rs`, below): `Subject::CriticalDelete` with `Cause::CriticalDelete`
-asks, whatever the rules say, and in a background job it is denied with
-`Cause::NotAsJob`. `Decision::critical` lists them, and `CriticalDelete::describe`
-gives the line for the user. Full mode guards against mistakes, not against a hostile
-model: it reads only the line, so a script or a program that the line starts can do
-what the user can.
+Full mode (`Mode::Full`) skips permissions (efr's r017 plan, section 3): it runs the
+model's commands as the user, with no sandbox, no question and no review.
+`Engine::decide` judges a full call by the rules of `auto` on a machine with no sandbox
+(`AutoSupport::for_full`). A full shell call gets no prediction from its line (efr's
+r014 plan, 4.3, option F1). Its exits are a write exit for each path that the tool
+declares as a write outside the write roots (`exits::declared_writes`: the record and
+the home copy before the write). Then `settle` (`full.rs`) changes the reasons with one
+`match` on each cause, with no wildcard arm: a built-in rule, a floor, a privileged
+program, a settings change, a delete that undo does not cover and every exit run (an
+exit keeps its reason, so `Decision::exits` lists it for the record); a user's or a
+conversation's `deny` rule stays; their `ask` rule becomes a refusal
+(`Cause::AskRuleInFull`), because full mode asks no question; an input error, the job
+rule, a remote origin and the hard refusal stay. The hard refusal: for a full shell
+call the engine adds one reason per delete that `exits::hard_refusals` finds
+(`exits/critical.rs`, below), a delete of the whole tree of `/`, `~` or a dir above `~`
+(`CriticalDelete::is_hard_refusal`), with `Subject::CriticalDelete` and
+`Cause::GuardedDelete`; it is a refusal, whatever the rules say, also in a background
+job. `Decision::critical` lists them, and `CriticalDelete::describe` gives the line for
+the user. A full background job has no question either; it still refuses the rows of
+`rows.rs` and a privileged program (the job rule), because nobody can stop a process
+that outlives the job. Full mode guards against mistakes, not against a hostile model:
+it reads only the line, so a script or a program that the line starts can do what the
+user can.
 
 Modules:
 
@@ -261,7 +263,7 @@ Modules:
   needs of a shell call; `FactRequest::with_programs` asks for the program of the one
   command of an `outside` or login line, from the strict split. `lenient_commands`
   reads a line through a lenient split that never fails, for the delete guard and the
-  rows of full mode; it reads substitutions 64 levels deep. `exits/placed.rs` holds
+  rows of a job; it reads substitutions 64 levels deep. `exits/placed.rs` holds
   the wrappers, `base_name`, `placed_commands`, `is_shell_word` and the zsh builtins
   and reserved words, for the delete guard and `with_programs`; `exits/devices.rs` the
   device nodes of the sandbox (`is_host_device`); `exits/needs.rs` also `reaches_job`
@@ -270,27 +272,28 @@ Modules:
   and `ask` rules of the user and of the conversation: a write and a socket as a
   write, an unmask as a read. Such a rule only refuses or asks; built-in rules and
   floors stay with the exits (r015 review, B2).
-- `full`: `exits`, the exits of a full shell call (the declared writes and the rows),
-  and `settle`, the settle pass of a full call (DF3), a pure function of the reasons
-  and of which causes are built-in rules of the deciding machine.
-- `rows` (efr's r014 plan, 4.3 and 3.4 item 7): the built-in rows of full mode and of
-  a job outside `auto`. Each row names a command by its program and verb with a
-  `CommandPattern` and gives its kind (`privilege` or `persistence`), whether full mode
-  asks about it, and whether no job outside `auto` may hold it, because its process or
-  change outlives the job (`docker run`, `podman run`, `systemd-run`, a `systemctl`
-  change, `systemctl --user start` and the other start verbs, `busctl call`, `crontab`
-  other than `-l`, `at`, `batch`, linger). The other rows of full mode: `yay`, `paru`,
-  `pikaur`, `aura`, `docker`, `podman`, `machinectl`, `nsenter`, `passwd`, `chsh`,
-  `chfn`, `newgrp`, `gdbus call` and `emit`, a `set-` verb of `hostnamectl`,
-  `timedatectl` and `localectl`, and a `loginctl` verb that changes a session.
-  `rows::hits` reads the lenient split of the line, so a substitution or a group hides
-  no command; the program counts as written, by its base name and behind a wrapper, and
-  the verb counts after the program's own options (the option tables of
-  `command/globals.rs` for `systemctl` and `docker`). The first row that a command
-  matches decides it. A row only asks or refuses; `auto` never reads it.
-- `exits/critical.rs` (full mode, DF4): `exits::critical_deletes` finds the deletes of
-  a line that full mode guards, each a `CriticalDelete` with its simple command and
-  its target. It is pure and reads only the line, the locations and the turn's roots.
+- `full`: `settle`, the settle pass of a full call (DF3; efr's r017 plan, 3.2), a pure
+  function of the reasons and of which causes are built-in rules of the deciding
+  machine. A table test (`src/full/tests.rs`) has a row for each `Cause`.
+- `rows` (efr's r014 plan, 4.3; efr's r017 plan, 3.1 point 6): the built-in rows of a
+  background job outside `auto`. Each row names a command by its program and verb
+  with a `CommandPattern` and gives its kind (`privilege` or `persistence`). No job
+  outside `auto` may hold such a command, because its process or change outlives the
+  job: `docker run`, `podman run`, `systemd-run`, a `systemctl` change,
+  `systemctl --user start` and the other start verbs, `busctl call`, `crontab` other
+  than `-l`, `at`, `batch`, linger. `rows::hits` reads the lenient split of the line,
+  so a substitution or a group hides no command; the program counts as written, by its
+  base name and behind a wrapper, and the verb counts after the program's own options
+  (the option tables of `command/globals.rs` for `systemctl` and `docker`). The first
+  row that a command matches decides it. A row only refuses a job; `auto` never reads
+  it.
+- `exits/critical.rs` (the delete guard, DF4): `exits::critical_deletes` finds the
+  deletes of a line that the delete guard holds, each a `CriticalDelete` with its
+  simple command and its target. `exits::hard_refusals` gives the ones that full mode
+  refuses: those that `CriticalDelete::is_hard_refusal` keeps, found with the empty
+  reading too (efr's r017 plan, 3.3 read 4, full mode only): a word with an expansion
+  that efr cannot read is read again with the expansion empty, so `rm -rf "$X"/*`
+  reads as `rm -rf /*`, and a `cd` to a word that efr cannot read goes to `~`. It is pure and reads only the line, the locations and the turn's roots.
   It reads the line through the lenient split of `exits`, behind the
   wrappers (`sudo`, `env`, `nice`, `timeout`, `setsid`, `nohup`, `xargs`), in each
   substitution and in each branch that may not run (`false && rm -rf ~`; a
@@ -562,27 +565,29 @@ decisions follow these rules, each covered by a decision table in
 `src/engine/tests/protection.rs`, `src/engine/tests/settings.rs` and, where marked, a
 proptest property:
 
-- The floors hold in every mode: a privileged program asks, an interactive call asks
-  (but in `auto`, where it runs contained, and in full mode, where it runs), a
+- The floors hold in every mode but full mode (efr's r017 plan, 3.4): a privileged
+  program asks, an interactive call asks (but in `auto`, where it runs contained), a
   remote origin never runs in full mode, asks outside `$SCRATCH` in `cautious` and
   `manual`, and asks for a call that declares nothing in every mode, secrets stay
   denied unless a user rule names them, a conversation's rules only tighten, and no
   tool writes a write-sealed root.
   `runs_as_another_user` reads a line for a privileged program as the engine does, so
   the check point makes the question of such a line local only in every mode.
-- A delete or a move of a file (`Requirements::destructive`) asks in every mode, from
-  every origin and also when every rule allows everything, on its own reason
-  (`Subject::Destructive`, `Cause::Destructive`). The one exception is a turn in `auto`
-  or full mode on a machine with undo, when the facts say that `efr undo` can bring
-  back every path that the call writes. Its paths are judged as writes on their own reasons, so a
+- A delete or a move of a file (`Requirements::destructive`) asks in every mode but
+  full mode, from every origin and also when every rule allows everything, on its own
+  reason (`Subject::Destructive`, `Cause::Destructive`). The one exception is a turn in
+  `auto` on a machine with undo, when the facts say that `efr undo` can bring back
+  every path that the call writes. Its paths are judged as writes on their own reasons, so a
   denied path stays denied (`src/engine/tests/destructive.rs`).
-- A change of efr's settings (the settings tool) asks in every mode, also in `auto`
-  and also when every rule allows everything; no rule is read for it. A turn from a
-  remote origin is denied it. `Engine::names_secrets` says whether a rule's resource
-  names secrets, the rules the settings tool refuses to write.
-- A write-sealed root (efr's config) is denied for writing whatever any rule says,
-  the user's and the conversation's included; a write of a directory above it, or
-  above a secret no rule opens, asks even when a rule allows it.
+- A change of efr's settings (the settings tool) asks in every mode but full mode,
+  also in `auto` and also when every rule allows everything; no rule is read for it.
+  A turn from a remote origin is denied it, also in full mode. `Engine::names_secrets`
+  says whether a rule's resource names secrets, the rules the settings tool refuses
+  to write.
+- Outside full mode, a write-sealed root (efr's config) is denied for writing
+  whatever any rule says, the user's and the conversation's included; a write of a
+  directory above it, or above a secret no rule opens, asks even when a rule allows
+  it.
 - In the `auto` mode a shell call is at least `Contain`: no rule lifts the sandbox,
   and a path or network requirement that a built-in rule asks about is contained too.
   Each exit asks on a reason of its own (`Cause::Exit`), a secret or efr's config is
@@ -616,8 +621,8 @@ proptest property:
   socket of a credential agent or under a mask stays with the user; a socket inside a
   secret or efr's own roots is a floor.
 - A write of efr's own programs, or of its runtime, data or state roots outside
-  `$SCRATCH` and efr's trash, is denied in every mode (`Cause::EfrOwn`), and in `auto`
-  a shell write there is a `config` exit.
+  `$SCRATCH` and efr's trash, is denied in every mode but full mode (`Cause::EfrOwn`),
+  and in `auto` a shell write there is a `config` exit.
 - A shell call that starts a background job (`Requirements::background`) has the exits
   of the same line in the foreground, except that no delete counts as covered by undo:
   the job's call answers at once, and undo of its turn needs `--force` while it may
@@ -629,27 +634,26 @@ proptest property:
   a job there. Outside `auto` and full mode each job asks the user
   (`Subject::Job`, `Cause::JobAsks`), whatever the rules say, and a remote turn runs as
   `cautious`, so it asks too (`src/engine/tests/jobs.rs`). A full job starts
-  with no question, and refuses an exit that no job may hold (each exit of a row, a
-  floor write) and a delete that full mode guards.
+  with no question; it refuses a command of a row and a privileged program (the job
+  rule) and the hard refusal of the delete guard, and runs every other line, also a
+  declared write of a floor file.
 - In full mode (`src/engine/tests/full.rs`, `src/full/tests.rs`) the effect is never
-  `Contain`, and a call asks only for a privileged program, a `privilege` or
-  `persistence` exit, a delete that full mode guards, a change of efr's settings, a
-  file tool delete that undo does not cover, a read or write of a directory with a
-  secret or efr's config below it (no sandbox masks them), or a user's or a
-  conversation's rule (property `full_never_contains`,
-  `full_tree_read_with_a_secret_below_asks`, `full_tree_write_over_efr_config_asks`).
-  Each row asks, also with a user's rule that allows the program
-  (`full_asks_each_row`); a read form, a host, an upload and a bus use run with no exit.
-  Every other exit runs and stays in `Decision::exits`. Each floor of `auto` holds: a
-  secret, efr's config and efr's own dirs stay denied, also when the delete of such a
-  dir is a guarded delete too (the denial is stricter). No rule lifts a guarded
-  delete's question; a user's `deny` rule still denies it. `nested_shell` runs. The
-  decision does not change with the sandbox support of the machine.
+  `Contain` or `Ask` (property `full_never_asks_and_refuses_only_what_it_keeps`). A
+  call is refused only by the hard refusal of the delete guard (the catch table
+  `full_refuses_a_delete_of_home_or_root`; `full_runs_a_delete_that_it_does_not_refuse`
+  and `full_refuses_the_false_blocks_that_it_names` hold what it does not read and
+  what it refuses by mistake), a user's or a conversation's `deny` rule, a user's or a
+  conversation's `ask` rule (`Cause::AskRuleInFull`), the job rule, a remote origin
+  and an input error. Everything else runs, by one table
+  (`full_runs_what_it_asked_about_before`, which also checks that `auto` keeps its
+  result): `sudo`, `docker run`, `crontab -e`, a write of `~/.zshrc`, a read of a
+  secret, a write of efr's config, a tree read over a secret, the settings tool, a
+  file tool delete that undo does not cover. Every exit stays in `Decision::exits` for
+  the record. The decision does not change with the sandbox support of the machine.
   `tests/it/corpus.rs` checks the `full` and `full_exits` columns of each corpus row on
   the phase E machine and on one with no sandbox support (`full_corpus_rows_match`):
-  the result that its phase D1 result and its declared writes give, or the explicit
-  `G` of rows 49, 53, 60, 95 and 106, the deletes that full mode guards; no row goes to
-  the classifier, the floor rows are those of `auto`, and `auto` keeps every result
+  each row runs, with an exit for each declared write, but the explicit `G` of row
+  106, the hard refusal; no row goes to the classifier, and `auto` keeps every result
   (`auto_is_unchanged_by_full`).
 - On a machine that runs NetView calls, a shell call in `auto` with `needs.view`
   `network` runs contained with `Grant::NetView` and no exit, so no classifier and no
@@ -762,7 +766,11 @@ starts processes.
   10.7 s in `auto`, and the guard (`exits/critical.rs`) read each list again for each
   segment, so 2k `cd`s took 41 s in full mode. Now the segments share one list
   (`scan::Cds`) and the guard walks it once (`DirWalk`). Budget: the slopes, and 10k
-  `cd`s below 100 ms in each mode (about 10 ms and 15 ms).
+  `cd`s below 100 ms in each mode (about 10 ms and 15 ms). Two more lines of `cd`s
+  end with `rm -rf *` (the dir of the command) and `rm -rf $X/*` (the empty reading of
+  full mode), in `auto` and in full mode (efr's r017 plan, 3.3). The guard kept its
+  deletes in a list and looked each new one up in it, so 10k `cd`s before `rm -rf *`
+  took 1.4 s; a set (`Guard::seen`) makes it linear (about 8 ms).
 - `bench_perf_decide_paths` (`tests/it/perf.rs`): `Engine::decide` in full mode on
   `rm -f` of 100, 1k and 6,400 files with each file declared as a write and its facts,
   as efrd gives them, in the project and outside it (`auto` gives no exit for a

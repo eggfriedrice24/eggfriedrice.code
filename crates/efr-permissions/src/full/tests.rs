@@ -1,4 +1,4 @@
-//! The settle table of full mode (DF3), one reason at a time.
+//! The settle table of full mode (efr's r017 plan, 3.2): one row for each [`Cause`].
 
 use std::path::PathBuf;
 
@@ -8,115 +8,155 @@ use rstest::rstest;
 
 use super::settle;
 use crate::decision::{Cause, Effect, Layer, Reason, Subject};
-use crate::{CriticalDelete, CriticalTarget, CriticalWhy, ExitNeed};
+use crate::{Construct, ExitNeed};
 
 /// Rules 0 to 6 of the machine are built in; 7 and later are the user's.
 fn built_in(cause: &Cause) -> bool {
-    matches!(
-        cause,
-        Cause::Rule { layer: Layer::Machine, index } | Cause::Part { layer: Layer::Machine, index, .. }
-            if *index < 7
-    )
+    match cause {
+        Cause::Rule { layer, index }
+        | Cause::Part { layer, index, .. }
+        | Cause::Opaque { layer, index, .. } => *layer == Layer::Machine && *index < 7,
+        _ => false,
+    }
 }
 
-fn reason(subject: Subject, effect: Effect, cause: Cause) -> Reason {
+fn rule(layer: Layer, index: usize) -> Cause {
+    Cause::Rule { layer, index }
+}
+
+fn part(layer: Layer, index: usize) -> Cause {
+    Cause::Part { layer, index, part: "make".to_owned() }
+}
+
+fn opaque(layer: Layer, index: usize) -> Cause {
+    Cause::Opaque { construct: Construct::Expansion, layer, index }
+}
+
+fn exit(kind: ExitKind) -> Cause {
+    Cause::Exit { kind }
+}
+
+/// The reason with `effect` and `cause`: an exit's subject for [`Cause::Exit`], else a
+/// command's.
+fn reason(effect: Effect, cause: Cause) -> Reason {
+    let subject = match &cause {
+        Cause::Exit { kind } => {
+            Subject::Exit { need: ExitNeed::new(*kind, "make".to_owned(), ExitSource::Predicted) }
+        }
+        _ => Subject::Command { line: "make".to_owned(), deciding: Vec::new() },
+    };
     Reason { subject, effect, cause }
 }
 
-fn command() -> Subject {
-    Subject::Command { line: "make".to_owned(), deciding: Vec::new() }
-}
+const M: Layer = Layer::Machine;
+const C: Layer = Layer::Conversation;
+const ALLOW: Effect = Effect::Allow;
+const ASK: Effect = Effect::Ask;
+const DENY: Effect = Effect::Deny;
+const CONTAIN: Effect = Effect::Contain;
 
-fn exit(kind: ExitKind) -> Reason {
-    let need = ExitNeed::new(kind, "make".to_owned(), ExitSource::Predicted);
-    let effect = if kind.is_floor() { Effect::Deny } else { Effect::Ask };
-    reason(Subject::Exit { need }, effect, Cause::Exit { kind })
-}
-
-fn settled(reason: Reason) -> Vec<(Effect, Cause)> {
-    settle(vec![reason], built_in).into_iter().map(|reason| (reason.effect, reason.cause)).collect()
-}
-
+/// The settle of one reason: what the engine gave (`effect`, `cause`), what full mode
+/// gave at `b43350df` (`_today`, which the build proved against the settle of that
+/// commit before it changed it, efr's r017 plan, 3.2), and what it gives now (`after`).
+/// `None` in `after` means: the cause stays as it was. The old variant
+/// `Cause::CriticalDelete` is gone, so it has no row.
 #[rstest]
-#[case::contained(Effect::Contain, Cause::Contained)]
-#[case::exit_decides(Effect::Contain, Cause::ExitDecides)]
-#[case::built_in_ask(Effect::Ask, Cause::Rule { layer: Layer::Machine, index: 0 })]
-#[case::built_in_part(
-    Effect::Ask,
-    Cause::Part { layer: Layer::Machine, index: 0, part: "make".to_owned() }
+#[case::guarded_delete(DENY, Cause::GuardedDelete, (DENY, None), (DENY, None))]
+#[case::built_in_allow(ALLOW, rule(M, 0), (ALLOW, None), (ALLOW, None))]
+#[case::built_in_ask(ASK, rule(M, 0), (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::built_in_contain(CONTAIN, rule(M, 1), (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::built_in_part_ask(ASK, part(M, 2), (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::built_in_opaque_ask(ASK, opaque(M, 3), (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::built_in_deny(DENY, rule(M, 5), (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::built_in_part_deny(DENY, part(M, 5), (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::user_allow(ALLOW, rule(M, 7), (ALLOW, None), (ALLOW, None))]
+#[case::conversation_allow(ALLOW, rule(C, 0), (ALLOW, None), (ALLOW, None))]
+#[case::user_deny(DENY, rule(M, 8), (DENY, None), (DENY, None))]
+#[case::user_part_deny(DENY, part(M, 8), (DENY, None), (DENY, None))]
+#[case::conversation_deny(DENY, rule(C, 1), (DENY, None), (DENY, None))]
+#[case::user_ask(
+    ASK, rule(M, 7), (ASK, None),
+    (DENY, Some(Cause::AskRuleInFull { layer: M, index: 7 }))
 )]
-fn full_lets_the_sandbox_and_the_built_in_questions_run(
+#[case::user_part_ask(
+    ASK, part(M, 9), (ASK, None),
+    (DENY, Some(Cause::AskRuleInFull { layer: M, index: 9 }))
+)]
+#[case::user_opaque_ask(
+    ASK, opaque(M, 10), (ASK, None),
+    (DENY, Some(Cause::AskRuleInFull { layer: M, index: 10 }))
+)]
+#[case::conversation_ask(
+    ASK, rule(C, 0), (ASK, None),
+    (DENY, Some(Cause::AskRuleInFull { layer: C, index: 0 }))
+)]
+#[case::exit_write(ASK, exit(ExitKind::Write), (ALLOW, None), (ALLOW, None))]
+#[case::exit_host(ASK, exit(ExitKind::Host), (ALLOW, None), (ALLOW, None))]
+#[case::exit_outside(ASK, exit(ExitKind::Outside), (ALLOW, None), (ALLOW, None))]
+#[case::exit_privilege(ASK, exit(ExitKind::Privilege), (ASK, None), (ALLOW, None))]
+#[case::exit_persistence(ASK, exit(ExitKind::Persistence), (ASK, None), (ALLOW, None))]
+#[case::exit_secret(DENY, exit(ExitKind::Secret), (DENY, None), (ALLOW, None))]
+#[case::exit_config(DENY, exit(ExitKind::Config), (DENY, None), (ALLOW, None))]
+#[case::contained(CONTAIN, Cause::Contained, (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::exit_decides(CONTAIN, Cause::ExitDecides, (ALLOW, Some(Cause::Full)), (ALLOW, Some(Cause::Full)))]
+#[case::privileged(
+    ASK, Cause::Privileged { program: "sudo".to_owned() }, (ASK, None), (ALLOW, Some(Cause::Full))
+)]
+#[case::interactive(ASK, Cause::Interactive, (ASK, None), (ALLOW, Some(Cause::Full)))]
+#[case::settings(ASK, Cause::SettingsChange, (ASK, None), (ALLOW, Some(Cause::Full)))]
+#[case::destructive(ASK, Cause::Destructive, (ASK, None), (ALLOW, Some(Cause::Full)))]
+#[case::reaches_secret(
+    ASK, Cause::ReachesSecret { secret: PathBuf::from("/home/u/.ssh") }, (ASK, None),
+    (ALLOW, Some(Cause::Full))
+)]
+#[case::reaches_write_sealed(
+    ASK, Cause::ReachesWriteSealed { root: PathBuf::from("/home/u/.config/efr") }, (ASK, None),
+    (ALLOW, Some(Cause::Full))
+)]
+#[case::sealed(DENY, Cause::Sealed, (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::write_sealed(DENY, Cause::WriteSealed, (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::efr_own(DENY, Cause::EfrOwn, (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::no_rule(DENY, Cause::NoRule, (DENY, None), (ALLOW, Some(Cause::Full)))]
+#[case::not_absolute(DENY, Cause::NotAbsolute, (DENY, None), (DENY, None))]
+#[case::need_error(
+    DENY, Cause::NeedError { text: "x".to_owned() }, (DENY, None), (DENY, None)
+)]
+#[case::not_as_job(DENY, Cause::NotAsJob, (DENY, None), (DENY, None))]
+#[case::remote_origin(
+    ASK, Cause::RemoteOrigin { origin: Origin::Phone }, (ASK, None), (ASK, None)
+)]
+#[case::remote_origin_deny(
+    DENY, Cause::RemoteOrigin { origin: Origin::Phone }, (DENY, None), (DENY, None)
+)]
+#[case::remote_settings(
+    DENY, Cause::RemoteSettings { origin: Origin::Phone }, (DENY, None), (DENY, None)
+)]
+#[case::nested_shell(DENY, Cause::NestedShell, (DENY, None), (DENY, None))]
+#[case::not_cache_file(DENY, Cause::NotCacheFile, (DENY, None), (DENY, None))]
+#[case::needs_outside(
+    DENY, Cause::NeedsOutside { program: "sudo".to_owned() }, (DENY, None), (DENY, None)
+)]
+#[case::job_asks(ASK, Cause::JobAsks, (ASK, None), (ASK, None))]
+#[case::no_requirements(ALLOW, Cause::NoRequirements, (ALLOW, None), (ALLOW, None))]
+#[case::full(ALLOW, Cause::Full, (ALLOW, None), (ALLOW, None))]
+#[case::ask_rule_in_full(
+    DENY, Cause::AskRuleInFull { layer: M, index: 7 }, (DENY, None), (DENY, None)
+)]
+fn the_settle_decides_each_cause(
     #[case] effect: Effect,
     #[case] cause: Cause,
+    #[case] _today: (Effect, Option<Cause>),
+    #[case] after: (Effect, Option<Cause>),
 ) {
-    assert_eq!(settled(reason(command(), effect, cause)), [(Effect::Allow, Cause::Full)]);
-}
-
-#[rstest]
-#[case::user_ask(Effect::Ask, Cause::Rule { layer: Layer::Machine, index: 7 })]
-#[case::user_deny(Effect::Deny, Cause::Rule { layer: Layer::Machine, index: 8 })]
-#[case::conversation_ask(Effect::Ask, Cause::Rule { layer: Layer::Conversation, index: 0 })]
-#[case::built_in_deny(Effect::Deny, Cause::Rule { layer: Layer::Machine, index: 5 })]
-#[case::privileged(Effect::Ask, Cause::Privileged { program: "sudo".to_owned() })]
-#[case::sealed(Effect::Deny, Cause::Sealed)]
-#[case::write_sealed(Effect::Deny, Cause::WriteSealed)]
-#[case::efr_own(Effect::Deny, Cause::EfrOwn)]
-#[case::not_absolute(Effect::Deny, Cause::NotAbsolute)]
-#[case::not_as_job(Effect::Deny, Cause::NotAsJob)]
-#[case::settings(Effect::Ask, Cause::SettingsChange)]
-#[case::remote_settings(Effect::Deny, Cause::RemoteSettings { origin: Origin::Phone })]
-#[case::destructive(Effect::Ask, Cause::Destructive)]
-#[case::user_allow(Effect::Allow, Cause::Rule { layer: Layer::Machine, index: 7 })]
-fn full_keeps_floors_questions_and_the_users_rules(#[case] effect: Effect, #[case] cause: Cause) {
-    assert_eq!(settled(reason(command(), effect, cause.clone())), [(effect, cause)]);
-}
-
-#[rstest]
-#[case::privilege(ExitKind::Privilege)]
-#[case::persistence(ExitKind::Persistence)]
-fn full_asks_for_privilege_and_persistence(#[case] kind: ExitKind) {
-    assert_eq!(settled(exit(kind)), [(Effect::Ask, Cause::Exit { kind })]);
-}
-
-#[rstest]
-#[case::write(ExitKind::Write)]
-#[case::host(ExitKind::Host)]
-#[case::upload(ExitKind::Upload)]
-#[case::masked_read(ExitKind::MaskedRead)]
-#[case::synced_write(ExitKind::SyncedWrite)]
-#[case::above_root(ExitKind::AboveRoot)]
-#[case::bus(ExitKind::Bus)]
-#[case::outside(ExitKind::Outside)]
-#[case::destructive(ExitKind::Destructive)]
-fn full_runs_the_other_exits_and_keeps_them_for_the_record(#[case] kind: ExitKind) {
-    let reasons = settle(vec![exit(kind)], built_in);
-    assert_eq!(reasons.len(), 1);
-    assert_eq!((reasons[0].effect, &reasons[0].cause), (Effect::Allow, &Cause::Exit { kind }));
-    assert!(matches!(&reasons[0].subject, Subject::Exit { need } if need.kind == kind));
-}
-
-#[rstest]
-#[case::secret(ExitKind::Secret)]
-#[case::config(ExitKind::Config)]
-fn full_keeps_the_floor_exits(#[case] kind: ExitKind) {
-    assert_eq!(settled(exit(kind)), [(Effect::Deny, Cause::Exit { kind })]);
-}
-
-#[test]
-fn a_critical_delete_keeps_its_question() {
-    let delete = CriticalDelete {
-        part: "rm -rf ~".to_owned(),
-        target: CriticalTarget::Path { path: PathBuf::from("/home/u"), why: CriticalWhy::Home },
-        whole: true,
-        resolved: false,
-    };
-    let subject = Subject::CriticalDelete { delete };
+    let given = reason(effect, cause.clone());
+    let settled = settle(vec![given.clone()], built_in);
+    let (want_effect, want_cause) = after;
+    assert_eq!(settled.len(), 1);
     assert_eq!(
-        settled(reason(subject.clone(), Effect::Ask, Cause::CriticalDelete)),
-        [(Effect::Ask, Cause::CriticalDelete)]
+        (settled[0].effect, &settled[0].cause),
+        (want_effect, want_cause.as_ref().unwrap_or(&cause)),
+        "{effect:?} {cause:?}"
     );
-    assert_eq!(
-        settled(reason(subject, Effect::Deny, Cause::NotAsJob)),
-        [(Effect::Deny, Cause::NotAsJob)]
-    );
+    // NOTE: the subject stays, so an exit still feeds the record and the home copies.
+    assert_eq!(settled[0].subject, given.subject);
 }

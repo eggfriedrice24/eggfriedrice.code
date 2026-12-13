@@ -13,7 +13,7 @@
 //!    check it, the default model must be in the model list and the default effort one
 //!    that model takes, and a rule that names secrets is refused. A change that fails
 //!    any of this goes back to the model, and nobody is asked. A valid one declares a
-//!    [`SettingsChange`], which the engine always asks about, in every mode and
+//!    [`SettingsChange`], which the engine asks about in every mode but full mode,
 //!    whatever the rules say, and denies for a remote turn.
 //! 2. `preview` plans it again and shows the unified diff of the file, the same diff a
 //!    `write_file` approval shows. What it showed is kept for the call.
@@ -23,6 +23,11 @@
 //!    model is told to call the tool again, which plans against the new file and asks
 //!    again. The writer compares the file's hash once more right before it writes.
 //!    Then the daemon reloads, so the change applies from the next turn.
+//!
+//! Full mode asks no question (efr's r017 plan, 3.4 item 6), so a change of a full
+//! call has no step 2 and 3: `invoke` plans it and writes it. The rest holds: the
+//! checks of step 1, the refusals below, and the config hold of the reload, which keeps
+//! a change that loosens permissions until the user runs `efr config reload`.
 //!
 //! The tool never declares the file as a path: config protection denies every tool's
 //! write there, and the settings tool writes through `efr-config`'s writer after the
@@ -218,12 +223,16 @@ impl SettingsTool {
         if input.operation == Operation::Read {
             return ToolOutcome::ok(self.read().await);
         }
-        let Some(shown) = self.take(call.context.call_id) else {
+        // NOTE: full mode asks no question, so its change has no diff that the user saw
+        // (efr's r017 plan, 3.4 item 6); the gate, `mode = "full"` and the config hold
+        // still hold it.
+        let shown = self.take(call.context.call_id);
+        if shown.is_none() && !call.context.is_full() {
             return ToolOutcome::error(
                 "The user was not shown this change, so nothing was written. Call settings \
                  again.",
             );
-        };
+        }
         let written = match self.write(input, shown).await {
             Ok(written) => written,
             Err(message) => return ToolOutcome::error(message),
@@ -241,15 +250,16 @@ impl SettingsTool {
         blocking(move || plan(&path, &input, &engine, &running, &catalogs)).await
     }
 
-    /// Plans `input` again and writes it when the user saw exactly this change.
-    async fn write(&self, input: SettingsInput, shown: Shown) -> Result<Plan, String> {
+    /// Plans `input` again and writes it when the user saw exactly this change, or with
+    /// no `shown` change for a call of full mode, which shows none.
+    async fn write(&self, input: SettingsInput, shown: Option<Shown>) -> Result<Plan, String> {
         let path = self.path.clone();
         let engine = Arc::clone(&self.engine.borrow());
         let running = Arc::clone(&self.settings.borrow());
         let catalogs = Arc::clone(&self.catalogs);
         blocking(move || {
             let plan = plan(&path, &input, &engine, &running, &catalogs)?;
-            if plan.shown != shown {
+            if shown.is_some_and(|shown| plan.shown != shown) {
                 return Err(CHANGED.to_owned());
             }
             match plan.file.write(&plan.edit) {

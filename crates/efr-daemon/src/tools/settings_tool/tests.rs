@@ -509,7 +509,7 @@ async fn a_rule_is_added_after_the_rules_of_the_file_and_removed_by_its_number()
 }
 
 #[tokio::test]
-async fn every_valid_change_asks_in_every_mode_and_a_remote_turn_is_denied() {
+async fn every_valid_change_asks_in_every_mode_but_full_and_a_remote_turn_is_denied() {
     let fixture = Fixture::new();
     fixture.write(COMMENTED);
     let config = fixture.home.path().join(".config").join("efr");
@@ -534,8 +534,12 @@ async fn every_valid_change_asks_in_every_mode_and_a_remote_turn_is_denied() {
                 mode,
                 conversation_policy: ConversationPolicy::new("/tmp/scratch"),
             });
+            // NOTE: full mode asks no question (efr's r017 plan, 3.4 item 6); a remote
+            // turn is denied the change in every mode.
             let expected = if origin == Origin::Phone {
                 (Effect::Deny, Cause::RemoteSettings { origin })
+            } else if mode == Mode::Full {
+                (Effect::Allow, Cause::Full)
             } else {
                 (Effect::Ask, Cause::SettingsChange)
             };

@@ -1,8 +1,9 @@
-//! Full mode end to end over a `TestDaemon` (efr's full mode, plan 3.11): the gate key,
-//! the config default, the caps of a phone and of a wake turn, the refusal of a root
-//! efrd, the questions that full mode still asks (a guarded delete, a process that
-//! outlives the turn, a settings change), who may answer them, the record of what full
-//! mode let through, and `efr undo` of a full turn.
+//! Full mode end to end over a `TestDaemon` (efr's full mode, plan 3.11; efr's r017
+//! plan, section 3): the gate key, the config default, the caps of a phone and of a
+//! wake turn, the refusal of a root efrd, what full mode runs with no question (a
+//! process that outlives the turn, a settings change, a write of a startup file) and
+//! the one delete that it refuses, the record of what full mode let through, `efr undo`
+//! of a full turn, and the config hold.
 //!
 //! Full mode runs commands as the user with no sandbox, so these tests keep to three
 //! rules. A guard test uses the fake PTY holder, which never runs a line, and its delete
@@ -42,9 +43,6 @@ const ALLOW_FULL: &str = "[permissions]\nallow_full = true\n";
 
 /// `config.toml` that makes full mode the default of every turn that names no mode.
 const DEFAULT_FULL: &str = "[permissions]\nmode = \"full\"\nallow_full = true\n";
-
-/// The start of the summary of a question that full mode still asks.
-const FULL_ASKS: &str = "full mode still asks for this: ";
 
 /// The guarded delete of the tests: a dead branch, so it removes nothing even if a line
 /// ran. The guard reads it all the same.
@@ -402,8 +400,7 @@ async fn phone_prompt_in_full_runs_as_auto() {
     let settings = started(&events, sent.turn_id);
     let auto = (settings.mode, settings.fallback.map(|fallback| fallback.asked));
     assert!(matches!(auto, (Mode::Auto, None) | (Mode::Cautious, Some(Mode::Auto))), "{auto:?}");
-    let (call_id, summary, _) = question(&events);
-    assert!(!summary.starts_with(FULL_ASKS), "{summary}");
+    let (call_id, _, _) = question(&events);
     let _: ApprovalRespondResult = client
         .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Deny))
         .await
@@ -452,70 +449,22 @@ async fn full_mode_on_an_unavailable_sandbox() {
     daemon.stop().await.unwrap();
 }
 
-/// A daemon that allows full mode and whose model runs the guarded delete, then says
-/// `done`; the prompt's turn up to its question, and the number of 120 s sleeps that
-/// were asked for before the prompt went out.
-async fn guard_question() -> (TestDaemon, Client, PromptSendResult, Vec<EventEnvelope>, usize) {
+#[tokio::test]
+async fn full_refuses_a_delete_of_home_with_no_question() {
     let dirs = Arc::new(TestDirs::new().unwrap());
     let model = Recorder::new(vec![shell(GUARDED_DELETE)]);
-    let daemon = full_builder(&dirs).custom_provider(model).start().await.unwrap();
+    let daemon =
+        full_builder(&dirs).custom_provider(Arc::clone(&model) as _).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
-    let wait = Duration::from_secs(120);
-    let before = daemon.clock().requested_sleeps().iter().filter(|d| **d == wait).count();
     let sent = send(&daemon, &client, 1, "clean my home", Some(Mode::Full)).await.unwrap();
     let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
-    (daemon, client, sent, events, before)
-}
-
-#[tokio::test]
-async fn full_guard_question_expires() {
-    let (daemon, client, sent, events, before) = guard_question().await;
-    let (call_id, summary, expires) = question(&events);
-    assert!(summary.starts_with(FULL_ASKS), "{summary}");
-    assert!(summary.contains("delete of ~ (your home directory)"), "{summary}");
-    assert_eq!(expires, Some(120));
-
-    // NOTE: the turn records the question first and starts its 120 s sleep after it, so
-    // the clock moves only once that sleep exists; other timers of efrd sleep too, so
-    // the test waits for one more 120 s sleep than there was before the question.
-    let wait = Duration::from_secs(120);
-    Wait::new("the 120 s sleep of the guard question")
-        .until(|| daemon.clock().requested_sleeps().iter().filter(|d| **d == wait).count() > before)
-        .await
-        .unwrap();
-    daemon.clock().advance(wait);
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
 
     assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
-    assert!(kinds(&events).contains(&"approval_expired"), "{:?}", kinds(&events));
+    assert!(!kinds(&events).contains(&"approval_requested"), "{:?}", kinds(&events));
+    assert_eq!(model.reviews(), 0, "nobody reviews a full call");
     let [output] = outputs(&events).try_into().unwrap();
-    assert!(output.starts_with("efr did not run this delete of ~"), "{output}");
-    assert!(output.contains("the user did not answer in 120 seconds"), "{output}");
-    daemon.stop().await.unwrap();
-}
-
-#[tokio::test]
-async fn full_guard_question_from_phone_refused() {
-    let (daemon, client, sent, events, _) = guard_question().await;
-    let (call_id, _, _) = question(&events);
-    let phone = daemon.connect(daemon.connect_options_from(Origin::Phone)).await.unwrap();
-
-    let allow = respond(10, sent.conversation_id, call_id, ApprovalDecision::Allow);
-    let answer = phone.call::<ApprovalRespondResult>(allow).await;
-
-    let Err(ClientError::Server { body }) = answer else { panic!("{answer:?}") };
-    assert_eq!(body.code, ErrorCode::Forbidden, "{body:?}");
-    let logged = daemon.events(&client, sent.conversation_id).await.unwrap();
-    assert!(!kinds(&logged).contains(&"approval_resolved"), "the question stays open");
-    // The user's own terminal answers it.
-    let _: ApprovalRespondResult = client
-        .call(respond(11, sent.conversation_id, call_id, ApprovalDecision::Deny))
-        .await
-        .unwrap();
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
-    assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
-    let [output] = outputs(&events).try_into().unwrap();
-    assert!(output.contains("it did not run"), "{output}");
+    assert!(output.starts_with("efr did not run this line: it deletes "), "{output}");
+    assert!(output.contains("which only the user may give up"), "{output}");
     daemon.stop().await.unwrap();
 }
 
@@ -592,19 +541,12 @@ async fn efr_undo_reverts_full_turn_write_outside_project() {
     let text = "change my notes and my zshrc";
     let sent = send(&daemon, &client, 1, text, Some(Mode::Full)).await.unwrap();
 
-    // The notes run with no question; a write of a startup file is a process that
-    // outlives the turn, so full mode asks for it, and the user says yes.
+    // Both writes run with no question, also the write of a startup file (efr's r017
+    // plan, 3.4), and the home store copies each file first.
     let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
-    let (call_id, summary, expires) = question(&events);
-    assert!(summary.starts_with(FULL_ASKS), "{summary}");
-    assert_eq!(expires, None);
-    assert_eq!(read(&notes), "new notes\n");
-    let _: ApprovalRespondResult = client
-        .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Allow))
-        .await
-        .unwrap();
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
     assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
+    assert!(!kinds(&events).contains(&"approval_requested"), "{:?}", kinds(&events));
+    assert_eq!(read(&notes), "new notes\n");
     assert_eq!(read(&zshrc), "# new rc\n");
     assert_eq!(
         home_copies(&dirs).await,
@@ -642,52 +584,49 @@ async fn full_turn_with_root_uid_refused() {
 }
 
 #[tokio::test]
-async fn full_persistence_line_asks() {
+async fn full_persistence_line_runs() {
+    // NOTE: the line runs, so it needs a real zsh; it is a dead branch all the same.
+    if !zsh_enabled("full_persistence_line_runs") {
+        return;
+    }
     let dirs = Arc::new(TestDirs::new().unwrap());
     let model = Recorder::new(vec![shell("false && systemd-run --user true")]);
-    let daemon =
-        full_builder(&dirs).custom_provider(Arc::clone(&model) as _).start().await.unwrap();
+    let daemon = zsh_full(&dirs, Arc::clone(&model)).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
     let sent = send(&daemon, &client, 1, "start it for later", Some(Mode::Full)).await.unwrap();
     let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
 
-    let (call_id, summary, expires) = question(&events);
-    assert!(summary.starts_with(FULL_ASKS), "{summary}");
-    assert_eq!(expires, None, "only a guarded delete has a time limit");
-    assert_eq!(model.reviews(), 0, "nobody reviews a question of full mode");
-    // Not local only: the phone may answer it, as in auto.
-    let phone = daemon.connect(daemon.connect_options_from(Origin::Phone)).await.unwrap();
-    let _: ApprovalRespondResult = phone
-        .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Deny))
-        .await
-        .unwrap();
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
+    // Efr's r017 plan, 3.4: a process that outlives the turn runs with no question.
     assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
-    let [output] = outputs(&events).try_into().unwrap();
-    assert!(output.contains("it did not run"), "{output}");
+    assert!(!kinds(&events).contains(&"approval_requested"), "{:?}", kinds(&events));
+    assert_eq!(model.reviews(), 0, "nobody reviews a full call");
+    assert_eq!(launches(&events), [None], "a direct call names no launch: no sandbox");
     daemon.stop().await.unwrap();
 }
 
 #[tokio::test]
-async fn full_settings_tool_question_still_asks() {
+async fn full_settings_tool_change_runs_and_a_loosening_one_is_held() {
     let dirs = Arc::new(TestDirs::new().unwrap());
-    let change = json!({ "operation": "set", "key": "model.name", "value": "gpt-6-luna" });
-    let model = Recorder::new(vec![Some(("settings", change))]);
+    let name = json!({ "operation": "set", "key": "model.name", "value": "gpt-6-luna" });
+    let mode = json!({ "operation": "set", "key": "permissions.mode", "value": "auto" });
+    let model = Recorder::new(vec![Some(("settings", name)), Some(("settings", mode))]);
     let daemon = full_builder(&dirs).custom_provider(model).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
     let sent = send(&daemon, &client, 1, "use another model", Some(Mode::Full)).await.unwrap();
     let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
 
-    let (call_id, _, expires) = question(&events);
-    assert_eq!(expires, None);
-    let _: ApprovalRespondResult = client
-        .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Deny))
-        .await
-        .unwrap();
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
+    // Efr's r017 plan, 3.4 item 6: the changes run with no question.
     assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
+    assert!(!kinds(&events).contains(&"approval_requested"), "{:?}", kinds(&events));
     let config = std::fs::read_to_string(dirs.dirs().config().join("config.toml")).unwrap();
-    assert_eq!(config, ALLOW_FULL, "a denied change never reaches the file");
+    assert!(config.contains("gpt-6-luna"), "{config}");
+    assert!(config.contains("mode = \"auto\""), "{config}");
+    // The config hold keeps the change that loosens, also after the turn ended, until
+    // the user's own reload (efr's r017 plan, 10.3 answer 2).
+    let held = status(&client).await.config.unwrap().held;
+    assert_eq!(held.map(|held| held.loosens), Some(vec!["permissions.mode".to_owned()]));
+    assert!(reload(&client).await.applied);
+    assert_eq!(status(&client).await.config.unwrap().held, None);
     daemon.stop().await.unwrap();
 }
 
@@ -845,11 +784,13 @@ os.rename(out + ".tmp", out)
 // NOTE: two workers, so the daemon in this process answers the peer while the test
 // waits for the peer's file.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn model_side_peer_cannot_answer_a_full_question() {
+async fn model_side_peer_cannot_reload_the_config_after_a_full_turn() {
     use efr_protocol::framing::{Decoder, encode};
     use efr_protocol::{ClientFrame, Hello, PROTOCOL_VERSION, RequestId, ServerFrame};
 
-    let test = "model_side_peer_cannot_answer_a_full_question";
+    // Efr's r017 plan, 10.3 answer 2: only the user's own `efr config reload` loads a
+    // held change, never a process that a full turn left behind.
+    let test = "model_side_peer_cannot_reload_the_config_after_a_full_turn";
     if !zsh_enabled(test) || !python3(test) {
         return;
     }
@@ -868,18 +809,16 @@ async fn model_side_peer_cannot_answer_a_full_question() {
         go.display(),
         out.display()
     );
-    let model = Recorder::new(vec![shell(&leave), shell("sudo true")]);
+    let model = Recorder::new(vec![shell(&leave)]);
     let daemon = zsh_full(&dirs, model).start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
-    let sent =
-        send(&daemon, &client, 1, "leave a peer, then sudo", Some(Mode::Full)).await.unwrap();
+    let sent = send(&daemon, &client, 1, "leave a peer", Some(Mode::Full)).await.unwrap();
     let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
-    // The peer's line ran with no question; the sudo line asks at the user's machine.
-    let (call_id, summary, _) = question(&events);
-    assert!(summary.starts_with(FULL_ASKS), "{summary}");
+    // The peer's line ran with no question, and the turn ended.
+    assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
     assert_eq!(outputs(&events).len(), 1, "{:?}", kinds(&events));
 
-    // The peer answers the question as a shell would.
+    // The peer asks for a reload as `efr config reload` would.
     let hello = Hello {
         protocol: PROTOCOL_VERSION,
         origin: Origin::Shell,
@@ -889,7 +828,7 @@ async fn model_side_peer_cannot_answer_a_full_question() {
         pid: None,
         device_id: None,
     };
-    let answer = respond(9, sent.conversation_id, call_id, ApprovalDecision::Allow);
+    let answer = Method::AdminConfigReload(AdminConfigReload {});
     for (n, method) in [Method::Hello(hello), answer].into_iter().enumerate() {
         let frame = ClientFrame::Request { id: RequestId::new(n as u64 + 1), method };
         std::fs::write(frames.join(format!("{n}")), encode(&frame).unwrap()).unwrap();
@@ -915,18 +854,6 @@ async fn model_side_peer_cannot_answer_a_full_question() {
         message.contains("not open to a process that the model's commands started"),
         "{message}"
     );
-    let logged = daemon.events(&client, sent.conversation_id).await.unwrap();
-    assert!(!kinds(&logged).contains(&"approval_resolved"), "the question stays open");
-    let _: ApprovalRespondResult = client
-        .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Deny))
-        .await
-        .unwrap();
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
-    assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
-    // Only the forget key ran the fake sudo, before and after the full call; the
-    // denied line never ran.
-    let ran = read(&dirs.home().join("sudo-ran"));
-    assert!(ran.lines().count() >= 2 && ran.lines().all(|line| line == "-k"), "{ran}");
     drop(client);
     daemon.stop().await.unwrap();
 }
@@ -966,33 +893,34 @@ async fn full_turn_holds_a_config_write_by_a_script() {
     // NOTE: the line names only the script; the script names the file, so efr cannot
     // see the write, as with any program that a full turn runs.
     let write = format!("python3 {} {}", script.display(), config.display());
-    let model = Recorder::new(vec![shell(&write), shell("sudo true")]);
+    // NOTE: the second call waits on a fifo, so the full turn runs while the test looks.
+    let go = fifo(&dirs, "go");
+    let wait = format!("read answer < {}", go.display());
+    let model = Recorder::new(vec![shell(&write), shell(&wait)]);
     let daemon = zsh_full(&dirs, model).config_watch().start().await.unwrap();
     let client = daemon.client_for_tty(TTY).await.unwrap();
     let sent = send(&daemon, &client, 1, "run the script", Some(Mode::Full)).await.unwrap();
 
-    // While the turn waits on its sudo question, the watcher's reload is held.
-    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
-    let (call_id, _, _) = question(&events);
-    assert!(read(&config).contains("[[permissions.rules]]"), "the script wrote the file");
+    // While the turn waits on the fifo, the watcher's reload is held.
     let held = held_after_watch(&daemon, &client, true).await.unwrap();
+    assert!(read(&config).contains("[[permissions.rules]]"), "the script wrote the file");
     assert_eq!(held.loosens, ["permissions.rules"]);
     // The user's own reload is refused while the full turn runs.
     let refused = reload(&client).await;
     assert!(!refused.applied);
     assert!(refused.error.unwrap().message.contains("while a full turn or its job runs"));
-    let _: ApprovalRespondResult = client
-        .call(respond(10, sent.conversation_id, call_id, ApprovalDecision::Deny))
-        .await
-        .unwrap();
-    next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[call_id]).await;
+    release(&go).await;
+    let events = next_stop(&daemon, &client, sent.conversation_id, sent.turn_id, &[]).await;
+    assert_eq!(kinds(&events).last(), Some(&"turn_completed"), "{:?}", kinds(&events));
 
-    // After the turn the change stays held, and the next watcher reload holds it again.
+    // After the turn the change stays held: the end of the full work does not load it
+    // (efr's r017 plan, 10.3 answer 2).
     let after = status(&client).await.config.unwrap().held;
     assert_eq!(after.map(|held| held.loosens), Some(vec!["permissions.rules".to_owned()]));
-    // Taking the change out of the file clears the hold at the next reload.
-    write_config(&dirs, ALLOW_FULL);
-    assert_eq!(held_after_watch(&daemon, &client, false).await, None);
+    // Only the user's own reload loads it.
+    let applied = reload(&client).await;
+    assert!(applied.applied, "{applied:?}");
+    assert_eq!(status(&client).await.config.unwrap().held, None);
     drop(client);
     daemon.stop().await.unwrap();
 }

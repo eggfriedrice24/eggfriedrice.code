@@ -8,7 +8,7 @@ use proptest::prelude::*;
 use rstest::rstest;
 
 use super::auto::{auto_locations, command_reason};
-use super::global_options::{MODES, decide_in, rule, shell_in, with_rules};
+use super::global_options::{MODES, decide_in, in_mode, rule, shell_in, with_rules};
 use super::{SCRATCH, app, input};
 use crate::command::git::{Form, OPTIONS};
 use crate::{
@@ -78,12 +78,9 @@ fn a_tightening_rule_matches_after_gits_own_options(
     for mode in MODES {
         for line in PUSH_LINES {
             let decision = decide_in(&engine, mode, shell_in(line, APP));
-            assert_eq!(decision.effect(), effect, "{line:?} in {mode:?}");
-            assert_eq!(
-                command_reason(&decision),
-                (effect, user_rule(&engine, mode)),
-                "{line:?} in {mode:?}"
-            );
+            let wanted = in_mode(mode, effect, user_rule(&engine, mode));
+            assert_eq!(decision.effect(), wanted.0, "{line:?} in {mode:?}");
+            assert_eq!(command_reason(&decision), wanted, "{line:?} in {mode:?}");
         }
     }
 }
@@ -256,7 +253,7 @@ fn a_conversation_rule_reads_the_same_views() {
         let decision = engine.decide(&input);
         assert_eq!(
             command_reason(&decision),
-            (Effect::Ask, Cause::Rule { layer: Layer::Conversation, index: 0 }),
+            in_mode(mode, Effect::Ask, Cause::Rule { layer: Layer::Conversation, index: 0 }),
             "{mode:?}"
         );
     }
@@ -305,12 +302,9 @@ fn a_tightening_rule_matches_behind_wrappers_and_paths(
     for mode in MODES {
         for line in WRAPPED_PUSH_LINES {
             let decision = decide_in(&engine, mode, shell_in(line, APP));
-            assert_eq!(decision.effect(), effect, "{line:?} in {mode:?}");
-            assert_eq!(
-                command_reason(&decision),
-                (effect, user_rule(&engine, mode)),
-                "{line:?} in {mode:?}"
-            );
+            let wanted = in_mode(mode, effect, user_rule(&engine, mode));
+            assert_eq!(decision.effect(), wanted.0, "{line:?} in {mode:?}");
+            assert_eq!(command_reason(&decision), wanted, "{line:?} in {mode:?}");
         }
     }
 }

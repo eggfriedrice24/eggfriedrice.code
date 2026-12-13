@@ -1,7 +1,7 @@
 //! The classifier that decides alone in `auto`: which exits it judges, what the turn
 //! records around its answer, what runs, and that no question follows. The user answers
-//! only without a judge, with the classifier off, for a tree that full mode guards too,
-//! and for a reason that is no exit.
+//! only without a judge, with the classifier off, for a tree that the delete guard
+//! holds, and for a reason that is no exit.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

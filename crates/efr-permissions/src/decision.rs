@@ -124,8 +124,8 @@ impl Decision {
         })
     }
 
-    /// The deletes of the call that full mode guards, in the order the engine found
-    /// them.
+    /// The deletes of the call that the delete guard refused, in the order the engine
+    /// found them.
     pub fn critical(&self) -> impl Iterator<Item = &CriticalDelete> {
         self.reasons.iter().filter_map(|reason| match &reason.subject {
             Subject::CriticalDelete { delete } => Some(delete),
@@ -209,9 +209,10 @@ pub enum Subject {
         /// The kind of its exit.
         kind: ExitKind,
     },
-    /// A delete or a move of a tree that full mode guards: home, `/`, a system dir, a
-    /// project, a dir that holds several projects, a floor, efr's files or a secret, or
-    /// a target that efr cannot read.
+    /// A delete or a move of a tree that the delete guard refuses: in `auto` home, `/`,
+    /// a system dir, a project, a dir that holds several projects, a floor, efr's files
+    /// or a secret, or a target that efr cannot read; in full mode only the whole tree
+    /// of `/`, of home or of a dir above home.
     CriticalDelete {
         /// The delete.
         delete: CriticalDelete,
@@ -345,9 +346,14 @@ pub enum Cause {
     NotAsJob,
     /// Full mode lets the requirement run with no question.
     Full,
-    /// A delete that full mode guards: only the user approves it, at their own
-    /// machine, whatever the rules say.
-    CriticalDelete,
+    /// An `ask` rule of the user or of the conversation matched a call of full mode.
+    /// Full mode asks no question, so the call does not run (efr's r017 plan, D6).
+    AskRuleInFull {
+        /// The policy that holds the rule.
+        layer: Layer,
+        /// The rule's position in that policy, counted from 0.
+        index: usize,
+    },
     /// A need of the call that efr cannot use, or cannot serve in the `auto` sandbox
     /// (efr's r014 plan, 3.2). The call does not run, and the model reads the text.
     NeedError {
@@ -361,8 +367,10 @@ pub enum Cause {
         /// The program, such as `sudo`.
         program: String,
     },
-    /// A delete of a tree that only the user may give up, in `auto` (efr's r014 plan,
-    /// 3.9): the guard of full mode refuses it before any review.
+    /// A delete of a tree that only the user may give up (efr's r014 plan, 3.9): the
+    /// delete guard refuses it before any review. In `auto` it covers every hit of the
+    /// guard that the sandbox does not hold; in full mode only a delete of the whole
+    /// tree of `/`, of the home directory or of a dir above it (efr's r017 plan, D4).
     GuardedDelete,
 }
 
@@ -492,15 +500,14 @@ impl Reason {
             ),
             Cause::NotAsJob => write!(f, ", because {}", crate::JOB_REFUSAL),
             Cause::Full => f.write_str(", because full mode runs it with no question"),
-            Cause::CriticalDelete => f.write_str(
-                ", because full mode still asks before a delete of this tree, and only the \
-                 user's own machine answers",
+            Cause::AskRuleInFull { layer, index } => write!(
+                f,
+                ", {}; full mode asks no question, so it did not run",
+                rule(*layer, *index)
             ),
             Cause::NeedError { text } => write!(f, ": {text}"),
             Cause::NeedsOutside { program } => write!(f, ": {}", needs_outside_text(program)),
-            Cause::GuardedDelete => {
-                f.write_str(", because only the user may give up this tree, also in auto")
-            }
+            Cause::GuardedDelete => f.write_str(", because only the user may give up this tree"),
         }
     }
 }

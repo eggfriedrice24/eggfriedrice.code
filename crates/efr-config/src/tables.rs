@@ -423,7 +423,7 @@ impl JsonSchema for ConfigMode {
                 },
                 {
                     "const": "full",
-                    "description": "Commands run as you, with no sandbox and no questions. efr still reads each line for a small set of floors (docs/permissions.md, \"Full mode\"). Valid only with `permissions.allow_full = true`; without it, efrd does not load the file.",
+                    "description": "Commands run as you, with no sandbox and no questions. efr refuses only a delete of your home directory or of `/`, and a rule of yours that denies or asks (docs/permissions.md, \"Full mode\"). Valid only with `permissions.allow_full = true`; without it, efrd does not load the file.",
                     "type": "string"
                 }
             ]

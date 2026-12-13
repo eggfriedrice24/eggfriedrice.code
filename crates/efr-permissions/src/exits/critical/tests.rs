@@ -8,7 +8,7 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::{DirWalk, critical_deletes, dirs};
+use super::{DirWalk, critical_deletes, dirs, hard_refusals};
 use crate::exits::scan::CdTarget;
 use crate::exits::{Approver, Envelope, ExitInput};
 use crate::network::HostList;
@@ -54,6 +54,21 @@ fn machine() -> Locations {
 /// The guarded deletes of `line`, which runs in `dir` (`None`: a dir efr does not
 /// know) in a turn of the project [`APP`].
 fn found_in(line: &str, dir: Option<&str>) -> Vec<CriticalDelete> {
+    read_in(line, dir, critical_deletes)
+}
+
+/// The hard refusals of full mode of `line`, which runs in `dir`, with the empty
+/// reading, each with its target.
+fn refused_in(line: &str, dir: Option<&str>) -> Vec<CriticalTarget> {
+    read_in(line, dir, hard_refusals).into_iter().map(|delete| delete.target).collect()
+}
+
+/// What `read` finds in `line`, which runs in `dir` in a turn of the project [`APP`].
+fn read_in(
+    line: &str,
+    dir: Option<&str>,
+    read: fn(&ExitInput<'_>) -> Vec<CriticalDelete>,
+) -> Vec<CriticalDelete> {
     let locations = machine();
     let support = AutoSupport::default();
     let hosts = HostList::default();
@@ -69,7 +84,7 @@ fn found_in(line: &str, dir: Option<&str>) -> Vec<CriticalDelete> {
         support: &support,
         hosts: &hosts,
     };
-    critical_deletes(&input)
+    read(&input)
 }
 
 /// The targets of [`found_in`].
@@ -325,6 +340,72 @@ fn a_delete_marks_whether_it_removes_the_whole_tree(#[case] line: &str, #[case] 
     let found = found_in(line, Some(APP));
     assert!(!found.is_empty(), "{line:?}");
     assert!(found.iter().all(|delete| delete.whole == whole), "{line:?}: {found:?}");
+}
+
+/// The empty reading of full mode (read 4): a word with an expansion that efr cannot
+/// read is read again with each expansion as the empty string, and a `cd` that efr
+/// cannot read goes to `~`. Only a whole delete of `/`, `~` or a dir above `~` is a
+/// hard refusal.
+#[rstest]
+#[case::star("rm -rf \"$X\"/*", APP, path("/", CriticalWhy::Root))]
+#[case::slash("rm -rf $X/", APP, path("/", CriticalWhy::Root))]
+#[case::home_and_name("rm -rf \"$HOME/$DIR\"", APP, path(HOME, CriticalWhy::Home))]
+#[case::below_home("rm -rf ~/$X", APP, path(HOME, CriticalWhy::Home))]
+#[case::braced("rm -rf ${X}/", APP, path("/", CriticalWhy::Root))]
+#[case::cd("cd $BUILD && rm -rf *", APP, path(HOME, CriticalWhy::Home))]
+#[case::cd_dot("cd $BUILD && rm -rf .", APP, path(HOME, CriticalWhy::Home))]
+#[case::above_home("rm -rf ~/../$USER", APP, path("/home", CriticalWhy::AboveHome))]
+#[case::find("find $X/ -delete", APP, path("/", CriticalWhy::Root))]
+fn the_empty_reading_finds_a_delete_of_home_or_root(
+    #[case] line: &str,
+    #[case] dir: &str,
+    #[case] expected: CriticalTarget,
+) {
+    // `auto` never reads it: the target stays one that efr cannot read.
+    let auto = targets_in(line, Some(dir));
+    assert!(!auto.contains(&expected), "{line:?}: {auto:?}");
+    assert_eq!(refused_in(line, Some(dir)), [expected], "{line:?}");
+    assert!(
+        auto.iter().any(|target| matches!(target, CriticalTarget::Unreadable { .. })),
+        "{line:?}: {auto:?}"
+    );
+}
+
+/// What full mode cannot catch, or does not refuse on purpose (efr's r017 plan, 3.3).
+#[rstest]
+#[case::empty_word("rm -rf \"$X\"")]
+#[case::substitution("rm -rf $(echo ~)")]
+#[case::other_home("rm -rf ~root")]
+#[case::loop_names("for f in ~/*; do rm -rf \"$f\"; done")]
+#[case::ls_xargs("ls ~ | xargs rm -rf")]
+#[case::piped("echo 'rm -rf ~' | sh")]
+#[case::second_level("sh -c \"sh -c 'rm -rf ~'\"")]
+#[case::top_files("rm ~/*")]
+#[case::top_files_empty("rm $X/*")]
+#[case::modes("chmod -R 000 ~")]
+#[case::system_dir("rm -rf /usr")]
+#[case::projects("rm -rf ~/p")]
+#[case::project_root("rm -rf ~/p/app")]
+#[case::named_find("find ~ -name '*.o' -delete")]
+#[case::named_find_xargs("find / -name '*.o' | xargs rm -f")]
+#[case::below_a_named_dir("rm -rf $X/build")]
+fn the_hard_refusal_misses_these(#[case] line: &str) {
+    assert_eq!(refused_in(line, Some(APP)), [], "{line:?}");
+}
+
+/// Each form that full mode refuses is a hard refusal, and the same line from a
+/// narrower dir is not (efr's r017 plan, 3.3, "Forms that it catches").
+#[rstest]
+#[case::dot("rm -rf .")]
+#[case::dot_slash("rm -rf ./")]
+#[case::star("rm -rf *")]
+#[case::pwd("rm -rf $PWD")]
+#[case::pwd_star("rm -rf \"$PWD\"/*")]
+#[case::pwd_command("rm -rf $(pwd)")]
+fn a_delete_of_the_dir_is_a_hard_refusal_at_home_or_root(#[case] line: &str) {
+    assert_eq!(refused_in(line, Some(HOME)), [path(HOME, CriticalWhy::Home)], "{line:?}");
+    assert_eq!(refused_in(line, Some("/")), [path("/", CriticalWhy::Root)], "{line:?}");
+    assert_eq!(refused_in(line, Some(APP)), [], "{line:?}");
 }
 
 #[test]
@@ -716,6 +797,7 @@ proptest! {
         cds in prop::collection::vec(cd_target(), 0..24),
         mut ends in prop::collection::vec(0_usize..25, 1..12),
         start in prop::sample::select(vec![None, Some(APP), Some(HOME), Some("/srv")]),
+        empty in any::<bool>(),
     ) {
         let locations = machine();
         let start = start.map(PathBuf::from);
@@ -723,8 +805,8 @@ proptest! {
         ends.sort_unstable();
         let mut walk = DirWalk::new(start.clone());
         for end in ends {
-            let walked = walk.after(&cds[..end], &locations).to_vec();
-            let read = dirs(std::slice::from_ref(&start), Some(&cds[..end]), &locations);
+            let walked = walk.after(&cds[..end], &locations, empty).to_vec();
+            let read = dirs(std::slice::from_ref(&start), Some(&cds[..end]), &locations, empty);
             prop_assert_eq!(walked, read, "after {} cds", end);
         }
     }

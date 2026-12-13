@@ -235,7 +235,7 @@ fn what_outlives_a_job_stays_refused_outside_auto(#[case] mode: Mode) {
 #[case::manual(Mode::Manual)]
 fn a_job_outside_auto_that_outlives_nothing_asks(#[case] mode: Mode) {
     // The user approves each such job: the refusals of a desktop form, a bus, a mask and
-    // a program that a full row only asks about went with the prediction.
+    // a program with no row went with the prediction.
     for requirements in [
         job("xdotool type x"),
         job("hostnamectl"),
@@ -312,33 +312,38 @@ fn full_job_starts_without_a_question() {
 
 #[rstest]
 #[case::docker_run(job("docker run --rm alpine"), ExitKind::Privilege)]
-#[case::yay(job("yay -Syu"), ExitKind::Privilege)]
 #[case::pkexec(job("pkexec true"), ExitKind::Privilege)]
 #[case::sudo(job("sudo ls"), ExitKind::Privilege)]
 #[case::persistence(job("crontab -e"), ExitKind::Persistence)]
 #[case::user_start(job("systemctl --user start x.service"), ExitKind::Persistence)]
-#[case::zshrc(
-    job("echo 'alias ll=ls' >> ~/.zshrc").with_write("/home/u/.zshrc"),
-    ExitKind::Persistence
-)]
 fn full_job_refusals_hold(#[case] requirements: Requirements, #[case] kind: ExitKind) {
+    // D8: the job rule of every mode; the same line runs in the foreground.
     for engine in [engine(), bus_proxy_engine()] {
         let decision = decide_in(&engine, requirements.clone(), Mode::Full, Origin::Shell);
         assert_eq!(decision.effect(), Effect::Deny, "{kind}");
         assert_eq!(refused(&decision), [kind], "{kind}");
+        let foreground = Requirements { background: false, ..requirements.clone() };
+        let decision = decide_in(&engine, foreground, Mode::Full, Origin::Shell);
+        assert_eq!(decision.effect(), Effect::Allow, "{kind}");
     }
 }
 
 #[rstest]
-#[case::failed("systemctl --failed")]
-#[case::user_failed("systemctl --user --failed")]
-#[case::sessions("loginctl list-sessions")]
-#[case::hostnamectl("hostnamectl")]
-#[case::desktop("xdotool type hello")]
-fn full_job_with_no_row_runs(#[case] line: &str) {
-    // Efr's r014 plan, 4.3: full mode reads no bus, desktop or mask exit from the line,
-    // so a job with such a command runs at once.
-    let full = decide_in(&bus_proxy_engine(), job(line), Mode::Full, Origin::Shell);
+#[case::failed(job("systemctl --failed"))]
+#[case::user_failed(job("systemctl --user --failed"))]
+#[case::sessions(job("loginctl list-sessions"))]
+#[case::hostnamectl(job("hostnamectl"))]
+#[case::desktop(job("xdotool type hello"))]
+#[case::yay(job("yay -Syu"))]
+#[case::passwd(job("passwd"))]
+#[case::docker_ps(job("docker ps"))]
+#[case::zshrc(job("echo 'alias ll=ls' >> ~/.zshrc").with_write("/home/u/.zshrc"))]
+fn full_job_with_no_row_runs(#[case] requirements: Requirements) {
+    // D8: full mode reads no bus, desktop or mask exit from the line, a program that
+    // ends with the job has no row, and a declared floor write runs with its record, so
+    // such a job runs at once.
+    let line = requirements.command.clone();
+    let full = decide_in(&bus_proxy_engine(), requirements, Mode::Full, Origin::Shell);
     assert_eq!(full.effect(), Effect::Allow, "{line:?}");
     assert_eq!(refused(&full), [], "{line:?}");
     assert_eq!(full.view_grants().count(), 0, "{line:?}");
@@ -347,10 +352,9 @@ fn full_job_with_no_row_runs(#[case] line: &str) {
 #[rstest]
 #[case::home("rm -rf ~")]
 #[case::dead_branch("false && rm -rf ~")]
-#[case::project("rm -rf ~/p/app")]
-fn full_critical_delete_in_job_refused(#[case] line: &str) {
-    // DF5, DF-F9: nobody answers a job's question, so a guarded delete in a job is
-    // refused with no question.
+#[case::root("rm -rf /")]
+fn full_hard_refusal_in_job(#[case] line: &str) {
+    // D4: the hard refusal holds in a job as in the foreground, with its own cause.
     let decision = decide_in(&engine(), job(line), Mode::Full, Origin::Shell);
     assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
     let reason = decision
@@ -358,6 +362,14 @@ fn full_critical_delete_in_job_refused(#[case] line: &str) {
         .iter()
         .find(|reason| matches!(reason.subject, Subject::CriticalDelete { .. }))
         .unwrap();
-    assert_eq!((reason.effect, &reason.cause), (Effect::Deny, &Cause::NotAsJob), "{line:?}");
+    assert_eq!((reason.effect, &reason.cause), (Effect::Deny, &Cause::GuardedDelete), "{line:?}");
     assert_eq!(decision.critical().count(), 1, "{line:?}");
+}
+
+#[test]
+fn full_job_deletes_a_project() {
+    // Only the hard refusal holds in full mode, also in a job.
+    let decision = decide_in(&engine(), job("rm -rf ~/p/app"), Mode::Full, Origin::Shell);
+    assert_eq!(decision.effect(), Effect::Allow);
+    assert_eq!(decision.critical().count(), 0);
 }

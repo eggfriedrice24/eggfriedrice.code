@@ -699,7 +699,8 @@ fn efr_engine() -> Engine {
 }
 
 /// Each way to write `path`: a shell line, a `needs.write` and `write_file`. Each is
-/// refused, `needs.write` by a `config` exit, in every mode.
+/// refused, `needs.write` by a `config` exit, in every mode but full, which skips
+/// permissions (efr's r017 plan, D5).
 fn assert_efr_own_is_refused(path: &str) {
     let engine = efr_engine();
     let shell_line = shell(&format!("echo x > {path}")).with_write(path);
@@ -713,8 +714,13 @@ fn assert_efr_own_is_refused(path: &str) {
         for requirements in [Requirements::none().with_write(path), shell_line.clone()] {
             let input = DecisionInput { mode, ..in_auto(requirements) };
             let decision = engine.decide(&input);
-            assert_eq!(decision.effect(), Effect::Deny, "{path} in {mode:?}");
             let reason = &decision.reasons()[0];
+            if mode == Mode::Full {
+                assert_eq!(decision.effect(), Effect::Allow, "{path} in {mode:?}");
+                assert_eq!(reason.cause, Cause::Full, "{path} in {mode:?}");
+                continue;
+            }
+            assert_eq!(decision.effect(), Effect::Deny, "{path} in {mode:?}");
             assert_eq!(reason.cause, Cause::EfrOwn, "{path} in {mode:?}");
         }
     }

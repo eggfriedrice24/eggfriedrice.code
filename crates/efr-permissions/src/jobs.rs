@@ -80,19 +80,18 @@ pub fn service_socket(path: &Path) -> bool {
 ///   program as another user, such as `sudo` or `run0` (`privilege`); for a line that
 ///   cannot be split (`commands` is `None`), the whole line when it names such a
 ///   program anywhere;
-/// - each command of a row that a job may not hold ([`rows::hits`]); in full mode
-///   (`full`) only the rows that full mode does not ask about, because the exits of the
-///   others are refused through [`job_refusal`];
+/// - each command of a row ([`rows::hits`]): a process or a change that outlives the
+///   job;
 /// - each of `floor_writes`, the declared writes of a floor file (`persistence`).
 ///
-/// It only refuses: a part that it misses still asks the user ([`Cause::JobAsks`]).
+/// It only refuses: outside full mode a part that it misses still asks the user
+/// ([`Cause::JobAsks`]).
 ///
 /// [`Cause::JobAsks`]: crate::Cause::JobAsks
 pub(crate) fn outliving_parts(
     line: &str,
     commands: Option<&[SimpleCommand]>,
     floor_writes: &[PathBuf],
-    full: bool,
 ) -> Vec<(String, ExitKind)> {
     let mut parts: Vec<(String, ExitKind)> = match commands {
         Some(commands) => commands
@@ -105,12 +104,7 @@ pub(crate) fn outliving_parts(
             .into_iter()
             .collect(),
     };
-    parts.extend(
-        rows::hits(line)
-            .into_iter()
-            .filter(|hit| hit.row.job && !(full && hit.row.full))
-            .map(|hit| (hit.part, hit.row.kind)),
-    );
+    parts.extend(rows::hits(line).into_iter().map(|hit| (hit.part, hit.row.kind)));
     parts.extend(
         floor_writes.iter().map(|path| (path.display().to_string(), ExitKind::Persistence)),
     );

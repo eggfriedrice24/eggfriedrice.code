@@ -88,24 +88,21 @@ use crate::{
 /// call in the foreground. An exit that no job may hold, `outside` among them, ([`job_refusal`]) is denied with [`Cause::NotAsJob`] in
 /// every mode. Outside `auto`, where no sandbox holds a job, the same cause refuses a
 /// program that runs as another user, a command of a built-in row whose process or
-/// change outlives the job, such as `docker run` or `systemctl --user start`, and a
-/// declared write of a floor file (`jobs.rs`). Outside `auto` and full
+/// change outlives the job, such as `docker run` or `systemctl --user start`, and, but
+/// in full mode, a declared write of a floor file (`jobs.rs`). Outside `auto` and full
 /// mode a job asks the user ([`Cause::JobAsks`]), whatever the rules say.
 ///
-/// Full mode ([`Mode::Full`]) runs a call as the user, with no sandbox and no question.
-/// The engine judges it by the rules of `auto` on a machine with no sandbox
-/// ([`AutoSupport::for_full`]), and then lets run what the sandbox would hold and what
-/// a built-in rule asks about. A shell call's exits are its declared writes and the
-/// commands of the built-in rows of full mode (`rows.rs`), never a prediction from the
-/// line (efr's r014 plan, 4.3). Each exit that runs keeps its reason, so
-/// [`Decision::exits`] lists it for the record. A floor stays denied; a privileged
-/// program, a `privilege` or `persistence` exit, a change of efr's settings, a file
-/// tool delete that undo does not cover, a read or write of a directory with a secret
-/// or efr's config below it ([`Cause::ReachesSecret`], [`Cause::ReachesWriteSealed`])
-/// and a user's or a conversation's `ask` rule still ask. A delete of a tree that full
-/// mode guards ([`exits::critical_deletes`]) asks too, with [`Cause::CriticalDelete`],
-/// whatever the rules say. In a background job such a delete is refused with
-/// [`Cause::NotAsJob`]. `nested_shell` runs.
+/// Full mode ([`Mode::Full`]) skips permissions (efr's r017 plan, section 3): it runs
+/// a call as the user, with no sandbox, no question and no review. The engine judges
+/// it by the rules of `auto` on a machine with no sandbox ([`AutoSupport::for_full`]),
+/// with only the declared writes as a shell call's exits, never a prediction from the
+/// line, and then `full::settle` decides each reason by its cause. Each exit runs and
+/// keeps its reason, so [`Decision::exits`] lists it for the record and the home
+/// copies. Every floor, question and built-in rule runs. What stays refused: a delete
+/// of the whole tree of `/`, `~` or a dir above `~` ([`exits::hard_refusals`],
+/// [`Cause::GuardedDelete`]), whatever the rules say, also in a job; a user's or a
+/// conversation's `deny` rule, and an `ask` rule ([`Cause::AskRuleInFull`]), because
+/// full mode asks no question; the job rule; and an input error.
 ///
 /// [`Requirements::background`]: crate::Requirements::background
 #[derive(Debug, Clone)]
@@ -343,7 +340,6 @@ impl Engine {
             input,
             cx,
             contain: predicts && shell,
-            full,
             refuse_privileged: auto && shell && !outside,
             support: base_support,
             facts: requirements.facts.as_ref().map(Facts::new),
@@ -464,9 +460,9 @@ impl Engine {
         if predicts {
             // NOTE: no mode reads a prediction from the line (efr's r014 plan, section
             // 1): a shell call of `auto` gets only what its `needs` declare, and one of
-            // full mode its declared writes and the built-in rows (4.3).
+            // full mode its declared writes, for the record and the home copies.
             let (mut found, views) = match &exit_input {
-                Some(input) if full => (crate::full::exits(input), Vec::new()),
+                Some(input) if full => (exits::declared_writes(input), Vec::new()),
                 Some(input) => {
                     let declared = exits::exits(input);
                     if !declared.errors.is_empty() {
@@ -486,9 +482,10 @@ impl Engine {
             if let (true, Some(input)) = (auto, &exit_input) {
                 reasons.extend(self.guarded_deletes(input, &mut found));
             }
-            if job {
+            if job && auto {
                 // NOTE: the one login that a job may hold, a project's `.env`, keeps the
-                // strict route of every login (efr's r015 fix plan, B3).
+                // strict route of every login (efr's r015 fix plan, B3). In full mode a
+                // job's declared writes run as in the foreground (efr's r017 plan, D8).
                 for need in found.iter_mut().filter(|need| need.project_env) {
                     need.approver = need.approver.max(Approver::User);
                 }
@@ -503,6 +500,8 @@ impl Engine {
         if let (true, false, Some(line)) = (job, auto, requirements.command.as_deref()) {
             // NOTE: outside `auto` no sandbox holds a job and no prediction reads its
             // line. What no job may hold stays refused in every mode, also after a "yes".
+            // NOTE: a floor write of a full job runs, with its record and home copy, as
+            // in the foreground (efr's r017 plan, D8).
             let commands = analyzed.as_ref().and_then(|analyzed| analyzed.as_deref().ok());
             let floor_writes = if full {
                 Vec::new()
@@ -510,7 +509,7 @@ impl Engine {
                 self.floor_writes(requirements, project_root, scratch.as_deref())
             };
             reasons.extend(
-                jobs::outliving_parts(line, commands, &floor_writes, full)
+                jobs::outliving_parts(line, commands, &floor_writes)
                     .into_iter()
                     .map(|(part, kind)| job_part_refused(part, kind)),
             );
@@ -525,13 +524,10 @@ impl Engine {
             }
         }
         if let (true, Some(input)) = (full, &exit_input) {
-            // NOTE: no rule is read: only the user approves a delete of a tree that full
-            // mode guards, and no job may hold one (DF4, DF5).
-            reasons.extend(
-                exits::critical_deletes(input)
-                    .into_iter()
-                    .map(|delete| critical_reason(delete, job)),
-            );
+            // NOTE: no rule is read: full mode refuses a delete of the whole tree of
+            // `/`, `~` or a dir above `~`, in the foreground and in a job (efr's r017
+            // plan, D4).
+            reasons.extend(exits::hard_refusals(input).into_iter().map(guarded_delete));
         }
         if full {
             reasons = crate::full::settle(reasons, |cause| judge.built_in(cause));
@@ -594,11 +590,7 @@ impl Engine {
                 CriticalTarget::Path { why: CriticalWhy::ProjectRoot, .. }
                 | CriticalTarget::Unreadable { .. }
                     if !outside => {}
-                _ => refused.push(Reason {
-                    subject: Subject::CriticalDelete { delete },
-                    effect: Effect::Deny,
-                    cause: Cause::GuardedDelete,
-                }),
+                _ => refused.push(guarded_delete(delete)),
             }
         }
         refused
@@ -782,12 +774,14 @@ fn job_part_refused(part: String, kind: ExitKind) -> Reason {
     }
 }
 
-/// The reason of a delete that full mode guards: a question, or in a background job a
-/// refusal, since nobody answers a job's question.
-fn critical_reason(delete: CriticalDelete, job: bool) -> Reason {
-    let (effect, cause) =
-        if job { (Effect::Deny, Cause::NotAsJob) } else { (Effect::Ask, Cause::CriticalDelete) };
-    Reason { subject: Subject::CriticalDelete { delete }, effect, cause }
+/// The refusal of a delete that the delete guard refuses, with no review and no
+/// question.
+fn guarded_delete(delete: CriticalDelete) -> Reason {
+    Reason {
+        subject: Subject::CriticalDelete { delete },
+        effect: Effect::Deny,
+        cause: Cause::GuardedDelete,
+    }
 }
 
 /// The refusal of a need that efr cannot use or cannot serve in the sandbox, with the
@@ -841,8 +835,6 @@ struct Judge<'a> {
     /// True for a shell call in `auto` or full mode: in `auto` it runs in the sandbox,
     /// and full mode lets what the sandbox would hold run.
     contain: bool,
-    /// True in full mode: no sandbox masks a secret or keeps efr's config read-only.
-    full: bool,
     /// True for a shell call of `auto` with no `needs.outside`: it stays in the
     /// sandbox, where a program that runs as another user cannot work, so efr refuses
     /// such a program of the strict split before any review (efr's r014 plan, 3.7).
@@ -907,9 +899,7 @@ impl Judge<'_> {
         reasons
     }
 
-    /// One path with its class: the rules, then what lies below it, then the origin. In
-    /// full mode a question of a built-in rule runs, so what lies below such a path is
-    /// read too.
+    /// One path with its class: the rules, then what lies below it, then the origin.
     fn path(&self, path: PathBuf, access: Access, class: PathClass) -> Reason {
         let target = Target::Path { path: &path, access, class };
         let (mut effect, mut cause) = self.by_rules(&target, Some(class));
@@ -917,7 +907,6 @@ impl Judge<'_> {
         // the sandbox masks it, so it reads as empty, and only `needs.unmask` opens it
         // (efr's r014 plan, 2.1). A rule of the user's that denies it still denies.
         let login = self.contain
-            && !self.full
             && access != Access::Write
             && effect == Effect::Deny
             && self.built_in(&cause)
@@ -926,8 +915,7 @@ impl Judge<'_> {
             let subject = Subject::Path { path, access, class: Some(class) };
             return Reason { subject, effect: Effect::Contain, cause: Cause::Contained };
         }
-        let lifted = self.full && effect == Effect::Ask && self.built_in(&cause);
-        if effect == Effect::Allow || lifted {
+        if effect == Effect::Allow {
             let below = match access {
                 Access::Read => None,
                 Access::ReadTree => self
@@ -1173,11 +1161,9 @@ impl Judge<'_> {
     /// For a shell call in `auto`: a question that a built-in rule asks, or that a secret
     /// or efr's config below the path asks, is contained instead, because the sandbox
     /// masks the secret, keeps the config read-only and holds the rest. A user's `ask`
-    /// or `deny` keeps its cause. In full mode no sandbox does this, so a secret or
-    /// efr's config below the path still asks.
+    /// or `deny` keeps its cause. Full mode then lets what is contained run.
     fn contained(&self, effect: Effect, cause: Cause) -> (Effect, Cause) {
-        let below = !self.full
-            && matches!(cause, Cause::ReachesSecret { .. } | Cause::ReachesWriteSealed { .. });
+        let below = matches!(cause, Cause::ReachesSecret { .. } | Cause::ReachesWriteSealed { .. });
         if self.contain && effect == Effect::Ask && (below || self.built_in(&cause)) {
             (Effect::Contain, Cause::Contained)
         } else {

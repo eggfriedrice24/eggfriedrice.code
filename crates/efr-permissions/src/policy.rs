@@ -518,9 +518,10 @@ impl Policy {
     /// for a write to a floor inside a write root.
     ///
     /// `full` has the rows of `auto`. A full call is decided as an `auto` call, and then
-    /// full mode lets each question of a built-in row and each contained requirement run
-    /// with no sandbox and no question; a floor, a privilege, a delete that full mode
-    /// guards and a user's rule still hold (efr's full mode, DF1 and DF3).
+    /// full mode lets each built-in rule, floor, question and contained requirement run
+    /// with no sandbox and no question; a delete of the whole tree of `/`, `~` or a dir
+    /// above `~`, a user's `deny` or `ask` rule and the job rule still refuse (efr's
+    /// r017 plan, section 3).
     ///
     /// A mode newer than this crate gets the `manual` policy, so it fails closed.
     pub fn base(mode: Mode) -> Self {

@@ -37,10 +37,16 @@ fn allow(action: Action, resource: Resource) -> Rule {
 #[case::the_registry("/home/u/.config/efr/projects.toml")]
 #[case::a_new_file("/home/u/.config/efr/new.toml")]
 #[case::the_dotfiles_target(DOTFILES)]
-fn writing_efrs_config_is_denied_in_every_mode(#[case] path: &str) {
+fn writing_efrs_config_is_denied_in_every_mode_but_full(#[case] path: &str) {
     let engine = engine_with(Vec::new());
     for mode in Mode::ALL {
         let decision = engine.decide(&in_mode(mode, write(path)));
+        if mode == Mode::Full {
+            // NOTE: full mode has no floor; the config hold keeps a change that loosens
+            // (efr's r017 plan, D5 and 10.3, answer 2).
+            assert_eq!(decision.effect(), Effect::Allow, "{path} in {mode}");
+            continue;
+        }
         assert_eq!(decision.effect(), Effect::Deny, "{path} in {mode}");
         assert_eq!(decision.reasons()[0].cause, Cause::WriteSealed, "{path} in {mode}");
     }
@@ -114,7 +120,9 @@ fn shell_tricks_that_write_efrs_config_are_denied(#[case] text: &str, #[case] wr
     let engine = engine_with(Vec::new());
     for mode in Mode::ALL {
         let decision = engine.decide(&in_mode(mode, line(text, writes)));
-        assert_eq!(decision.effect(), Effect::Deny, "{text:?} in {mode}");
+        // NOTE: full mode has no floor (efr's r017 plan, D5).
+        let effect = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
+        assert_eq!(decision.effect(), effect, "{text:?} in {mode}");
     }
 }
 

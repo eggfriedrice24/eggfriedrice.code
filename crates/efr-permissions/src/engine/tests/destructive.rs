@@ -1,6 +1,6 @@
-//! A delete or a move of a file: it asks in every mode, from every origin and whatever
-//! the rules say, except in `auto` when `efr undo` can bring back each file that it
-//! writes (phase B), and its paths are still judged as writes.
+//! A delete or a move of a file: it asks in every mode but full, from every origin and
+//! whatever the rules say, except in `auto` when `efr undo` can bring back each file
+//! that it writes (phase B), and its paths are still judged as writes.
 
 use std::path::{Path, PathBuf};
 
@@ -12,7 +12,7 @@ use super::{SCRATCH, app, input, locations};
 use crate::exits::tool_fact_requests;
 use crate::{
     Action, AutoSupport, CallFacts, Cause, ConversationPolicy, CoverAsk, Coverage, Decision,
-    DecisionInput, Effect, Engine, Policy, Requirements, Resource, Rule, Subject,
+    DecisionInput, Effect, Engine, Policy, Requirements, Resource, Rule, Subject, effective_mode,
 };
 
 /// A move of a file in the project `~/p/app`, as `apply_patch` declares it.
@@ -47,17 +47,23 @@ fn decide(
 #[case::cli(Origin::Cli)]
 #[case::proxy(Origin::Proxy)]
 #[case::phone(Origin::Phone)]
-fn a_delete_or_a_move_asks_in_every_mode_also_when_every_rule_allows(#[case] origin: Origin) {
+fn a_delete_or_a_move_asks_in_every_mode_but_full_also_when_every_rule_allows(
+    #[case] origin: Origin,
+) {
     let engines =
         [Engine::with_defaults(locations()), Engine::with_rules(locations(), allow_everything())];
     for engine in &engines {
-        // NOTE: full mode too: these machines have no undo, so the move is not covered
-        // (DF8). A covered one runs in full mode as in `auto`
-        // (`full_apply_patch_delete_runs_when_covered`).
+        // NOTE: but full mode, which skips permissions (efr's r017 plan, 3.4, row 7):
+        // it runs the move with no question (`full_apply_patch_delete_runs`).
         for mode in Mode::ALL {
             for conversation in [Policy::empty(), allow_everything()] {
                 let decision = decide(engine, moved(), mode, origin, conversation);
-                assert_eq!(decision.effect(), Effect::Ask, "{mode} from {origin:?}");
+                let (effect, cause) = if effective_mode(mode, origin) == Mode::Full {
+                    (Effect::Allow, Cause::Full)
+                } else {
+                    (Effect::Ask, Cause::Destructive)
+                };
+                assert_eq!(decision.effect(), effect, "{mode} from {origin:?}");
                 let reason = decision
                     .reasons()
                     .iter()
@@ -65,7 +71,7 @@ fn a_delete_or_a_move_asks_in_every_mode_also_when_every_rule_allows(#[case] ori
                     .unwrap();
                 assert_eq!(
                     (reason.effect, &reason.cause),
-                    (Effect::Ask, &Cause::Destructive),
+                    (effect, &cause),
                     "{mode} from {origin:?}"
                 );
             }
@@ -91,7 +97,9 @@ fn a_denied_path_stays_denied_for_a_delete() {
     let key = Requirements::none().with_write("/home/u/.ssh/id_ed25519").with_destructive();
     for mode in Mode::ALL {
         let decision = decide(&engine, key.clone(), mode, Origin::Shell, Policy::empty());
-        assert_eq!(decision.effect(), Effect::Deny, "{mode}");
+        // NOTE: full mode has no floor (efr's r017 plan, D5).
+        let effect = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
+        assert_eq!(decision.effect(), effect, "{mode}");
     }
 }
 
@@ -232,9 +240,9 @@ fn full_apply_patch_delete_runs_when_covered() {
 }
 
 #[test]
-fn full_apply_patch_delete_asks_when_not_covered() {
-    // DF8: a delete that undo does not cover asks in full mode too, so `efr undo` stays
-    // true for what full mode ran with no question.
+fn full_apply_patch_delete_runs_when_not_covered() {
+    // Efr's r017 plan, 3.4, row 7: full mode skips permissions, so a delete that undo
+    // does not cover runs too.
     let full = |engine: &Engine, requirements| {
         decide(engine, requirements, Mode::Full, Origin::Shell, Policy::empty())
     };
@@ -245,11 +253,7 @@ fn full_apply_patch_delete_asks_when_not_covered() {
         full(&undo_engine(), moved()),
         full(&undo_engine(), answered(moved(), &[OLD])),
     ] {
-        assert!(asks_destructive(&decision), "{decision:?}");
-        assert_eq!(decision.effect(), Effect::Ask);
+        assert!(!asks_destructive(&decision), "{decision:?}");
+        assert_eq!(decision.effect(), Effect::Allow);
     }
-    // Every rule allows: it still asks.
-    let engine = Engine::with_rules(locations(), allow_everything());
-    let decision = decide(&engine, moved(), Mode::Full, Origin::Shell, allow_everything());
-    assert!(asks_destructive(&decision));
 }

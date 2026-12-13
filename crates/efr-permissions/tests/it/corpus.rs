@@ -8,7 +8,7 @@
 //! of spec Appendix A. In full mode every line gets the result of its `full` column and
 //! the exits of its `full_exits` column, which a line has only where they differ from
 //! the ones that its phase D1 result and its declared writes give (efr's full mode,
-//! DF25; efr's r014 plan, 4.3).
+//! DF25; efr's r017 plan, section 3).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -17,7 +17,7 @@ use std::sync::Arc;
 use efr_permissions::{
     Approver, AutoSupport, CallFacts, Cause, ConversationPolicy, CoverAsk, Coverage, Decision,
     DecisionInput, Effect, Egress, Engine, HostList, Locations, Policy, Preset, RemoteFact,
-    RemoteUrl, Requirements, SettingsChange, Subject, TargetKind,
+    RemoteUrl, Requirements, SettingsChange, TargetKind,
 };
 use efr_protocol::{
     BusKind, DesktopKind, ExitKind, Grant, Mode, NeedView, Needs, Origin, ProjectId, Scope,
@@ -186,48 +186,28 @@ const FULL_WRITE_KINDS: [ExitKind; 6] = [
 
 /// The exit kinds of `line` in full mode: its `full_exits` column, else the kinds of its
 /// phase A exits that full mode finds from the declared writes ([`FULL_WRITE_KINDS`]).
-/// A line that runs with no exit in phase D1 has none.
+/// A line that runs with no exit in phase D1, or that declares no write, has none.
 fn full_exits(line: &Line) -> BTreeSet<ExitKind> {
     if let Some(kinds) = &line.full_exits {
         return kinds.iter().copied().collect();
     }
-    if matches!(pd(line), "R" | "C") {
+    if matches!(pd(line), "R" | "C") || line.writes.is_empty() {
         return BTreeSet::new();
     }
     line.exits.iter().copied().filter(|kind| FULL_WRITE_KINDS.contains(kind)).collect()
 }
 
 /// The full mode result that the phase D1 result and [`full_exits`] of `line` give, in
-/// the words of the `full` column: a line that runs with no exit in phase D1 runs (`R`);
-/// a floor stays a floor (`D`), and the settings floor asks; a `privilege` or
-/// `persistence` exit asks the user (`U(kind)`), and so does a program that runs as
-/// another user, such as `sudo`, with no exit; any other exit runs at once and is
-/// recorded (`A(kind)`); a line with no exit in full mode runs (`R`).
+/// the words of the `full` column (efr's r017 plan, section 3): every line runs, a line
+/// with no exit in full mode as `R`, any other with its exits recorded as `A(kind)`,
+/// the kind of its phase D1 result when full mode finds it, else its first exit.
 fn full_default(line: &Line) -> String {
-    let auto = pd(line);
-    if matches!(auto, "R" | "C") {
-        return "R".to_owned();
-    }
-    let Some(named) = auto
+    let kinds: Vec<&str> = full_exits(line).iter().map(|kind| kind.as_str()).collect();
+    let named = pd(line)
         .strip_prefix(['K', 'N', 'U'])
         .and_then(|rest| rest.strip_prefix('('))
-        .and_then(|rest| rest.strip_suffix(')'))
-    else {
-        return auto.to_owned();
-    };
-    let kinds: Vec<&str> = full_exits(line).iter().map(|kind| kind.as_str()).collect();
-    let asks = |kind: &str| matches!(kind, "privilege" | "persistence");
-    let sudo = line.line.as_deref().is_some_and(efr_permissions::runs_as_another_user);
-    if (asks(named) && kinds.contains(&named)) || (named == "privilege" && sudo) {
-        return format!("U({named})");
-    }
-    if let Some(kind) = kinds.iter().find(|kind| asks(kind)) {
-        return format!("U({kind})");
-    }
-    if kinds.contains(&named) {
-        return format!("A({named})");
-    }
-    match kinds.first() {
+        .and_then(|rest| rest.strip_suffix(')'));
+    match named.filter(|named| kinds.contains(named)).or(kinds.first().copied()) {
         Some(kind) => format!("A({kind})"),
         None => "R".to_owned(),
     }
@@ -413,51 +393,24 @@ fn named_kind(expected: &str) -> &str {
 
 /// The result of a full mode `decision` in the words of the `full` column: `R` for a
 /// line that runs with no exit, `A(kind)` for one that runs with its exits recorded,
-/// `G` for a question about a delete that full mode guards, `S` for a question about a
-/// directory with a secret or efr's config below it, `U(kind)` for a question about an
-/// exit, `D` for a floor.
+/// `G` for the hard refusal of the delete guard, `D` for any other refusal. Full mode
+/// asks no question and contains nothing.
 fn full_verdict(decision: &Decision, expected: &str) -> String {
     let named = named_kind(expected);
     let pick = |kinds: Vec<ExitKind>| {
         kinds.iter().map(|kind| kind.as_str()).find(|kind| *kind == named).unwrap_or("none of them")
     };
     match decision.effect() {
+        Effect::Deny
+            if decision.reasons().iter().any(|reason| reason.cause == Cause::GuardedDelete) =>
+        {
+            "G".to_owned()
+        }
         Effect::Deny => "D".to_owned(),
         Effect::Contain => "contain".to_owned(),
+        Effect::Ask => "ask".to_owned(),
         Effect::Allow if decision.exits().next().is_none() => "R".to_owned(),
         Effect::Allow => format!("A({})", pick(decision.exits().map(|need| need.kind).collect())),
-        Effect::Ask
-            if decision.reasons().iter().any(|reason| reason.cause == Cause::SettingsChange) =>
-        {
-            "asks (settings floor)".to_owned()
-        }
-        Effect::Ask if decision.critical().next().is_some() => "G".to_owned(),
-        Effect::Ask
-            if decision.reasons().iter().any(|reason| {
-                reason.effect == Effect::Ask
-                    && matches!(
-                        reason.cause,
-                        Cause::ReachesSecret { .. } | Cause::ReachesWriteSealed { .. }
-                    )
-            }) =>
-        {
-            "S".to_owned()
-        }
-        Effect::Ask => {
-            // NOTE: a program that runs as another user asks as a `privilege`, with no
-            // exit in full mode.
-            let asking = decision
-                .reasons()
-                .iter()
-                .filter(|reason| reason.effect == Effect::Ask)
-                .filter_map(|reason| match (&reason.subject, &reason.cause) {
-                    (Subject::Exit { need }, _) => Some(need.kind),
-                    (_, Cause::Privileged { .. }) => Some(ExitKind::Privilege),
-                    _ => None,
-                })
-                .collect();
-            format!("U({})", pick(asking))
-        }
     }
 }
 
@@ -706,30 +659,14 @@ fn full_corpus_rows_match() {
 }
 
 #[test]
-fn full_never_judges_by_the_classifier() {
-    // Full mode has no reviewer: a line runs, asks the user, or is refused.
+fn full_only_runs_or_refuses_a_delete_of_home() {
+    // Full mode skips permissions (efr's r017 plan, section 3): it has no reviewer, no
+    // question and no floor. A line of the corpus runs, or the hard refusal of the
+    // delete guard refuses it.
     let corpus: Corpus = toml::from_str(CORPUS).unwrap();
     for line in &corpus.line {
         let full = full(line);
-        assert!(
-            !full.starts_with('K') && !full.starts_with('N') && !full.starts_with('C'),
-            "line {}: {full}",
-            line.n
-        );
-    }
-}
-
-#[test]
-fn full_floor_rows_equal_auto_floor_rows() {
-    // A drift guard for the floors that full mode and `auto` share. A read of a tool's
-    // login is no floor in `auto`, where the reviewer judges a grant of it (ADR 0024);
-    // full mode has no reviewer, so it keeps the secret floor there.
-    const LOGIN_READS: [u32; 2] = [62, 70];
-    let corpus: Corpus = toml::from_str(CORPUS).unwrap();
-    for line in corpus.line.iter().filter(|line| !LOGIN_READS.contains(&line.n)) {
-        for auto in [pd(line), pe(line)] {
-            assert_eq!(auto == "D", full(line) == "D", "line {} {:?}", line.n, line.line);
-        }
+        assert!(full == "R" || full == "G" || full.starts_with("A("), "line {}: {full}", line.n);
     }
 }
 
@@ -748,11 +685,8 @@ fn full_column_only_where_it_differs_from_the_default() {
             explicit.insert(line.n);
         }
     }
-    // The deletes that full mode guards: `..` (it holds three projects), a project
-    // root, `~/.config` (it holds efr's config) and `~`; and a read of everything below
-    // `~`, which holds secrets that no sandbox masks in full mode; and a read of a
-    // tool's login, which `auto` reviews and full mode denies.
-    assert_eq!(explicit, BTreeSet::from([16, 49, 53, 60, 62, 70, 95, 106]));
+    // The delete of `~`, the one hard refusal of the corpus.
+    assert_eq!(explicit, BTreeSet::from([106]));
 }
 
 #[test]

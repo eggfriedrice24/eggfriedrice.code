@@ -135,7 +135,7 @@ turns.
   with: what the built-in rules of the mode ask before (`cautious asks before any
   network access.`), what the `auto` sandbox holds back, a rule of the user or of the
   conversation, a remote turn, or a floor of every mode, in the words of the engine's
-  reasons. A guarded delete is named once, as in the first line of a full question.
+  reasons. A full call has no question, so it has no reason (efr's r017 plan, 3).
   The phone shows it below the command; the terminal shows it on the `why` row of a
   question that has no exit and no other `why`.
 - The `auto` mode (`exit.rs`, `questions.rs`, `judge.rs`, `turn/review.rs`). The check
@@ -174,7 +174,7 @@ turns.
   refused with no review, `exit_judged` with the judge `floor` and the words that name
   it (`exit::Unreviewed`, `exit::missing_names`); a payload that the classifier cannot
   read whole is refused the same way. An `above_root` exit of a tree that the delete
-  guard of full mode covers too (`exit::guarded_tree`) and a settings change by the
+  guard covers too (`exit::guarded_tree`) and a settings change by the
   model get no review and no question: `Turn::refused_in_auto` refuses them, and the
   model reads the command for the user. A planted git setting stays in quarantine with
   a note, with no surface question. `exit_requested` and `exit_review_started` come in one batch, the
@@ -298,8 +298,7 @@ turns.
   records `approval_expired` with `away`, and `exit_judged` (judge `presence_expired`)
   for an exit, and the model reads "Nobody could approve this now; it did not run.
   Continue without it, and name it in your final answer." The turn goes on. An answer
-  always wins during the wait. A phone never answers a privilege exit, a delete that
-  full mode guards, nor the
+  always wins during the wait. A phone never answers a privilege exit, nor the
   question of a line that runs a program as another user, such as `sudo`, in any mode
   (`efr_permissions::runs_as_another_user`; `RemotePrivilegeAnswer`), because the
   password needs the terminal. From v0.0.12 one loop does this wait for an approval,
@@ -360,27 +359,16 @@ turns.
   "full mode cannot run: <refusal>". A prompt or a late steer that queued in full
   mode meets the gate again when its turn starts. What efr records covers only what
   the line shows: a script or a program that the line starts is not read.
-- Questions of full mode. Full mode still asks before `sudo` and the other ways to
-  more rights, a process that outlives the turn (`persistence`), a delete that undo
-  cannot revert, a change of efr's settings, a user's `ask` rule, and a delete that
-  full mode guards (`Decision::critical`). Nobody but the user answers: no reviewer, no
-  always-allow rule, no `a` offer. The summary's first line names what full mode still
-  asks for (`approvals::full_line`, "full mode still asks for this: delete of ~ (your
-  home directory)"); a question about more rights adds "a yes runs every command of
-  this line". Only the user's own machine answers a guarded delete or a privilege
-  question (`RemotePrivilegeAnswer`, "only the user's own machine answers a privilege
-  exit, a delete that full mode guards, or a background job"); a phone may answer the
-  others. A guarded delete waits at most 120 seconds (`exit::CRITICAL_WAIT`, or the
-  approval timeout or the away wait when shorter; `ApprovalRequested::expires_in_secs`
-  says so), and not at all when nobody is there when it parks. Then the delete does not
-  run, `approval_expired` is recorded, and the model reads "efr did not run this delete
-  of <target>: the user did not answer in 120 seconds. Do not try it another way.
-  Delete narrower paths that you can name, or ask the user to run it." After three such
-  expiries in a turn (`TurnExits::critical_expired`; an answer does not reset it), each
-  later guarded delete is refused with no question ("efr refuses deletes of <target>
-  for the rest of this turn. ..."), and each such refusal counts toward the three
-  refusals in a row that stop the turn. A question of full mode with exits that
-  expires records `exit_judged` with the judge `full` and the category `expired`.
+- Full mode asks no question (efr's r017 plan, section 3). The engine runs or refuses
+  each full call: `sudo`, a process that outlives the turn, a delete that undo cannot
+  revert, a change of efr's settings and a read of a secret run with no question.
+  What full mode refuses, it refuses at once, with no question and no review: a delete
+  of the whole tree of `~`, `/` or a dir above `~` (the model reads the text of the
+  delete guard, "efr did not run this line: it deletes <tree>, which only the user may
+  give up. ..."), a user's `deny` rule, a user's `ask` rule (`Cause::AskRuleInFull`:
+  "full mode asks no question, so it did not run"), the job rule and an input error.
+  `Turn::ask` never sees a full call (a `debug_assert!` holds it). The model's own
+  question (`ask_user`) still asks in a full turn.
 - Background jobs at the check point (phase C). A `shell` call with `background: true`
   goes through the engine like any call. In `auto` a job with no exit starts at once,
   with no question and no classifier call; an exit goes to the classifier or the user

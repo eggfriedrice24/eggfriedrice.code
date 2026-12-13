@@ -259,7 +259,7 @@ fn a_linked_config_directory_is_protected_in_both_forms_and_a_missing_one_alone(
 }
 
 #[tokio::test]
-async fn no_tool_writes_the_config_or_the_file_behind_its_link_in_any_mode() {
+async fn no_tool_writes_the_config_or_the_file_behind_its_link_in_any_mode_but_full() {
     let (_root, home) = home();
     let config = home.path().join(".config/efr");
     let dotfiles = home.path().join("dotfiles/efr");
@@ -280,10 +280,13 @@ async fn no_tool_writes_the_config_or_the_file_behind_its_link_in_any_mode() {
 
     let write = |path: &Path| Requirements::none().with_write(path);
     for mode in Mode::ALL {
+        // NOTE: full mode has no floor on efr's own files; the config hold keeps a change
+        // that loosens (efr's r017 plan, D5 and 10.3 answer 2).
+        let sealed = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
         for path in
             [config.join("config.toml"), config.join("projects.toml"), dotfiles.join("config.toml")]
         {
-            assert_eq!(decide(&engine, &home, mode, write(&path)), Effect::Deny, "{path:?}");
+            assert_eq!(decide(&engine, &home, mode, write(&path)), sealed, "{mode} {path:?}");
         }
         let other = home.path().join("dotfiles/zshrc");
         assert_eq!(decide(&engine, &home, mode, write(&other)), Effect::Allow, "{mode}");
@@ -328,12 +331,14 @@ async fn the_file_that_efr_config_set_writes_is_sealed_and_the_writer_still_writ
     created.config.clone_from(&other);
     let created = created.engine(&settings, Probed::default()).await.unwrap();
     for mode in Mode::ALL {
+        // NOTE: full mode has no floor on efr's own files (efr's r017 plan, D5).
+        let sealed = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
         for path in [linked.path(), linked.target()] {
             let write = Requirements::none().with_write(path);
-            assert_eq!(decide(&engine, &home, mode, write), Effect::Deny, "{mode} {path:?}");
+            assert_eq!(decide(&engine, &home, mode, write), sealed, "{mode} {path:?}");
         }
         let write = Requirements::none().with_write(missing.target());
-        assert_eq!(decide(&created, &home, mode, write), Effect::Deny, "{mode}");
+        assert_eq!(decide(&created, &home, mode, write), sealed, "{mode}");
     }
 }
 
