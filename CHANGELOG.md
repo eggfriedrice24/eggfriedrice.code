@@ -56,6 +56,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr undo` skips a file that a call and another program both changed during the
   turn, and a file that only a background job of the turn changed. `--force` reverts
   it, and the undo trash keeps its bytes.
+- `__pycache__`, `.pytest_cache` and `node_modules/.cache` are left out of the
+  snapshots in every project. Each project takes one full snapshot after the update.
 
 ### Fixed
 

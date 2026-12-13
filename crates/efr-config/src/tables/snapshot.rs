@@ -13,7 +13,8 @@ pub enum IgnoredFiles {
     /// No ignored file.
     None,
     /// Ignored files up to 1 MiB each, outside `target`, `node_modules`, `.venv`,
-    /// `venv`, `__pycache__`, `dist`, `build`, `.next` and `.cache`, such as `.env`.
+    /// `venv`, `__pycache__`, `.pytest_cache`, `dist`, `build`, `.next` and `.cache`,
+    /// such as `.env`.
     #[default]
     Small,
 }

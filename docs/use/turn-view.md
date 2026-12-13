@@ -315,7 +315,8 @@ of these are true:
 The proof does not cover these, and a call that changes only them folds:
 
 - Files that git ignores, such as `target/` and `node_modules/`. So `cargo clean` and
-  `rm -rf node_modules` fold.
+  `rm -rf node_modules` fold. efr ignores `__pycache__/`, `.pytest_cache/` and
+  `node_modules/.cache/` in every project, also when the project does not.
 - An empty dir, such as of `mkdir newdir`, and a mode change other than the exec bit,
   such as `chmod 600 a.txt`.
 - `/tmp` and the caches of the tools.

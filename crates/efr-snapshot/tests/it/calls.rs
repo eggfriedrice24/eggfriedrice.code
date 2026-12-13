@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _, symlink};
 
 use efr_protocol::{ChangeKind, FileChange, FileChanges};
-use efr_snapshot::{CoverResult, LeftOutReason, Limits, Phase, Root, RootCover};
+use efr_snapshot::{CallState, CoverResult, LeftOutReason, Limits, Phase, Root, RootCover};
 use pretty_assertions::assert_eq;
 
 use crate::support::{
@@ -551,4 +551,96 @@ async fn two_conversations_on_one_project_each_see_what_changed_during_their_cal
     assert_eq!(turn_one.files.len(), 2, "and so does its turn");
     let turn_two = world.snapshots.finish_turn(turn(2), limits()).await.unwrap();
     assert_eq!(turn_two.files.len(), 1, "the first conversation wrote a.txt after its call");
+}
+
+/// A file in each built-in cache dir, at the root and deeper.
+const CACHE_FILES: &[&str] = &[
+    "__pycache__/a.pyc",
+    "pkg/__pycache__/b.pyc",
+    ".pytest_cache/v/x",
+    "node_modules/.cache/x",
+    "packages/web/node_modules/.cache/x",
+];
+
+/// The paths of every tree that the turn `n` took of the only store.
+async fn turn_paths(world: &World, n: u128) -> Vec<String> {
+    let store = world.only_store();
+    let mut paths = Vec::new();
+    for phase in ["pre", "post"] {
+        paths.extend(tree_of(&store, &world.home(), &turn_ref(n, phase)).await.into_keys());
+    }
+    paths
+}
+
+#[tokio::test]
+async fn a_call_that_writes_only_cache_dirs_changes_nothing_and_proves_it() {
+    let world = World::new();
+    let dir = world.dir("caches");
+    write(&dir.join("app.py"), "print(1)\n");
+    write(&dir.join("__pycache__/old.pyc"), "old\n");
+    let call =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    for path in CACHE_FILES {
+        write(&dir.join(path), "cache\n");
+    }
+    let after = world.snapshots.after_call_state(call, limits()).await;
+    assert_eq!(after.changes, None, "no .gitignore, and still no change");
+    assert_eq!(after.state, CallState::Complete);
+    assert_eq!(world.snapshots.finish_turn(turn(1), limits()).await, None);
+    let paths = turn_paths(&world, 1).await;
+    assert!(paths.iter().all(|path| path == "app.py"), "{paths:?}");
+}
+
+#[tokio::test]
+async fn a_cache_dir_that_is_not_built_in_still_shows() {
+    let world = World::new();
+    let dir = world.dir("own-cache");
+    write(&dir.join("app.py"), "print(1)\n");
+    let call =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    write(&dir.join(".cache/x"), "kept\n");
+    write(&dir.join("__pycache__/a.pyc"), "cache\n");
+    let changes = world.snapshots.after_call(call, limits()).await.unwrap();
+    assert_eq!(changes.files, [file(".cache/x", ChangeKind::Added, 1, 0)]);
+}
+
+#[tokio::test]
+async fn a_store_of_format_2_lets_go_of_its_cache_files_once() {
+    let world = World::new();
+    let home = world.home();
+    let dir = world.dir("old");
+    write(&dir.join("app.py"), "print(1)\n");
+    for path in CACHE_FILES {
+        write(&dir.join(path), "cache\n");
+    }
+    let call =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    world.snapshots.after_call(call, limits()).await;
+    world.snapshots.finish_turn(turn(1), limits()).await;
+
+    // NOTE: a store of format 2: an exclude file without the cache dirs, and an index
+    // that holds their files.
+    let git_dir = world.only_store();
+    let index = git_dir.with_extension("index");
+    fs::write(git_dir.join("info/exclude"), "").unwrap();
+    let env = [("GIT_DIR", git_dir.as_path())];
+    git(&home, &home, &env, &["config", "efr.format", "2"]).await;
+    let env = [
+        ("GIT_DIR", git_dir.as_path()),
+        ("GIT_INDEX_FILE", index.as_path()),
+        ("GIT_WORK_TREE", dir.as_path()),
+    ];
+    git(&dir, &home, &env, &["add", "-A"]).await;
+    let held = git(&dir, &home, &env, &["ls-files"]).await;
+    assert_eq!(held.lines().count(), CACHE_FILES.len() + 1, "the old index holds the caches");
+
+    // A new efrd process: its first snapshot of the root drops the old index.
+    let snapshots = crate::support::store(world.base.path(), &world.clock);
+    let call = snapshots.before_call(conversation(1), turn(2), vec![root(&dir)], limits()).await;
+    write(&dir.join("pkg/__pycache__/b.pyc"), "changed\n");
+    snapshots.after_call(call, limits()).await;
+    assert_eq!(snapshots.finish_turn(turn(2), limits()).await, None);
+    let paths = turn_paths(&world, 2).await;
+    assert!(paths.iter().all(|path| path == "app.py"), "{paths:?}");
+    assert_eq!(git(&dir, &home, &env, &["ls-files"]).await, "app.py\n");
 }

@@ -31,6 +31,12 @@ its own store and never writes the project's `.git` to take one.
 These lines say what changed while the call ran, not who changed it. A file that your
 editor saved at the same time shows too.
 
+efr leaves out 3 cache dirs in every project, at each depth: `__pycache__/`,
+`.pytest_cache/` and `node_modules/.cache/`. This is also true when the project's git
+does not ignore them or tracks their files. Their files are in no row, in no
+`efr diff` and in no undo. The tools make them again. Each other dir follows the
+project's git: a `.cache/` dir that git does not ignore shows.
+
 ### At the end of the turn
 
 A turn that changed files ends with a line that counts the files and the lines, and

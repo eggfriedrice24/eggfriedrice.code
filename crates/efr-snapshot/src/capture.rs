@@ -44,8 +44,27 @@ const MAX_IGNORED_FILES: usize = 2000;
 
 /// Directories whose ignored files a snapshot never takes: builds and package
 /// managers make them again.
-pub const SKIPPED_DIRS: &[&str] =
-    &["target", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".next", ".cache"];
+pub const SKIPPED_DIRS: &[&str] = &[
+    "target",
+    "node_modules",
+    ".venv",
+    "venv",
+    "__pycache__",
+    ".pytest_cache",
+    "dist",
+    "build",
+    ".next",
+    ".cache",
+];
+
+/// The cache dirs that every store ignores, in git's exclude syntax, after the
+/// project's own `info/exclude`: a tool makes their files again, so they are in no
+/// snapshot, no changes and no undo, also in a project that does not ignore them. A
+/// pattern with a `/` in its middle is anchored at the root, so the last one starts with
+/// `**/` to match at each depth. The first dir of each one is in [`SKIPPED_DIRS`], so
+/// the look at the ignored files never takes their files either.
+pub(crate) const CACHE_EXCLUDES: &[&str] =
+    &["__pycache__/", ".pytest_cache/", "**/node_modules/.cache/"];
 
 /// What a snapshot takes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -363,8 +382,8 @@ pub(crate) async fn stage(
 /// Makes sure that `store` takes exact bytes: its `info/attributes` holds
 /// [`ATTRIBUTES`](crate::store::ATTRIBUTES), and with `format`, a store of an older
 /// format drops its index once, so no blob that an in-tree `.gitattributes` changed
-/// stays in its stat cache. The format mark comes last, so a stop on the way repeats
-/// the check.
+/// stays in its stat cache and no file of the [`CACHE_EXCLUDES`] stays in the index.
+/// The format mark comes last, so a stop on the way repeats the check.
 pub(crate) async fn prepare(
     runner: &Runner,
     store: &Store,

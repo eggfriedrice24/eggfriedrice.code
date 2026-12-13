@@ -261,8 +261,16 @@ auto spec, section 10).
 What a snapshot takes (`Limits`): tracked files; new untracked files up to
 `max_file_bytes` (a link as a link, never followed); at the first and last snapshot of
 a turn, ignored files up to 1 MiB outside `SKIPPED_DIRS` (`target`, `node_modules`,
-`.venv`, `venv`, `__pycache__`, `dist`, `build`, `.next`, `.cache`), such as `.env`. It
-leaves out empty directories, nested repositories, and a root with more than
+`.venv`, `venv`, `__pycache__`, `.pytest_cache`, `dist`, `build`, `.next`, `.cache`),
+such as `.env`. The 3 cache dirs of `CACHE_EXCLUDES` (`__pycache__/`,
+`.pytest_cache/` and `**/node_modules/.cache/`, at each depth) count as ignored in
+every root, also in a project that does not ignore them: the store's `info/exclude`
+holds them after the project's own lines. So their files are in no tree, no call's
+list, no record, no proof and no undo, and a call that only writes them changes
+nothing. The store has its own index, so a cache file that the project's git tracks
+is left out too. A dir with another name, such as `.cache/`, shows when nothing
+ignores it. A unit test holds that the first dir of each of these patterns is in
+`SKIPPED_DIRS`. It leaves out empty directories, nested repositories, and a root with more than
 `max_files` files, which the debug log names. Counting the files of a root walks all
 of it, so a skipped root stays skipped for 10 minutes without a count. A root without a
 snapshot yet lists its ignored files only after the count, so a root that is too big
@@ -327,8 +335,9 @@ automatic gc, no line-end conversion, literal pathspecs, and `--no-ext-diff
 `text`, `eol`, `ident`, `filter` and `working-tree-encoding`, and git reads no other
 attribute file outside the root (`core.attributesFile=/dev/null`,
 `GIT_ATTR_NOSYSTEM=1`), so each blob holds the exact bytes of its file. A store from
-before this rule has no `efr.format=2` in its config: it drops its index once and
-takes a full snapshot. A snapshot never writes the project's `.git`. Only an applied
+before this rule or from before `CACHE_EXCLUDES` has no `efr.format=3` in its config:
+it drops its index once and takes a full snapshot, so it also lets go of the cache
+files that its index held. A snapshot never writes the project's `.git`. Only an applied
 undo writes it, and only its refs and objects (`Snapshots::restore_refs`): `update-ref`
 by compare and swap, `symbolic-ref HEAD` while `HEAD` still names what the plan
 expects, and the objects that the project lost, from the store's `pack-objects` into

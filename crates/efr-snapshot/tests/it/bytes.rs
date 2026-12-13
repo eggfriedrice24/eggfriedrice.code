@@ -101,5 +101,5 @@ async fn old_store_index_is_rebuilt_for_exact_bytes() {
     }
     let mark =
         git(&home, &home, &[("GIT_DIR", git_dir.as_path())], &["config", "efr.format"]).await;
-    assert_eq!(mark.trim(), "2");
+    assert_eq!(mark.trim(), "3");
 }

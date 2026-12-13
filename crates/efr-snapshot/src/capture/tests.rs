@@ -4,8 +4,8 @@ use std::os::unix::fs::symlink;
 use pretty_assertions::assert_eq;
 
 use super::{
-    LeftOut, LeftOutReason, MAX_IGNORED_BYTES, Unreadable, by_size, keep_others, parse_listing,
-    parse_split, small_ignored, unreadable,
+    CACHE_EXCLUDES, LeftOut, LeftOutReason, MAX_IGNORED_BYTES, SKIPPED_DIRS, Unreadable, by_size,
+    in_skipped_dir, keep_others, parse_listing, parse_split, small_ignored, unreadable,
 };
 
 mod listing;
@@ -76,6 +76,16 @@ fn new_files_above_the_limit_and_nested_repositories_are_left_out() {
         record.left_out,
         [left("large.bin", LeftOutReason::TooLarge), left("nested", LeftOutReason::NestedRepo)]
     );
+}
+
+#[test]
+fn each_built_in_cache_dir_is_a_skipped_dir() {
+    for pattern in CACHE_EXCLUDES {
+        let relative = pattern.strip_prefix("**/").unwrap_or(pattern);
+        let first = relative.split('/').next().unwrap();
+        assert!(SKIPPED_DIRS.contains(&first), "{pattern}: {first} is not in SKIPPED_DIRS");
+        assert!(in_skipped_dir(relative.trim_end_matches('/')), "{pattern}");
+    }
 }
 
 #[test]

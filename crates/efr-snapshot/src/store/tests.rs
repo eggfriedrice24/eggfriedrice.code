@@ -6,6 +6,9 @@ use pretty_assertions::assert_eq;
 
 use super::{Store, project_head, root_id};
 
+/// The lines that every store's `info/exclude` ends with.
+const CACHES: &str = "__pycache__/\n.pytest_cache/\n**/node_modules/.cache/\n";
+
 #[test]
 fn a_root_id_is_16_hex_characters_of_its_path() {
     let id = root_id(Path::new("/home/u/p/app"));
@@ -30,20 +33,24 @@ fn the_project_exclude_is_copied_but_never_through_a_link() {
     let base = tempfile::tempdir().unwrap();
     let root = base.path().join("p");
     fs::create_dir_all(root.join(".git/info")).unwrap();
-    fs::write(root.join(".git/info/exclude"), "local-notes\n").unwrap();
+    fs::write(root.join(".git/info/exclude"), "local-notes").unwrap();
     fs::write(root.join(".git/HEAD"), "ref: refs/heads/main\n").unwrap();
     let store = Store::new(&base.path().join("store"), &root);
     fs::create_dir_all(store.git_dir().join("info")).unwrap();
     store.copy_exclude().unwrap();
     let copied = store.git_dir().join("info/exclude");
-    assert_eq!(fs::read_to_string(&copied).unwrap(), "local-notes\n");
+    assert_eq!(
+        fs::read_to_string(&copied).unwrap(),
+        format!("local-notes\n{CACHES}"),
+        "the project's last line gets its newline"
+    );
     assert_eq!(project_head(&root).as_deref(), Some("ref: refs/heads/main"));
 
     fs::write(base.path().join("secret"), "not an exclude\n").unwrap();
     fs::remove_file(root.join(".git/info/exclude")).unwrap();
     symlink(base.path().join("secret"), root.join(".git/info/exclude")).unwrap();
     store.copy_exclude().unwrap();
-    assert_eq!(fs::read_to_string(&copied).unwrap(), "", "a link is not followed");
+    assert_eq!(fs::read_to_string(&copied).unwrap(), CACHES, "a link is not followed");
 }
 
 #[test]
@@ -61,5 +68,8 @@ fn a_linked_work_tree_reads_the_exclude_of_its_common_dir() {
     let store = Store::new(&base.path().join("store"), &root);
     fs::create_dir_all(store.git_dir().join("info")).unwrap();
     store.copy_exclude().unwrap();
-    assert_eq!(fs::read_to_string(store.git_dir().join("info/exclude")).unwrap(), "shared\n");
+    assert_eq!(
+        fs::read_to_string(store.git_dir().join("info/exclude")).unwrap(),
+        format!("shared\n{CACHES}")
+    );
 }

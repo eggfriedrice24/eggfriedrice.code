@@ -705,7 +705,7 @@
         },
         {
           "const": "small",
-          "description": "Ignored files up to 1 MiB each, outside `target`, `node_modules`, `.venv`,\n`venv`, `__pycache__`, `dist`, `build`, `.next` and `.cache`, such as `.env`.",
+          "description": "Ignored files up to 1 MiB each, outside `target`, `node_modules`, `.venv`,\n`venv`, `__pycache__`, `.pytest_cache`, `dist`, `build`, `.next` and `.cache`,\nsuch as `.env`.",
           "type": "string"
         }
       ]

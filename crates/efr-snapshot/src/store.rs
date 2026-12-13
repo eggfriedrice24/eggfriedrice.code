@@ -14,6 +14,7 @@ use std::time::{Duration, SystemTime};
 use sha2::{Digest as _, Sha256};
 
 use crate::SnapshotError;
+use crate::capture::CACHE_EXCLUDES;
 
 /// The most bytes of a project's `.git/info/exclude` that a store copies.
 const MAX_EXCLUDE_BYTES: u64 = 64 * 1024;
@@ -26,10 +27,12 @@ const STAMP_EVERY: Duration = Duration::from_secs(3600);
 /// `.gitattributes` of the root, so each blob holds the exact bytes of its file.
 pub(crate) const ATTRIBUTES: &[u8] = b"* -text -eol -ident -filter -working-tree-encoding\n";
 
-/// The value of `efr.format` in the config of a store whose index holds exact bytes. A
-/// store without it was made before [`ATTRIBUTES`]: its stat cache can hold a blob that
-/// an in-tree `.gitattributes` changed, so it drops its index once.
-pub(crate) const FORMAT: &str = "2";
+/// The value of `efr.format` in the config of a store whose index holds exact bytes and
+/// no file of the [`CACHE_EXCLUDES`]. A store with an older value drops its index once:
+/// before format 2 (before [`ATTRIBUTES`]) its stat cache can hold a blob that an
+/// in-tree `.gitattributes` changed, and before format 3 its index can hold the files of
+/// a cache dir, which an exclude alone does not drop.
+pub(crate) const FORMAT: &str = "3";
 
 /// The store of one root.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -177,12 +180,12 @@ impl Store {
         }
     }
 
-    /// Copies the root's own `.git/info/exclude` (at most 64 KiB, never through a
-    /// symbolic link) to the store's `info/exclude`, because with the store as
-    /// `GIT_DIR` git reads the store's file, not the project's. A root without one
-    /// gets an empty file.
+    /// Writes the store's `info/exclude`: the root's own `.git/info/exclude` (at most
+    /// 64 KiB, never through a symbolic link), because with the store as `GIT_DIR` git
+    /// reads the store's file, not the project's, and then the built-in
+    /// [`CACHE_EXCLUDES`]. A root without its own file gets only the list.
     pub(crate) fn copy_exclude(&self) -> Result<(), SnapshotError> {
-        let wanted = project_exclude(&self.root).unwrap_or_default();
+        let wanted = with_cache_excludes(project_exclude(&self.root).unwrap_or_default());
         let target = self.git_dir().join("info").join("exclude");
         if fs::read(&target).is_ok_and(|current| current == wanted) {
             return Ok(());
@@ -192,6 +195,18 @@ impl Store {
             source: std::io::Error::other(source),
         })
     }
+}
+
+/// `project` with a line for each of the [`CACHE_EXCLUDES`] after it.
+fn with_cache_excludes(mut project: Vec<u8>) -> Vec<u8> {
+    if project.last().is_some_and(|last| *last != b'\n') {
+        project.push(b'\n');
+    }
+    for pattern in CACHE_EXCLUDES {
+        project.extend_from_slice(pattern.as_bytes());
+        project.push(b'\n');
+    }
+    project
 }
 
 /// The project's `info/exclude` below the git directory of `root`, read without

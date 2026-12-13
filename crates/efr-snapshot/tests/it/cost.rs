@@ -430,6 +430,22 @@ async fn the_tree_before_a_call_is_the_tree_after_the_call_before_it_so_no_git_c
 }
 
 #[tokio::test]
+async fn a_call_that_writes_only_cache_dirs_runs_no_git_command_more_than_an_idle_call() {
+    let world = World::with_git_log();
+    let dir = world.dir("p");
+    write(&dir.join("app.py"), "print(1)\n");
+    call_runs(&world, 1, &dir, || {}).await;
+    let idle = call_runs(&world, 1, &dir, || {}).await;
+    let caches = call_runs(&world, 1, &dir, || {
+        for path in ["__pycache__/a.pyc", ".pytest_cache/v/x", "web/node_modules/.cache/x"] {
+            write(&dir.join(path), "cache\n");
+        }
+    })
+    .await;
+    assert_eq!(caches, idle);
+}
+
+#[tokio::test]
 async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file() {
     let world = World::with_git_log();
     let dir = world.dir("p");
