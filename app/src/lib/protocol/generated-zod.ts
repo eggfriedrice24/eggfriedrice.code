@@ -3155,6 +3155,7 @@ export const undoActionSchema = z.enum([
 
 export const undoEntrySchema = z.object({
   action: undoActionSchema,
+  needs_force: z.boolean().exactOptional(),
   path: z.string(),
   reason: undoReasonSchema.nullable().exactOptional(),
 }) satisfies z.ZodType<UndoEntry>;

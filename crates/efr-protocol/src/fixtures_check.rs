@@ -2216,19 +2216,15 @@ fn answer_fixtures() -> Vec<Fixture> {
                 stopped: false,
                 resumed: true,
                 entries: vec![
-                    UndoEntry { action: UndoAction::Restore, path: "src/a.rs".into(), reason: None },
-                    UndoEntry { action: UndoAction::Trash, path: "notes.md".into(), reason: None },
-                    UndoEntry {
-                        action: UndoAction::Skip,
-                        path: "~/.zshrc".into(),
-                        reason: Some(UndoReason::ChangedAfterTurn),
-                    },
-                    UndoEntry {
-                        action: UndoAction::NotCovered,
-                        path: ".env.large".into(),
-                        reason: Some(UndoReason::LeftOut),
-                    },
-                    UndoEntry { action: UndoAction::Command, path: "@crontab".into(), reason: None },
+                    UndoEntry::new(UndoAction::Restore, "src/a.rs", None),
+                    UndoEntry::new(UndoAction::Trash, "notes.md", None),
+                    UndoEntry::new(
+                        UndoAction::Skip,
+                        "~/.zshrc",
+                        Some(UndoReason::ChangedAfterTurn),
+                    ),
+                    UndoEntry::new(UndoAction::NotCovered, ".env.large", Some(UndoReason::LeftOut)),
+                    UndoEntry::new(UndoAction::Command, "@crontab", None),
                 ],
                 entries_more: 3,
                 refs: vec![ref_change()],

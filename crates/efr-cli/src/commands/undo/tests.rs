@@ -17,7 +17,7 @@ use crate::run;
 use crate::testing::{ScriptedKeys, TestEnv, capture, command, conversation, now, readable, turn};
 
 fn entry(action: UndoAction, path: &str, reason: Option<UndoReason>) -> UndoEntry {
-    UndoEntry { action, path: path.to_owned(), reason }
+    UndoEntry::new(action, path, reason)
 }
 
 /// The preview of an undo of [`turn`]: one path of each kind, a ref and a note.
@@ -327,4 +327,31 @@ async fn efr_undo_without_force_fails_when_only_force_acts() {
         Box::pin(undo_with(&["--yes", "--force"], None, vec![Ok(skipped), Ok(applied())])).await;
     assert_eq!(exit, Exit::Success);
     assert_eq!(asked.len(), 2, "--force applies it");
+}
+
+/// A path that a call and another program changed, or that only a job changed, is a
+/// skip that `--force` acts on (D26, L1): its row says so, and undo without `--force`
+/// changes nothing and says so.
+#[tokio::test]
+async fn a_path_of_a_job_or_another_program_acts_only_with_force() {
+    let mixed = entry(UndoAction::Skip, "notes.md", Some(UndoReason::OutsideTurnCalls));
+    let skipped = TurnUndoResult {
+        entries: vec![
+            mixed.with_needs_force(true),
+            entry(UndoAction::Skip, "todo.txt", Some(UndoReason::OutsideTurnCalls)),
+        ],
+        refs: Vec::new(),
+        ..preview()
+    };
+    let (exit, stdout, stderr, asked) =
+        Box::pin(undo_with(&["--yes"], None, vec![Ok(skipped)])).await;
+
+    assert_eq!(exit, Exit::DaemonError);
+    assert!(
+        stdout.contains("notes.md (changed by a job or another program; --force reverts it)\n"),
+        "{stdout}"
+    );
+    assert!(stdout.contains("todo.txt (changed outside the turn's calls)\n"), "{stdout}");
+    assert!(stderr.contains("1 path acts only with --force"), "{stderr}");
+    assert_eq!(asked.len(), 1, "only the preview");
 }

@@ -14665,6 +14665,10 @@
           "$ref": "#/$defs/UndoAction",
           "description": "What undo does with the path."
         },
+        "needs_force": {
+          "description": "True for a skip that `force` acts on. From v0.0.17 efrd sets it for each such\nskip, also for an `outside_turn_calls` path that a call and another program, or\nonly a job, changed. False when absent, as from an older efrd: then the reason\ntells.",
+          "type": "boolean"
+        },
         "path": {
           "description": "The path as a client shows it: `src/a.rs` (relative to its root), `$SCRATCH/x`,\n`~/.zshrc`, or a state such as `@crontab`.",
           "type": "string"

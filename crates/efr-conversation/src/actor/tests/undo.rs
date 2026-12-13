@@ -28,7 +28,7 @@ fn params(h: &mut Harness) -> TurnUndo {
 }
 
 fn entry(action: UndoAction, path: &str, reason: Option<UndoReason>) -> UndoEntry {
-    UndoEntry { action, path: path.to_owned(), reason }
+    UndoEntry::new(action, path, reason)
 }
 
 /// What the fake toolbox answers for an undo of `turn_id`.

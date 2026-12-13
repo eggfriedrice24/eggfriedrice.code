@@ -214,6 +214,25 @@ pub struct UndoEntry {
     /// Why, for a skip or a path that no snapshot covers. Absent for the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reason: Option<UndoReason>,
+    /// True for a skip that `force` acts on. From v0.0.17 efrd sets it for each such
+    /// skip, also for an `outside_turn_calls` path that a call and another program, or
+    /// only a job, changed. False when absent, as from an older efrd: then the reason
+    /// tells.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub needs_force: bool,
+}
+
+impl UndoEntry {
+    /// The row of `path` with `action` and `reason`, which `force` does not change.
+    pub fn new(action: UndoAction, path: impl Into<String>, reason: Option<UndoReason>) -> Self {
+        UndoEntry { action, path: path.into(), reason, needs_force: false }
+    }
+
+    /// This row, a skip that `force` acts on when `needs_force` is true.
+    #[must_use]
+    pub fn with_needs_force(self, needs_force: bool) -> Self {
+        UndoEntry { needs_force, ..self }
+    }
 }
 
 /// One ref of a project that an undo moves, such as a branch that the turn moved.

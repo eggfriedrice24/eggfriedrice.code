@@ -151,7 +151,7 @@ The rows of the preview:
 | `trash` | The turn made the file. efr moves it to the undo trash. |
 | `delete` | efr removes a link or an empty entry that the turn made, after a copy in the undo trash. |
 | `command` | efr runs a command that undoes a change, such as `crontab` for your crontab. |
-| `skip` | Undo leaves the file. The words in brackets say why. `changed after the turn; --force overwrites it`: the file changed after the turn. `changed outside the turn's calls`: no call of the turn changed the file, and undo leaves it also with `--force`; or a call and another program both changed it, or only a background job changed it, and `--force` reverts it. |
+| `skip` | Undo leaves the file. The words in brackets say why. `changed after the turn; --force overwrites it`: the file changed after the turn. `changed outside the turn's calls`: no call of the turn changed the file, and undo leaves it also with `--force`. `changed by a job or another program; --force reverts it`: a call and another program both changed the file, or only a background job changed it. |
 | `not covered` | The snapshot left the file out, such as a large ignored file. Undo never touches it. |
 | `ref` | A branch, a tag or `HEAD` that the turn moved goes back. |
 
@@ -161,7 +161,9 @@ The rows of the preview:
   changed. A file that you saved between two calls stays, also with `--force`.
 - A file that a call and another program both changed during the turn is skipped.
   `--force` reverts it to the state before the turn. This is true in both orders:
-  you edit a file that a call wrote, or a call edits a file that you made.
+  you edit a file that a call wrote, or a call edits a file that you made. The changes
+  row of the turn counts such a file and still says `efr undo reverts it`; the undo
+  needs `--force` for it.
 - A call that you interrupted is in the record too: undo reverts its files with no
   `--force`.
 - Every file that undo overwrites or removes goes to the undo trash first:
@@ -203,8 +205,10 @@ Undo refuses while one of these runs in the conversation:
 
 A prompt that you send during an undo waits for it.
 
-When a job ends, its changes join the turn that started it, and the undo of those
-files needs `--force`. [Background jobs](jobs.md#jobs-and-undo) has more.
+When a job ends after its turn, the turn has no record after it, and the undo of that
+turn needs `--force` for each file. When the job ended before its turn did, undo
+needs `--force` only for a file that only the job changed.
+[Background jobs](jobs.md#jobs-and-undo) has more.
 
 ## Limits
 

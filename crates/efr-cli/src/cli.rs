@@ -584,8 +584,8 @@ pub(crate) struct UndoArgs {
     #[arg(long, short = 'y')]
     pub(crate) yes: bool,
 
-    /// Also overwrite a file that changed after the turn, and undo a turn while a
-    /// newer turn is not undone.
+    /// Also overwrite a file that changed after the turn, revert a file that a job or
+    /// another program changed too, and undo a turn while a newer turn is not undone.
     #[arg(long)]
     pub(crate) force: bool,
 

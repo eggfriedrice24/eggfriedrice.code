@@ -1442,6 +1442,11 @@ No protocol version has shipped yet.
   `conversation.diff` now hold only the files that a call of the turn changed. The
   fixtures `events/turn_completed.json`, `events/turn_failed.json` and
   `events/turn_interrupted.json` now set it.
+- Version 1, additive (unreleased, v0.0.17): an `undo_entry` of `turn.undo` gains
+  `needs_force` (false when absent): true for a skip that `force` acts on. efrd sets it
+  for each such skip of a root path, also for an `outside_turn_calls` path that a call
+  and another program, or only a job, changed in the turn; `force` reverts that path,
+  and the undo trash keeps its bytes. From an older efrd a client reads the reason.
 - Version 1, additive (unreleased, v0.0.17): the `admin.status` result gains an
   optional `scratch`, the disk use of the scratch dirs as efrd's scratch collector last
   measured it: `total_bytes` (from the block counts), `dirs` (how many) and an optional

@@ -708,7 +708,7 @@ impl DaemonToolbox {
                 let path = format!("{}{}", root.shown, entry.path);
                 writes |= entry.acts();
                 let step = done.and_then(|done| done.get(m)).copied();
-                entries.push(entry_of(&entry.action, path, step));
+                entries.push(entry_of(entry, path, step));
             }
             let ref_done = applied.and_then(|applied| applied.refs.get(n));
             let name = root_name(&root.root);
@@ -976,16 +976,19 @@ fn home_file_changed(step: &HomeStep) -> bool {
     }
 }
 
-/// One row of the result for a root path.
-fn entry_of(action: &PlanAction, path: String, done: Option<Done>) -> UndoEntry {
-    let planned = match action {
+/// One row of the result for a root path. A skip that `force` acts on says so.
+fn entry_of(entry: &PlanEntry, path: String, done: Option<Done>) -> UndoEntry {
+    let planned = match &entry.action {
         PlanAction::Write { .. } | PlanAction::Link { .. } => (UndoAction::Restore, None),
         PlanAction::Delete => (UndoAction::Trash, None),
         PlanAction::Skip(reason) => (UndoAction::Skip, Some(*reason)),
         PlanAction::NotCovered(_) => (UndoAction::NotCovered, Some(UndoReason::LeftOut)),
         _ => (UndoAction::Skip, Some(UndoReason::Unknown)),
     };
-    with_done(planned, path, done)
+    let forceable = matches!(entry.action, PlanAction::Skip(_)) && entry.forced.is_some();
+    let row = with_done(planned, path, done);
+    let needs_force = forceable && row.action == UndoAction::Skip;
+    row.with_needs_force(needs_force)
 }
 
 /// One row of the result for a home path.
@@ -1019,7 +1022,7 @@ fn with_done(
         Some(Done::NotReached) if acts => (UndoAction::Skip, Some(UndoReason::Unknown)),
         _ => planned,
     };
-    UndoEntry { action, path, reason }
+    UndoEntry::new(action, path, reason)
 }
 
 #[cfg(test)]

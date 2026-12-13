@@ -31,6 +31,12 @@ fn action(plan: &UndoPlan, path: &str) -> PlanAction {
     found.unwrap_or_else(|| panic!("no entry for {path}: {plan:#?}")).action.clone()
 }
 
+/// What `force` would override for the entry of `path`: `Some` when `force` acts on it.
+fn forced(plan: &UndoPlan, path: &str) -> Option<UndoReason> {
+    let entries = plan.roots.iter().flat_map(|root| &root.entries);
+    entries.into_iter().find(|entry| entry.path == path).and_then(|entry| entry.forced)
+}
+
 /// One call of turn `n` in `dir` that runs `call`; with `runs_on`, the call's command
 /// goes on after it, so the root's record is not complete.
 async fn call(world: &World, n: u128, dir: &std::path::Path, runs_on: bool, call: impl FnOnce()) {
@@ -63,6 +69,7 @@ async fn files_that_appear_between_two_calls_are_in_no_row_no_patch_and_no_undo(
             let outside = PlanAction::Skip(UndoReason::OutsideTurnCalls);
             assert_eq!(action(&undo, "theirs.txt"), outside, "force: {force}");
             assert_eq!(action(&undo, "new.log"), outside, "force: {force}");
+            assert_eq!(forced(&undo, "theirs.txt"), None, "force never acts on it");
         }
         apply(&world, &plan(&world, 1, false, 3).await).await;
         assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "old\n");
@@ -189,6 +196,7 @@ async fn a_file_that_a_call_and_another_program_both_changed_needs_force_and_goe
     let undo = plan(&world, 1, false, 1).await;
     for name in ["a.txt", "b.txt", "c.txt"] {
         assert_eq!(action(&undo, name), PlanAction::Skip(UndoReason::OutsideTurnCalls), "{name}");
+        assert!(forced(&undo, name).is_some(), "force acts on {name}");
     }
     assert!(matches!(action(&undo, "d.txt"), PlanAction::Write { .. }), "the call's alone");
     let trash = apply(&world, &plan(&world, 1, true, 2).await).await;
@@ -249,6 +257,7 @@ async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
     let undo = plan(&world, 1, false, 1).await;
     assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "{undo:#?}");
     assert_eq!(action(&undo, "job.txt"), PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    assert_eq!(forced(&undo, "job.txt"), Some(UndoReason::OutsideTurnCalls), "force acts on it");
     apply(&world, &plan(&world, 1, true, 2).await).await;
     assert!(!dir.join("job.txt").exists());
 }

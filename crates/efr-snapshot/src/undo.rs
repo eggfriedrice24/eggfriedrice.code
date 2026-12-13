@@ -115,7 +115,9 @@ pub struct PlanEntry {
     /// blob into the store.
     pub trash: Option<(ObjectId, u32)>,
     /// What `force` overrides for this path: the change after the turn, the later turn,
-    /// the missing record after the turn, or the replaced root.
+    /// the missing record after the turn, the replaced root, or a path that a call and
+    /// another program (or only a job) changed. For a skip without `force`: what `force`
+    /// would override, so `force` acts on the path.
     pub forced: Option<UndoReason>,
 }
 

@@ -8735,6 +8735,13 @@ export interface UndoEntry {
    */
   action: UndoAction;
   /**
+   * True for a skip that `force` acts on. From v0.0.17 efrd sets it for each such
+   * skip, also for an `outside_turn_calls` path that a call and another program, or
+   * only a job, changed. False when absent, as from an older efrd: then the reason
+   * tells.
+   */
+  needs_force?: boolean;
+  /**
    * The path as a client shows it: `src/a.rs` (relative to its root), `$SCRATCH/x`,
    * `~/.zshrc`, or a state such as `@crontab`.
    */

@@ -110,7 +110,7 @@ async fn undo(
 }
 
 fn entry(action: UndoAction, path: &str, reason: Option<UndoReason>) -> UndoEntry {
-    UndoEntry { action, path: path.to_owned(), reason }
+    UndoEntry::new(action, path, reason)
 }
 
 fn read(path: &Path) -> String {
@@ -231,7 +231,8 @@ async fn undo_skips_changed_after_turn() {
     assert!(!done.applied, "nothing to write: {done:?}");
     assert_eq!(
         done.entries,
-        [entry(UndoAction::Skip, "a.txt", Some(UndoReason::ChangedAfterTurn))]
+        [entry(UndoAction::Skip, "a.txt", Some(UndoReason::ChangedAfterTurn))
+            .with_needs_force(true)]
     );
     assert_eq!(read(&app.join("a.txt")), "mine\n");
 }
@@ -397,7 +398,8 @@ async fn undo_refuses_a_replaced_root() {
     let kept_text = read(&app.join("a.txt"));
     let forced = undo(&kept, &[2], 1, |params| params.force = true).await.unwrap();
 
-    assert_eq!(refused.entries, [entry(UndoAction::Skip, "a.txt", Some(UndoReason::RootReplaced))]);
+    let skip = entry(UndoAction::Skip, "a.txt", Some(UndoReason::RootReplaced));
+    assert_eq!(refused.entries, [skip.with_needs_force(true)]);
     assert_eq!(kept_text, "new\n", "a replaced root waits for force");
     assert!(forced.applied, "{forced:?}");
     assert_eq!(read(&app.join("a.txt")), "old\n", "force writes into the new root");

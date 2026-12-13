@@ -306,10 +306,12 @@ the details.
 job j3 runs; stop it first (efr jobs stop j3)
 ```
 
-When a job ends, its file changes join the turn that started it. Undo skips a file
-that only the job changed, and no call of the turn, with `changed outside the turn's
-calls`. `efr undo --force` reverts it. This is also true when the job ended before its
-turn did.
+When a job ends, its file changes join the turn that started it. When the job ends
+after its turn, the turn has no record after it. The undo of that turn then needs
+`--force` for each file, and the preview says `efr has no record after the turn;
+--force uses its last snapshot`. When the job ended before its turn did, undo skips
+only a file that only the job changed, with `changed by a job or another program;
+--force reverts it`. `efr undo --force` reverts it.
 
 efr compares the project at the start and at the end of the job. It has no data on who
 wrote a file in between. So a file that you or another program saved in the project

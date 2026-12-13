@@ -265,11 +265,17 @@ pub(crate) fn refusal(body: &ErrorBody) -> UndoRefused {
 }
 
 pub(crate) fn entry(action: UndoAction, path: &str) -> UndoEntry {
-    UndoEntry { action, path: path.to_owned(), reason: None }
+    UndoEntry::new(action, path, None)
 }
 
+/// The row of a skip of `path` for `reason`, which `force` acts on for a reason that it
+/// overrides.
 fn skip(path: &str, reason: UndoReason) -> UndoEntry {
-    UndoEntry { action: UndoAction::Skip, path: path.to_owned(), reason: Some(reason) }
+    let forced = matches!(
+        reason,
+        UndoReason::ChangedAfterTurn | UndoReason::NoRecordAfterTurn | UndoReason::RootReplaced
+    );
+    UndoEntry::new(UndoAction::Skip, path, Some(reason)).with_needs_force(forced)
 }
 
 pub(crate) fn read(path: &Path) -> String {
@@ -550,7 +556,9 @@ async fn undo_preview_skips_a_home_file_changed_after_the_turn() {
 
     let preview = undo(&daemon, 10, |p| p.dry_run = true).await.unwrap();
 
-    assert_eq!(preview.entries, [skip("~/.zshrc", UndoReason::ChangedAfterTurn)]);
+    // NOTE: a home file says it by its reason only.
+    let changed = UndoEntry::new(UndoAction::Skip, "~/.zshrc", Some(UndoReason::ChangedAfterTurn));
+    assert_eq!(preview.entries, [changed]);
     assert_eq!(read(&zshrc), "alias k=kubectl\nalias mine=true\n", "a dry run writes nothing");
     daemon.stop().await.unwrap();
 }

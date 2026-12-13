@@ -2139,9 +2139,10 @@ records the decision.
 conversation can write in a root of the undo, and names it. A job outside the sandbox
 runs as you and can write everywhere, so it blocks every undo. The refusal says:
 `job j3 runs; stop it first (efr jobs stop j3)`. When a job ends, its file changes join
-the turn that started it, and the undo of that turn needs `--force` for them: a path
-that only the job changed, and no call of the turn, is skipped without it, also when
-the job ended before its turn did. This is also true for a call that you moved to the
+the turn that started it. When the job ends after its turn, the turn has no record
+after it, and the undo of that turn needs `--force` for each path. When the job ended
+before its turn did, only a path that only the job changed, and no call of the turn,
+is skipped without `--force`. This is also true for a call that you moved to the
 background: its changes after the move join the turn of the call. A file that a later
 call also changed stays with that call's turn. efr compares the project at the start
 and at the end of the job, so a file that another program saved while the job ran
@@ -2180,8 +2181,10 @@ undone: 1 file restored, 1 file moved to ~/.local/share/efr/undo-trash/u-0193...
   bytes go to the undo trash first. docs/use/undo-and-diff.md, "Limits", lists each
   case.
 - A path that a call and another program both changed during the turn, and a path
-  that only a background job of the turn changed, are skipped with the same words.
-  `--force` reverts them to the state before the turn.
+  that only a background job of the turn changed, are skipped with
+  `changed by a job or another program; --force reverts it`. `--force` reverts them to
+  the state before the turn. The changes row counts such a path and still says
+  `efr undo reverts it`.
 - A path that changed after the turn stays, and the preview says `skip`. `--force`
   overwrites it. When only `--force` acts on any row of the preview, `efr undo`
   without it changes nothing, does not ask, and fails with a hint to use `--force`.

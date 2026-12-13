@@ -119,7 +119,9 @@ pub(crate) fn decide(
             continue;
         }
         if !facts.force {
-            return skip(reason);
+            // NOTE: the skip names what `force` would override, so a client can say
+            // that `--force` acts on it.
+            return PlanEntry { forced: Some(reason), ..skip(reason) };
         }
         forced = forced.or(Some(reason));
     }

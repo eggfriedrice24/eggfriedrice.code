@@ -104,7 +104,8 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &UndoArgs) -> Res
 }
 
 /// The rows of `preview` that only `--force` acts on, or 0 when another row acts
-/// without it: then the undo writes, and the rows stay as they are.
+/// without it: then the undo writes, and the rows stay as they are. A row says so
+/// itself from v0.0.17 (`needs_force`); for an older efrd its reason tells.
 fn needs_force(preview: &TurnUndoResult) -> usize {
     let forced = |reason: Option<UndoReason>| {
         matches!(
@@ -124,7 +125,7 @@ fn needs_force(preview: &TurnUndoResult) -> usize {
     if acts {
         return 0;
     }
-    preview.entries.iter().filter(|entry| forced(entry.reason)).count()
+    preview.entries.iter().filter(|entry| entry.needs_force || forced(entry.reason)).count()
         + preview.refs.iter().filter(|change| forced(change.reason)).count()
 }
 
@@ -212,8 +213,15 @@ fn entry_row(entry: &UndoEntry, options: &RenderOptions) -> String {
         _ => ("other", Tone::Dim),
     };
     let mut row = format!("{word:<ACTION_WIDTH$}{}", format::one_line(&entry.path));
-    if let Some(reason) = entry.reason {
-        let _ = write!(row, " ({})", reason_words(reason));
+    match entry.reason {
+        // NOTE: a call and another program, or only a job, changed it (D26, L1).
+        Some(UndoReason::OutsideTurnCalls) if entry.needs_force => {
+            row.push_str(" (changed by a job or another program; --force reverts it)");
+        }
+        Some(reason) => {
+            let _ = write!(row, " ({})", reason_words(reason));
+        }
+        None => {}
     }
     format::paint(&row, tone, options)
 }
