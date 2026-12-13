@@ -433,14 +433,15 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit: Option<ExitInfo>,
         /// How many seconds the question waits before the call does not run, for a
-        /// question with a fixed limit, such as a delete that full mode guards. Absent:
-        /// no fixed limit.
+        /// question with a fixed limit, such as a delete that full mode guarded up to
+        /// v0.0.16. Absent: no fixed limit; efrd from v0.0.17 does not set it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         expires_in_secs: Option<u32>,
         /// True when only the user's own machine may answer, as for a privilege exit,
-        /// a delete that full mode guards or a job's question: the daemon refuses an
-        /// answer from a phone, and the question stays open. False when absent, also
-        /// from a daemon that does not announce `approval_local_only`.
+        /// a job's question or (up to v0.0.16) a delete that full mode guarded: the
+        /// daemon refuses an answer from a phone, and the question stays open. False
+        /// when absent, also from a daemon that does not announce
+        /// `approval_local_only`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         local_only: bool,
         /// Why the turn's permission mode asks, in one plain line for a person, such as

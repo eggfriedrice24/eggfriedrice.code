@@ -134,8 +134,8 @@ impl Row {
 }
 
 /// The row of a question that waits `secs` seconds at most before its call does not
-/// run, such as a delete that full mode guards: `expires in 2 min`, in the `warning`
-/// role.
+/// run, such as a delete that full mode guarded up to v0.0.16: `expires in 2 min`, in
+/// the `warning` role.
 pub(crate) fn expires_row(secs: u32) -> Row {
     let time = if secs >= 60 && secs.is_multiple_of(60) {
         format!("{} min", secs / 60)

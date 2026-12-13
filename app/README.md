@@ -751,7 +751,7 @@ Notifications frames of Settings.
 - A push notice starts no action and answers no question. The app trusts only its two
   ids, and drops a notice of a machine that it does not know.
 - A question that only the terminal can answer (a command that needs a password or
-  runs as another user, a background job, a delete that full mode guards) shows why,
-  and no answer buttons. A question that offers an "always" rule keeps Allow and Deny,
-  and tells that the rule is set in the terminal.
+  runs as another user, a background job, or up to v0.0.16 a delete that full mode
+  guarded) shows why, and no answer buttons. A question that offers an "always" rule
+  keeps Allow and Deny, and tells that the rule is set in the terminal.
 - Offsets of text count bytes of UTF-8, never UTF-16 units (`src/lib/stream/utf8.ts`).

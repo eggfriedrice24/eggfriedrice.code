@@ -310,12 +310,12 @@ export type CommandId = string;
  * The permission mode of a turn: the base policy, which the user's own rules follow and
  * win over where they match.
  *
- * Some floors hold in every mode: a privileged program such as `sudo` asks, secrets
- * are denied unless a user rule names them, and no tool writes efr's config. Full mode
- * keeps these floors and the other questions that `docs/permissions.md` names in its
- * section "Full mode"; the other modes also ask for an interactive call. A turn from a
- * remote origin runs with at most [`Mode::Auto`], and as [`Mode::Cautious`] when its
- * prompt names no mode.
+ * Some floors hold in `manual`, `cautious` and `auto`: a privileged program such as
+ * `sudo` asks, secrets are denied unless a user rule names them, and no tool writes
+ * efr's config; these modes also ask for an interactive call. Full mode has no floors
+ * and asks no question: it refuses only what `docs/permissions.md` names in its section
+ * "Full mode". A turn from a remote origin runs with at most [`Mode::Auto`], and as
+ * [`Mode::Cautious`] when its prompt names no mode.
  *
  * The variants are ordered from the strictest to the loosest, so the remote cap is
  * `mode.min(Mode::Auto)`.
@@ -978,8 +978,8 @@ export type Event =
       exit?: ExitInfo | null;
       /**
        * How many seconds the question waits before the call does not run, for a
-       * question with a fixed limit, such as a delete that full mode guards. Absent:
-       * no fixed limit.
+       * question with a fixed limit, such as a delete that full mode guarded up to
+       * v0.0.16. Absent: no fixed limit; efrd from v0.0.17 does not set it.
        */
       expires_in_secs?: number | null;
       /**
@@ -991,9 +991,10 @@ export type Event =
       kind: "approval_requested";
       /**
        * True when only the user's own machine may answer, as for a privilege exit,
-       * a delete that full mode guards or a job's question: the daemon refuses an
-       * answer from a phone, and the question stays open. False when absent, also
-       * from a daemon that does not announce `approval_local_only`.
+       * a job's question or (up to v0.0.16) a delete that full mode guarded: the
+       * daemon refuses an answer from a phone, and the question stays open. False
+       * when absent, also from a daemon that does not announce
+       * `approval_local_only`.
        */
       local_only?: boolean;
       /**

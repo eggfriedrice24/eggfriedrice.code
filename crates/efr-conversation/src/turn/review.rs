@@ -75,7 +75,8 @@ impl Turn {
     ///
     /// - a write or a delete of a tree that only the user gives up
     ///   ([`exit::guarded_tree`]), such as `~`: the model reads the line, to give it to
-    ///   the user, who runs it in their own shell. Full mode keeps its question.
+    ///   the user, who runs it in their own shell. Full mode refuses it with no
+    ///   question.
     /// - a change of efr's settings by the model: the model tells the user the change.
     ///
     /// A rule of the user with the effect `ask` keeps its question, because the user

@@ -3340,7 +3340,7 @@ struct Request<'a> {
     /// What the call would do outside the sandbox, for an exit.
     exit: Option<&'a ExitInfo>,
     /// How long the question waits before the call does not run, when it has a fixed
-    /// limit, such as a delete that full mode guards.
+    /// limit, such as a delete that full mode guarded up to v0.0.16.
     expires_in_secs: Option<u32>,
     /// Why the turn's mode asks, in the daemon's words, for the `why` row of a question
     /// that has no other.

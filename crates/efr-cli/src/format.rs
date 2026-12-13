@@ -508,8 +508,8 @@ pub(crate) fn one_line(text: &str) -> String {
 /// that ask, as the daemon writes it.
 const ASKS_FOR: &str = "\nasks for: ";
 
-/// What starts the first line of the summary of a question that full mode still asks,
-/// such as a delete of `~`, as the daemon writes it.
+/// What starts the first line of the summary of a question that full mode still asked
+/// up to v0.0.16, such as a delete of `~`, as an older daemon writes it.
 pub(crate) const FULL_ASKS: &str = "full mode still asks for this: ";
 
 /// The first line of `summary` when it says what full mode still asks for, and the

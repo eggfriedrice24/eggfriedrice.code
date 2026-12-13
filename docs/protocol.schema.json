@@ -5555,7 +5555,7 @@
               "description": "What the call would do outside the `auto` sandbox, for an exit. A client that\ndoes not know it shows `summary` as before."
             },
             "expires_in_secs": {
-              "description": "How many seconds the question waits before the call does not run, for a\nquestion with a fixed limit, such as a delete that full mode guards. Absent:\nno fixed limit.",
+              "description": "How many seconds the question waits before the call does not run, for a\nquestion with a fixed limit, such as a delete that full mode guarded up to\nv0.0.16. Absent: no fixed limit; efrd from v0.0.17 does not set it.",
               "format": "uint32",
               "minimum": 0,
               "type": [
@@ -5572,7 +5572,7 @@
               "type": "string"
             },
             "local_only": {
-              "description": "True when only the user's own machine may answer, as for a privilege exit,\na delete that full mode guards or a job's question: the daemon refuses an\nanswer from a phone, and the question stays open. False when absent, also\nfrom a daemon that does not announce `approval_local_only`.",
+              "description": "True when only the user's own machine may answer, as for a privilege exit,\na job's question or (up to v0.0.16) a delete that full mode guarded: the\ndaemon refuses an answer from a phone, and the question stays open. False\nwhen absent, also from a daemon that does not announce\n`approval_local_only`.",
               "type": "boolean"
             },
             "reason": {
@@ -8916,7 +8916,7 @@
         },
         {
           "const": "full",
-          "description": "Full mode let the exit run with no review and no question, or a question of\nfull mode expired.",
+          "description": "Full mode let the exit run with no review and no question, or (up to v0.0.16) a\nquestion of full mode expired.",
           "type": "string"
         }
       ]
@@ -10783,7 +10783,7 @@
       "type": "object"
     },
     "Mode": {
-      "description": "The permission mode of a turn: the base policy, which the user's own rules follow and\nwin over where they match.\n\nSome floors hold in every mode: a privileged program such as `sudo` asks, secrets\nare denied unless a user rule names them, and no tool writes efr's config. Full mode\nkeeps these floors and the other questions that `docs/permissions.md` names in its\nsection \"Full mode\"; the other modes also ask for an interactive call. A turn from a\nremote origin runs with at most [`Mode::Auto`], and as [`Mode::Cautious`] when its\nprompt names no mode.\n\nThe variants are ordered from the strictest to the loosest, so the remote cap is\n`mode.min(Mode::Auto)`.",
+      "description": "The permission mode of a turn: the base policy, which the user's own rules follow and\nwin over where they match.\n\nSome floors hold in `manual`, `cautious` and `auto`: a privileged program such as\n`sudo` asks, secrets are denied unless a user rule names them, and no tool writes\nefr's config; these modes also ask for an interactive call. Full mode has no floors\nand asks no question: it refuses only what `docs/permissions.md` names in its section\n\"Full mode\". A turn from a remote origin runs with at most [`Mode::Auto`], and as\n[`Mode::Cautious`] when its prompt names no mode.\n\nThe variants are ordered from the strictest to the loosest, so the remote cap is\n`mode.min(Mode::Auto)`.",
       "oneOf": [
         {
           "const": "manual",
@@ -10802,7 +10802,7 @@
         },
         {
           "const": "full",
-          "description": "Every call runs at once as the user, with no sandbox and no question. efr still\nreads each line for a small set of floors (`docs/permissions.md`, \"Full mode\").\nThe user allows it with `permissions.allow_full`; a phone turn and a turn that a\njob notice starts run with at most `auto`.",
+          "description": "Every call runs at once as the user, with no sandbox, no floor and no question.\nefr refuses only a delete of the whole tree of `/`, `~` or a dir above `~`, a\nline that the user's `deny` or `ask` rules match, a job that runs a privileged\nprogram or a process that outlives it, and an input error (`docs/permissions.md`,\n\"Full mode\").\nThe user allows it with `permissions.allow_full`; a phone turn and a turn that a\njob notice starts run with at most `auto`.",
           "type": "string"
         }
       ]

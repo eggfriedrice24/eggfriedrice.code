@@ -889,11 +889,11 @@ Replies:
   turn one muted line says `efr saw 2 actions that full mode let through: write
   ~/notes.txt, upload (git push)`, with the first three and then `...`. A turn with no
   such verdict has no line, never `0 actions`. It names only what efr saw on a line, not
-  what a script did. A question that full mode still asks starts its summary with a
-  line such as `full mode still asks for this: delete of ~ (your home directory)`: the
-  card shows it as its first row in the `warning` role, also on the card of an exit,
-  and a question with `expires_in_secs` gets the row `expires in 2 min` in the
-  `warning` role.
+  what a script did. Full mode asks no question from v0.0.17. A question of an older
+  efrd that starts its summary with a line such as
+  `full mode still asks for this: delete of ~ (your home directory)` shows it as its
+  first row in the `warning` role, and a question with `expires_in_secs` gets the row
+  `expires in 2 min` in the `warning` role.
 - Background jobs (`docs/sandbox.md`, "Background jobs"). A call that starts a job
   (`background: true` in its input) shows `(background)`, muted, after its time.
   Its `job_started` comes before the call ends, so the row of the call has the muted

@@ -362,8 +362,8 @@ pub enum JudgeKind {
     Always,
     /// Nobody answered a question while the user was away, so the call did not run.
     PresenceExpired,
-    /// Full mode let the exit run with no review and no question, or a question of
-    /// full mode expired.
+    /// Full mode let the exit run with no review and no question, or (up to v0.0.16) a
+    /// question of full mode expired.
     Full,
 }
 

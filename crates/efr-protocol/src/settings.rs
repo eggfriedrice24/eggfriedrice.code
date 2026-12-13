@@ -15,12 +15,12 @@ use crate::{ModeFallback, ProtocolError};
 /// The permission mode of a turn: the base policy, which the user's own rules follow and
 /// win over where they match.
 ///
-/// Some floors hold in every mode: a privileged program such as `sudo` asks, secrets
-/// are denied unless a user rule names them, and no tool writes efr's config. Full mode
-/// keeps these floors and the other questions that `docs/permissions.md` names in its
-/// section "Full mode"; the other modes also ask for an interactive call. A turn from a
-/// remote origin runs with at most [`Mode::Auto`], and as [`Mode::Cautious`] when its
-/// prompt names no mode.
+/// Some floors hold in `manual`, `cautious` and `auto`: a privileged program such as
+/// `sudo` asks, secrets are denied unless a user rule names them, and no tool writes
+/// efr's config; these modes also ask for an interactive call. Full mode has no floors
+/// and asks no question: it refuses only what `docs/permissions.md` names in its section
+/// "Full mode". A turn from a remote origin runs with at most [`Mode::Auto`], and as
+/// [`Mode::Cautious`] when its prompt names no mode.
 ///
 /// The variants are ordered from the strictest to the loosest, so the remote cap is
 /// `mode.min(Mode::Auto)`.
@@ -54,8 +54,11 @@ pub enum Mode {
     /// answers it. When the sandbox is not available, a turn runs as `cautious` and
     /// [`EffectiveSettings::fallback`] says why.
     Auto,
-    /// Every call runs at once as the user, with no sandbox and no question. efr still
-    /// reads each line for a small set of floors (`docs/permissions.md`, "Full mode").
+    /// Every call runs at once as the user, with no sandbox, no floor and no question.
+    /// efr refuses only a delete of the whole tree of `/`, `~` or a dir above `~`, a
+    /// line that the user's `deny` or `ask` rules match, a job that runs a privileged
+    /// program or a process that outlives it, and an input error (`docs/permissions.md`,
+    /// "Full mode").
     /// The user allows it with `permissions.allow_full`; a phone turn and a turn that a
     /// job notice starts run with at most `auto`.
     Full,
