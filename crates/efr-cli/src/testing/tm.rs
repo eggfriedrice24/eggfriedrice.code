@@ -10,6 +10,7 @@
 //! - a row that does not fit is cut at the room of the lane or at the width of the
 //!   window, never at another column;
 //! - the row of a file tool shows its path muted, as its word is;
+//! - the row of a refused call shows its command muted, as its `$` is (LN7-Calls 5);
 //! - the lines under a real error are muted, as its time is (LN6-Fail 9 and 10);
 //! - a call moved to a job says `moved to job j4` in the text role, and the row of its
 //!   job names its output only: `job j4 · $SCRATCH/jobs/j4.out` (LN5-Long 2);
@@ -303,7 +304,7 @@ fn undo_line(text: &str) -> bool {
 fn lanes_row(row: &Row, text: &str, cuts: [usize; 2]) -> Row {
     // NOTE: a muted path, the words of a move and the row of a moved job are the only
     // form of their rows, so each form takes them.
-    let row = &muted_path(row);
+    let row = &muted_refusal(&muted_path(row));
     let row = &moved(row)
         .or_else(|| moved_job(row))
         .or_else(|| verbose_adds(row))
@@ -439,6 +440,42 @@ fn muted_path(row: &Row) -> Row {
         row.segments.push(Segment { text: lead.to_owned(), look: segment.look });
         row.segments.push(Segment { text: path.to_owned(), look });
         row.segments.push(Segment { text: format!("{gap}{tail}"), look: segment.look });
+    }
+    joined(row)
+}
+
+/// `row`, the row of a refused call such as `! $ curl x  refused · network`, with what
+/// the call does in the muted look of its `$` or of its reason (LN7-Calls 5:
+/// `! $ rm -rf ~  refused · deletes ~ (your home directory)`).
+fn muted_refusal(row: &Row) -> Row {
+    let mut row = row.clone();
+    if !row.text.trim_start().starts_with(Glyphs::UNICODE.refused) {
+        return row;
+    }
+    let Some(word) = row.segments.iter().position(|segment| segment.text.trim() == "refused")
+    else {
+        return row;
+    };
+    let muted = row.segments[..word]
+        .iter()
+        .find(|segment| segment.text.trim() == "$")
+        .or_else(|| row.segments.get(word + 2).filter(|reason| reason.look != Look::default()))
+        .map(|segment| segment.look);
+    let Some(look) = muted else {
+        return row;
+    };
+    let rest = row.segments.split_off(1);
+    for (at, segment) in rest.into_iter().enumerate() {
+        if at + 1 >= word || segment.look != Look::default() || segment.text.trim().is_empty() {
+            row.segments.push(segment);
+            continue;
+        }
+        let text = segment.text.as_str();
+        let (lead, words) = text.split_at(text.len() - text.trim_start().len());
+        let (words, gap) = words.split_at(words.trim_end().len());
+        row.segments.push(Segment { text: lead.to_owned(), look: segment.look });
+        row.segments.push(Segment { text: words.to_owned(), look });
+        row.segments.push(Segment { text: gap.to_owned(), look: segment.look });
     }
     joined(row)
 }

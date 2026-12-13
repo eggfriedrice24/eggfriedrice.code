@@ -298,10 +298,11 @@ impl<'a> Outcome<'a> {
     }
 
     /// The tone of what the call does: `text` where the row asks to be read (a failure,
-    /// a refusal), `muted` where it only says what happened.
+    /// a call that did not start), `muted` where it only says what happened. A refused
+    /// call is muted: its `refused` label and its mark carry the row (LN7-Calls frame 5).
     fn text_tone(self) -> Tone {
         match self {
-            Outcome::Exited(_) | Outcome::Failed | Outcome::Refused(_) | Outcome::NotStarted(_) => {
+            Outcome::Exited(_) | Outcome::Failed | Outcome::NotStarted(_) => {
                 format::Piece::FailedLabel.tone()
             }
             _ => Tone::Dim,

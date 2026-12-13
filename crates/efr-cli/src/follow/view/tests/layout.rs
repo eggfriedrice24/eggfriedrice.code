@@ -413,6 +413,24 @@ fn a_refused_call_says_why_on_a_row_of_its_own() {
     ]));
 }
 
+/// Board LN7-Calls frame 5: full mode refuses the delete of the home dir. The `!` and
+/// `refused` carry the row, and the command and the reason are muted.
+#[test]
+fn full_mode_refuses_the_delete_of_the_home_dir_on_a_muted_row() {
+    insta::assert_snapshot!(every_way_in(
+        turn(),
+        LOOK,
+        &[60, 100],
+        &[
+            Sent(0, turn_started()),
+            Sent(10, shell(1, "du -sh ~/* | sort -h | tail -5")),
+            Sent(500, ended(1, Some(0), None)),
+            Sent(510, shell(2, "rm -rf ~")),
+            Sent(520, ended(2, None, Some("deletes ~ (your home directory)"))),
+        ]
+    ));
+}
+
 #[test]
 fn a_long_reason_of_a_refusal_goes_on_in_the_next_row() {
     // The screen of the test fails on a row of efr's own that is wider than the screen:

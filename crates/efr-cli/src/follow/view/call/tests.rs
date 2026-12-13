@@ -72,7 +72,7 @@ fn a_refusal_says_why_after_its_word() {
     let refused = Outcome::Refused("no network in the sandbox");
     assert_eq!(
         readable(&call.row(Some(at(3_000)), refused, None, &options)),
-        "\\e[33m!\\e[0m \\e[2m$\\e[0m curl -sI https://example.com  \\e[33mrefused\\e[0m \\e[2m· no network in the sandbox\\e[0m\n"
+        "\\e[33m!\\e[0m \\e[2m$\\e[0m \\e[2mcurl -sI https://example.com\\e[0m  \\e[33mrefused\\e[0m \\e[2m· no network in the sandbox\\e[0m\n"
     );
     assert!(!refused.failed());
     let not_started = Outcome::NotStarted("bwrap: no user namespaces");

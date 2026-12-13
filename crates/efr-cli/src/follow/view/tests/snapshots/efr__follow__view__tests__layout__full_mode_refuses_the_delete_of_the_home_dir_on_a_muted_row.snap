@@ -1,0 +1,42 @@
+---
+source: crates/efr-cli/src/follow/view/tests/layout.rs
+expression: "every_way_in(turn(), LOOK, &[60, 100],\n&[Sent(0, turn_started()),\nSent(10, shell(1, \"du -sh ~/* | sort -h | tail -5\")),\nSent(500, ended(1, Some(0), None)), Sent(510, shell(2, \"rm -rf ~\")),\nSent(520, ended(2, None, Some(\"deletes ~ (your home directory)\"))),])"
+---
+=== 60 columns, colour
+[end]
+
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mdu -sh ~/* | sort -h | tail -5\e[0m
+  \e[33m!\e[0m \e[2m$\e[0m \e[2mrm -rf ~\e[0m  \e[33mrefused\e[0m \e[2m· deletes ~ (your home directory)\e[0m
+
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
+
+=== 60 columns, NO_COLOR
+[end]
+
+  ✓ \e[2m$\e[0m \e[2mdu -sh ~/* | sort -h | tail -5\e[0m
+  \e[1m!\e[0m \e[2m$\e[0m \e[2mrm -rf ~\e[0m  \e[1mrefused\e[0m \e[2m· deletes ~ (your home directory)\e[0m
+
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
+
+=== 100 columns, colour
+[end]
+
+  \e[32m✓\e[0m \e[2m$\e[0m \e[2mdu -sh ~/* | sort -h | tail -5\e[0m
+  \e[33m!\e[0m \e[2m$\e[0m \e[2mrm -rf ~\e[0m  \e[33mrefused\e[0m \e[2m· deletes ~ (your home directory)\e[0m
+
+  \e[33m•\e[0m \e[2mwaiting for the model\e[0m
+
+=== 100 columns, NO_COLOR
+[end]
+
+  ✓ \e[2m$\e[0m \e[2mdu -sh ~/* | sort -h | tail -5\e[0m
+  \e[1m!\e[0m \e[2m$\e[0m \e[2mrm -rf ~\e[0m  \e[1mrefused\e[0m \e[2m· deletes ~ (your home directory)\e[0m
+
+  \e[1m•\e[0m \e[2mwaiting for the model\e[0m
+
+=== not a terminal
+[end]
+stdout:
+stderr:
+✓ $ du -sh ~/* | sort -h | tail -5
+! $ rm -rf ~  refused · deletes ~ (your home directory)
