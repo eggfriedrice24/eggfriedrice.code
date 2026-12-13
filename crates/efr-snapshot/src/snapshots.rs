@@ -109,16 +109,17 @@ impl Root {
 /// snapshots after it.
 ///
 /// A call snapshot that is dropped without [`Snapshots::after_call`], such as the one
-/// of a call that the user interrupted, marks each of its roots as not complete for the
-/// turn: the call may have changed paths that the turn's record lacks, so undo acts on
-/// them only with `force`, and the end of the turn names the root.
+/// of a call that the user interrupted, hands its trees to the turn's record: the end
+/// of the turn compares each with its root, so the paths that the call changed join
+/// the turn's record and its window ends with the turn.
 #[derive(Debug, Default)]
 pub struct CallSnapshot {
     pub(crate) turn: Option<TurnId>,
     /// The conversation of the turn.
     pub(crate) conversation: Option<ConversationId>,
     pub(crate) before: Vec<(Root, String, Pin)>,
-    /// The store that the drop marks; `None` once the snapshot after the call ran.
+    /// The store that the drop hands the trees to; `None` once the snapshot after the
+    /// call ran.
     pub(crate) owner: Option<Snapshots>,
     /// True when the call's command may still write after the snapshot after it.
     runs_on: bool,
@@ -183,14 +184,16 @@ impl CallSnapshot {
 
 impl Drop for CallSnapshot {
     fn drop(&mut self) {
-        if let Some(owner) = self.owner.take()
-            && !self.before.is_empty()
-        {
-            tracing::info!(
-                roots = self.before.len(),
-                "a call ended without its snapshot after it; its roots need --force to undo"
-            );
-            self.mark_unfinished(&owner);
+        let (Some(owner), Some(turn)) = (self.owner.take(), self.turn) else { return };
+        if self.before.is_empty() {
+            return;
+        }
+        tracing::info!(
+            roots = self.before.len(),
+            "a call ended without its snapshot after it; the end of its turn compares its roots"
+        );
+        for (root, tree, pin) in std::mem::take(&mut self.before) {
+            owner.hand(turn, root.path(), tree, pin);
         }
     }
 }
@@ -401,12 +404,16 @@ impl Snapshots {
             async move {
                 let kept = turn.is_some_and(|turn| self.keeps(turn, root.path()));
                 let compared = self.changes_since(root.path(), &before, &limits, kept).await;
-                drop(pin);
                 let compared = match compared {
-                    Ok(compared) => compared,
+                    Ok(compared) => {
+                        drop(pin);
+                        compared
+                    }
                     Err(missed) => {
+                        // NOTE: the end of the turn tries the compare once more, so the
+                        // call's writes stay in its record (efr's r017 plan, 4.4).
                         if let Some(turn) = turn {
-                            self.mark_failed(turn, root.path());
+                            self.hand(turn, root.path(), before, pin);
                         }
                         let state = match missed {
                             Missed::TooLarge => CallState::TooLarge,

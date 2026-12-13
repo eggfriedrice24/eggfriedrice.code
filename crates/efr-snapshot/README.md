@@ -61,9 +61,14 @@ auto spec, section 10).
   writes into it. The tool's own diff lists its change; `Snapshots::after_write` adds
   the files it wrote to `touched` and moves `last` to a snapshot taken then, so a
   stop of efrd keeps the write. A call snapshot that drops before
-  `Snapshots::after_call` (an interrupted call), or one marked `runs_on` (a command
-  that runs past its timeout), marks its roots as not complete for the turn: undo
-  acts on their paths outside `touched` only with `--force`.
+  `Snapshots::after_call` (an interrupted call), and a call whose compare after it
+  failed, hand their trees before the call to the turn's record: `turn_end` compares
+  each with its root before it takes `post`, with the same compare as after a call,
+  so the call's paths join `touched` and the window of the call ends with the turn.
+  Only a compare that fails there too leaves the root not complete. A call snapshot
+  marked `runs_on` (a command that runs past its timeout) marks its roots as not
+  complete for the turn: undo acts on their paths outside `touched` only with
+  `--force`.
 - The mirror (`mirror.rs`): at the turn's first snapshot of a root with trusted git
   dirs (`Root::with_git`), the store fetches the project's `refs/heads/*`,
   `refs/tags/*`, `refs/stash` and a detached `HEAD` into

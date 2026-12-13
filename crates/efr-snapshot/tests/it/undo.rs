@@ -420,23 +420,64 @@ async fn undo_without_post_acts_on_touched_paths_only() {
 }
 
 #[tokio::test]
-async fn interrupted_call_marks_its_root_and_force_undoes_it() {
+async fn an_interrupted_call_joins_the_record_at_the_end_of_its_turn() {
     let world = World::new();
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "old\n");
+    let first =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    world.snapshots.after_call(first, limits()).await;
+    write(&dir.join("theirs.txt"), "another program's\n");
     let call =
         world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
     write(&dir.join("a.txt"), "by the call\n");
     // The user interrupts the call: the toolbox drops it before its snapshot after.
     drop(call);
     let end = world.snapshots.turn_end(turn(1), limits()).await;
-    assert!(end.not_covered.iter().any(|(_, reason)| reason == NOT_COVERED_UNFINISHED), "{end:?}");
+    assert!(end.not_covered.is_empty() && end.kept, "{end:?}");
+    let shown: Vec<&str> =
+        end.changes.iter().flat_map(|changes| &changes.files).map(|f| f.path.as_str()).collect();
+    assert!(shown.contains(&"a.txt"), "{shown:?}");
 
-    let plain = plan(&world, 1, false, 1).await;
-    assert_eq!(entry(&plain, "a.txt").action, PlanAction::Skip(UndoReason::SnapshotFailed));
-    let forced = plan(&world, 1, true, 1).await;
-    assert_eq!(entry(&forced, "a.txt").forced, Some(UndoReason::SnapshotFailed));
-    apply(&world, &forced).await;
+    let plan = plan(&world, 1, false, 1).await;
+    let a = entry(&plan, "a.txt");
+    assert!(a.acts() && a.forced.is_none(), "{a:?}");
+    assert_eq!(entry(&plan, "theirs.txt").action, PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    apply(&world, &plan).await;
+    assert_eq!(read(&dir.join("a.txt")), "old\n");
+    assert_eq!(read(&dir.join("theirs.txt")), "another program's\n");
+}
+
+/// A git whose next `diff-index` fails once, while the file `fail-diff` exists.
+const FAILS_ONE_COMPARE: &str = "#!/bin/sh\n\
+    flag=\"$(dirname \"$0\")/fail-diff\"\n\
+    skip=\n\
+    for arg; do\n\
+    \x20 if [ -n \"$skip\" ]; then skip=; elif [ \"$arg\" = -c ]; then skip=1; \
+    elif [ \"$arg\" = diff-index ] && [ -e \"$flag\" ]; then rm -f \"$flag\"; exit 1; \
+    else break; fi\n\
+    done\n\
+    exec git \"$@\"\n";
+
+#[tokio::test]
+async fn a_call_whose_compare_failed_joins_the_record_at_the_end_of_its_turn() {
+    let world = World::new();
+    let script = world.base.path().join("git-fails-once");
+    let world = world.with_git_script(&script, FAILS_ONE_COMPARE);
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "old\n");
+    let call =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    write(&dir.join("a.txt"), "by the call\n");
+    fs::write(world.base.path().join("fail-diff"), "").unwrap();
+    assert_eq!(world.snapshots.after_call(call, limits()).await, None, "the compare failed");
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+    assert!(end.not_covered.is_empty() && end.kept, "{end:?}");
+
+    let plan = plan(&world, 1, false, 1).await;
+    let a = entry(&plan, "a.txt");
+    assert!(a.acts() && a.forced.is_none(), "{a:?}");
+    apply(&world, &plan).await;
     assert_eq!(read(&dir.join("a.txt")), "old\n");
 }
 
@@ -451,7 +492,8 @@ async fn call_that_runs_on_marks_its_root_and_keeps_its_own_paths() {
     world.snapshots.after_call(call.runs_on(true), limits()).await;
     // The command goes on after its tool answered at the timeout.
     write(&dir.join("late.txt"), "late\n");
-    world.snapshots.turn_end(turn(1), limits()).await;
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+    assert!(end.not_covered.iter().any(|(_, reason)| reason == NOT_COVERED_UNFINISHED), "{end:?}");
 
     let plain = plan(&world, 1, false, 1).await;
     assert!(entry(&plain, "a.txt").acts(), "{plain:#?}");

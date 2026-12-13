@@ -69,8 +69,9 @@ pub struct TurnEnd {
 
 /// The reason in [`TurnEnd::not_covered`] for a root whose snapshot failed in the turn.
 pub const NOT_COVERED_FAILED: &str = "a snapshot failed";
-/// The reason in [`TurnEnd::not_covered`] for a root that a call changed with no
-/// snapshot after it, because the call was interrupted or still runs.
+/// The reason in [`TurnEnd::not_covered`] for a root that a command can still change
+/// after the snapshot of its call, because it ran on past its call (such as after its
+/// timeout) or is a job of the running turn.
 pub const NOT_COVERED_UNFINISHED: &str = "a call did not finish";
 /// The reason in [`TurnEnd::not_covered`] for a root whose `pre` ref is gone or moved,
 /// as when an approved command outside the sandbox changed efr's store.
@@ -110,17 +111,33 @@ pub(crate) struct Kept {
     /// The `efr-meta:` line of `pre`, the base of `last` and `post`.
     pub(crate) meta: Meta,
     pub(crate) touched: BTreeSet<String>,
-    /// True when a later snapshot of the root failed in the turn, or a call ended without
-    /// its snapshot after it.
+    /// True when a later snapshot of the root failed in the turn, or a command can write
+    /// after the snapshot of its call.
     pub(crate) failed: bool,
-    /// True when every gap of [`failed`](Self::failed) is a call that ended without its
-    /// snapshot after it, such as an interrupted call: the turn end then says
-    /// [`NOT_COVERED_UNFINISHED`].
+    /// True when every gap of [`failed`](Self::failed) is a command that can write
+    /// after the snapshot of its call, such as one past its timeout: the turn end then
+    /// says [`NOT_COVERED_UNFINISHED`].
     pub(crate) unfinished: bool,
     /// What the turn's first snapshot took of the project's refs; `None` for a root
     /// that is no git work tree.
     pub(crate) mirror: Option<Mirror>,
+    /// The trees before the calls that ended with no compare after them: an
+    /// interrupted call, or one whose compare failed. The end of the turn compares
+    /// each with the root, so the window of such a call ends with the turn.
+    pub(crate) handed: Vec<(String, Pin)>,
     _pin: Pin,
+}
+
+impl Kept {
+    /// Adds the paths of `changes`, and where a renamed file was, to `touched`.
+    fn add(&mut self, changes: &[RootChange]) {
+        for change in changes {
+            self.touched.insert(change.path.clone());
+            if let Some(from) = &change.from {
+                self.touched.insert(from.clone());
+            }
+        }
+    }
 }
 
 /// What a running turn has of one root, for a look from outside.
@@ -209,6 +226,7 @@ impl Snapshots {
                     failed: false,
                     unfinished: false,
                     mirror,
+                    handed: Vec::new(),
                     _pin: Pin::new(self.slot(root.path()), &snap.tree),
                 })),
                 Err(error) => {
@@ -236,10 +254,26 @@ impl Snapshots {
         self.mark(turn, root, false);
     }
 
-    /// Marks the kept `pre` of `root` in the turn `turn` as not complete because a call
-    /// ended without its snapshot after it ([`Kept::unfinished`]).
+    /// Marks the kept `pre` of `root` in the turn `turn` as not complete because a
+    /// command can write after the snapshot of its call ([`Kept::unfinished`]).
     pub(crate) fn mark_unfinished(&self, turn: TurnId, root: &Path) {
         self.mark(turn, root, true);
+    }
+
+    /// Hands `tree`, the snapshot of `root` before a call of the turn `turn` that ended
+    /// with no compare after it, to the turn's record: the end of the turn compares it
+    /// with the root and adds what changed to `touched`. `pin` keeps the tree until
+    /// then. Nothing happens for a root that the turn kept no `pre` of.
+    pub(crate) fn hand(&self, turn: TurnId, root: &Path, tree: String, pin: Pin) {
+        let mut turns = self.lock_turns();
+        let Some(record) = turns.get_mut(&turn) else { return };
+        let kept = record.roots.iter_mut().find_map(|known| match &mut known.state {
+            State::Kept(kept) if known.root.path() == root => Some(kept),
+            _ => None,
+        });
+        if let Some(kept) = kept {
+            kept.handed.push((tree, pin));
+        }
     }
 
     fn mark(&self, turn: TurnId, root: &Path, unfinished: bool) {
@@ -274,12 +308,7 @@ impl Snapshots {
             }) else {
                 return;
             };
-            for change in changes {
-                kept.touched.insert(change.path.clone());
-                if let Some(from) = &change.from {
-                    kept.touched.insert(from.clone());
-                }
-            }
+            kept.add(changes);
             let mut meta = kept.meta.clone();
             meta.phase = "last".to_owned();
             set_touched(&mut meta, &kept.touched);
@@ -367,7 +396,7 @@ impl Snapshots {
         let root = known.root;
         let path = root.path().to_path_buf();
         let mut end = RootEnd::default();
-        let kept = match known.state {
+        let mut kept = match known.state {
             State::Kept(kept) => kept,
             State::TooLarge => {
                 push_once(
@@ -393,6 +422,15 @@ impl Snapshots {
         end.add_left_out(&path, &kept.pre.left_out);
         if let Some(reason) = kept.mirror.as_ref().and_then(|mirror| mirror.missing) {
             end.not_covered.push((path.clone(), format!("{NOT_COVERED_REFS}{reason}")));
+        }
+        // NOTE: a call that ended with no compare after it changed what it changed up
+        // to now; the same compare as after a call, before `post`, takes its paths.
+        for (tree, pin) in std::mem::take(&mut kept.handed) {
+            match self.changes_since(&path, &tree, &limits, false).await {
+                Ok(compared) => kept.add(&compared.changes),
+                Err(_) => kept.failed = true,
+            }
+            drop(pin);
         }
         let post = match self.snap(&path, &limits, Taking::Ignored).await {
             Ok(post) => post,

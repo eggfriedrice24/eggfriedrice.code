@@ -44,6 +44,8 @@ into the GitHub release notes, and it stops when the section is missing.
   default` ends it. `efr send --mode` is for one prompt.
 - Files in the turn's scratch directory are no longer in the changes row, in
   `efr diff` or in `efr undo`.
+- An interrupted call's files are in the turn's changes, and `efr undo` reverts them
+  with no `--force`. The same is true for a call whose snapshot after it failed.
 
 ### Fixed
 
