@@ -446,7 +446,7 @@ async fn a_call_that_writes_only_cache_dirs_runs_no_git_command_more_than_an_idl
 }
 
 #[tokio::test]
-async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file() {
+async fn a_turn_end_builds_the_own_tree_for_a_file_of_another_program() {
     let world = World::with_git_log();
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "0\n");
@@ -477,6 +477,49 @@ async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file
     own_tree.extend(
         ["diff-tree", "diff-tree", "ls-tree", "read-tree", "update-index", "write-tree"]
             .map(String::from),
+    );
+    own_tree.sort();
+    assert_eq!(ends[1], own_tree, "the own tree and its diff");
+}
+
+/// A new ignored file that a shell call made, such as a fresh `.env`, also builds the
+/// own tree at the end of the turn: the call's snapshot does not take it, the last
+/// snapshot does, so the compare holds a path that the record does not name. The row
+/// leaves it out (see `own.rs`).
+#[tokio::test]
+async fn a_turn_end_builds_the_own_tree_for_a_new_ignored_file_of_a_call() {
+    let world = World::with_git_log();
+    let dir = world.dir("p");
+    write(&dir.join(".gitignore"), ".env\n");
+    write(&dir.join("a.txt"), "0\n");
+    let mut ends = Vec::new();
+    for (n, ignored) in [(1, false), (2, true)] {
+        call_runs(&world, n, &dir, || {
+            write(&dir.join("a.txt"), &format!("{n}\n"));
+            if ignored {
+                write(&dir.join(".env"), "KEY=1\n");
+            }
+        })
+        .await;
+        world.git_runs();
+        world.snapshots.turn_end(turn(n), limits()).await;
+        ends.push(world.git_runs());
+    }
+    // NOTE: `add` and one `write-tree` take the ignored file into `post`; the rest is
+    // the own tree, its diff and the window after the last call.
+    let mut own_tree = ends[0].clone();
+    own_tree.extend(
+        [
+            "add",
+            "diff-tree",
+            "diff-tree",
+            "ls-tree",
+            "read-tree",
+            "update-index",
+            "write-tree",
+            "write-tree",
+        ]
+        .map(String::from),
     );
     own_tree.sort();
     assert_eq!(ends[1], own_tree, "the own tree and its diff");

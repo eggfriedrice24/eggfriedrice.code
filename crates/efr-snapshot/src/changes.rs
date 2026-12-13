@@ -120,7 +120,10 @@ impl Snapshots {
     /// and `post`. When each of its paths is in `record`, it is the result and no git
     /// command runs; when none is, nothing is. Else this builds the own tree as `post`
     /// with the other paths as `pre` has them, so the list and the patch come from one
-    /// diff, and git pairs a rename only between the turn's own paths.
+    /// diff, and git pairs a rename only between the turn's own paths. Such a build
+    /// comes for a file of another program, and also for a new ignored file that a
+    /// shell call made (a fresh `.env`): the call's snapshot does not take it, so the
+    /// record does not name it, but `post` does.
     pub(crate) async fn own_changes(
         &self,
         store: &Store,
