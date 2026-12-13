@@ -226,6 +226,7 @@ impl ConversationActor {
             more_notices: 0,
             carried: self.notices.carried.clone(),
             attachments: Vec::new(),
+            mode_pick: None,
         }))
     }
 

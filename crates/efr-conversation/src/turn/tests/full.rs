@@ -628,6 +628,23 @@ async fn a_pick_of_full_runs_a_later_prompt_that_names_no_mode_as_auto() {
     assert_eq!(after, (Mode::Cautious, Mode::Cautious, None));
 }
 
+/// The turn takes the pick from the actor, not from the page of the newest events that
+/// it reads: with a page of 2 events, the `turn_started` of the turn before is not in
+/// it, and the pick still holds.
+#[tokio::test]
+async fn the_pick_holds_when_the_turn_before_is_not_in_the_page() {
+    let mut setup = full(None);
+    setup.config.mode = Mode::Cautious;
+    setup.config.history = crate::history::HistoryLimits::new(2, 64 * 1024 * 1024);
+    let script = Script::new(Vec::new());
+    let mut h = setup.start_model(script as Arc<dyn efr_provider::Provider>).await;
+
+    let first = picked_turn(&mut h, named(Mode::Auto), Origin::Shell).await;
+    assert_eq!(first, (Mode::Auto, Mode::Auto, Some(Mode::Auto)));
+    let plain = picked_turn(&mut h, TurnSettings::default(), Origin::Shell).await;
+    assert_eq!(plain, (Mode::Auto, Mode::Auto, Some(Mode::Auto)), "the pick holds");
+}
+
 #[tokio::test]
 async fn a_phone_steer_reaches_a_turn_that_runs_a_pick_of_full_as_auto() {
     let mut setup = full(None);

@@ -336,6 +336,7 @@ impl NewPrompt {
             more_notices: 0,
             carried: None,
             attachments: self.attachments,
+            mode_pick: None,
         }
     }
 }
@@ -1538,6 +1539,9 @@ impl ConversationActor {
         if !spec.is_wake() {
             self.notices.take_for_prompt(&mut spec);
         }
+        // NOTE: the pick of now, not of when the prompt was queued: a turn before it may
+        // have changed it.
+        spec.mode_pick = self.mode_pick;
         let turn_id = spec.turn_id;
         let control = Control::new();
         let turn = turn::run(

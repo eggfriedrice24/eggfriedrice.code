@@ -215,6 +215,10 @@ pub(crate) struct TurnSpec {
     pub(crate) carried: Option<TurnExits>,
     /// The files of the prompt, which its first message holds before the prompt text.
     pub(crate) attachments: Vec<Attachment>,
+    /// The conversation's mode pick when the turn starts, as the actor keeps it
+    /// ([`EffectiveSettings::mode_pick`] of the newest turn): the one source of the
+    /// pick, also after a turn with more events than the page that the turn reads.
+    pub(crate) mode_pick: Option<Mode>,
 }
 
 /// What started a turn.
@@ -666,14 +670,15 @@ impl Turn {
             _ => None,
         };
         // NOTE: the settings of the turn before, as the log has them: a prompt that names
-        // no model or no mode takes the conversation's pick from there (`sticky.rs`).
+        // no model takes the conversation's pick from there (`sticky.rs`). The mode pick
+        // comes from the actor (`TurnSpec::mode_pick`).
         let previous = snapshot.newest_settings().cloned();
         let place = Place {
             sandbox: &sandbox,
             project_root,
             home: engine.locations().home(),
             wake: self.spec.is_wake(),
-            pick: previous.as_ref().and_then(|previous| previous.mode_pick),
+            pick: self.spec.mode_pick,
         };
         let asked = sticky::asked(&self.spec.settings, previous.as_ref(), &config);
         let mut settings = match settings::resolve(&asked, &config, self.spec.origin, place) {
