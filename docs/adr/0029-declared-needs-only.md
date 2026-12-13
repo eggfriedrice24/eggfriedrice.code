@@ -2,7 +2,11 @@
 
 Status: accepted, 2026-11-20. It amends ADR 0006 (the prediction of exits), 0010
 (jobs), 0011 (the views), 0013 (the bus filter), 0015 (full mode as `auto`) and 0023
-(the reviewer). ADR 0024 (logins as grants) does not change.
+(the reviewer). ADR 0024 (logins as grants) does not change. Amended by ADR 0031
+(0.0.17): decision 10 changes. Full mode has no questions, no policy rows and no
+floors; the delete guard refuses only a delete of the whole tree of `/`, `~` or a dir
+above `~`. Decision 8 holds with one change: a refusal of the guard counts toward the
+3 refusals in a row that stop a turn.
 
 ## Context
 
