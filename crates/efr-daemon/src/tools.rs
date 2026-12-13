@@ -58,9 +58,9 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    CallId, CallProof, ConversationId, FileChange, FileChanges, InputWait, Launch, NeedView, Needs,
-    ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId, TurnUndoResult,
-    UndoRefused,
+    BusKind, CallId, CallProof, ConversationId, FileChange, FileChanges, InputWait, Launch,
+    NeedView, Needs, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId,
+    TurnUndoResult, UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
@@ -601,6 +601,24 @@ pub(crate) async fn declared_names(
     (named, needs.view.contains(&NeedView::Mounts))
 }
 
+/// Why this machine cannot give a contained call of `conversation` what its `needs`
+/// name, as the model reads it: a desktop with no socket that a call may use, or a
+/// session bus that the machine lacks. The launch checks the same again (efr's r017
+/// plan, A6).
+fn unmet_need(
+    sandbox: &SandboxService,
+    conversation: ConversationId,
+    needs: &Needs,
+) -> Option<String> {
+    for &kind in &needs.desktop {
+        if let Err(error) = sandbox.desktop_socket(conversation, kind) {
+            return Some(format!("needs.desktop {}: {error}", kind.as_str()));
+        }
+    }
+    (needs.bus == Some(BusKind::Session) && !sandbox.has_session_bus())
+        .then(|| format!("needs.bus session: {}", efr_sandbox::SandboxError::NoSessionBus))
+}
+
 /// True when `call` makes the hidden shell forget sudo's cached credentials before and
 /// after its line: a full call, and an `auto` call that runs outside the sandbox.
 fn forgets_around(call: &CallContext) -> bool {
@@ -612,7 +630,8 @@ impl DaemonToolbox {
     /// shell call, and about the targets of a `write_file`, `apply_patch` or `edit`
     /// call; `None` for another tool or without a sandbox. `Err` is what the model reads
     /// when the call does not run: a line of an `auto` turn that names a loopback port
-    /// of a job of the conversation that efrd does not forward.
+    /// of a job of the conversation that efrd does not forward, or whose `needs` name a
+    /// desktop or a session bus that this machine lacks.
     async fn facts(
         &self,
         call: &ToolCall,
@@ -654,13 +673,21 @@ impl DaemonToolbox {
             facts.covered = self.cover_facts(&call.context, &request.covers, projects).await;
             return Ok(Some(facts));
         };
+        let needs = declared.needs.as_ref();
+        // NOTE: a contained call whose desktop or session bus this machine lacks cannot
+        // start, so it fails here, before a review spends a request on it (r017 A6).
+        if call.context.sandboxed()
+            && let Some(reason) =
+                needs.and_then(|needs| unmet_need(sandbox, call.context.conversation_id, needs))
+        {
+            return Err(efr_conversation::unmet_needs(&reason));
+        }
         let engine = Arc::clone(&engine.borrow());
         let command_dir = declared.command_dir.as_deref();
         let locations = engine.locations();
         // NOTE: efr reads no line for a need (efr's r014 plan, section 1): the facts
         // come from the declared `needs`, and in full mode from the paths that the tool
         // declares as writes, whose records and home copies full mode keeps (4.3).
-        let needs = declared.needs.as_ref();
         let mut request =
             efr_permissions::FactRequest::default().with_needs(needs, command_dir, locations);
         let writes = if call.context.is_full() {

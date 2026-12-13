@@ -553,6 +553,8 @@ not run, and the model reads what to change:
 | the network view is off (`network.netview = false`, a failed self-test) | `needs.view network is off on this machine (network.netview is false, or its self-test failed). Use needs.network.` |
 | a bus view is off (`dbus.proxy = false`, a failed self-test) | `needs.view system_bus is off on this machine (dbus.proxy is false, or its self-test failed). Use needs.bus.`, the same for `session_bus` |
 | the mount view is off (efrd has no mount view) | `needs.view mounts is off on this machine (efr has no mount view). Use needs.outside.` |
+| a `desktop` with no socket that a call may use (see "Desktop sockets") | `needs.desktop {name}: efr found no {desktop} session in the terminal of this prompt`, such as `needs.desktop hyprland: efr found no Hyprland session in the terminal of this prompt`. efr checks this before the reviewer reads the call |
+| `bus` `session` on a machine with no session bus | `needs.bus session: a session bus grant, but the user has no session bus`. efr checks this before the reviewer reads the call |
 | a path of `write` that efr cannot open in the sandbox | `needs.write {path}: efr cannot open this path in the sandbox ({why}). Use write_file or edit for a file, or run the one command with needs.outside.` `{why}` is `it runs code later`, `the sandbox hides it`, `it is at or above a write root` or `it is outside the home directory` |
 
 A need that the sandbox gives already is no error and no exit: a write in a write

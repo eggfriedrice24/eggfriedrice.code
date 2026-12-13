@@ -475,3 +475,41 @@ async fn shell_cache_delete_reaches_real_cache_in_the_real_sandbox() {
     drop(client);
     daemon.stop().await.unwrap();
 }
+
+/// A call whose `needs` name a desktop or the session bus that the machine lacks fails
+/// before the review, with the reason of the launch in its result and its row (efr's
+/// r017 plan, A6). The test daemon's machine has neither, and nothing runs.
+#[tokio::test]
+async fn a_need_that_the_machine_lacks_is_refused_before_the_review() {
+    let cases = [
+        (
+            json!({ "desktop": ["hyprland"], "reason": "hyprctl lists the windows" }),
+            "needs.desktop hyprland: efr found no Hyprland session in the terminal of this prompt",
+        ),
+        (
+            json!({ "bus": "session", "reason": "busctl lists the session services" }),
+            "needs.bus session: a session bus grant, but the user has no session bus",
+        ),
+    ];
+    for (needs, reason) in cases {
+        let dirs = Arc::new(TestDirs::new().unwrap());
+        let input = json!({ "command": "hyprctl clients", "needs": needs });
+        let model = ScriptedModel::reviewed(vec![("shell", input)], REVIEWER_ALLOWS);
+        let daemon = reviewed_daemon(&dirs, Arc::clone(&model)).await;
+
+        let (_, events) =
+            run_turn(&daemon, "list my windows", Mode::Auto, ApprovalDecision::Deny).await;
+
+        assert_eq!(model.reviews(), 0, "{reason}: {:?}", kinds(&events));
+        let refused = events.iter().find_map(|envelope| match &envelope.event {
+            Event::ToolCallCompleted { output, refusal, .. } => {
+                Some((output.clone(), refusal.clone()))
+            }
+            _ => None,
+        });
+        let (output, refusal) = refused.unwrap();
+        assert_eq!(output, format!("the needs of the shell call are not valid: {reason}"));
+        assert_eq!(refusal.as_deref(), Some(reason));
+        daemon.stop().await.unwrap();
+    }
+}

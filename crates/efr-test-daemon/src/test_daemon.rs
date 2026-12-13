@@ -493,6 +493,15 @@ impl TestDaemonBuilder {
         self
     }
 
+    /// Gives the daemon `session` as its session bus, a test's own socket or stand-in,
+    /// and leaves the bus filter as it is: a call that needs the session bus then finds
+    /// one on the daemon's machine, as on a machine with a desktop session.
+    #[must_use]
+    pub fn session_bus(mut self, session: impl Into<PathBuf>) -> Self {
+        self.settings.buses.1 = Some(session.into());
+        self
+    }
+
     /// Runs `program` as `xdg-dbus-proxy`, in place of the trusted program on a `PATH`:
     /// a test's fake, or the real one for the tests of the real bus.
     #[must_use]

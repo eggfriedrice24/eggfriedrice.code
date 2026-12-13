@@ -973,7 +973,14 @@ spec; `docs/sandbox.md` for the user's view):
   that needs a cookie (`$XAUTHORITY` in the prompt's terminal, which only
   `DesktopEnv::has_xauthority` says, or in efrd's start environment, or
   `~/.Xauthority`), refuses the call with
-  `SandboxError::NoDesktop`, and no probe runs again.
+  `SandboxError::NoDesktop`, and no probe runs again. The facts of a contained call
+  (`DaemonToolbox::facts`) run the same lookup (`SandboxService::desktop_socket`) for
+  each `needs.desktop` word, and check `needs.bus = "session"` against the machine's
+  session bus (`SandboxService::has_session_bus`), before the review: a need that the
+  machine lacks gives `Err` with the lead of invalid needs
+  (`efr_conversation::unmet_needs`), so the call does not run, no review spends a
+  request, and the row reads `refused · needs.desktop <kind>: <reason>`. The launch
+  checks again.
 - `prepare` takes the plan lock of the call's projects (`sandbox/lock.rs`), makes the
   target of an approved `MakeFile`, `MakeDir` or `MakeFirstDir` grant through its
   parent's descriptor (`sandbox/fs.rs`, `openat2` with no link on the way), and

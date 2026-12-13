@@ -269,7 +269,9 @@ turns.
   its `refusal` (`approvals::invalid_needs`), so the row reads `refused · needs.reason
   is missing`; any other failure of the requirements, such as an input that does not
   match the schema, is no refusal. A need that efr cannot use (`Cause::NeedError`)
-  gives the first sentence of its error as the refusal the same way.
+  gives the first sentence of its error as the refusal the same way. A toolbox that
+  finds a need that the machine lacks, such as a desktop with no socket, words its
+  error with `unmet_needs`, so its row is the same refusal row.
 - Refusals and denials. A floor (`secret`, `config`) refuses the exit before any
   question and records `exit_judged` (judge `floor`, with the floor's text, such as `a
   secret (floor)`, as its rationale and as the call's refusal); three such refusals in

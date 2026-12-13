@@ -1183,6 +1183,54 @@ async fn the_plan_names_come_from_the_declared_needs() {
     assert_eq!(named, (vec![app, home.join("p/other/df.txt")], true));
 }
 
+/// A contained call whose `needs` name a desktop or the session bus that this machine
+/// lacks is refused before the review, with the reason of the launch (efr's r017 plan,
+/// A6). A desktop with a socket passes, and outside `auto` nothing is checked.
+#[tokio::test]
+async fn a_desktop_or_a_session_bus_that_the_machine_lacks_is_refused_before_the_review() {
+    let (_temp, root) = canonical_temp();
+    let home = root.join("home");
+    let runtime = root.join("xrt");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let host = crate::sandbox::HostFacts { user_runtime: runtime.clone(), ..Default::default() };
+    let toolbox = sandboxed_on(&root, Settings::default(), host).await;
+    let reason = "the user asked for it";
+    let requirements = async |needs: serde_json::Value, mode: Mode| {
+        let mut needs = needs;
+        needs["reason"] = json!(reason);
+        let mut shell =
+            call("shell", json!({ "command": "hyprctl clients", "needs": needs }), &home);
+        shell.context = shell.context.with_mode(mode);
+        toolbox.requirements(&shell).await
+    };
+
+    let desktop = requirements(json!({ "desktop": ["wayland"] }), Mode::Auto).await;
+    assert_eq!(
+        desktop.unwrap_err(),
+        "the needs of the shell call are not valid: needs.desktop wayland: efr found no Wayland \
+         session in the terminal of this prompt"
+    );
+    let bus = requirements(json!({ "bus": "session" }), Mode::Auto).await;
+    assert_eq!(
+        bus.unwrap_err(),
+        "the needs of the shell call are not valid: needs.bus session: a session bus grant, but \
+         the user has no session bus"
+    );
+    for mode in [Mode::Full, Mode::Cautious] {
+        assert!(requirements(json!({ "bus": "session" }), mode).await.is_ok(), "{mode:?}");
+    }
+
+    let _listener = std::os::unix::net::UnixListener::bind(runtime.join("wayland-1")).unwrap();
+    let Some((sandbox, _)) = toolbox.sandbox.as_ref() else { unreachable!() };
+    let env = efr_protocol::DesktopEnv {
+        wayland_display: Some("wayland-1".to_owned()),
+        ..Default::default()
+    };
+    sandbox.set_desktop(ConversationId::from_uuid(uuid::Uuid::from_u128(1)), Some(&env));
+    let found = requirements(json!({ "desktop": ["wayland"] }), Mode::Auto).await;
+    assert!(found.unwrap().facts.is_some(), "a desktop with a socket goes on to the review");
+}
+
 /// The parts of [`sandbox_in`]: the service, the sender of the default engine of its
 /// home, its clock and its store.
 type SandboxParts = (
@@ -1195,6 +1243,16 @@ type SandboxParts = (
 /// A sandbox service with its dirs in `root` and efr's data root at `data`, whose home
 /// is `home`, with the default engine of that home.
 async fn sandbox_in(root: &Path, data: &Path, home: &Path) -> SandboxParts {
+    sandbox_on(root, data, home, crate::sandbox::HostFacts::default()).await
+}
+
+/// [`sandbox_in`] on the machine facts `host`.
+async fn sandbox_on(
+    root: &Path,
+    data: &Path,
+    home: &Path,
+    host: crate::sandbox::HostFacts,
+) -> SandboxParts {
     let clock = TestClock::new();
     let store = efr_test_support::TestStore::open(clock.shared()).await.unwrap();
     let dirs =
@@ -1202,7 +1260,7 @@ async fn sandbox_in(root: &Path, data: &Path, home: &Path) -> SandboxParts {
     let sandbox = crate::sandbox::SandboxService::new(crate::sandbox::ServiceParts {
         dirs: dirs.clone(),
         home: Home::new(home).unwrap(),
-        host: crate::sandbox::HostFacts::default(),
+        host,
         source: None,
         seams: crate::sandbox::Seams::default(),
         registry: dirs.config().join("projects.toml"),
@@ -1220,9 +1278,18 @@ async fn sandbox_in(root: &Path, data: &Path, home: &Path) -> SandboxParts {
 /// A toolbox with a sandbox service in `root`, whose home is `root/home`, and the
 /// default engine of that home.
 async fn sandboxed(root: &Path, settings: Settings) -> DaemonToolbox {
+    sandboxed_on(root, settings, crate::sandbox::HostFacts::default()).await
+}
+
+/// [`sandboxed`] on the machine facts `host`.
+async fn sandboxed_on(
+    root: &Path,
+    settings: Settings,
+    host: crate::sandbox::HostFacts,
+) -> DaemonToolbox {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let (sandbox, engine, _clock, _store) = sandbox_in(root, &root.join("d"), &home).await;
+    let (sandbox, engine, _clock, _store) = sandbox_on(root, &root.join("d"), &home, host).await;
     let (toolbox, _settings) = toolbox_with(&home, settings);
     toolbox.with_sandbox(sandbox, engine.subscribe())
 }

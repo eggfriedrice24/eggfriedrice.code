@@ -109,6 +109,7 @@ mod web;
 pub use actor::{
     ConversationActor, ConversationHandle, ConversationState, PromptRouting, completed_result,
 };
+pub use approvals::unmet_needs;
 pub use attachments::{Attachments, NoAttachments};
 pub use config::{
     AllowWriter, ConfigSource, ConversationConfig, ConversationDeps, ConversationStart,

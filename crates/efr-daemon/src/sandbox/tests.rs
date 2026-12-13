@@ -359,7 +359,10 @@ async fn a_desktop_grant_binds_the_socket_of_the_prompts_terminal() {
         Launch::Contained { grants: vec![Grant::Desktop { desktop: DesktopKind::Hyprland }] };
     let conversation = ConversationId::from_uuid(uuid::Uuid::from_u128(1));
 
-    // efrd's own start environment names no Hyprland, and no prompt sent one.
+    // efrd's own start environment names no Hyprland, and no prompt sent one. The facts
+    // of a call read the same lookup before the review (r017 A6).
+    assert!(service.desktop_socket(conversation, DesktopKind::Hyprland).is_err());
+    assert!(!service.has_session_bus(), "the fixture's machine has no session bus");
     let refused = service.prepare(&call(&fixture, launch.clone(), Vec::new()), &input).await;
     let Err(error) = refused else { panic!("refused: {refused:?}") };
     assert_eq!(
@@ -373,6 +376,7 @@ async fn a_desktop_grant_binds_the_socket_of_the_prompts_terminal() {
         ..DesktopEnv::default()
     };
     service.set_desktop(conversation, Some(&desktop));
+    assert!(service.desktop_socket(conversation, DesktopKind::Hyprland).is_ok());
     let prepared = service.prepare(&call(&fixture, launch, Vec::new()), &input).await.unwrap();
     let spec = SandboxSpec::from_json(&std::fs::read(prepared.run.dir.join("spec.json")).unwrap())
         .unwrap();

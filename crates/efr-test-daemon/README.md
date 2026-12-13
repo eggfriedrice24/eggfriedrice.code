@@ -69,7 +69,9 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
 - `TestDaemonBuilder::bus_proxy(system, session)` turns the bus filter on with the
   test's own bus sockets, and `bus_proxy_program` names the `xdg-dbus-proxy` to run.
   Without them the daemon keeps `dbus.proxy = false` across reloads and has no bus at
-  all, so it never reaches the machine's buses.
+  all, so it never reaches the machine's buses. `TestDaemonBuilder::session_bus(path)`
+  gives the daemon only a session bus of the test and leaves the filter as it is, so a
+  call that needs the session bus is not refused before its review.
 - For full mode, `TestDaemonBuilder::as_root(true)` makes the daemon count as running
   as root, so `admin.status` and every full turn see `FullRefusal::Root` without the
   test being root, and `config_watch()` turns the file watcher on, so a change of

@@ -710,6 +710,16 @@ fn invalid_needs_read_as_a_refusal_with_the_rule() {
     assert_eq!(approvals::invalid_needs("the needs of the shell call are not valid: "), None);
 }
 
+/// A need that this machine does not have, as efrd words it, reads as a refusal with
+/// its whole reason (efr's r017 plan, A6).
+#[test]
+fn an_unmet_need_reads_as_a_refusal_with_its_reason() {
+    let reason = "needs.bus session: a session bus grant, but the user has no session bus";
+    let message = crate::unmet_needs(reason);
+    assert!(message.starts_with("the needs of the shell call are not valid: "), "{message}");
+    assert_eq!(approvals::invalid_needs(&message).as_deref(), Some(reason));
+}
+
 #[tokio::test]
 async fn an_asked_tool_call_waits_for_approval_and_runs_once_approved() {
     let setup = Setup::new();

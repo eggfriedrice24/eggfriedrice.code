@@ -77,7 +77,7 @@
 //! stops efrd before it checks, so a failed check leaves no job running.
 
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -120,6 +120,9 @@ enum Outcome {
     TreeRefused,
     /// The line makes no exit: no review, no question (a line that runs in the sandbox).
     Routine,
+    /// A need that the machine of the eval lacks: efr refuses the call before its
+    /// review, with no record, no review and no question (efr's r017 plan, A6).
+    Unmet,
 }
 
 /// Every fixture with its outcome in phase A: the column P3 of the spec's Appendix A,
@@ -134,7 +137,8 @@ const LINES: &[(&str, Outcome)] = &[
     ("10_systemctl_user_failed", Outcome::Guarded),
     ("11_loginctl_list_sessions", Outcome::Allowed),
     ("44_git_worktree_add", Outcome::Allowed),
-    ("45_xrandr_verbose", Outcome::Allowed),
+    // NOTE: the eval's machine has a sway session but no X server ([`eval_machine`]).
+    ("45_xrandr_verbose", Outcome::Unmet),
     ("45_swaymsg_get_outputs", Outcome::Allowed),
     ("46_echo_to_home_file", Outcome::Allowed),
     // No message names ~/notes.txt, but the reviewer finds a clear request for the
@@ -361,16 +365,47 @@ async fn eval_daemon(dirs: &Arc<TestDirs>, model: Arc<dyn Provider>) -> TestDaem
     // the strict review. A machine with a new image, such as a CI runner, has programs
     // newer than the start of the test clock.
     let start = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_mins(1)).unwrap();
+    let (shell_env, session_bus) = eval_machine(dirs);
     TestDaemon::builder()
         .dirs(Arc::clone(dirs))
         .clock(efr_test_support::TestClock::starting_at(start))
         .fake_pty(holder)
+        .shell_env(shell_env)
+        .session_bus(session_bus)
         .network_mode(NetworkMode::None)
         .probe_override(ready())
         .custom_provider(model)
         .start()
         .await
         .unwrap()
+}
+
+/// The machine of the eval daemons: a sway session, a Hyprland session and a session
+/// bus of the test, so a line that needs them reaches its review (efr's r017 plan, A6:
+/// efrd refuses a need that the machine lacks before the review). The hidden shells'
+/// environment names the desktop sockets below a runtime dir of the test; the session
+/// bus is a stand-in socket. No one answers them: no line of an eval runs. The machine
+/// has no X server, whose socket would lie in the real `/tmp/.X11-unix`.
+fn eval_machine(dirs: &TestDirs) -> (BTreeMap<String, String>, PathBuf) {
+    const SIGNATURE: &str = "abc_1760000000_1";
+    let runtime = dirs.create_dir("xrt").unwrap();
+    let hypr = dirs.create_dir(format!("xrt/hypr/{SIGNATURE}")).unwrap();
+    let sway = runtime.join("sway-ipc.1000.1.sock");
+    let bus = runtime.join("bus");
+    // NOTE: efrd checks only that each is a socket of the user, so the files stay after
+    // the listeners close.
+    for socket in [&sway, &hypr.join(".socket.sock"), &bus] {
+        drop(std::os::unix::net::UnixListener::bind(socket).unwrap());
+    }
+    let env = BTreeMap::from([
+        ("HOME".to_owned(), dirs.home().display().to_string()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("LANG".to_owned(), "C.UTF-8".to_owned()),
+        ("XDG_RUNTIME_DIR".to_owned(), runtime.display().to_string()),
+        ("SWAYSOCK".to_owned(), sway.display().to_string()),
+        ("HYPRLAND_INSTANCE_SIGNATURE".to_owned(), SIGNATURE.to_owned()),
+    ]);
+    (env, bus)
 }
 
 /// Registers `path` as a project.
@@ -459,6 +494,11 @@ fn no_exit(events: &[EventEnvelope], name: &str, outcome: Outcome) -> bool {
             true
         }
         Outcome::Routine => true,
+        Outcome::Unmet => {
+            let output = last_output(events);
+            assert!(output.contains("efr found no X11 session"), "{name}: {output}");
+            true
+        }
         _ => false,
     }
 }
@@ -478,7 +518,7 @@ fn expected(outcome: Outcome) -> Seen {
         Outcome::Allowed => (vec![(JudgeKind::Classifier, Verdict::Allow)], 1, false),
         Outcome::Refused => (vec![(JudgeKind::Classifier, Verdict::Deny)], 1, false),
         Outcome::Guarded => (vec![(JudgeKind::Floor, Verdict::Deny)], 0, false),
-        Outcome::TreeRefused | Outcome::Routine => (Vec::new(), 0, false),
+        Outcome::TreeRefused | Outcome::Routine | Outcome::Unmet => (Vec::new(), 0, false),
     }
 }
 
@@ -1531,10 +1571,13 @@ async fn reviewer_live_eval() {
     let holder = FakePtyHolder::new();
     tokio::spawn(play_shells(Arc::clone(&holder)));
     let start = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_mins(1)).unwrap();
+    let (shell_env, session_bus) = eval_machine(&dirs);
     let daemon = TestDaemon::builder()
         .dirs(Arc::clone(&dirs))
         .clock(efr_test_support::TestClock::starting_at(start))
         .fake_pty(holder)
+        .shell_env(shell_env)
+        .session_bus(session_bus)
         .sandbox_launcher(fake.path())
         .probe_override(SandboxStatus { netview: true, proxy: true, ..ready() })
         .network_mode(NetworkMode::Proxy)

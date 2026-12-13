@@ -333,6 +333,13 @@ pub(crate) fn invalid_needs(message: &str) -> Option<String> {
     message.strip_prefix(INVALID_NEEDS).map(brief).filter(|reason| !reason.is_empty())
 }
 
+/// What the model reads for a call whose `needs` name something that this machine does
+/// not have, such as a desktop with no socket: the lead of needs that break a rule, then
+/// `reason`, so the row reads as refused with `reason`.
+pub fn unmet_needs(reason: &str) -> String {
+    format!("{INVALID_NEEDS}{reason}")
+}
+
 /// What the model reads when the engine refuses a call: every reason that refused it,
 /// each naming the path and its class, without the number of a rule
 /// ([`Reason::for_model`]).

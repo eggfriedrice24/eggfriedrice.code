@@ -653,29 +653,48 @@ impl SandboxService {
         }
     }
 
-    /// The control sockets of the desktop grants of `call`, found and checked now for
-    /// the variables of the terminal of the conversation's last prompt, else efrd's
-    /// own. A grant without a socket that a call may use refuses the call with
+    /// The control sockets of the desktop grants of `call`, each found and checked now
+    /// by [`desktop_socket`](Self::desktop_socket). A grant without a socket that a call
+    /// may use refuses the call with
     /// [`SandboxError::NoDesktop`](efr_sandbox::SandboxError::NoDesktop).
     fn desktop_sockets(&self, call: &CallContext) -> Result<Vec<DesktopSocket>, DaemonError> {
-        let wanted: Vec<DesktopKind> = call
-            .launch
+        call.launch
             .grants()
             .iter()
             .filter_map(|grant| match grant {
                 Grant::Desktop { desktop } => Some(*desktop),
                 _ => None,
             })
-            .collect();
-        if wanted.is_empty() {
-            return Ok(Vec::new());
-        }
+            .map(|kind| {
+                let socket = self
+                    .desktop_socket(call.conversation_id, kind)
+                    .map_err(|source| DaemonError::SandboxSpec { source })?;
+                tracing::debug!(
+                    desktop = kind.name(),
+                    socket = %socket.path.display(),
+                    "a desktop grant binds its socket"
+                );
+                Ok(socket)
+            })
+            .collect()
+    }
+
+    /// The control socket of the desktop `kind` for a call of `conversation`, found and
+    /// checked now for the variables of the terminal of the conversation's last prompt,
+    /// else efrd's own, or
+    /// [`SandboxError::NoDesktop`](efr_sandbox::SandboxError::NoDesktop). The facts of
+    /// a call read it before the review, and the prepare reads it again at the launch.
+    pub(crate) fn desktop_socket(
+        &self,
+        conversation: ConversationId,
+        kind: DesktopKind,
+    ) -> Result<DesktopSocket, efr_sandbox::SandboxError> {
         let client = self
             .inner
             .desktops
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
-            .get(&call.conversation_id)
+            .get(&conversation)
             .cloned();
         let host = &self.inner.host;
         let env = desktop::chosen(client.as_ref(), &host.desktop);
@@ -689,19 +708,13 @@ impl SandboxService {
                 desktop::lstat(&cookie).is_some(),
             ),
         };
-        let mut sockets = Vec::with_capacity(wanted.len());
-        for kind in wanted {
-            let socket = desktop::find(kind, env, &facts, &desktop::lstat)
-                .map_err(|source| DaemonError::SandboxSpec { source })?;
-            tracing::debug!(
-                desktop = kind.name(),
-                socket = %socket.path.display(),
-                from_prompt = client.is_some(),
-                "a desktop grant binds its socket"
-            );
-            sockets.push(socket);
-        }
-        Ok(sockets)
+        desktop::find(kind, env, &facts, &desktop::lstat)
+    }
+
+    /// True when the machine has a session bus that a grant can bind: the fact of the
+    /// shells' environment, or in a test build the seam's (DE14).
+    pub(crate) fn has_session_bus(&self) -> bool {
+        self.inner.host.session_bus.is_some()
     }
 
     /// `$R/sbx/<conversation>`, where the conversation's hidden shell writes its `PATH`,

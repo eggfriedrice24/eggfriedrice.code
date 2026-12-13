@@ -27,6 +27,8 @@ into the GitHub release notes, and it stops when the section is missing.
   directory. efr removes the empty file or directory that it made for `needs.write`
   when the call fails or does not start, if nothing changed it. An interrupted call
   keeps it.
+- A call that needs a desktop or a session bus that the machine does not have fails at
+  once with the reason, before a review.
 
 ## [0.0.16] - 2026-12-09
 
