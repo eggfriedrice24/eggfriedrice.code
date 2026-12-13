@@ -261,3 +261,37 @@ async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
     apply(&world, &plan(&world, 1, true, 2).await).await;
     assert!(!dir.join("job.txt").exists());
 }
+
+/// A file that a job and a call of the turn both changed needs `force` in either order:
+/// the window of the call (or of the end of the turn) sees the job's change as one of
+/// another program.
+#[tokio::test]
+async fn a_file_that_a_job_and_a_call_both_changed_needs_force_in_either_order() {
+    for job_first in [true, false] {
+        let world = World::new();
+        let dir = world.dir("p");
+        write(&dir.join("a.txt"), "old\n");
+        let since = world.clock.now();
+        let start =
+            world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+        world.snapshots.after_call(start.runs_on(true), limits()).await;
+        let job =
+            world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+        let by_call = || write(&dir.join("a.txt"), "by the call\n");
+        if !job_first {
+            call(&world, 1, &dir, false, by_call).await;
+        }
+        world.clock.advance(Duration::from_secs(30));
+        write(&dir.join("a.txt"), "by the job\n");
+        world.snapshots.after_job(job, since, limits()).await.unwrap();
+        if job_first {
+            call(&world, 1, &dir, false, by_call).await;
+        }
+        world.snapshots.turn_end(turn(1), limits()).await;
+
+        let undo = plan(&world, 1, false, 1).await;
+        let skip = PlanAction::Skip(UndoReason::OutsideTurnCalls);
+        assert_eq!(action(&undo, "a.txt"), skip, "job first: {job_first}");
+        assert!(forced(&undo, "a.txt").is_some(), "job first: {job_first}");
+    }
+}
