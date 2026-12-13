@@ -731,7 +731,7 @@ fn invalid_needs_read_as_a_refusal_with_the_rule() {
 /// its whole reason (efr's r017 plan, A6).
 #[test]
 fn an_unmet_need_reads_as_a_refusal_with_its_reason() {
-    let reason = "needs.bus session: a session bus grant, but the user has no session bus";
+    let reason = "needs.bus session: this machine has no session bus";
     let message = crate::unmet_needs(reason);
     assert!(message.starts_with("the needs of the shell call are not valid: "), "{message}");
     assert_eq!(approvals::invalid_needs(&message).as_deref(), Some(reason));

@@ -1270,8 +1270,8 @@ async fn a_desktop_or_a_session_bus_that_the_machine_lacks_is_refused_before_the
     let bus = requirements(json!({ "bus": "session" }), Mode::Auto).await;
     assert_eq!(
         bus.unwrap_err(),
-        "the needs of the shell call are not valid: needs.bus session: a session bus grant, but \
-         the user has no session bus"
+        "the needs of the shell call are not valid: needs.bus session: this machine has no \
+         session bus"
     );
     for mode in [Mode::Full, Mode::Cautious] {
         assert!(requirements(json!({ "bus": "session" }), mode).await.is_ok(), "{mode:?}");

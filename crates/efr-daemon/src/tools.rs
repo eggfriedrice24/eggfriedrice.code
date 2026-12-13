@@ -596,6 +596,9 @@ pub(crate) fn declared_names(
     (named, needs.view.contains(&NeedView::Mounts))
 }
 
+/// What the model reads for a `needs.bus session` on a machine with no session bus.
+const NO_SESSION_BUS: &str = "needs.bus session: this machine has no session bus";
+
 /// Why this machine cannot give a contained call of `conversation` what its `needs`
 /// name, as the model reads it: a desktop with no socket that a call may use, or a
 /// session bus that the machine lacks. The launch checks the same again (efr's r017
@@ -611,7 +614,7 @@ fn unmet_need(
         }
     }
     (needs.bus == Some(BusKind::Session) && !sandbox.has_session_bus())
-        .then(|| format!("needs.bus session: {}", efr_sandbox::SandboxError::NoSessionBus))
+        .then(|| NO_SESSION_BUS.to_owned())
 }
 
 /// True when `call` makes the hidden shell forget sudo's cached credentials before and

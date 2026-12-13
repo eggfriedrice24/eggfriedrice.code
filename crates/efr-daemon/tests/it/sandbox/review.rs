@@ -488,7 +488,7 @@ async fn a_need_that_the_machine_lacks_is_refused_before_the_review() {
         ),
         (
             json!({ "bus": "session", "reason": "busctl lists the session services" }),
-            "needs.bus session: a session bus grant, but the user has no session bus",
+            "needs.bus session: this machine has no session bus",
         ),
     ];
     for (needs, reason) in cases {

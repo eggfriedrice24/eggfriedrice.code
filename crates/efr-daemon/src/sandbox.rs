@@ -300,6 +300,11 @@ fn ssh_proxy_config(config: &Path, launcher: &Path) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
+/// True when `path` names a socket that exists, as a bus that a grant can bind.
+fn is_socket(path: Option<&Path>) -> bool {
+    path.and_then(desktop::lstat).is_some_and(|node| node.kind == desktop::NodeKind::Socket)
+}
+
 /// The variables of `names` in the `env` file bytes `env` (NUL-separated `NAME=value`
 /// entries) whose value is an absolute path, of a name that does not look like a
 /// secret ([`SandboxService::shell_variables`]).
@@ -712,9 +717,10 @@ impl SandboxService {
     }
 
     /// True when the machine has a session bus that a grant can bind: the fact of the
-    /// shells' environment, or in a test build the seam's (DE14).
+    /// shells' environment, or in a test build the seam's (DE14), names a socket that
+    /// exists. An address of a socket that is gone counts as no bus (r017 A6).
     pub(crate) fn has_session_bus(&self) -> bool {
-        self.inner.host.session_bus.is_some()
+        is_socket(self.inner.host.session_bus.as_deref())
     }
 
     /// `$R/sbx/<conversation>`, where the conversation's hidden shell writes its `PATH`,

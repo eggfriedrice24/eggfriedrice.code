@@ -82,6 +82,22 @@ fn only_a_path_of_a_harmless_name_fills_in_a_needs_variable() {
     );
 }
 
+/// r017 A6: a session bus counts only when its address names a socket that exists, so a
+/// `needs.bus session` on a machine whose bus is gone fails before the review.
+#[test]
+fn only_a_socket_that_exists_counts_as_a_bus() {
+    let dir = tempfile::tempdir().unwrap();
+    let socket = dir.path().join("bus");
+    let _listener = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+    let file = dir.path().join("file");
+    std::fs::write(&file, b"").unwrap();
+    assert!(super::is_socket(Some(&socket)));
+    assert!(!super::is_socket(Some(&dir.path().join("no-bus"))));
+    assert!(!super::is_socket(Some(&file)));
+    assert!(!super::is_socket(Some(dir.path())));
+    assert!(!super::is_socket(None));
+}
+
 struct Fixture {
     _dir: tempfile::TempDir,
     root: PathBuf,
