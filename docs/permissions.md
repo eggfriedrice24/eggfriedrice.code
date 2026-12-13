@@ -1013,6 +1013,10 @@ efr config reload.`
 - A limit: the watcher marks a change by the time when it reads the event of the
   file. A write in the last moment of the full work, whose event the watcher reads
   only after the work ended, is not marked. The time between is short.
+- A limit: the hold reads only `config.toml`. A change of the project registry
+  `projects.toml` that a full turn makes applies at once, also when it adds a
+  project, which a later `auto` turn can write. Check `projects.toml` after a full
+  turn that you did not watch.
 
 ### What you see
 
