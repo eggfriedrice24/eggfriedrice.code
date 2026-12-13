@@ -126,16 +126,18 @@ home dir or of `/`. A model writes it by accident in a few known forms.
 The guard refuses, among others: `rm -rf ~`, `~/*`, `"$HOME"`, `rm -rf /`, `/*`,
 `/home`, `rm -rf --no-preserve-root /`, the same behind `sudo`, `env`, `nice`,
 `timeout` or `/bin/rm`, `sh -c 'rm -rf ~'`, `eval 'rm -rf /'`, `false && rm -rf ~`,
-`find / -delete`, `find ~ -type f -delete`, `find / | xargs rm -rf`, `mv ~ /tmp/x`,
+`find / -delete`, `find ~ -type f -delete`, `find ~ -exec sudo rm -rf {} +`,
+`find / | xargs rm -rf`, `find ~ -type f | xargs rm`, `mv ~ /tmp/x`,
 `rsync -a --delete empty/ ~/`, `rm -rf *` and `rm -rf $PWD` in `~` or `/`,
-`cd / && rm -rf *`, and by the empty reading `rm -rf "$X"/*`, `rm -rf ~/$X`,
+`rm -rf "${HOME:?}"`, `cd / && rm -rf *`, `builtin cd ~ && rm -rf *`, and by the
+empty reading `rm -rf "$X"/*`, `rm -rf ~/$X`,
 `rm -rf ~/../$USER` and `cd $BUILD && rm -rf *`.
 
 It cannot see: `rm -rf "$X"`, `$(echo ~)`, `~root`, a loop or a pipe that hands the
 names over (`for f in ~/*; do rm -rf "$f"; done`, `ls ~ | xargs rm -rf`,
 `echo 'rm -rf ~' | sh`), a script, `python3 -c`, `perl -e`, `busybox rm`, a program
-that the model wrote, a second level of `sh -c`, and `xargs` with input that efr
-cannot read.
+that the model wrote, a second level of `sh -c`, `env -C ~ rm -rf .`, and `xargs`
+with input that efr cannot read.
 
 It does not refuse on purpose: `rm ~/*`, `chmod -R 000 ~`, `rm -rf /usr` and the other
 system dirs, `rm -rf ~/p`, a delete of a project root, of efr's own dirs or of a

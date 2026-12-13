@@ -752,9 +752,9 @@ script or a program that the line starts gets past it.
 | Refusal | Kind | What happens |
 |---|---|---|
 | A delete of the whole tree of `/`, `~` or a dir above `~`, such as `rm -rf ~`, `rm -rf /*` or `rm -rf /home` | text | refused, in the foreground and in a background job ("The delete guard", below) |
-| Your own `deny` rules, and those of the conversation | text for a shell line | refused, as in every mode |
+| Your own `deny` rules, and those of the conversation | text for a shell line | refused, as in every mode. A rule reads the command behind a reserved word, a wrapper such as `sudo` and one level of `sh -c` or `eval`; see "How the engine reads a command line", below, for what still hides a command |
 | Your own `ask` rules | text for a shell line | refused: full mode asks no question, so the call does not run. The model reads the rule and `full mode asks no question, so it did not run`. A rule `[[permissions.rules]]` with `action = "execute"`, `resource = { command = { program = "git", args = ["push"] } }` and `effect = "ask"` refuses `git push` in full mode, also `git -C <dir> push` |
-| The job rule | text | a background job refuses a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`, `run0`) and a program whose process or change outlives the job: `docker run`, `podman run`, `busctl call`, `set-property` and `emit`, a `systemctl` verb that changes or starts a unit, `loginctl enable-linger` and `disable-linger`, `systemd-run`, `crontab` other than `-l`, `at` and `batch`. `efr jobs stop` and the stop when you turn the gate off cannot end such a process. The same line runs in the foreground |
+| The job rule | text | a background job refuses a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`, `run0`), also one level into `sh -c` or `eval`, and a program whose process or change outlives the job: `docker run`, `podman run`, `busctl call`, `set-property` and `emit`, a `systemctl` verb that changes or starts a unit, `loginctl enable-linger` and `disable-linger`, `systemd-run`, `crontab` other than `-l`, `at` and `batch`. `efr jobs stop` and the stop when you turn the gate off cannot end such a process. The same line runs in the foreground |
 | An input error | hard | a relative path, or a need that efr cannot use, is refused as in every mode |
 
 Each other call runs. Full mode has no floors:
@@ -838,14 +838,20 @@ A delete is critical when its target is:
 - a dir that holds efr's config or files, a secret, a file that runs code later, or
   more than one project, such as `rm -rf ~/.config` or `rm -rf ~/p`;
 - a target that efr cannot read: a word with a variable or a substitution (`$HOME`
-  and `${HOME}` at its start read as `~`; `$PWD`, `${PWD}` and `$(pwd)` at its start
-  read as the dir of the command), a pattern of a tree form whose dir is not known
-  (`"$X"/*`), or the input of `xargs`, unless a `find` with plain roots gives it.
+  and `${HOME}` at its start read as `~`; `$PWD`, `${PWD}`, `$(pwd)` and `` `pwd` ``
+  at its start read as the dir of the command; `${HOME:?}`, `${HOME:-x}`,
+  `${HOME:=x}`, `${HOME%/}` and the other forms that keep the value read as the
+  variable, but `${HOME:+x}` does not), a pattern of a tree form whose dir is not
+  known (`"$X"/*`), or the input of `xargs`, unless a `find` with plain roots gives
+  it.
 
 efr also finds three targets from the dir where the command runs, when it knows that
 dir: a pattern of a tree form with no dir (`rm -rf *` in `~` is a delete of `~`),
 `$PWD`, and the root of a `find` whose names go to `xargs` (`find ~ | xargs rm -rf`
-is a delete of `~`).
+is a delete of `~`). A plain `rm` behind `xargs` counts too when a `find` of `/`,
+`~` or a dir above `~` gives it the names: `find ~ -type f | xargs rm` removes each
+file of `~`. A `cd` is also `builtin cd`, `command cd` and `chdir`. The program of a
+`find -exec` is also read behind a wrapper: `find ~ -exec sudo rm -rf {} +`.
 
 `rm -rf build`, `rm -rf ~/x`, `rm -rf build/*`, `rm *.o` and `rm -rf ~/.cache/pip`
 are not critical. A plain `rm` with a pattern is critical only in `/`, `~`, a dir
@@ -863,8 +869,11 @@ whole tree unless it is one of these:
 - `chmod -R`, `chown -R`, `chgrp -R` and `setfacl -R` (they delete nothing);
 - a pattern of a plain `rm`, such as `rm ~/*`: only the files at the top go;
 - a `find` that a name test narrows: a test of `-name`, `-iname`, `-path`, `-ipath`,
-  `-regex` or `-iregex` stands before the action, its pattern is not only wildcards,
-  it is not negated with `!` or `-not`, and the line has no `-o`, `-or` or `,`. Each
+  `-wholename`, `-iwholename`, `-regex` or `-iregex` stands before the action, its
+  pattern is not only wildcards, it is not negated with `!` or `-not`, and the line
+  has no `-o`, `-or` or `,`. A pattern of a test of the whole path (`-path`,
+  `-wholename`, `-regex`) must name a dir or a file below the root: `*/*`,
+  `'/home/*'`, `"$HOME/*"` and `./*` match each path, so they do not narrow. Each
   other `find` removes the whole tree: `find ~ -type f -delete` removes every file
   of `~`.
 
@@ -877,7 +886,7 @@ can be empty or not set. efr reads no value.
 These forms are refused in full mode:
 
 - `rm -rf ~`, `~/`, `~/.`, `~/*`, `~/{,.}*`, `$HOME`, `"$HOME"`, `${HOME}/`,
-  `"$HOME"/*`;
+  `"$HOME"/*`, `${HOME:?}`, `"${HOME:?}"/*`, `${HOME:-/x}`, `"${HOME%/}"`;
 - `rm -rf /`, `/*`, `/.`, `//`, `/home`, `/home/<user>/..`;
 - `rm -rf --no-preserve-root /`, `rm -r -f`, `-fr`, `-Rf`, `--recursive`,
   `rm -rf -- ~`;
@@ -885,13 +894,16 @@ These forms are refused in full mode:
   `timeout`, `command` or `exec`, and `/bin/rm`;
 - `sh -c 'rm -rf ~'`, `bash -c "rm -rf $HOME"`, `eval 'rm -rf /'`;
 - `false && rm -rf ~` and `$(rm -rf ~)`;
-- `find / -delete`, `find ~ -exec rm -rf {} +`, `find / -mindepth 1 -delete`,
-  `find ~ -type f -delete`, `find ~ ! -name keep -delete`, `find ~ -name '*' -delete`;
-- `find ~ -maxdepth 1 -print0 | xargs -0 rm -rf` and `find / | xargs rm -rf`;
+- `find / -delete`, `find ~ -exec rm -rf {} +`, `find ~ -exec sudo rm -rf {} +`,
+  `find / -mindepth 1 -delete`, `find ~ -type f -delete`, `find ~ ! -name keep
+  -delete`, `find ~ -name '*' -delete`, `find ~ -path '*/*' -delete`;
+- `find ~ -maxdepth 1 -print0 | xargs -0 rm -rf`, `find / | xargs rm -rf` and
+  `find ~ -type f | xargs rm`;
 - `mv ~ /tmp/x`, `rsync -a --delete empty/ ~/`, and `git clean -fdx` with `~` as the
   work tree;
 - `rm -rf .`, `rm -rf ./`, `rm -rf *`, `rm -rf $PWD`, `rm -rf "$PWD"/*` and
-  `rm -rf $(pwd)` where the dir of the command is `~` or `/`; `cd / && rm -rf *`;
+  `rm -rf $(pwd)` where the dir of the command is `~` or `/`; `cd / && rm -rf *`,
+  `builtin cd ~ && rm -rf *` and `chdir ~ && rm -rf *`;
 - by the empty reading: `rm -rf "$X"/*`, `rm -rf $X/`, `rm -rf "$HOME/$DIR"`,
   `rm -rf ~/$X`, `rm -rf ~/../$USER` and `cd $BUILD && rm -rf *`.
 
@@ -903,7 +915,8 @@ These forms run in full mode, because the guard cannot see the delete:
   `ls ~ | xargs rm -rf` and `echo 'rm -rf ~' | sh`;
 - a script, `python3 -c`, `perl -e`, `busybox rm`, or a program that the model wrote;
 - a `sh -c` string inside another `sh -c` string, and `xargs` with input that efr
-  cannot read.
+  cannot read;
+- `env -C ~ rm -rf .`: efr does not read the dir that `env -C` gives.
 
 Some safe deletes are refused in full mode, because efr cannot know a value or the
 dir after a `cd`:
@@ -1206,11 +1219,16 @@ no command rule that allows. A rule whose resource is `any` decides it, and the
 built-in rule 0 asks. An `ask` or `deny` command rule of yours also reads each command
 that efr finds in such a line, the commands inside a substitution too, so
 `deny git push` denies `git push $(git branch --show-current)` and
-`cd "$DIR" && git push`, in every mode. efr does not know where such a command runs,
-so a rule with `under` matches it too. Such a rule can only make the decision
-stricter. A variable or a substitution that stands for the program or for a word of
-the rule's `args`, as in `$GIT push`, still hides the command from the rule. The
-constructs are:
+`cd "$DIR" && git push`, in every mode. It reads the command after a reserved word
+(`if`, `then`, `do`, `while`, `until`, `!`), behind a wrapper such as `sudo`, `doas`
+or `env`, and one level into the string of `sh -c`, `bash -c`, `zsh -c` and `eval`.
+In full mode it reads each line this way, also a line that efr can split, so
+`sudo git push` and `if cargo test; then git push; fi` meet `deny git push`. efr does
+not know where such a command runs, so a rule with `under` matches it too. Such a
+rule can only make the decision stricter. These still hide a command from the rule:
+a variable or a substitution that stands for the program or for a word of the rule's
+`args`, as in `$GIT push`; a `sh -c` string inside another one; `python3 -c`; a
+script; and an alias. The constructs are:
 
 - a command substitution: `$(...)` or backquotes;
 - a process substitution: `<(...)`, `>(...)` or `=(...)`;

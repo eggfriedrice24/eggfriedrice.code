@@ -237,14 +237,17 @@ false)` or `refused (<reason>)`.
 Full mode asks no question. It refuses a call, with no question, only in these cases:
 
 - A delete of the whole tree of `/`, `~` or a dir above `~` that the command line
-  shows, such as `rm -rf ~`, `rm -rf /*`, `rm -rf /home`, `cd / && rm -rf *` or
-  `find ~ -type f -delete`. efr also reads a variable as empty: `rm -rf "$X"/*` and
+  shows, such as `rm -rf ~`, `rm -rf /*`, `rm -rf /home`, `rm -rf "${HOME:?}"`,
+  `cd / && rm -rf *`, `find ~ -type f -delete` or `find ~ -type f | xargs rm`. efr
+  also reads a variable as empty: `rm -rf "$X"/*` and
   `rm -rf ~/$X` are refused, because `$X` can be empty. The row says what the line
   deletes, such as `refused · deletes ~ (your home directory)`, and the model gives
   you the command to run yourself. A narrower path runs, such as `rm -rf ~/p` or
   `rm -rf /usr`.
 - A rule of yours that denies, and a rule of yours that asks: full mode asks no
-  question, so such a rule refuses the call.
+  question, so such a rule refuses the call. The rule also reads the command behind
+  `sudo`, `if`, `then` and one level of `sh -c` or `eval`. A variable for the
+  program (`$GIT push`), a script and an alias still hide a command from it.
 - In a background job: `sudo` and the other programs that run as another user, and a
   program whose process or change outlives the job, such as `docker run`,
   `systemctl --user start`, `crontab` or `systemd-run`. `efr jobs stop` cannot end
