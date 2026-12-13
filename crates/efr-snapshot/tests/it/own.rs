@@ -2,10 +2,14 @@
 //! the turn's record names it. A file that another program changed between two calls
 //! or after the last one is in no row, no patch and no undo, also with `force`, and the
 //! end of the turn counts it; each fixture checks that the row and `efr diff` list the
-//! same changes.
+//! same changes. A file of the record that another program changed too in the turn
+//! (a mixed path), or that only a job changed, needs `force`.
+
+use std::time::Duration;
 
 use efr_protocol::{ChangeKind, OtherFiles, UndoReason};
 use efr_snapshot::{PlanAction, TurnEnd, UndoPlan};
+use efr_stdx::time::Clock as _;
 use pretty_assertions::assert_eq;
 
 use crate::support::{World, conversation, limits, root, turn, write};
@@ -153,4 +157,98 @@ async fn the_end_counts_the_files_of_another_program_but_no_ignored_file_and_no_
             assert_eq!(others, [&OtherFiles { files: 3, first }], "a rename counts once");
         }
     }
+}
+
+/// The text of `name` in `dir`.
+fn read(dir: &std::path::Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).unwrap()
+}
+
+#[tokio::test]
+async fn a_file_that_a_call_and_another_program_both_changed_needs_force_and_goes_to_the_trash() {
+    let world = World::new();
+    let dir = world.dir("p");
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        write(&dir.join(name), "old\n");
+    }
+    call(&world, 1, &dir, false, || {
+        for name in ["a.txt", "c.txt", "d.txt"] {
+            write(&dir.join(name), "by the call\n");
+        }
+    })
+    .await;
+    // NOTE: between two calls: a file of the record, and one that the next call changes.
+    write(&dir.join("a.txt"), "by another program\n");
+    write(&dir.join("b.txt"), "by another program\n");
+    call(&world, 1, &dir, false, || write(&dir.join("b.txt"), "by the call\n")).await;
+    // NOTE: after the last call.
+    write(&dir.join("c.txt"), "by another program\n");
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+    assert_eq!(row(&world, 1, &end).await, ["a.txt", "b.txt", "c.txt", "d.txt"]);
+
+    let undo = plan(&world, 1, false, 1).await;
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        assert_eq!(action(&undo, name), PlanAction::Skip(UndoReason::OutsideTurnCalls), "{name}");
+    }
+    assert!(matches!(action(&undo, "d.txt"), PlanAction::Write { .. }), "the call's alone");
+    let trash = apply(&world, &plan(&world, 1, true, 2).await).await;
+    for name in ["a.txt", "b.txt", "c.txt", "d.txt"] {
+        assert_eq!(read(&dir, name), "old\n", "{name}");
+    }
+    for name in ["a.txt", "c.txt"] {
+        let kept = (name.to_owned(), b"by another program\n".to_vec());
+        assert!(trash.contains(&kept), "{name}: {trash:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_call_with_no_compare_after_it_and_a_file_tool_mix_no_path() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join(".gitignore"), ".env\n");
+    write(&dir.join("a.txt"), "old\n");
+    // NOTE: an interrupted call: its tree goes to the end of the turn.
+    let before =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    write(&dir.join("interrupted.txt"), "by the call\n");
+    drop(before);
+    call(&world, 1, &dir, false, || write(&dir.join("a.txt"), "by the call\n")).await;
+    // NOTE: a file tool writes a tracked file and a new ignored one.
+    world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    write(&dir.join("tool.txt"), "by the tool\n");
+    write(&dir.join(".env"), "KEY=1\n");
+    let written = vec![dir.join("tool.txt"), dir.join(".env")];
+    world.snapshots.after_write(turn(1), written, limits()).await;
+    call(&world, 1, &dir, false, || {}).await;
+    world.snapshots.turn_end(turn(1), limits()).await;
+
+    let undo = plan(&world, 1, false, 1).await;
+    assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "{undo:#?}");
+    for name in ["interrupted.txt", "tool.txt", ".env"] {
+        assert_eq!(action(&undo, name), PlanAction::Delete, "{name}");
+    }
+}
+
+#[tokio::test]
+async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "old\n");
+    let since = world.clock.now();
+    let start =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    world.snapshots.after_call(start.runs_on(true), limits()).await;
+    let job =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    call(&world, 1, &dir, false, || write(&dir.join("a.txt"), "by the call\n")).await;
+    world.clock.advance(Duration::from_secs(30));
+    write(&dir.join("job.txt"), "by the job\n");
+    world.snapshots.after_job(job, since, limits()).await.unwrap();
+    world.snapshots.turn_end(turn(1), limits()).await;
+
+    let undo = plan(&world, 1, false, 1).await;
+    assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "{undo:#?}");
+    assert_eq!(action(&undo, "job.txt"), PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    apply(&world, &plan(&world, 1, true, 2).await).await;
+    assert!(!dir.join("job.txt").exists());
 }

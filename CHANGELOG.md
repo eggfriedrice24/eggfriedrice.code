@@ -53,6 +53,9 @@ into the GitHub release notes, and it stops when the section is missing.
   with no `--force`. The same is true for a call whose snapshot after it failed.
 - `efr undo` takes back each file of a turn that changed more than 5000 files. Before,
   the files after the first 5000 needed `--force`.
+- `efr undo` skips a file that a call and another program both changed during the
+  turn, and a file that only a background job of the turn changed. `--force` reverts
+  it, and the undo trash keeps its bytes.
 
 ### Fixed
 

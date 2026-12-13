@@ -27,6 +27,10 @@ pub(crate) const RECORD_REF: &str = "touched";
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Record {
     pub(crate) paths: BTreeSet<String>,
+    /// The paths of `paths` that another program changed too in the turn, between two
+    /// calls or after the last one: undo acts on them only with `force` (efr's r017
+    /// plan, 4.9).
+    pub(crate) mixed: BTreeSet<String>,
     /// True when paths are missing: a commit of an older efr cut its record at
     /// [`MAX_TOUCHED`] and kept no blob, or the blob is gone.
     pub(crate) cut: bool,
@@ -37,6 +41,7 @@ pub(crate) struct Record {
 #[serde(default)]
 struct RecordBlob {
     touched: Vec<String>,
+    mixed: Vec<String>,
     /// True when paths are missing ([`Record::cut`]).
     cut: bool,
 }
@@ -75,6 +80,10 @@ pub(crate) struct Meta {
     /// efr has none.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) touched_blob: Option<String>,
+    /// The paths of `touched` that another program changed too ([`Record::mixed`]),
+    /// when the line holds the whole record; past [`MAX_TOUCHED`] the blob holds them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) mixed: Vec<String>,
     /// True when a snapshot of the root failed in the turn, so the record of what the
     /// turn changed is not complete.
     pub(crate) failed: bool,
@@ -119,12 +128,13 @@ impl Meta {
             modes.iter().take(MAX_MODES).map(|(path, mode)| (path.clone(), *mode)).collect();
     }
 
-    /// Sets the record of the line from `paths`: the first [`MAX_TOUCHED`], and
-    /// `touched_more` when there are more. The blob of the whole record is not set
-    /// ([`Snapshots::write_record`] sets it).
-    pub(crate) fn set_touched(&mut self, paths: &BTreeSet<String>) {
+    /// Sets the record of the line from `paths` and `mixed`: the first [`MAX_TOUCHED`]
+    /// paths, and `touched_more` when there are more; `mixed` only with all paths. The
+    /// blob of the whole record is not set ([`Snapshots::write_record`] sets it).
+    pub(crate) fn set_record(&mut self, paths: &BTreeSet<String>, mixed: &BTreeSet<String>) {
         self.touched = paths.iter().take(MAX_TOUCHED).cloned().collect();
         self.touched_more = paths.len() > MAX_TOUCHED;
+        self.mixed = if self.touched_more { Vec::new() } else { mixed.iter().cloned().collect() };
         self.touched_blob = None;
     }
 
@@ -162,24 +172,27 @@ impl Snapshots {
         meta: &mut Meta,
         record: &Record,
     ) -> Result<(), SnapshotError> {
-        meta.set_touched(&record.paths);
+        meta.set_record(&record.paths, &record.mixed);
         // NOTE: a record that was cut stays cut; only its blob can say so.
         meta.touched_more |= record.cut;
         if meta.touched_more {
-            meta.touched_blob = Some(self.record_blob(store, &record.paths, record.cut).await?);
+            meta.mixed.clear();
+            meta.touched_blob = Some(self.record_blob(store, record).await?);
         }
         Ok(())
     }
 
-    /// Writes the blob of the record `paths` into `store`, with `cut` when paths are
-    /// missing from it; its id.
+    /// Writes the blob of `record` into `store`; its id.
     pub(crate) async fn record_blob(
         &self,
         store: &Store,
-        paths: &BTreeSet<String>,
-        cut: bool,
+        record: &Record,
     ) -> Result<String, SnapshotError> {
-        let blob = RecordBlob { touched: paths.iter().cloned().collect(), cut };
+        let blob = RecordBlob {
+            touched: record.paths.iter().cloned().collect(),
+            mixed: record.mixed.iter().cloned().collect(),
+            cut: record.cut,
+        };
         let bytes = serde_json::to_vec(&blob)
             .map_err(|_| SnapshotError::BadOutput { command: "hash-object" })?;
         let out = self
@@ -203,8 +216,11 @@ impl Snapshots {
     /// commit of an older efr with no blob, or a blob that is gone, gives the paths of
     /// the line with `cut`.
     pub(crate) async fn read_record(&self, store: &Store, meta: &Meta) -> Record {
-        let line =
-            || Record { paths: meta.touched.iter().cloned().collect(), cut: meta.touched_more };
+        let line = || Record {
+            paths: meta.touched.iter().cloned().collect(),
+            mixed: meta.mixed.iter().cloned().collect(),
+            cut: meta.touched_more,
+        };
         let Some(blob) = meta.touched_blob.as_deref().filter(|_| meta.touched_more) else {
             return line();
         };
@@ -214,7 +230,11 @@ impl Snapshots {
             .await;
         let parsed = read.ok().and_then(|bytes| serde_json::from_slice::<RecordBlob>(&bytes).ok());
         match parsed {
-            Some(whole) => Record { paths: whole.touched.into_iter().collect(), cut: whole.cut },
+            Some(whole) => Record {
+                paths: whole.touched.into_iter().collect(),
+                mixed: whole.mixed.into_iter().collect(),
+                cut: whole.cut,
+            },
             None => {
                 tracing::warn!(root = %store.root().display(), blob, "the record of a turn's paths could not be read; undo acts on the paths of its line");
                 line()

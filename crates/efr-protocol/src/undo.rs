@@ -155,6 +155,9 @@ pub enum UndoReason {
     ObjectsMissing,
     /// No call of the turn changed the path, such as a file that another program saved
     /// between two calls or after the last one. Undo leaves it, also with `force`.
+    /// From v0.0.17 also a path that a call and another program both changed in the
+    /// turn, or that only a job of the turn changed: `force` reverts it, and the undo
+    /// trash keeps its bytes.
     OutsideTurnCalls,
     /// The path already has its state from before the turn.
     AlreadyDone,

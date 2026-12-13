@@ -13,7 +13,7 @@ use efr_protocol::{ConversationId, FileChanges, OtherFiles, TurnId};
 use crate::SnapshotError;
 use crate::capture::{LeftOut, LeftOutReason, Limits};
 use crate::changes::{self, Others, RootChange, Shown};
-use crate::meta::{GitMeta, Meta, RECORD_REF};
+use crate::meta::{GitMeta, MAX_TOUCHED, Meta, RECORD_REF, Record};
 use crate::mirror::{MIRROR_FETCH_FAILED, Mirror};
 use crate::project_git::{GitDirs, Pins, ProjectGit, ProjectRefs};
 use crate::runner::Run;
@@ -130,9 +130,18 @@ pub(crate) struct Kept {
     /// interrupted call, or one whose compare failed. The end of the turn compares
     /// each with the root, so the window of such a call ends with the turn.
     pub(crate) handed: Vec<(String, Pin)>,
-    /// The blob of the record that `last` names, with the number of its paths, once
-    /// the record is over [`MAX_TOUCHED`](crate::meta::MAX_TOUCHED).
-    pub(crate) blob: Option<(usize, String)>,
+    /// The paths of `touched` that another program changed too ([`Record::mixed`]).
+    pub(crate) mixed: BTreeSet<String>,
+    /// The tree of the newest compare of the root: `pre`, then the tree after each
+    /// call. A snapshot before a call with another tree finds what changed between two
+    /// calls.
+    pub(crate) seen: String,
+    /// The paths that changed between two calls and that no call changed yet, at most
+    /// [`MAX_TOUCHED`]: a call that changes one later makes it mixed.
+    pub(crate) between: BTreeSet<String>,
+    /// The blob of the record that `last` names, with the number of its paths and of
+    /// its mixed paths, once the record is over [`MAX_TOUCHED`].
+    pub(crate) blob: Option<(usize, usize, String)>,
     _pin: Pin,
 }
 
@@ -140,15 +149,51 @@ impl Kept {
     /// The blob that holds the record as it is now: the last one written, when the
     /// record did not grow since. A record only grows.
     fn known_blob(&self) -> Option<String> {
-        self.blob.as_ref().filter(|(len, _)| *len == self.touched.len()).map(|(_, id)| id.clone())
+        let (paths, mixed) = (self.touched.len(), self.mixed.len());
+        self.blob
+            .as_ref()
+            .filter(|blob| (blob.0, blob.1) == (paths, mixed))
+            .map(|blob| blob.2.clone())
     }
 
-    /// Adds the paths of `changes`, and where a renamed file was, to `touched`.
-    fn add(&mut self, changes: &[RootChange]) {
+    /// The record as it is now.
+    fn record(&self) -> Record {
+        Record { paths: self.touched.clone(), mixed: self.mixed.clone(), cut: false }
+    }
+
+    /// Adds the paths of `changes`, and where a renamed file was, to `touched`, as
+    /// [`add_path`](Self::add_path) does.
+    fn add(&mut self, changes: &[RootChange], job: bool) {
         for change in changes {
-            self.touched.insert(change.path.clone());
+            self.add_path(&change.path, job);
             if let Some(from) = &change.from {
-                self.touched.insert(from.clone());
+                self.add_path(from, job);
+            }
+        }
+    }
+
+    /// Adds `path` to `touched`. A path that changed between two calls is mixed at its
+    /// first touch. With `job`, a path that no call of the turn changed is mixed too: a
+    /// job's window is long, so its paths need `force` (the user's answer 5 of efr's
+    /// r017 plan).
+    fn add_path(&mut self, path: &str, job: bool) {
+        let new = !self.touched.contains(path);
+        if self.between.remove(path) || (job && new) {
+            self.mixed.insert(path.to_owned());
+        }
+        if new {
+            self.touched.insert(path.to_owned());
+        }
+    }
+
+    /// Notes `paths`, which changed with no call of the turn: a path of the record is
+    /// mixed, another one waits in `between` while there is room.
+    fn changed_between(&mut self, paths: impl IntoIterator<Item = String>) {
+        for path in paths {
+            if self.touched.contains(&path) {
+                self.mixed.insert(path);
+            } else if self.between.len() < MAX_TOUCHED {
+                self.between.insert(path);
             }
         }
     }
@@ -241,6 +286,9 @@ impl Snapshots {
                     unfinished: false,
                     mirror,
                     handed: Vec::new(),
+                    mixed: BTreeSet::new(),
+                    seen: snap.tree.clone(),
+                    between: BTreeSet::new(),
                     blob: None,
                     _pin: Pin::new(self.slot(root.path()), &snap.tree),
                 })),
@@ -280,7 +328,33 @@ impl Snapshots {
     /// with the root and adds what changed to `touched`. `pin` keeps the tree until
     /// then. Nothing happens for a root that the turn kept no `pre` of.
     pub(crate) fn hand(&self, turn: TurnId, root: &Path, tree: String, pin: Pin) {
-        self.with_kept(turn, root, |_, kept| kept.handed.push((tree, pin)));
+        self.with_kept(turn, root, |_, kept| {
+            kept.handed.push((tree, pin));
+            // NOTE: what changed since is the call's or another program's, and no
+            // compare can tell them apart, so the next snapshot starts a new window.
+            kept.seen.clear();
+        });
+    }
+
+    /// Notes in the record of `root` in the running turn `turn` the paths that changed
+    /// with no call of the turn: what differs between the newest compare and `tree`, a
+    /// snapshot taken now, less `own`, the paths that a file tool of the turn wrote
+    /// meanwhile. `tree` becomes the newest compare (efr's r017 plan, 4.9). Equal trees
+    /// run no git command; else one `diff-tree` runs.
+    pub(crate) async fn note_between(
+        &self,
+        turn: TurnId,
+        root: &Path,
+        tree: &str,
+        own: &BTreeSet<String>,
+    ) {
+        let seen = self
+            .with_kept(turn, root, |_, kept| std::mem::replace(&mut kept.seen, tree.to_owned()));
+        let Some(seen) = seen.filter(|seen| !seen.is_empty() && seen != tree) else { return };
+        let Some(changed) = self.changed_names(root, &seen, tree).await else { return };
+        self.with_kept(turn, root, |_, kept| {
+            kept.changed_between(changed.into_iter().filter(|path| !own.contains(path)));
+        });
     }
 
     /// Runs `f` on the kept `pre` of `root` in the running turn `turn`, with the
@@ -318,25 +392,30 @@ impl Snapshots {
     }
 
     /// Adds the paths of `changes` to the turn's `touched` paths of `root`, and moves
-    /// its `last` ref to `tree`.
+    /// its `last` ref to `tree`. The changes of a call make `tree` the newest compare;
+    /// those of a job (`job`) do not, because the job's window is not the time since
+    /// the last call.
     pub(crate) async fn touch(
         &self,
         turn: TurnId,
         root: &Path,
         changes: &[RootChange],
         tree: &str,
+        job: bool,
     ) {
         let taken = self.with_kept(turn, root, |conversation, kept| {
-            kept.add(changes);
+            kept.add(changes, job);
+            if !job {
+                tree.clone_into(&mut kept.seen);
+            }
             let mut meta = kept.meta.clone();
             meta.phase = "last".to_owned();
-            meta.set_touched(&kept.touched);
+            meta.set_record(&kept.touched, &kept.mixed);
             meta.failed = kept.failed;
             // NOTE: over the cap, the blob of the record is written again only when the
             // record grew since, so a stop of efrd in the turn keeps every path.
             meta.touched_blob = kept.known_blob();
-            let grown =
-                (meta.touched_more && meta.touched_blob.is_none()).then(|| kept.touched.clone());
+            let grown = (meta.touched_more && meta.touched_blob.is_none()).then(|| kept.record());
             (conversation, meta, grown)
         });
         let Some((conversation, mut meta, grown)) = taken else { return };
@@ -344,9 +423,12 @@ impl Snapshots {
         meta.set_left_out(&slot.left_out());
         meta.set_modes(&slot.modes());
         let moved = async {
-            if let Some(paths) = grown {
-                let id = self.record_blob(&Store::new(self.dir(), root), &paths, false).await?;
-                self.with_kept(turn, root, |_, kept| kept.blob = Some((paths.len(), id.clone())));
+            if let Some(record) = grown {
+                let id = self.record_blob(&Store::new(self.dir(), root), &record).await?;
+                let lens = (record.paths.len(), record.mixed.len());
+                self.with_kept(turn, root, |_, kept| {
+                    kept.blob = Some((lens.0, lens.1, id.clone()))
+                });
                 meta.touched_blob = Some(id);
             }
             self.move_last(conversation, turn, root, tree, meta).await
@@ -359,27 +441,33 @@ impl Snapshots {
     }
 
     /// Adds the absolute `paths` to the turn's `touched` paths of each kept root that
-    /// holds them, and returns those roots.
-    pub(crate) fn touch_paths(&self, turn: TurnId, paths: &[PathBuf]) -> Vec<PathBuf> {
+    /// holds them, and returns those roots, each with its paths of `paths`.
+    pub(crate) fn touch_paths(
+        &self,
+        turn: TurnId,
+        paths: &[PathBuf],
+    ) -> Vec<(PathBuf, BTreeSet<String>)> {
         let mut turns = self.lock_turns();
         let Some(record) = turns.get_mut(&turn) else { return Vec::new() };
         let mut touched_roots = Vec::new();
         for known in &mut record.roots {
             let State::Kept(kept) = &mut known.state else { continue };
+            let mut own = BTreeSet::new();
             for path in paths {
                 let Ok(relative) = path.strip_prefix(known.root.path()) else { continue };
                 match relative.to_str() {
                     Some("") => {}
                     Some(relative) => {
-                        kept.touched.insert(relative.to_owned());
-                        if !touched_roots.iter().any(|root| root == known.root.path()) {
-                            touched_roots.push(known.root.path().to_path_buf());
-                        }
+                        kept.add_path(relative, false);
+                        own.insert(relative.to_owned());
                     }
                     // NOTE: a snapshot never holds a name that is not UTF-8, so undo
                     // cannot act on it either way.
                     None => {}
                 }
+            }
+            if !own.is_empty() {
+                touched_roots.push((known.root.path().to_path_buf(), own));
             }
         }
         touched_roots
@@ -465,7 +553,7 @@ impl Snapshots {
         // to now; the same compare as after a call, before `post`, takes its paths.
         for (tree, pin) in std::mem::take(&mut kept.handed) {
             match self.changes_since(&path, &tree, &limits, false).await {
-                Ok(compared) => kept.add(&compared.changes),
+                Ok(compared) => kept.add(&compared.changes, false),
                 Err(_) => kept.failed = true,
             }
             drop(pin);
@@ -495,6 +583,20 @@ impl Snapshots {
             Some(plain) if !plain.is_empty() => self.ignored(&path, plain).await,
             _ => Vec::new(),
         };
+        // NOTE: a new ignored file, such as a fresh `.env` that a shell call made, is no
+        // file of another program: the snapshot of a call does not take it, the last
+        // snapshot does.
+        let ignored: HashSet<&String> = hidden.iter().collect();
+        // NOTE: the window after the last call, as before each call (4.9); only a path
+        // of the record can become mixed now. A handed call cleared `seen`: what changed
+        // since it is the call's.
+        if !kept.touched.is_empty()
+            && !kept.seen.is_empty()
+            && kept.seen != post.tree
+            && let Some(changed) = self.changed_names(&path, &kept.seen, &post.tree).await
+        {
+            kept.changed_between(changed.into_iter().filter(|path| !ignored.contains(path)));
+        }
         let mut others = Vec::new();
         if let Some(plain) = plain.filter(|plain| !plain.is_empty()) {
             let store = Store::new(self.dir(), &path);
@@ -504,9 +606,6 @@ impl Snapshots {
                         let (root, shown) = (path.clone(), root.shown().to_owned());
                         end.changes = Some(Shown { root, shown, changes: own.changes });
                     }
-                    // NOTE: a new ignored file, such as a fresh `.env` that a shell call
-                    // made, is no file of another program.
-                    let ignored: HashSet<&String> = hidden.iter().collect();
                     others = own.others;
                     others.retain(|path| !ignored.contains(path));
                 }
@@ -526,7 +625,7 @@ impl Snapshots {
         meta.failed = kept.failed;
         meta.set_left_out(&post.left_out);
         meta.set_modes(&post.modes);
-        meta.set_touched(&kept.touched);
+        meta.set_record(&kept.touched, &kept.mixed);
         meta.touched_blob = kept.known_blob();
         if let Some((dirs, pins)) = kept.mirror.as_ref().and_then(|mirror| mirror.git.as_ref()) {
             match self.refs_at_end(dirs, *pins).await {
@@ -554,7 +653,7 @@ impl Snapshots {
         let kept_post = async {
             if meta.touched_more && meta.touched_blob.is_none() {
                 let store = Store::new(self.dir(), &path);
-                meta.touched_blob = Some(self.record_blob(&store, &kept.touched, false).await?);
+                meta.touched_blob = Some(self.record_blob(&store, &kept.record()).await?);
             }
             self.keep_post(conversation, turn, &path, &post.tree, &kept.commit, meta).await
         }

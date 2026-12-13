@@ -1,7 +1,7 @@
 //! [`Snapshots`]: the store of every root and the snapshots of each call. The turn's
 //! refs are in `turn.rs`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -332,7 +332,10 @@ impl Snapshots {
                 self.start_root(conversation, turn, &root, snap, &limits).await
             } else {
                 match snap {
-                    Ok(snap) => Some(snap),
+                    Ok(snap) => {
+                        self.note_between(turn, root.path(), &snap.tree, &BTreeSet::new()).await;
+                        Some(snap)
+                    }
                     Err(_) => {
                         self.mark_failed(turn, root.path());
                         None
@@ -427,7 +430,7 @@ impl Snapshots {
                 };
                 let Compared { changes, tree, listed } = compared;
                 if let (Some(turn), Some(tree)) = (turn, tree) {
-                    self.touch(turn, root.path(), &changes, &tree).await;
+                    self.touch(turn, root.path(), &changes, &tree, false).await;
                 }
                 let watch = Stopwatch::start();
                 let after = self.root_facts(&root, listed).await;
@@ -518,9 +521,12 @@ impl Snapshots {
             }
         };
         let roots = self.touch_paths(turn, &resolved);
-        futures::future::join_all(roots.into_iter().map(|root| async move {
+        futures::future::join_all(roots.into_iter().map(|(root, own)| async move {
             match self.snap(&root, &limits, Taking::Changes).await {
-                Ok(snap) => self.touch(turn, &root, &[], &snap.tree).await,
+                Ok(snap) => {
+                    self.note_between(turn, &root, &snap.tree, &own).await;
+                    self.touch(turn, &root, &[], &snap.tree, false).await;
+                }
                 Err(_) => self.mark_failed(turn, &root),
             }
         }))
@@ -724,6 +730,31 @@ impl Snapshots {
         let store = Store::new(self.dir(), root);
         match self.diff_trees(&store, from, to).await {
             Ok(changes) => Some(changes),
+            Err(error) => {
+                tracing::warn!(error = %efr_stdx::with_causes(&error), root = %root.display(), "two snapshots could not be compared");
+                None
+            }
+        }
+    }
+
+    /// The paths that differ between the trees `from` and `to` of the canonical `root`,
+    /// from one `diff-tree --name-only` with no rename pairs; `None`, with a line in the
+    /// log, when they could not be compared.
+    pub(crate) async fn changed_names(
+        &self,
+        root: &Path,
+        from: &str,
+        to: &str,
+    ) -> Option<Vec<String>> {
+        let store = Store::new(self.dir(), root);
+        let args = ["diff-tree", "-r", "-z", "--name-only", "--no-renames", from, to];
+        match self.runner().checked(&store, "diff-tree", &args, Run::default()).await {
+            Ok(out) => Some(
+                out.split(|byte| *byte == 0)
+                    .filter(|name| !name.is_empty())
+                    .map(|name| String::from_utf8_lossy(name).into_owned())
+                    .collect(),
+            ),
             Err(error) => {
                 tracing::warn!(error = %efr_stdx::with_causes(&error), root = %root.display(), "two snapshots could not be compared");
                 None

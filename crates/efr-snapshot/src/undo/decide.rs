@@ -46,6 +46,10 @@ pub(crate) struct Facts {
     pub(crate) replaced: bool,
     /// A later turn that is not undone changed the path.
     pub(crate) later: bool,
+    /// Another program changed the path too in the turn ([`Record::mixed`]).
+    ///
+    /// [`Record::mixed`]: crate::meta::Record::mixed
+    pub(crate) mixed: bool,
     pub(crate) force: bool,
 }
 
@@ -108,6 +112,7 @@ pub(crate) fn decide(
             facts.has_post && !source.holds(current),
             if facts.later { UndoReason::LaterTurnNotUndone } else { UndoReason::ChangedAfterTurn },
         ),
+        (facts.mixed, UndoReason::OutsideTurnCalls),
     ];
     for (hit, reason) in checks {
         if !hit {

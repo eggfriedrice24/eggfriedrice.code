@@ -608,22 +608,19 @@ impl Snapshots {
                 later.extend(self.read_record(store, &info.meta).await.paths);
             }
         }
-        let record = self.read_record(store, &source.meta).await;
-        let cut = record.cut;
         let frame = Frame {
             store,
             target: &pre,
             source: &source,
             has_post: has.post.is_some(),
-            touched: record.paths,
+            record: self.read_record(store, &source.meta).await,
             only_touched: false,
-            cut,
             later,
             force,
         };
         let entries = self.plan_paths(&frame).await?;
         let mut plan = self.root_plan(store, &pre, root, entries);
-        plan.touched_more = cut;
+        plan.touched_more = frame.record.cut;
         // NOTE: the collector drops the mirrors of old turns to keep a store within its
         // limit; the record still says that the turn took one.
         let mirror_gone = pre.meta.mirror.as_deref() == Some(MIRROR_TAKEN) && {
@@ -655,9 +652,12 @@ impl Snapshots {
             target: &before,
             source: &expected,
             has_post: true,
-            touched: self.read_record(store, &before.meta).await.paths,
+            // NOTE: the record of an undo has no mixed path and is never cut.
+            record: Record {
+                paths: self.read_record(store, &before.meta).await.paths,
+                ..Record::default()
+            },
             only_touched: true,
-            cut: false,
             later: BTreeSet::new(),
             force,
         };
@@ -711,7 +711,8 @@ impl Snapshots {
         };
         let paths: Vec<String> = if frame.only_touched {
             frame
-                .touched
+                .record
+                .paths
                 .iter()
                 .filter(|path| target_map.get(*path) != source_map.get(*path))
                 .cloned()
@@ -726,7 +727,7 @@ impl Snapshots {
         // NOTE: undo never acts on a path outside the record, so it reads only the
         // record's paths on disk.
         let (paths, outside): (Vec<String>, Vec<String>) =
-            paths.into_iter().partition(|path| frame.touched.contains(path));
+            paths.into_iter().partition(|path| frame.record.paths.contains(path));
         let root = store.root().to_path_buf();
         let wanted = paths.clone();
         let base = root.clone();
@@ -752,6 +753,7 @@ impl Snapshots {
                 has_post: frame.has_post,
                 replaced,
                 later: frame.later.contains(path),
+                mixed: frame.record.mixed.contains(path),
                 force: frame.force,
             };
             entries.push(decide::decide(path, &target, &source, current, link.as_deref(), facts));
@@ -761,7 +763,7 @@ impl Snapshots {
             entries.extend(outside.iter().map(|path| {
                 let target = side(&target_map, &frame.target.meta, path);
                 let source = side(&source_map, &frame.source.meta, path);
-                decide::outside(path, &target, &source, frame.cut)
+                decide::outside(path, &target, &source, frame.record.cut)
             }));
             entries.sort_by(|a, b| a.path.cmp(&b.path));
         }
@@ -923,7 +925,7 @@ impl Snapshots {
         meta.files = snap.files;
         meta.set_left_out(&snap.left_out);
         meta.set_modes(&snap.modes);
-        let acted = Record { paths: acting.iter().cloned().collect(), cut: false };
+        let acted = Record { paths: acting.iter().cloned().collect(), ..Record::default() };
         self.write_record(store, &mut meta, &acted).await?;
         self.set_project_refs(&mut meta, root).await;
         let mut missing = None;
@@ -1102,12 +1104,12 @@ struct Frame<'a> {
     /// The commit whose tree undo expects the root to have now.
     source: &'a CommitInfo,
     has_post: bool,
-    /// The record: the paths that the turn's calls changed (or the undo wrote).
-    touched: BTreeSet<String>,
-    /// Plan only the touched paths (a redo).
+    /// The record: the paths that the turn's calls changed (or the undo wrote), those
+    /// of them that another program changed too, and whether it is cut
+    /// ([`LeftOutReason::RecordCut`]).
+    record: Record,
+    /// Plan only the record's paths (a redo).
     only_touched: bool,
-    /// The record is cut ([`LeftOutReason::RecordCut`]).
-    cut: bool,
     later: BTreeSet<String>,
     force: bool,
 }

@@ -71,7 +71,7 @@ impl Snapshots {
                 if self.lock_turns().contains_key(&turn) {
                     // NOTE: the turn still runs: the job is a call that ran on.
                     self.mark_unfinished(turn, &path);
-                    self.touch(turn, &path, &own, &tree).await;
+                    self.touch(turn, &path, &own, &tree, true).await;
                 } else if let Err(error) =
                     self.join_ended(conversation, turn, &path, &own, &tree).await
                 {
@@ -178,7 +178,14 @@ impl Snapshots {
         meta.phase = "last".to_owned();
         meta.failed = true;
         let mut record = self.read_record(&store, &info.meta).await;
-        record.paths.extend(paths);
+        // NOTE: a path that no call of the turn changed is the job's alone, and a job's
+        // window is long: undo acts on it only with `force` (the user's answer 5 of
+        // efr's r017 plan).
+        for path in paths {
+            if record.paths.insert(path.clone()) {
+                record.mixed.insert(path);
+            }
+        }
         self.write_record(&store, &mut meta, &record).await?;
         let time = format!("{} +0000", self.runner().clock().now().as_second());
         let commit = self.commit(&store, &built, None, meta.message(), &time).await?;

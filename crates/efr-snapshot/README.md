@@ -57,10 +57,24 @@ auto spec, section 10).
   paths of the root, and moves `refs/efr/<conversation>/<turn>/last` there. A change
   between two calls, such as an edit of the user, is in no call's list, so it never
   joins `touched`.
+- The mixed paths (`Kept::mixed`, efr's r017 plan 4.9): the paths of the record that
+  another program changed too in the turn. The record of a root keeps the tree of its
+  newest compare (`seen`: `pre`, then the tree after each call). The snapshot before a
+  call with another tree runs one `diff-tree --name-only` (`note_between`): a path of
+  the record that changed is mixed, another one waits in a set of at most 5000 paths,
+  and a call that changes it later makes it mixed. Equal trees run no git command.
+  `after_write` does the same with the snapshot after the write, less the paths that
+  the tool wrote, and `turn_end` does it once for the time after the last call, less
+  the ignored paths, when the record has a path. A call with no compare after it
+  clears `seen`, because no compare can tell its writes from those of another
+  program. A job's paths do not move `seen`; a path that only a job changed, while
+  its turn runs or after it, is mixed too. What one call's window holds is the call's
+  (limit L1).
 - The record of the changed paths has no cap (`meta.rs`, `write_record` and
   `read_record`, the one way to write or read it). The `efr-meta:` line holds the first
-  5000 paths. Past them it says `touched_more` and names a blob of the whole sorted
-  list (`touched_blob`), which the ref `<turn ref>/touched` (of an undo:
+  5000 paths and the mixed paths (`mixed`). Past them it says `touched_more` and names
+  a blob of the whole sorted list with the mixed paths (`touched_blob`), which the ref
+  `<turn ref>/touched` (of an undo:
   `<undo ref>/touched`) keeps for the collector; the ref goes with its turn or undo.
   A call writes the blob again only when the record grew past the cap since the last
   one (one `hash-object`), so `last` of a turn that efrd stopped holds every path of
@@ -186,7 +200,8 @@ auto spec, section 10).
   path that changed after the turn, that a later turn that is not undone changed, of a
   turn with no `post`, or in a root with another `(dev, ino)` waits for `force`. A path
   that no call changed is `OutsideTurnCalls`, also with `force`, and undo does not read
-  it on disk. A path that `pre` or `post` left out, or a path outside a cut record
+  it on disk. A mixed path of the record is `OutsideTurnCalls` too, but `force`
+  reverts it, and the undo trash keeps its bytes. A path that `pre` or `post` left out, or a path outside a cut record
   (`RecordCut`), is not covered: undo never writes or removes it. A path that is now a
   directory, a special file or below a link is
   `Unknown`: never written, also with `force`. Each write over an existing path and
@@ -348,7 +363,7 @@ the modes, and a project whose config would run code at every git key it can;
 `bytes.rs` exact bytes under any `.gitattributes`; `turns.rs` the turn's refs, `last`,
 `touched`, a failed snapshot, a lost `pre`, and its diff with and without the patch;
 `own.rs` the one rule of the turn's changes, `efr diff` and undo for files of another
-program; `record.rs` a turn of 6000 changed paths through undo, redo, a job's end, a stop of
+program, and the mixed paths; `record.rs` a turn of 6000 changed paths through undo, redo, a job's end, a stop of
 efrd and the collector, and a cut record of an older efr; `mirror.rs` the mirror and each reason for none; `cover.rs` the coverage check;
 `undo.rs` undo, redo and the stack with an applier of the test that does what the
 daemon's does, the refs by compare and swap and with objects that the project lost,

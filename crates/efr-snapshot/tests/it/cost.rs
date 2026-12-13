@@ -403,6 +403,32 @@ async fn a_record_over_the_cap_costs_one_blob_only_for_a_call_that_grows_it() {
     assert_eq!(same, below, "a record that did not grow keeps its blob");
 }
 
+/// The number of runs of `name` in `runs`.
+fn count(runs: &[String], name: &str) -> usize {
+    runs.iter().filter(|run| *run == name).count()
+}
+
+#[tokio::test]
+async fn the_tree_before_a_call_is_the_tree_after_the_call_before_it_so_no_git_command_runs_more() {
+    // NOTE: the snapshot before a call looks for what changed between two calls with a
+    // `diff-tree` only when its tree differs from the tree after the call before it.
+    let world = World::with_git_log();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "0\n");
+    call_runs(&world, 1, &dir, || write(&dir.join("a.txt"), "1\n")).await;
+    let next = call_runs(&world, 1, &dir, || write(&dir.join("a.txt"), "2\n")).await;
+    assert_eq!(count(&next, "diff-tree"), 0, "{next:?}");
+    let idle = call_runs(&world, 1, &dir, || {}).await;
+    assert_eq!(count(&idle, "diff-tree"), 0, "{idle:?}");
+    write(&dir.join("b.txt"), "another program's\n");
+    let after_theirs = call_runs(&world, 1, &dir, || write(&dir.join("a.txt"), "3\n")).await;
+    assert_eq!(count(&after_theirs, "diff-tree"), 1, "{after_theirs:?}");
+    world.snapshots.turn_end(turn(1), limits()).await;
+    // NOTE: the plain compare and the diff of the own tree; nothing changed after the
+    // last call, so no `diff-tree` looks at that window.
+    assert_eq!(count(&world.git_runs(), "diff-tree"), 2, "the end");
+}
+
 #[tokio::test]
 async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file() {
     let world = World::with_git_log();
@@ -430,9 +456,11 @@ async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file
     assert!(!builds(&ends[0]), "each change is the calls': no tree more {:?}", ends[0]);
     assert!(!builds(&ends[2]), "no change is the calls': no tree more {:?}", ends[2]);
     // NOTE: turns 2 and 3 take the same `post`: a file that came after the last call.
+    // Turn 2 has a record, so one more `diff-tree` looks for its mixed paths.
     let mut own_tree = ends[2].clone();
     own_tree.extend(
-        ["diff-tree", "ls-tree", "read-tree", "update-index", "write-tree"].map(String::from),
+        ["diff-tree", "diff-tree", "ls-tree", "read-tree", "update-index", "write-tree"]
+            .map(String::from),
     );
     own_tree.sort();
     assert_eq!(ends[1], own_tree, "the own tree and its diff");
