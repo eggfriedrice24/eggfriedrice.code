@@ -1352,6 +1352,22 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
 - Retention (`jobs/retention.rs`): the hourly snapshot collector removes a job's output
   7 days after the job's end, and keeps at most 20 outputs of ended jobs per
   conversation; only a `j<n>.out` in a `jobs` dir, and a link as a link.
+- The scratch collector (`scratch.rs`, r017 B5): the hourly snapshot collector, and
+  one pass at the start after the socket opens, removes the `$SCRATCH` dir of a
+  conversation with no event (`updated_at`) for `snapshot.max_age_days`. It lists the
+  dirs by their marker (`efr_conversation::marked_scratch_dirs`) and never touches a
+  dir with no marker. A dir whose marker names no known conversation goes whole by its
+  own change time. A dir stays while a job of its conversation runs, a call that
+  outlived its turn runs, or a delete of the conversation runs. The last check and the
+  move are one step under the lock of the actors (`Conversations::while_idle`), so
+  no actor and no turn can start in between: the dir moves aside to
+  `.efr-gone-<n>` in the scratch root by one rename. A dir that holds `attachments/`
+  keeps it and its marker, because the history names those copies, and the rest of it
+  moves into a new aside dir. `DaemonFs::remove_beneath` then deletes the aside dir
+  with no lock held and no link followed; a pass also deletes an aside dir that an
+  earlier pass left. The pass measures the disk use of each dir that stays
+  (`efr_stdx::fs::tree_bytes`) and keeps each size with the time it read, so it walks
+  a dir again only when that time moved or while a job of the conversation runs.
 - Port forwards (`jobs/forward.rs`, `jobs/forward/serve.rs`, v0.0.4 live items DL1-DL16):
   a job that runs contained in `auto` with a network namespace of its own
   (`network.mode = "none"` or the proxy, no grant of the whole network, no network
@@ -2327,7 +2343,9 @@ that a turn made, a home dir with a git repository), the named
 persistence (`sandbox/units/tests.rs`: the links that a unit change makes;
 `home/state/tests.rs`: the crontab and linger copies and their undo;
 `trusted_programs/tests.rs`: the programs that efrd runs itself), the collectors
-of the phase A backups and the undo trash, and the check of cache deletes. The tests
+of the phase A backups and the undo trash, the scratch collector (`scratch/tests.rs`:
+the age, a running actor or job, the attachments, links, a turn that starts during the
+pass, the walks that the kept sizes save), and the check of cache deletes. The tests
 in `run/tests.rs` start the real daemon
 in-process on temporary directories with a manual clock, a seeded generator, vt100
 screens, an in-memory database and a scripted model, and talk to it over its socket in

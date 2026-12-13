@@ -684,6 +684,9 @@ that each name passes it. A symbolic link is never taken as scratch.
 The directory is made again, under the same name, when it goes missing.
 `scratch_dirs` finds every scratch directory of a conversation by its marker (never
 through a link, whatever the name), for the delete of the conversation.
+`marked_scratch_dirs` lists every marked directory of the root with the conversation
+of its marker (`SCRATCH_MARKER`), for efrd's scratch collector, which removes the
+directory of a conversation with no event for `snapshot.max_age_days`.
 
 ### The tools reach this crate through `Toolbox`
 

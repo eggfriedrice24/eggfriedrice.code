@@ -8,6 +8,7 @@
 //!   owner can enter (mode 0700).
 //! - [`LinkedFile`]: a file read for a change and written back, through a symbolic link,
 //!   only when nobody changed it meanwhile.
+//! - [`tree_bytes`]: the size of everything below a directory, with no link followed.
 //!
 //! These functions block. Async code calls them inside `spawn_blocking`.
 
@@ -102,6 +103,43 @@ pub fn claim_dir(path: &Path) -> Result<Claim, StdxError> {
 /// as it is.
 pub fn create_private_dir_all(path: impl AsRef<Path>) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(PRIVATE_DIR_MODE).create(path)
+}
+
+/// What [`tree_bytes`] adds up for each entry below a directory.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Measure {
+    /// The length of each entry that is not a directory, as `ls -l` shows it.
+    Length,
+    /// The disk space of each entry, directories included, from its block count, as
+    /// `du` counts it. A sparse file counts its blocks, a file with another hard link
+    /// counts once for each of its names.
+    DiskUse,
+}
+
+/// The bytes below `dir` that `measure` names. A link is counted as a link and never
+/// followed, an entry that cannot be read counts nothing, and the sum saturates. It
+/// blocks.
+pub fn tree_bytes(dir: &Path, measure: Measure) -> u64 {
+    use std::os::unix::fs::MetadataExt as _;
+    let mut total = 0_u64;
+    let mut todo = vec![dir.to_path_buf()];
+    while let Some(dir) = todo.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            // NOTE: the metadata of an entry is its own (lstat), never its link target's.
+            let Ok(meta) = entry.metadata() else { continue };
+            let bytes = match measure {
+                Measure::Length if meta.is_dir() => 0,
+                Measure::Length => meta.len(),
+                Measure::DiskUse => meta.blocks().saturating_mul(512),
+            };
+            total = total.saturating_add(bytes);
+            if meta.is_dir() {
+                todo.push(entry.path());
+            }
+        }
+    }
+    total
 }
 
 /// The directory that holds `path`; a bare file name lives in the current directory.

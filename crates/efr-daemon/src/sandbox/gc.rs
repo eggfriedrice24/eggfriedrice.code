@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use efr_sandbox::{RESULT_FILE, STARTED_FILE};
+use efr_stdx::fs::{Measure, tree_bytes};
 
 /// `$S/sandbox/<conversation>/last-call`: touched by each call's plan.
 pub(crate) const LAST_CALL_FILE: &str = "last-call";
@@ -85,7 +86,8 @@ pub(crate) fn scan(
         };
         layers.push(Layers {
             idle: now.duration_since(used).unwrap_or_default(),
-            bytes: size(&dir),
+            // NOTE: the length of the files, the measure of `sandbox.cache_max_gib`.
+            bytes: tree_bytes(&dir, Measure::Length),
             busy: busy(&name),
             dir,
         });
@@ -160,24 +162,6 @@ pub(crate) fn left_aside(sandbox_root: &Path) -> Vec<PathBuf> {
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(ASIDE_PREFIX))
         .map(|entry| entry.path())
         .collect()
-}
-
-/// The bytes of the files below `dir`, links not followed.
-fn size(dir: &Path) -> u64 {
-    let mut total = 0_u64;
-    let mut todo = vec![dir.to_path_buf()];
-    while let Some(dir) = todo.pop() {
-        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
-        for entry in entries.flatten() {
-            let Ok(meta) = entry.metadata() else { continue };
-            if meta.is_dir() {
-                todo.push(entry.path());
-            } else {
-                total = total.saturating_add(meta.len());
-            }
-        }
-    }
-    total
 }
 
 /// Deletes `dirs`. Their files are the sandbox's copies, owned by the user; a dir

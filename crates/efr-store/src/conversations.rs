@@ -4,6 +4,7 @@
 //! They serve `conversations.list`, the summary in a subscription snapshot, and the
 //! reconciliation after a restart; the log stays the source of truth.
 
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 use efr_protocol::{
@@ -540,6 +541,23 @@ pub fn rows(conn: &Connection, ids: &[ConversationId]) -> Result<Vec<RecentRow>,
         });
     }
     Ok(rows)
+}
+
+/// When each conversation of `ids` last had an event (`updated_at`), for the scratch
+/// collector of efrd. An id with no conversation has no entry.
+pub fn updated_at(
+    conn: &Connection,
+    ids: &[ConversationId],
+) -> Result<HashMap<ConversationId, Timestamp>, StoreError> {
+    let mut stmt = conn.prepare("SELECT updated_at FROM conversations WHERE id = ?1")?;
+    let mut out = HashMap::with_capacity(ids.len());
+    for id in ids {
+        let at: Option<i64> = stmt.query_row([id.to_string()], |row| row.get(0)).optional()?;
+        if let Some(at) = at {
+            out.insert(*id, sql::to_timestamp(at, CONVERSATIONS, "updated_at")?);
+        }
+    }
+    Ok(out)
 }
 
 /// The shortest start of each id of `ids`, at least 8 characters, that no other

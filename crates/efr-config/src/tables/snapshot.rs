@@ -53,8 +53,10 @@ pub struct SnapshotSettings {
     /// The turns of each conversation whose snapshots stay, newest first, from 1 to
     /// 10000; older ones are deleted.
     pub keep_turns: u32,
-    /// Days without a snapshot after which the store of a project or `$SCRATCH` is
-    /// deleted, from 1 to 3650.
+    /// Days without a snapshot after which the store of a project is deleted, from 1 to
+    /// 3650. Also the days with no activity after which efr removes the `$SCRATCH` of a
+    /// conversation; the conversation, its history and the copies of the files that you
+    /// attached stay.
     pub max_age_days: u32,
     /// The most MiB of a project's git objects that efr copies into its store once per
     /// turn, so `efr undo` can move the project's branches and tags back, from 0 to

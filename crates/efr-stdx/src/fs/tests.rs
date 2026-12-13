@@ -5,7 +5,7 @@ use std::path::Path;
 
 use pretty_assertions::assert_eq;
 
-use super::{Claim, claim_dir, create_private, parent_dir, write_atomic};
+use super::{Claim, Measure, claim_dir, create_private, parent_dir, tree_bytes, write_atomic};
 use crate::StdxError;
 
 fn mode(path: &Path) -> u32 {
@@ -205,4 +205,47 @@ fn concurrent_claims_have_one_winner() {
         handles.into_iter().map(|handle| handle.join().unwrap()).collect()
     });
     assert_eq!(claims.iter().filter(|claim| **claim == Claim::Claimed).count(), 1);
+}
+
+/// A tree with 3 bytes in a file, 5 in a nested file, a sparse file of 1 MiB and a link
+/// to a file of 4096 bytes outside it.
+fn measured_tree() -> (tempfile::TempDir, std::path::PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("outside");
+    fs::write(&outside, vec![7_u8; 4096]).unwrap();
+    let tree = dir.path().join("tree");
+    fs::create_dir_all(tree.join("a/b")).unwrap();
+    fs::write(tree.join("top"), b"abc").unwrap();
+    fs::write(tree.join("a/b/deep"), b"12345").unwrap();
+    fs::File::create(tree.join("sparse")).unwrap().set_len(1024 * 1024).unwrap();
+    symlink(&outside, tree.join("a/link")).unwrap();
+    (dir, tree)
+}
+
+#[test]
+fn the_length_sum_adds_the_length_of_each_file_and_link_and_follows_no_link() {
+    let (dir, tree) = measured_tree();
+    let link = dir.path().join("outside").as_os_str().len() as u64;
+    assert_eq!(tree_bytes(&tree, Measure::Length), 3 + 5 + 1024 * 1024 + link);
+}
+
+#[test]
+fn the_disk_use_sum_counts_blocks_so_a_sparse_file_counts_almost_nothing() {
+    use std::os::unix::fs::MetadataExt as _;
+    let (_dir, tree) = measured_tree();
+    let blocks = |path: &Path| fs::symlink_metadata(path).unwrap().blocks() * 512;
+    let expected: u64 = ["top", "a", "a/b", "a/b/deep", "a/link", "sparse"]
+        .iter()
+        .map(|name| blocks(&tree.join(name)))
+        .sum();
+    let used = tree_bytes(&tree, Measure::DiskUse);
+    assert_eq!(used, expected);
+    assert!(used < 1024 * 1024, "the sparse file has no blocks: {used}");
+}
+
+#[test]
+fn a_tree_that_is_not_there_measures_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(tree_bytes(&dir.path().join("gone"), Measure::DiskUse), 0);
+    assert_eq!(tree_bytes(&dir.path().join("gone"), Measure::Length), 0);
 }

@@ -925,6 +925,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
         uploads,
         attachment_cache,
         push,
+        scratch: crate::scratch::ScratchSizes::default(),
     });
     // NOTE: before the socket opens, so no upload of this efrd is open yet.
     state.uploads.sweep().await;
@@ -1219,21 +1220,26 @@ async fn collect_sandbox_layers(state: Arc<State>, stop: CancellationToken) {
 /// home store too, the mirrors of a store stay within four times
 /// `snapshot.mirror_max_mib`, and a store without a snapshot for
 /// `snapshot.max_age_days` goes. The undo trash and the legacy backups of phase A go by
-/// the same age (plan PB27, PB28). At the start, before the first hour, the stores of
-/// the scratch dirs go, which an older efr took and nothing reads (r017 B2).
+/// the same age (plan PB27, PB28), and so does the scratch dir of a conversation with
+/// no event (r017 B5). At the start, before the first hour, the stores of the scratch
+/// dirs go, which an older efr took and nothing reads (r017 B2), and the scratch
+/// collector runs once.
 async fn collect_snapshots(state: Arc<State>, stop: CancellationToken) {
     // NOTE: the store logs each store that it deletes.
     state.snapshots.drop_scratch_stores().await;
+    let scratch_age = scratch_max_age(&state.settings.borrow());
+    crate::scratch::collect(&state, scratch_age).await;
     loop {
         tokio::select! {
             () = stop.cancelled() => return,
             () = state.clock.sleep(SNAPSHOT_GC_INTERVAL) => {}
         }
-        let (keep_turns, max_age, mirror_max_bytes) = {
+        let (keep_turns, max_age, mirror_max_bytes, scratch_age) = {
             let settings = state.settings.borrow();
             let days = u64::from(settings.snapshot.max_age_days);
             let mirror = u64::from(settings.snapshot.mirror_max_mib) * 1024 * 1024;
-            (settings.snapshot.keep_turns as usize, Duration::from_secs(days * 24 * 3600), mirror)
+            let keep = settings.snapshot.keep_turns as usize;
+            (keep, Duration::from_secs(days * 24 * 3600), mirror, scratch_max_age(&settings))
         };
         // NOTE: a job's files join the turn that started it at its end, so that turn
         // stays while the job runs.
@@ -1256,7 +1262,14 @@ async fn collect_snapshots(state: Arc<State>, stop: CancellationToken) {
         if outputs > 0 {
             tracing::debug!(outputs, "removed the outputs of old jobs");
         }
+        crate::scratch::collect(&state, scratch_age).await;
     }
+}
+
+/// `snapshot.max_age_days`: how long a conversation can have no event before its
+/// scratch dir goes.
+fn scratch_max_age(settings: &Settings) -> jiff::SignedDuration {
+    jiff::SignedDuration::from_hours(24 * i64::from(settings.snapshot.max_age_days))
 }
 
 /// Keeps the recordings of the hidden shells small, once an hour: the recording of a

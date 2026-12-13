@@ -128,7 +128,7 @@ pub use notice::{
 pub use presence::{AlwaysPresent, PRESENCE_CHECK, PresenceReader};
 pub use resolver::{GitScopeResolver, ScopeResolver};
 pub use router::{OneProvider, ProviderRouter, context_window};
-pub use scratch::scratch_dirs;
+pub use scratch::{MARKER as SCRATCH_MARKER, marked_scratch_dirs, scratch_dirs};
 pub use toolbox::{
     CacheDeleteOutcome, CallContext, FileBackup, OutputSink, SnapshotRecord, ToolCall, ToolImage,
     ToolOutcome, Toolbox, TurnChanges, UndoCandidate, UndoRequest,

@@ -130,4 +130,7 @@ pub(crate) struct State {
     pub(crate) attachment_cache: Arc<crate::attachments::Cache>,
     /// The pushes to the paired phones (`push.rs`).
     pub(crate) push: crate::push::Push,
+    /// The sizes of the scratch dirs, as the scratch collector last measured them
+    /// (`scratch.rs`).
+    pub(crate) scratch: crate::scratch::ScratchSizes,
 }

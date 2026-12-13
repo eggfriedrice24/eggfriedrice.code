@@ -154,7 +154,9 @@ across a restart:
 - `search` reads: `search::search` finds the conversations whose titles or text match
   a query, one row per conversation, best first; `search::search_in` finds the hits in
   one conversation for the preview; `titles`, `index_percent`, and
-  `conversations::short_ids` and `conversations::rows` give what a row shows. The store
+  `conversations::short_ids` and `conversations::rows` give what a row shows
+  (`conversations::updated_at` gives the time of the last event of each conversation
+  of a list, for efrd's scratch collector). The store
   parses the query itself (`search::query`), so no FTS5 syntax comes from a client:
   every word must match in one doc, and only the last word matches as a prefix of 3
   or more characters. A search reads at most 10,000 rows of the index, newest first

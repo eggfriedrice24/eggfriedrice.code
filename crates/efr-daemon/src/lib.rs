@@ -65,6 +65,7 @@ mod routing;
 mod run;
 mod runtime;
 mod sandbox;
+mod scratch;
 mod screens;
 mod search_index;
 mod settings;

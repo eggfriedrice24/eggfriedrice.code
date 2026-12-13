@@ -378,6 +378,24 @@ impl Conversations {
         handle
     }
 
+    /// Runs `step` while `conversation_id` has no running actor, under the lock of the
+    /// actors, so no actor of it can start in between and no turn of it runs; false,
+    /// with `step` not run, while an actor of it runs. `step` must be short: every
+    /// request that opens an actor waits for it.
+    pub(crate) fn while_idle(
+        &self,
+        conversation_id: ConversationId,
+        step: &mut dyn FnMut(),
+    ) -> bool {
+        let live = self.lock_live();
+        if live.get(&conversation_id).is_some_and(|handle| !handle.is_closed()) {
+            return false;
+        }
+        step();
+        drop(live);
+        true
+    }
+
     /// Drops the actor of a new conversation whose first prompt was not recorded.
     pub(crate) async fn forget(&self, conversation_id: ConversationId) {
         let handle = self.lock_live().remove(&conversation_id);

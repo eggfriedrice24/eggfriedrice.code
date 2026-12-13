@@ -25,7 +25,7 @@ use jiff::tz::TimeZone;
 use crate::ConversationError;
 
 /// The file in a scratch directory that names its conversation.
-const MARKER: &str = ".efr-conversation";
+pub const MARKER: &str = ".efr-conversation";
 
 /// The most words of the title in a name.
 const SLUG_WORDS: usize = 5;
@@ -104,11 +104,17 @@ impl Scratch {
     /// conversation. A link is refused because the permission engine treats every path
     /// under `$SCRATCH` as free to write, and a link would extend that to its target.
     fn is_ours(&self, path: &Path) -> bool {
-        let is_dir = path.symlink_metadata().is_ok_and(|meta| meta.is_dir());
-        is_dir
-            && std::fs::read_to_string(path.join(MARKER))
-                .is_ok_and(|marker| marker.trim() == self.conversation_id.to_string())
+        marked(path) == Some(self.conversation_id)
     }
+}
+
+/// The conversation that the marker of `path` names, when `path` is a directory, not a
+/// symbolic link, with a marker that holds a conversation id.
+fn marked(path: &Path) -> Option<ConversationId> {
+    if !path.symlink_metadata().is_ok_and(|meta| meta.is_dir()) {
+        return None;
+    }
+    std::fs::read_to_string(path.join(MARKER)).ok()?.trim().parse().ok()
 }
 
 /// Every scratch directory of `conversation_id` under `root`: each directory there, not
@@ -116,10 +122,26 @@ impl Scratch {
 /// The name does not count, because a title that changed gives another name. It
 /// blocks; a root that cannot be read gives none.
 pub fn scratch_dirs(root: &Path, conversation_id: ConversationId) -> Vec<PathBuf> {
+    marked_scratch_dirs(root)
+        .into_iter()
+        .filter(|(_, owner)| *owner == conversation_id)
+        .map(|(path, _)| path)
+        .collect()
+}
+
+/// Every scratch directory under `root` with the conversation that its marker names,
+/// sorted by path: each directory there, not a link, with a marker that holds a
+/// conversation id. A directory with no such marker is not listed. It blocks; a root
+/// that cannot be read gives none.
+pub fn marked_scratch_dirs(root: &Path) -> Vec<(PathBuf, ConversationId)> {
     let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
-    let scratch = Scratch::new(root, conversation_id);
-    let mut found: Vec<PathBuf> =
-        entries.flatten().map(|entry| entry.path()).filter(|path| scratch.is_ours(path)).collect();
+    let mut found: Vec<(PathBuf, ConversationId)> = entries
+        .flatten()
+        .filter_map(|entry| {
+            let path = entry.path();
+            marked(&path).map(|owner| (path, owner))
+        })
+        .collect();
     found.sort();
     found
 }

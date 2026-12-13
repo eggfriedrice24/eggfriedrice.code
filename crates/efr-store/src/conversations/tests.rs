@@ -232,6 +232,28 @@ async fn list_pages_through_conversations_most_recently_updated_first() {
 }
 
 #[tokio::test]
+async fn updated_at_gives_the_last_event_time_of_each_known_conversation() {
+    let clock = TestClock::new();
+    let (writer, _thread) = testing::memory_writer(Arc::clone(&clock));
+    let ids: Vec<ConversationId> = (1..=2).map(testing::conversation).collect();
+    for id in &ids {
+        writer.append(Batch::new().event(*id, testing::created(None))).await.unwrap();
+    }
+    clock.advance(Duration::from_secs(60));
+    let bumped = writer.append(Batch::new().event(ids[1], testing::queued(1, "bump"))).await;
+    let bumped = bumped.unwrap().events()[0].at;
+    let unknown = testing::conversation(9);
+
+    let asked = vec![ids[0], ids[1], unknown];
+    let found = on_writer(&writer, move |conn| updated_at(conn, &asked)).await.unwrap();
+
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[&ids[0]], summary(&writer, ids[0]).await.created_at);
+    assert_eq!(found[&ids[1]], bumped);
+    assert!(found[&ids[0]] < found[&ids[1]]);
+}
+
+#[tokio::test]
 async fn turns_keep_their_status_and_the_unfinished_ones_are_listed() {
     let (writer, _thread) = testing::memory_writer(TestClock::new());
     let id = testing::conversation(1);

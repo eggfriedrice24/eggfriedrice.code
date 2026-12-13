@@ -20,6 +20,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - efrd warns in its log when it is a test build.
 - A call with a write grant for a directory can no longer leave a new protected path
   there, such as `~/.config/autostart`. efr moves it to the quarantine.
+- efr removes the scratch directory of a conversation with no activity for
+  `snapshot.max_age_days` (30 days by default). The conversation, its history and the
+  copies of the files that you attached stay.
 
 ### Changed
 

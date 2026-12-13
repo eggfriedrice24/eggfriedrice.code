@@ -29,7 +29,10 @@ Modules, in the order of the milestone 1 file map:
   `mkdir` with mode 0700, where an existing entry means taken) and `LinkedFile`, the
   file that `config.toml` and the project registry are changed through: read and
   written behind a symbolic link (a link to nothing is refused), and written only when
-  it did not change since it was read.
+  it did not change since it was read. `tree_bytes(dir, measure)` adds up what is
+  below a dir with no link followed: the length of each file (`Measure::Length`, the
+  limit of the sandbox's cache layers) or the disk use from the block count
+  (`Measure::DiskUse`, the use of the scratch dirs).
 - `env`: typed access to the `EFR_*` variables below; the only reader of the process
   environment.
 - `text`: `is_format`, true for a Unicode format character (category `Cf`), which

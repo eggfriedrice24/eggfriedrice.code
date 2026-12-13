@@ -7,7 +7,7 @@ use efr_test_support::{TestClock, TestDirs, TestRng};
 use jiff::civil::{Date, date};
 use pretty_assertions::assert_eq;
 
-use super::{MARKER, Scratch, names, naming, scratch_dirs, slug};
+use super::{MARKER, Scratch, marked_scratch_dirs, names, naming, scratch_dirs, slug};
 use crate::ConversationError;
 
 const DAY: Date = date(2026, 10, 4);
@@ -196,6 +196,27 @@ fn the_dirs_of_a_conversation_are_found_by_their_marker_and_never_through_a_link
     expected.sort();
     assert_eq!(scratch_dirs(&root.path, id), expected);
     assert_eq!(scratch_dirs(&root.path.join("missing"), id), Vec::<PathBuf>::new());
+}
+
+/// The scratch collector of efrd lists every marked dir with its owner; a dir with no
+/// marker, with a marker that holds no id, and a link stay out.
+#[test]
+fn every_marked_dir_is_listed_with_the_conversation_of_its_marker() {
+    let root = root();
+    let id = conversation(1);
+    let other = conversation(2);
+    let first = Scratch::new(&root.path, id).ensure(DAY, Some("Fix tests")).expect("claimed");
+    let second = Scratch::new(&root.path, other).ensure(DAY, Some("Other")).expect("claimed");
+    std::fs::create_dir(root.path.join("no-marker")).expect("plain dir");
+    let garbled = root.path.join("garbled");
+    std::fs::create_dir(&garbled).expect("dir");
+    std::fs::write(garbled.join(MARKER), "not an id\n").expect("marker");
+    std::os::unix::fs::symlink(&first, root.path.join("a-link")).expect("link");
+
+    let mut expected = vec![(first, id), (second, other)];
+    expected.sort();
+    assert_eq!(marked_scratch_dirs(&root.path), expected);
+    assert_eq!(marked_scratch_dirs(&root.path.join("missing")), Vec::new());
 }
 
 #[test]
