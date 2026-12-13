@@ -2,7 +2,7 @@
 import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 
-import type { Attachment } from "@/lib/protocol/generated";
+import type { Attachment, TurnUndoInfo } from "@/lib/protocol/generated";
 import { CALL, fixtureEvent, item, rawEvent, rawItem, TURN } from "@/lib/protocol/testing";
 import type { DraftPart, Event, EventEnvelope, EventOf, SubscribeItem } from "@/lib/protocol/wire";
 import {
@@ -948,6 +948,59 @@ describe("the members of the lanes", () => {
     expect(state.turns).toBe(thinking.turns);
     expect(state.turns.get(TURN)?.thoughtEndedAt).toBeUndefined();
   });
+});
+
+/** The undo facts of the turn end of fixture `events/<name>.json`, as the app decodes it. */
+function undoOf(name: string): TurnUndoInfo | null | undefined {
+  const decoded = fixtureEvent(name, 2).event;
+  if (
+    decoded.kind !== "turn_completed" &&
+    decoded.kind !== "turn_failed" &&
+    decoded.kind !== "turn_interrupted"
+  ) {
+    throw new Error(`fixture ${name} decodes as ${decoded.kind}`);
+  }
+  return decoded.undo;
+}
+
+// The members of safety and undo (0.0.17). The app shows none of them: a phone prompt
+// never takes the mode of the conversation and never sends `default_mode`, and the app has
+// no row for the files of another program. It reads each event as before.
+describe("the members of safety and undo", () => {
+  it("shows the mode that a turn ran in, not the mode of the conversation", () => {
+    expect(fixtureEvent("turn_started", 1).event).toMatchObject({
+      settings: { mode: "cautious", mode_pick: "auto" },
+    });
+    expect(run([item(rawEvent("turn_started", 1))]).turns.get(TURN)?.mode).toBe("cautious");
+    // A local prompt with no mode runs a pick of full as auto.
+    const carried = rawEvent("turn_started", 1, {
+      settings: { mode: "auto", model: "gpt-5.4", mode_pick: "full" },
+    });
+    expect(run([item(carried)]).turns.get(TURN)?.mode).toBe("auto");
+  });
+
+  it("shows a prompt that asks for the config's mode as any other prompt", () => {
+    expect(fixtureEvent("prompt_queued", 1).event).toMatchObject({
+      settings: { default_mode: true },
+    });
+    const state = run([item(rawEvent("prompt_queued", 1))]);
+    expect(state.turns.get(TURN)?.prompt).toMatchObject({
+      text: "why is the disk full",
+      origin: "shell",
+    });
+    expect(state.lastSeq).toBe(1);
+  });
+
+  it.each(["completed", "failed", "interrupted"] as const)(
+    "ends a turn that is %s and names the files of another program",
+    (outcome) => {
+      const name = `turn_${outcome}`;
+      expect(undoOf(name)?.other_files).toEqual({ files: 2, first: "docs/shot.png" });
+      const state = run([event(1, turnStarted(TURN)), item(rawEvent(name, 2))]);
+      expect(state.turns.get(TURN)?.end?.outcome).toBe(outcome);
+      expect(state.lastSeq).toBe(2);
+    },
+  );
 });
 
 describe("the fixtures", () => {

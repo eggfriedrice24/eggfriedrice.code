@@ -6,7 +6,7 @@
 // it does not know, and it also skips a known event whose members fail its schema. So a
 // changed event that failed here would not break the app, but the app would lose it:
 // a prompt with attachments would not show. This test decodes each result and event
-// that 0.0.13 changed, with the schemas of 0.0.12, and each must pass.
+// that 0.0.13 and 0.0.17 changed, with the schemas of 0.0.12, and each must pass.
 import { describe, expect, it } from "vitest";
 
 import { isJsonObject } from "../../envelope";
@@ -27,6 +27,18 @@ const CHANGED_EVENTS = [
   "events/prompt_queued",
   "events/tool_call_completed",
   "events/turn_started",
+] as const;
+
+/**
+ * The events that 0.0.17 gave new members: the mode of the conversation, a prompt for
+ * the config's mode, and the files of another program at the end of a turn.
+ */
+const CHANGED_IN_0_0_17 = [
+  ["events/turn_started", "mode_pick"],
+  ["events/prompt_queued", "default_mode"],
+  ["events/turn_completed", "other_files"],
+  ["events/turn_failed", "other_files"],
+  ["events/turn_interrupted", "other_files"],
 ] as const;
 
 /** The SHA-256 of each frozen file, as `git show v0.0.12:app/src/lib/protocol/<file>`. */
@@ -58,6 +70,16 @@ describe("the app of 0.0.12", () => {
     expect(isJsonObject(event) && "attachments" in event).toBe(false);
     expect(isJsonObject(event) && "unread_attachments" in event).toBe(false);
   });
+
+  it.each(CHANGED_IN_0_0_17)(
+    "reads %s of 0.0.17 as the event that it knows and drops %s",
+    (name, member) => {
+      const value = protocolFixture(name);
+      expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(true);
+      expect(problem(eventSchema, value)).toBeUndefined();
+      expect(JSON.stringify(eventSchema.parse(value))).not.toContain(`"${member}"`);
+    },
+  );
 
   it("skips the withheld attachments as an event of a kind that it does not know", () => {
     const value = protocolFixture("events/attachments_withheld");

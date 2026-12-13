@@ -3,6 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 
+import { CALL, item, rawEvent, TURN } from "@/lib/protocol/testing";
 import { eventItem, run, toolCallStarted, turnStarted } from "@/lib/stream/testing";
 import { surfaceLines, surfaceWhat } from "./exit-words";
 
@@ -39,12 +40,6 @@ describe("surfaceLines", () => {
     expect(
       surfaceWhat({ path: "/x", rule: "config_code_key", key: "core.pager", quarantined: true }),
     ).toBe("core.pager");
-    expect(
-      surfaceLines(
-        [{ path: "/home/me/.config/autostart", rule: "floor_created", quarantined: true }],
-        "/home/me/code/efr",
-      ),
-    ).toEqual(["~/.config/autostart (a new protected path); moved to quarantine"]);
   });
 
   it("collects the changes of each sandbox_surface_changed on the tool call", () => {
@@ -72,5 +67,19 @@ describe("surfaceLines", () => {
         ?.tools.get("c1")
         ?.surface?.map((one) => one.path),
     ).toEqual(["/a", "/b"]);
+  });
+
+  it("reads a new floor from the wire and names it with the words of efr", () => {
+    const floor = { path: "/home/me/.config/autostart", rule: "floor_created", quarantined: true };
+    const state = run([
+      eventItem(1, turnStarted(TURN)),
+      eventItem(2, toolCallStarted(TURN, CALL, "shell")),
+      item(rawEvent("sandbox_surface_changed", 3, { changes: [floor], asks: false })),
+    ]);
+    const surface = state.turns.get(TURN)?.tools.get(CALL)?.surface ?? [];
+    expect(surface).toEqual([floor]);
+    expect(surfaceLines(surface, "/home/me/code/efr")).toEqual([
+      "~/.config/autostart (a new protected path); moved to quarantine",
+    ]);
   });
 });
