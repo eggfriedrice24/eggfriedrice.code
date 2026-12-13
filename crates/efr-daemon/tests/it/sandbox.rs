@@ -707,6 +707,17 @@ async fn made_target_call(
     command: &str,
     survivor: bool,
 ) -> Option<(Arc<TestDirs>, String)> {
+    made_target_call_of(test, "~/out", command, survivor).await
+}
+
+/// [`made_target_call`] with the word `word` in `needs.write`: `~/out/` makes a
+/// directory.
+async fn made_target_call_of(
+    test: &str,
+    word: &str,
+    command: &str,
+    survivor: bool,
+) -> Option<(Arc<TestDirs>, String)> {
     if !zsh_enabled(test) {
         return None;
     }
@@ -717,7 +728,7 @@ async fn made_target_call(
     }
     let model = ScriptedModel::new(vec![json!({
         "command": command,
-        "needs": { "write": ["~/out"], "reason": "the command makes ~/out" },
+        "needs": { "write": [word], "reason": "the command makes ~/out" },
     })]);
     let daemon = user_answers(with_zsh(TestDaemon::builder()))
         .dirs(Arc::clone(&dirs))
@@ -737,7 +748,24 @@ async fn made_target_call(
 
 /// The note of a file that efrd made for `needs.write` and removed after the call.
 const UNMADE: &str = "[efr: removed the empty file ~/out that efr made for needs.write; when \
-                      the command makes a directory there, end the word with /.]";
+                      the command makes a directory there, end the word with / and use \
+                      mkdir -p, because efr makes the directory before the command runs.]";
+
+/// Smoke r017 F2: `mkdir ~/out` with `needs.write ~/out/` fails, because efrd made the
+/// directory first. The directory stays for the next call, and the model reads why.
+#[tokio::test]
+async fn shell_a_failed_call_keeps_the_directory_that_efrd_made() {
+    let test = "shell_a_failed_call_keeps_the_directory_that_efrd_made";
+    let Some((dirs, output)) = made_target_call_of(test, "~/out/", "mkdir ~/out", false).await
+    else {
+        return;
+    };
+    assert!(dirs.home().join("out").is_dir(), "{output}");
+    assert!(output.contains("File exists"), "{output}");
+    let note = "[efr: made the directory ~/out for needs.write before the command ran, so a \
+                mkdir of it without -p fails; the directory stays.]";
+    assert!(output.contains(note), "{output}");
+}
 
 #[tokio::test]
 async fn shell_a_failed_call_removes_the_empty_file_that_efrd_made() {

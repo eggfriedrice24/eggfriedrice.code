@@ -71,9 +71,10 @@ into the GitHub release notes, and it stops when the section is missing.
   host. Before, the proxy cut it. The call still gets the strict review. A host that
   the list has with `private = true` gets the whole network for that call.
 - A failed call no longer leaves an empty file where its command wanted to make a
-  directory. efr removes the empty file or directory that it made for `needs.write`
-  when the call fails or does not start, if nothing changed it. An interrupted call
-  keeps it.
+  directory. efr removes the empty file that it made for `needs.write` when the call
+  fails or does not start, if nothing changed it. An interrupted call keeps it. A
+  directory that efr made stays after a failed call, and the model reads that `mkdir`
+  of it needs `-p`.
 - A call that needs a desktop or a session bus that the machine does not have fails at
   once with the reason, before a review.
 - The note of a failed call and the start answer of a job name a project that the call

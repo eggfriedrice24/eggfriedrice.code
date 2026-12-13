@@ -227,8 +227,9 @@ pub(crate) struct Prepared {
     pub(crate) bus: Option<bus::BusCall>,
     /// The reach socket of a call with a reach plan, served until the call ends (DS42).
     pub(crate) reach: Option<ReachCall>,
-    /// The targets of write grants that efrd made for the call, which a call that fails
-    /// or does not start removes again ([`remove_made`]).
+    /// The targets of write grants that efrd made for the call, which a call that does
+    /// not start removes again ([`remove_made`]). A call that fails removes only the
+    /// files: a directory stays for the next call.
     pub(crate) made: Vec<fs::Made>,
     /// Counts the call as running until it drops; `None` for a job.
     _running: Option<Running>,

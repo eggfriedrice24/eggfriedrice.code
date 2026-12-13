@@ -1176,8 +1176,15 @@ impl DaemonToolbox {
         }
         if unmake {
             let home = self.home.path();
-            for file in crate::sandbox::remove_made(prepared.made).await {
-                outcome.output = format!("{}\n{}", outcome.output, unmade_note(&file, home));
+            // NOTE: a directory that efrd made stays after the call. efrd made it before
+            // the command ran, so a plain `mkdir` of it fails; the next call can use it.
+            let (dirs, files): (Vec<_>, Vec<_>) =
+                prepared.made.into_iter().partition(|made| made.dir);
+            let removed = crate::sandbox::remove_made(files).await;
+            let notes = removed.iter().map(|file| unmade_note(file, home));
+            let kept = dirs.iter().map(|dir| made_dir_note(&dir.path, home));
+            for note in notes.chain(kept) {
+                outcome.output = format!("{}\n{note}", outcome.output);
             }
         }
         let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(!ended), limits));
@@ -2105,7 +2112,7 @@ fn launcher_ended(result: &ToolResult) -> bool {
     result.sandbox.is_some() || result.sandbox_failed
 }
 
-/// True when efrd removes the targets that it made for the call of `result` (efr's r017
+/// True when efrd removes the files that it made for the call of `result` (efr's r017
 /// plan, 5.2): the call ended and failed, its command does not run on, and the
 /// launcher could end each of its processes, so none can still hold a target.
 fn unmakes(result: &ToolResult) -> bool {
@@ -2119,8 +2126,19 @@ fn unmakes(result: &ToolResult) -> bool {
 fn unmade_note(file: &Path, home: &Path) -> String {
     format!(
         "[efr: removed the empty file {} that efr made for needs.write; when the command \
-         makes a directory there, end the word with /.]",
+         makes a directory there, end the word with / and use mkdir -p, because efr makes \
+         the directory before the command runs.]",
         efr_permissions::tilde(file, home)
+    )
+}
+
+/// What the model reads for the directory `dir` that efrd made for `needs.write` before
+/// a call that failed. The directory stays.
+fn made_dir_note(dir: &Path, home: &Path) -> String {
+    format!(
+        "[efr: made the directory {} for needs.write before the command ran, so a mkdir \
+         of it without -p fails; the directory stays.]",
+        efr_permissions::tilde(dir, home)
     )
 }
 

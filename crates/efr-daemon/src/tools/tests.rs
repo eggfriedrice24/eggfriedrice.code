@@ -26,8 +26,8 @@ use crate::reload::Reloads;
 use crate::screens::ScreenBackend;
 use crate::testing::NoHolder;
 use crate::tools::{
-    DaemonToolbox, SettingsTool, busy_shell, declared_names, definition, for_model, outcome,
-    permission_requirements, registry, unmade_note, unmakes,
+    DaemonToolbox, SettingsTool, busy_shell, declared_names, definition, for_model, made_dir_note,
+    outcome, permission_requirements, registry, unmade_note, unmakes,
 };
 
 pub(super) fn toolbox(home: &Path) -> DaemonToolbox {
@@ -186,7 +186,14 @@ fn the_note_of_a_removed_file_names_it_from_the_home_directory() {
     assert_eq!(
         note,
         "[efr: removed the empty file ~/out that efr made for needs.write; when the command \
-         makes a directory there, end the word with /.]"
+         makes a directory there, end the word with / and use mkdir -p, because efr makes \
+         the directory before the command runs.]"
+    );
+    let note = made_dir_note(Path::new("/home/u/out"), Path::new("/home/u"));
+    assert_eq!(
+        note,
+        "[efr: made the directory ~/out for needs.write before the command ran, so a mkdir \
+         of it without -p fails; the directory stays.]"
     );
 }
 
