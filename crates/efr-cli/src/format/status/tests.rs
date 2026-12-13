@@ -4,7 +4,7 @@ use efr_protocol::{
     AccountLimits, AdminStatusResult, Attention, CatalogOrigin, CatalogStatus, ConfigStatus,
     ConversationStatus, ConversationSummary, ConversationsListResult, FullModeStatus, LimitKind,
     LimitReached, LimitWindow, LoginKind, Mode, NetworkMode, PageCursor, ProviderStatus,
-    SandboxStatus, Seq,
+    SCRATCH_WARNING_BYTES, SandboxStatus, ScratchDirUsage, ScratchUsage, Seq,
 };
 use efr_render::{Glyphs, RenderOptions};
 use efr_test_support::design::{Depth, Frame, assert_rows};
@@ -345,6 +345,36 @@ fn the_warnings_about_deletes_show_in_the_status() {
     assert!(!out.contains("a warning of the probe"), "{out}");
     let terminal = shown(&result, &catalogs(), &design_options(Depth::Ansi16, 200));
     assert!(terminal.contains("\x1b["), "{terminal}");
+}
+
+/// The scratch dirs get a row in `warning` only over 5 GiB of disk use (efr's r017
+/// plan, T6); a daemon that reports no use, as an older one, gets none.
+#[test]
+fn the_scratch_dirs_get_a_row_over_the_limit() {
+    let usage = |total_bytes, dirs| ScratchUsage {
+        total_bytes,
+        dirs,
+        biggest: Some(ScratchDirUsage {
+            path: PathBuf::from("/home/u/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d"),
+            bytes: 8_100_000_000,
+        }),
+    };
+    let options = RenderOptions::new(200).with_terminal(false);
+    let with = |scratch| shown(&AdminStatusResult { scratch, ..status_result() }, &[], &options);
+    let out = with(Some(usage(12_400_000_000, 37)));
+    insta::assert_snapshot!(out.lines().find(|line| line.starts_with("scratch")).unwrap(), @"scratch     12.4 GB in 37 dirs · biggest 8.1 GB: ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d");
+    let one = ScratchUsage { biggest: None, ..usage(SCRATCH_WARNING_BYTES + 1, 1) };
+    let out = with(Some(one));
+    assert!(out.contains("\nscratch     5.3 GB in 1 dir\n"), "{out}");
+    assert!(!with(Some(usage(SCRATCH_WARNING_BYTES, 37))).contains("scratch"), "at the limit");
+    assert!(!with(None).contains("scratch"), "an older daemon");
+    let terminal = shown(
+        &AdminStatusResult { scratch: Some(usage(12_400_000_000, 37)), ..status_result() },
+        &[],
+        &design_options(Depth::Ansi16, 200),
+    );
+    let row = terminal.lines().find(|line| line.contains("scratch")).unwrap();
+    insta::assert_snapshot!(crate::testing::readable(row), @r"\e[2mscratch\e[0m     \e[33m12.4 GB in 37 dirs · biggest 8.1 GB: ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d\e[0m");
 }
 
 #[test]

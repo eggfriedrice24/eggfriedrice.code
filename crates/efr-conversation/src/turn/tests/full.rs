@@ -501,6 +501,10 @@ async fn full_ask_rule_of_the_user_is_refused_with_no_question() {
     assert_eq!(results.len(), 1);
     assert!(results[0].0.contains("full mode asks no question, so it did not run"), "{results:?}");
     assert!(results[0].1, "an error result");
+    // NOTE: the row names the rule for what it is (efr's r017 plan, T10).
+    let rows = completed(&h).await;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1.as_deref(), Some("the command: an ask rule"), "{rows:?}");
 }
 
 #[tokio::test]
@@ -624,6 +628,8 @@ async fn a_phone_steer_reaches_a_turn_that_runs_a_pick_of_full_as_auto() {
     assert!(taken.is_ok(), "the turn runs as auto, so the phone may steer it: {taken:?}");
     h.reply(question_id, QuestionReply::Option { index: 0 }).await;
     h.wait_end(plain.turn_id).await;
-    assert_eq!(started(&h, plain.turn_id).await, (Mode::Auto, None));
+    let reason = efr_protocol::ModeFallback::CARRIED_FULL_REASON.to_owned();
+    let fallback = efr_protocol::ModeFallback { asked: Mode::Full, reason };
+    assert_eq!(started(&h, plain.turn_id).await, (Mode::Auto, Some(fallback)));
     assert_eq!(count(&h, "turn_steered").await, 1);
 }

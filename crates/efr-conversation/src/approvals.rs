@@ -263,12 +263,10 @@ fn refusal_part(reason: &Reason, home: &Path) -> String {
     let why = match &reason.cause {
         Cause::Sealed => "efr's credentials",
         Cause::WriteSealed => "efr's config",
-        // NOTE: an `ask` rule that full mode refuses reads as a rule refusal until the
-        // words of efr's r017 plan, T10, land.
-        Cause::Rule { .. }
-        | Cause::Part { .. }
-        | Cause::Opaque { .. }
-        | Cause::AskRuleInFull { .. } => "a deny rule",
+        Cause::Rule { .. } | Cause::Part { .. } | Cause::Opaque { .. } => "a deny rule",
+        // NOTE: full mode asks no question, so an `ask` rule refuses (efr's r017 plan,
+        // T10).
+        Cause::AskRuleInFull { .. } => "an ask rule",
         Cause::NoRule => "no rule allows it",
         Cause::NestedShell => "auto runs no nested shell",
         Cause::RemoteSettings { .. } => "a remote turn cannot change settings",

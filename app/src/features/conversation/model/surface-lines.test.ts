@@ -39,6 +39,12 @@ describe("surfaceLines", () => {
     expect(
       surfaceWhat({ path: "/x", rule: "config_code_key", key: "core.pager", quarantined: true }),
     ).toBe("core.pager");
+    expect(
+      surfaceLines(
+        [{ path: "/home/me/.config/autostart", rule: "floor_created", quarantined: true }],
+        "/home/me/code/efr",
+      ),
+    ).toEqual(["~/.config/autostart (a new protected path); moved to quarantine"]);
   });
 
   it("collects the changes of each sandbox_surface_changed on the tool call", () => {

@@ -232,6 +232,7 @@ impl SurfaceChange {
             "modules_too_deep" => "submodule git dirs deeper than efr checks",
             "alternates_changed" => "git objects from another place",
             "protected_name_created" => "a new agent or editor config",
+            "floor_created" => "a new protected path",
             other => return other.replace('_', " "),
         };
         words.to_owned()

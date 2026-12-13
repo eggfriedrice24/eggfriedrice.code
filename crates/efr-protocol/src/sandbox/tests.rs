@@ -630,6 +630,7 @@ fn a_surface_change_says_what_it_does_in_words() {
     assert_eq!(link, "a link to a submodule git dir that efr cannot pin");
     let deep = change("modules_too_deep", None).what();
     assert_eq!(deep, "submodule git dirs deeper than efr checks");
+    assert_eq!(change("floor_created", None).what(), "a new protected path");
     assert_eq!(change("a_later_rule", None).what(), "a later rule");
 }
 

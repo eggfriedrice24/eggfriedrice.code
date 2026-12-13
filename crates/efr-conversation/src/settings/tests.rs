@@ -611,10 +611,30 @@ fn a_pick_of_full_runs_a_prompt_with_no_mode_as_auto() {
                 resolve(&TurnSettings::default(), &config, origin, picked(&ready(), Mode::Full))
                     .unwrap();
             assert_eq!(settings.mode, Mode::Auto, "{origin:?}");
-            assert_eq!(settings.fallback, None, "no fallback row until the agreed words");
+            let reason = ModeFallback::CARRIED_FULL_REASON.to_owned();
+            let fallback = ModeFallback { asked: Mode::Full, reason };
+            assert_eq!(settings.fallback, Some(fallback), "the row says why (T7)");
             assert_eq!(settings.mode_pick, Some(Mode::Full), "the pick goes on");
         }
     }
+    // And further down, when auto cannot run either.
+    let unavailable = SandboxStatus::unavailable("bubblewrap is not installed");
+    let settings = resolve(
+        &TurnSettings::default(),
+        &config(),
+        Origin::Shell,
+        picked(&unavailable, Mode::Full),
+    )
+    .unwrap();
+    assert_eq!(settings.mode, Mode::Cautious);
+    assert_eq!(
+        settings.fallback.map(|fallback| fallback.reason),
+        Some(format!("{}; bubblewrap is not installed", ModeFallback::CARRIED_FULL_REASON))
+    );
+    // A pick below full takes no fallback.
+    let settings =
+        resolve(&TurnSettings::default(), &config(), Origin::Shell, picked(&ready(), Mode::Auto));
+    assert_eq!(settings.unwrap().fallback, None);
     let mut config = allowing_full(None);
     config.mode = Mode::Full;
     let settings =

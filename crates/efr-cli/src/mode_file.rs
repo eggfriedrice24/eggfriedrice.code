@@ -8,8 +8,8 @@
 //!
 //! - `efr send` writes the mode of a turn that ran in the conversation's pick because
 //!   its prompt named no mode ([`carried`]). That mode is never `full`: a pick of
-//!   `full` runs such a turn as `auto`. A turn that fell back, such as `auto` without a
-//!   sandbox, writes nothing. The plugin then sets the terminal's mode and prints the
+//!   `full` runs such a turn as `auto`, with a fallback row that says why. A turn that
+//!   fell back for another reason, such as `auto` without a sandbox, writes nothing. The plugin then sets the terminal's mode and prints the
 //!   muted line of `,mode`.
 //! - `efr resume` writes the pick of the conversation that it resumed, also `full`. The
 //!   plugin then runs its own `,mode <mode>` path, which checks the gate of full mode
@@ -19,18 +19,23 @@
 //! Without the variable, or when the file cannot be written, nothing happens: the
 //! daemon runs the next prompt in the pick anyway.
 
-use efr_protocol::{EffectiveSettings, Mode};
+use efr_protocol::{EffectiveSettings, Mode, ModeFallback};
 use efr_stdx::env::Var;
 
 use crate::context::Context;
 
 /// The mode that a turn with `settings` took from the conversation's pick, for the
 /// terminal: the prompt named no mode, there is a pick, and the turn did not fall
-/// back. Never `full`.
+/// back, except from a pick of `full` to `auto`
+/// ([`ModeFallback::CARRIED_FULL_REASON`]). Never `full`.
 pub(crate) fn carried(settings: &EffectiveSettings) -> Option<Mode> {
+    let fell_back = settings
+        .fallback
+        .as_ref()
+        .is_some_and(|fallback| fallback.reason != ModeFallback::CARRIED_FULL_REASON);
     let took = !settings.overridden.mode
         && settings.mode_pick.is_some()
-        && settings.fallback.is_none()
+        && !fell_back
         && settings.mode != Mode::Full;
     took.then_some(settings.mode)
 }

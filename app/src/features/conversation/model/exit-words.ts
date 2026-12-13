@@ -399,6 +399,7 @@ const SURFACE_RULES: Readonly<Record<string, string>> = {
   modules_too_deep: "submodule git dirs deeper than efr checks",
   alternates_changed: "git objects from another place",
   protected_name_created: "a new agent or editor config",
+  floor_created: "a new protected path",
 };
 
 /**

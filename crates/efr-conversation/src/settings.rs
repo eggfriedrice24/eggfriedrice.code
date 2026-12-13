@@ -23,7 +23,8 @@
 //!
 //! A local prompt that names no mode runs in the conversation's mode pick before the
 //! config default (`sticky.rs`), but in `auto` at most: a pick of `full` runs as `auto`
-//! with no fallback, because the prompt asked for no mode. So only a prompt that names
+//! and records one fallback with [`ModeFallback::CARRIED_FULL_REASON`], plus the reason
+//! of `auto` when the turn falls further to `cautious`. So only a prompt that names
 //! `full`, or a config default of `full`, runs a turn in full mode.
 //!
 //! A turn that names no model of its own fails while the config's default model is a
@@ -64,7 +65,8 @@ pub(crate) struct Place<'a> {
 /// The settings a turn runs with: `asked`, the prompt's own, over the defaults of
 /// `config`. A local prompt that names no mode runs in the conversation's pick, at most
 /// `auto`, before the config default ([`sticky::mode_pick`]), and the result records
-/// the pick after the turn. A turn from a remote origin runs with at most `auto`
+/// the pick after the turn; a pick of `full` records
+/// [`ModeFallback::CARRIED_FULL_REASON`]. A turn from a remote origin runs with at most `auto`
 /// ([`efr_permissions::effective_mode`]), and only when its prompt names a mode: with
 /// no mode it runs as `cautious`, not with the config default, so only a phone that
 /// checked its user (Face ID or the passcode) asks for `auto`. An `auto` turn that `place` cannot hold
@@ -87,6 +89,9 @@ pub(crate) fn resolve(
         config.mode.min(Mode::Cautious)
     };
     let pick = sticky::mode_pick(asked, place.pick, origin, place.wake);
+    // NOTE: a carried pick is at most `auto`, so a pick of `full` that the turn takes
+    // runs as `auto`, and the turn says why (efr's r017 plan, T7).
+    let carried_full = pick.carried.is_some() && place.pick == Some(Mode::Full);
     // NOTE: the engine's own cap, so the recorded mode is the one the engine decides by.
     let mode =
         efr_permissions::effective_mode(asked.mode.or(pick.carried).unwrap_or(default), origin);
@@ -111,7 +116,8 @@ pub(crate) fn resolve(
     let mode = if auto.is_some() { Mode::Cautious } else { mode };
     let fallback = match refused_default {
         Some(refusal) => Some(full_fallback(refusal, auto)),
-        None if woke => Some(wake_fallback(auto)),
+        None if woke => Some(capped_fallback(ModeFallback::WAKE_REASON, auto)),
+        None if carried_full => Some(capped_fallback(ModeFallback::CARRIED_FULL_REASON, auto)),
         None => auto,
     };
     // NOTE: efrd refuses such a prompt when it arrives; this check is for a prompt
@@ -185,10 +191,11 @@ fn full_fallback(refusal: FullRefusal, auto: Option<ModeFallback>) -> ModeFallba
     ModeFallback { asked: Mode::Full, reason }
 }
 
-/// The fallback of a wake turn of full mode: to `auto`, and further to `cautious` with
-/// the reason of `auto` when `auto` cannot run.
-fn wake_fallback(auto: Option<ModeFallback>) -> ModeFallback {
-    let mut reason = ModeFallback::WAKE_REASON.to_owned();
+/// The fallback of a turn of full mode that runs with at most `auto` for `cap`, such as
+/// a wake turn ([`ModeFallback::WAKE_REASON`]): to `auto`, and further to `cautious`
+/// with the reason of `auto` when `auto` cannot run.
+fn capped_fallback(cap: &str, auto: Option<ModeFallback>) -> ModeFallback {
+    let mut reason = cap.to_owned();
     if let Some(auto) = auto {
         reason.push_str("; ");
         reason.push_str(&auto.reason);

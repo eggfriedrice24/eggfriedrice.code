@@ -346,6 +346,11 @@ impl ModeFallback {
     /// The reason of a full conversation's turn that a job notice started: such a turn
     /// runs with at most `auto`.
     pub const WAKE_REASON: &str = "a turn that a job notice starts runs with at most auto";
+
+    /// The reason of a local turn whose prompt names no mode while the conversation's
+    /// pick is `full` (`EffectiveSettings::mode_pick`): such a turn runs with at most
+    /// `auto`, because only a prompt that names `full` runs in full mode.
+    pub const CARRIED_FULL_REASON: &str = "full mode needs ,mode full in this terminal";
 }
 
 #[cfg(test)]

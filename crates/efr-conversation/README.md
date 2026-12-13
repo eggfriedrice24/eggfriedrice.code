@@ -40,7 +40,10 @@ turns.
   with its own member, `EffectiveSettings::mode_pick` (`sticky::mode_pick`, efr's
   r017 plan, A4): only a prompt of the zsh plugin (origin `shell`) sets it (a named
   mode) or ends it (`default_mode`). A local prompt with no mode runs in the pick, at
-  most as `auto`, so no turn runs in full unless its own prompt names `full`. A phone
+  most as `auto`, so no turn runs in full unless its own prompt names `full`. A pick
+  of `full` that runs as `auto` records a `ModeFallback` whose `asked` is `full` and
+  whose reason is `ModeFallback::CARRIED_FULL_REASON` (plus the reason of `auto` when
+  it falls further to `cautious`). A phone
   prompt and a wake turn keep their own rules and pass the pick on. The actor keeps
   the pick in one field, seeded from the newest `turn_started` at its start and set
   from each `TurnEnd`. A turn on another model, or on

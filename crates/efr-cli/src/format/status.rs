@@ -9,7 +9,7 @@ use std::path::Path;
 use efr_protocol::{
     AccountLimits, AdminConfigReloadResult, AdminStatusResult, Attention, CatalogOrigin,
     CatalogStatus, ConfigFileError, ConfigStatus, ConversationStatus, ConversationsListResult,
-    FullModeStatus, HeldConfig, LoginKind, Mode, ProviderStatus, SandboxStatus,
+    FullModeStatus, HeldConfig, LoginKind, Mode, ProviderStatus, SandboxStatus, ScratchUsage,
 };
 use efr_render::RenderOptions;
 use efr_stdx::text::span;
@@ -182,6 +182,11 @@ pub(crate) fn status(view: &StatusView<'_>, options: &RenderOptions) -> String {
     // NOTE: a daemon from before the sandbox reports none, so there is nothing to show.
     if let Some(sandbox) = &status.sandbox {
         sandbox_rows(&mut rows, sandbox, &dot);
+    }
+    // NOTE: a daemon from before the scratch use reports none, so there is nothing to
+    // show.
+    if let Some(scratch) = status.scratch.as_ref().filter(|scratch| scratch.over_limit()) {
+        rows.row("scratch", vec![(scratch_words(scratch, view.home, &dot), Tone::Attention)]);
     }
     // NOTE: a daemon from before full mode reports none, so there is nothing to show.
     if let Some(full) = &status.full_mode {
@@ -435,6 +440,23 @@ fn sandbox_rows(rows: &mut Labelled<'_>, sandbox: &SandboxStatus, dot: &str) {
     if let Some(fix) = sandbox.fix.as_deref() {
         rows.text("sandbox fix", one_line(fix));
     }
+}
+
+/// The row of scratch dirs that use more disk than `efr_protocol::SCRATCH_WARNING_BYTES`
+/// (efr's r017 plan, T6): `12.4 GB in 37 dirs · biggest 8.1 GB:
+/// ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d`.
+fn scratch_words(scratch: &ScratchUsage, home: Option<&Path>, dot: &str) -> String {
+    let noun = if scratch.dirs == 1 { "dir" } else { "dirs" };
+    let mut words = format!("{} in {} {noun}", super::size(scratch.total_bytes), scratch.dirs);
+    if let Some(biggest) = &scratch.biggest {
+        let _ = write!(
+            words,
+            "{dot}biggest {}: {}",
+            super::size(biggest.bytes),
+            tilde(&biggest.path, home)
+        );
+    }
+    words
 }
 
 /// A duration in its two largest units, with no second unit of zero, as the listings

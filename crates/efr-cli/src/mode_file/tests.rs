@@ -27,7 +27,22 @@ fn ran(mode: Mode, pick: Option<Mode>, named: bool) -> EffectiveSettings {
 #[test]
 fn a_turn_that_ran_in_the_pick_hands_its_mode_over_and_never_full() {
     assert_eq!(carried(&ran(Mode::Manual, Some(Mode::Manual), false)), Some(Mode::Manual));
-    assert_eq!(carried(&ran(Mode::Auto, Some(Mode::Full), false)), Some(Mode::Auto));
+    let capped = EffectiveSettings {
+        fallback: Some(ModeFallback {
+            asked: Mode::Full,
+            reason: ModeFallback::CARRIED_FULL_REASON.to_owned(),
+        }),
+        ..ran(Mode::Auto, Some(Mode::Full), false)
+    };
+    assert_eq!(carried(&capped), Some(Mode::Auto), "a pick of full hands auto over");
+    let further = EffectiveSettings {
+        fallback: Some(ModeFallback {
+            asked: Mode::Full,
+            reason: format!("{}; Landlock ABI 6", ModeFallback::CARRIED_FULL_REASON),
+        }),
+        ..ran(Mode::Cautious, Some(Mode::Full), false)
+    };
+    assert_eq!(carried(&further), None, "auto fell back too");
     assert_eq!(carried(&ran(Mode::Full, Some(Mode::Full), false)), None, "never full");
     assert_eq!(carried(&ran(Mode::Auto, Some(Mode::Auto), true)), None, "the prompt named it");
     assert_eq!(carried(&ran(Mode::Cautious, None, false)), None, "no pick");

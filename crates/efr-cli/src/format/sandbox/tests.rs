@@ -257,6 +257,18 @@ fn the_fallback_note_of_a_full_wake_turn() {
     );
 }
 
+/// A prompt with no mode in a conversation whose pick is `full` runs as `auto` (efr's
+/// r017 plan, T7).
+#[test]
+fn the_fallback_note_of_a_carried_full_mode() {
+    let carried =
+        ModeFallback { asked: Mode::Full, reason: ModeFallback::CARRIED_FULL_REASON.to_owned() };
+    assert_eq!(
+        fallback_note(&carried, Mode::Auto),
+        "this turn runs as auto: full mode needs ,mode full in this terminal"
+    );
+}
+
 #[test]
 fn full_mode_names_itself_as_the_judge_and_counts_what_it_let_through() {
     assert_eq!(exit_judged(JudgeKind::Full, Verdict::Allow, None), "exit allowed by full mode");
@@ -624,6 +636,22 @@ fn the_quarantine_lines_name_each_change_and_what_efr_did() {
         "the git change was kept, from the phone"
     );
     assert_eq!(surface_answered(false, None), "no answer; the git change stays in quarantine");
+}
+
+/// A floor that a call made below a write grant (efr's r017 plan, A10) names itself in
+/// words, not by its rule (T5).
+#[test]
+fn the_quarantine_line_of_a_new_floor_says_a_new_protected_path() {
+    let floor = SurfaceChange {
+        path: PathBuf::from("/home/u/.config/autostart"),
+        rule: "floor_created".to_owned(),
+        key: None,
+        quarantined: true,
+    };
+    assert_eq!(
+        surface_rows(&[floor], false, home()),
+        ["~/.config/autostart (a new protected path); moved to quarantine"]
+    );
 }
 
 #[test]

@@ -23,6 +23,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - efr removes the scratch directory of a conversation with no activity for
   `snapshot.max_age_days` (30 days by default). The conversation, its history and the
   copies of the files that you attached stay.
+- `efr status` warns when the scratch directories hold more than 5 GiB, and names the
+  biggest one.
 
 ### Changed
 
@@ -43,8 +45,9 @@ into the GitHub release notes, and it stops when the section is missing.
   refused delete says what it deletes.
 - The permission mode stays with the conversation. `,resume` in another terminal gives
   that terminal the conversation's mode, also `full`. A new terminal that continues a
-  conversation with no `,resume` takes its mode too, but at most `auto`. `,mode
-  default` ends it. `efr send --mode` is for one prompt.
+  conversation with no `,resume` takes its mode too, but at most `auto`. When the
+  conversation's mode is `full`, the turn says so: `this turn runs as auto: full mode
+  needs ,mode full in this terminal`. `,mode default` ends it. `efr send --mode` is for one prompt.
 - Files in the turn's scratch directory are no longer in the changes row, in
   `efr diff` or in `efr undo`.
 - The changes row, `efr diff` and `efr undo` take only the files that a call of the

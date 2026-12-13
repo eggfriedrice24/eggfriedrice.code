@@ -925,7 +925,8 @@ async fn shell_a_contained_call_runs_in_the_real_sandbox() {
 
 /// A call with a write grant of `~/.config` makes the missing floor
 /// `~/.config/autostart`: the launcher moves it to the quarantine, the record of the
-/// turn carries the change, and its row reads `floor created` (efr's r017 plan, A10).
+/// turn carries the change, and its row reads `a new protected path` (efr's r017 plan,
+/// A10 and T5).
 /// The reviewer decides alone, so the change stays in quarantine with no question.
 #[tokio::test]
 async fn shell_a_floor_that_a_call_made_below_a_write_grant_goes_to_quarantine() {
@@ -985,7 +986,7 @@ async fn shell_a_floor_that_a_call_made_below_a_write_grant_goes_to_quarantine()
         .collect();
     assert_eq!(found, [(autostart.as_path(), "floor_created", true)]);
     assert!(*quarantined && !*asks);
-    assert_eq!(changes[0].what(), "floor created");
+    assert_eq!(changes[0].what(), "a new protected path");
     assert!(!autostart.exists(), "the floor left the home");
     let [(output, exit_code)] = completed(&events).try_into().unwrap();
     assert_eq!(exit_code, Some(0), "{output}");
