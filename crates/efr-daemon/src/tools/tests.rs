@@ -27,7 +27,7 @@ use crate::screens::ScreenBackend;
 use crate::testing::NoHolder;
 use crate::tools::{
     DaemonToolbox, SettingsTool, busy_shell, declared_names, definition, for_model, outcome,
-    permission_requirements, registry,
+    permission_requirements, registry, unmade_note, unmakes,
 };
 
 pub(super) fn toolbox(home: &Path) -> DaemonToolbox {
@@ -159,6 +159,34 @@ fn every_call_gets_the_input_limit_of_the_latest_settings_and_its_approver() {
         toolbox.context(&approved).input_limit,
         Some(Duration::from_secs(300)),
         "a change reaches the next call"
+    );
+}
+
+/// efrd removes the targets that it made for a call only when the call ended and
+/// failed, and no process of it can still hold them (efr's r017 plan, 5.2).
+#[test]
+fn only_a_failed_call_that_ended_cleanly_removes_the_targets_that_efrd_made() {
+    let ran = || Some(efr_protocol::SandboxSummary::default());
+    let failed =
+        ToolResult::error("mkdir: File exists").with_exit_code(Some(1)).with_sandbox(ran());
+    assert!(unmakes(&failed));
+    assert!(unmakes(&ToolResult::error("no start").with_sandbox_failed(true)));
+    // A good call keeps what it wanted, such as `mkdir -p` on the directory that efrd made.
+    assert!(!unmakes(&ToolResult::ok("").with_exit_code(Some(0)).with_sandbox(ran())));
+    // A process that the launcher could not end can still hold the file.
+    assert!(!unmakes(&failed.clone().with_shell_tainted(true)));
+    // A launcher that wrote no result may still run its command.
+    assert!(!unmakes(&failed.clone().with_sandbox(None)));
+    assert!(!unmakes(&failed.with_sandbox(None).with_left_running(true)));
+}
+
+#[test]
+fn the_note_of_a_removed_file_names_it_from_the_home_directory() {
+    let note = unmade_note(Path::new("/home/u/out"), Path::new("/home/u"));
+    assert_eq!(
+        note,
+        "[efr: removed the empty file ~/out that efr made for needs.write; when the command \
+         makes a directory there, end the word with /.]"
     );
 }
 

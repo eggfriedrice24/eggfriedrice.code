@@ -975,8 +975,9 @@ spec; `docs/sandbox.md` for the user's view):
   `~/.Xauthority`), refuses the call with
   `SandboxError::NoDesktop`, and no probe runs again.
 - `prepare` takes the plan lock of the call's projects (`sandbox/lock.rs`), makes the
-  target of an approved `MakeFile` or `MakeDir` grant through its parent's descriptor
-  (`sandbox/fs.rs`, `openat2` with no link on the way), and writes the call dir
+  target of an approved `MakeFile`, `MakeDir` or `MakeFirstDir` grant through its
+  parent's descriptor (`sandbox/fs.rs`, `openat2` with no link on the way), and
+  writes the call dir
   `$XDG_RUNTIME_DIR/efr/sbx/<conversation>/<call>` (0700) with `spec.json` and `nonce`
   (0600). For a contained call it also writes `owned-<n>`, its copies of ssh's
   root-owned drop-in files (`ssh_drop_ins`), and under a proxy plan first the copy of
@@ -987,6 +988,15 @@ spec; `docs/sandbox.md` for the user's view):
   once the launcher wrote `started`, so a call that runs on past its timeout blocks
   no other plan and no `write_file`, `apply_patch` or `edit`, which take the same lock
   for their own writes.
+  `prepare` makes the targets last, after every other step that can fail, and keeps
+  what it made (`Prepared::made`, `fs::Made`: the device, inode and change time).
+  efrd removes a made target again (`sandbox::remove_made`, one `unlinkat` through the
+  parent's descriptor) only when it is still that inode with the same change time and
+  empty, and only after a call that ended and failed with no process left
+  (`tools::unmakes`: no `left_running`, no `shell_tainted`), after a stop by the cover
+  check, or for a job that did not start. The model gets a note for each removed
+  file. An interrupted call removes nothing: its command may still run. The window
+  between the check and the `unlinkat` stays (efr's r017 plan, 5.2).
   Before `prepare`, the toolbox waits until the conversation's shell has no other run
   (`ShellSessions::until_free`, up to the call's timeout), so a call that queues behind
   a command still running holds no lock while it waits.

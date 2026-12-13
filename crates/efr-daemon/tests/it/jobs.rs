@@ -1153,6 +1153,39 @@ async fn job_home_copy_has_no_after() {
     daemon.stop().await.unwrap();
 }
 
+/// A job of `auto` whose call declares `needs.write` of the missing `~/out`, which
+/// efrd makes as an empty file; the user says yes. The turn's events.
+async fn made_target_job(setup: &Setup, command: &str) -> Vec<EventEnvelope> {
+    let mut call = background(command);
+    call["needs"] = json!({ "write": ["~/out"], "reason": "the job makes ~/out" });
+    let daemon = setup.start(JobModel::shell(vec![call])).await;
+    let (sent, events) =
+        turn_on(&daemon, TTY, "make ~/out", Mode::Auto, ApprovalDecision::Allow).await;
+    if !started(&events).is_empty() {
+        ended(&daemon, sent.conversation_id, "j1").await;
+    }
+    daemon.stop().await.unwrap();
+    events
+}
+
+/// A job that does not start leaves no target that efrd made for it (efr's r017 plan,
+/// 5.2); a job that started keeps its targets, whatever its end.
+#[tokio::test]
+async fn job_that_does_not_start_removes_the_target_that_efrd_made() {
+    let setup = Setup::new();
+    setup.fake.set("fail").unwrap();
+    let events = made_target_job(&setup, "mkdir -p ~/out/sub").await;
+    assert!(started(&events).is_empty(), "{:?}", kinds(&events));
+    let [(output, failed)]: [(String, bool); 1] = outputs(&events).try_into().unwrap();
+    assert!(failed && output.contains("the job could not start"), "{output}");
+    assert!(!setup.dirs.home().join("out").exists());
+
+    let setup = Setup::new();
+    let events = made_target_job(&setup, "exit 3").await;
+    assert_eq!(started(&events).len(), 1, "{:?}", kinds(&events));
+    assert!(setup.dirs.home().join("out").is_file(), "a job that started keeps its targets");
+}
+
 /// A daemon with a real hidden zsh and the fake launcher, with no `job_env` seam: a job
 /// gets the environment that the zsh integration writes.
 async fn zsh_daemon(setup: &Setup, model: Arc<dyn Provider>) -> TestDaemon {

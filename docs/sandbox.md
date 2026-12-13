@@ -569,8 +569,8 @@ write:
 | in a write root | nothing more: no exit |
 | an existing directory below your home directory | that directory, with all that is in it. The call cannot remove or rename the directory itself, because it is a mount point; the model runs that one `rmdir` or `mv` with `needs.outside` |
 | an existing file, in any directory | the file alone: a program writes it in place, and a rename over it fails, such as `sed -i`, `mv` or `rsync` without `--inplace`. For such a program the model names the directory |
-| a new path whose parent exists | efrd makes it first and binds it: a directory when the word ends with `/`, else an empty file. The file exists, and is empty, before the command runs |
-| a new path below a directory that is missing too | efrd makes the first missing directory and binds that |
+| a new path whose parent exists | efrd makes it first and binds it: a directory when the word ends with `/`, else an empty file. The file exists, and is empty, before the command runs. When the call fails, efrd removes what it made, if it is still empty and nothing changed it, and the model gets a note. An interrupted call keeps it, because its command can still run |
+| a new path below a directory that is missing too | efrd makes the first missing directory and binds that. When the call fails, efrd removes that directory if it is still empty |
 | in a synced folder | the binds above; the kind is `synced_write`, with your clear request |
 | a floor file, a mask, a path at or above a write root, a path outside your home directory | an error (above) |
 | `~`, `/`, a tree of two or more projects | the same error |

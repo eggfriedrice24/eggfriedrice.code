@@ -698,6 +698,85 @@ async fn shell_a_needs_write_of_a_new_file_in_a_dir_binds_that_file_alone() {
     daemon.stop().await.unwrap();
 }
 
+/// The one call of a turn in `auto` that runs `command` with `needs.write` of the
+/// missing `~/out`, which efrd makes as an empty file; the user says yes. With
+/// `survivor`, the fake launcher reports a process that it could not end. The dirs and
+/// the call's output; `None` without zsh.
+async fn made_target_call(
+    test: &str,
+    command: &str,
+    survivor: bool,
+) -> Option<(Arc<TestDirs>, String)> {
+    if !zsh_enabled(test) {
+        return None;
+    }
+    let dirs = Arc::new(TestDirs::new().unwrap());
+    let (launcher, fake) = fake_launcher(&dirs);
+    if survivor {
+        std::fs::write(fake.join("survivors"), "").unwrap();
+    }
+    let model = ScriptedModel::new(vec![json!({
+        "command": command,
+        "needs": { "write": ["~/out"], "reason": "the command makes ~/out" },
+    })]);
+    let daemon = user_answers(with_zsh(TestDaemon::builder()))
+        .dirs(Arc::clone(&dirs))
+        .sandbox_launcher(&launcher)
+        .probe_override(ready())
+        .custom_provider(model)
+        .start()
+        .await
+        .unwrap();
+    let (_, events) = run_turn(&daemon, "make it", Mode::Auto, ApprovalDecision::Allow).await;
+    let [spec] = launcher_specs(&fake).try_into().unwrap();
+    assert_eq!(spec.grants, [Grant::Write { path: dirs.home().join("out") }]);
+    let [(output, _)] = completed(&events).try_into().unwrap();
+    daemon.stop().await.unwrap();
+    Some((dirs, output))
+}
+
+/// The note of a file that efrd made for `needs.write` and removed after the call.
+const UNMADE: &str = "[efr: removed the empty file ~/out that efr made for needs.write; when \
+                      the command makes a directory there, end the word with /.]";
+
+#[tokio::test]
+async fn shell_a_failed_call_removes_the_empty_file_that_efrd_made() {
+    let test = "shell_a_failed_call_removes_the_empty_file_that_efrd_made";
+    // The model wanted a directory, but its word had no `/`: mkdir finds a file there.
+    let Some((dirs, output)) = made_target_call(test, "mkdir -p ~/out/sub", false).await else {
+        return;
+    };
+    assert!(!dirs.home().join("out").exists(), "{output}");
+    assert!(output.contains(UNMADE), "{output}");
+}
+
+#[tokio::test]
+async fn shell_a_good_call_keeps_the_empty_file_that_efrd_made() {
+    let test = "shell_a_good_call_keeps_the_empty_file_that_efrd_made";
+    let Some((dirs, output)) = made_target_call(test, "true", false).await else { return };
+    assert_eq!(std::fs::read(dirs.home().join("out")).unwrap(), b"");
+    assert!(!output.contains("removed the empty file"), "{output}");
+}
+
+#[tokio::test]
+async fn shell_a_failed_call_keeps_the_file_that_its_command_wrote() {
+    let test = "shell_a_failed_call_keeps_the_file_that_its_command_wrote";
+    let line = "sh -c 'echo data > \"$HOME/out\"; exit 3'";
+    let Some((dirs, output)) = made_target_call(test, line, false).await else { return };
+    assert_eq!(std::fs::read_to_string(dirs.home().join("out")).unwrap(), "data\n");
+    assert!(!output.contains("removed the empty file"), "{output}");
+}
+
+#[tokio::test]
+async fn shell_a_failed_call_with_a_process_left_keeps_the_file_that_efrd_made() {
+    let test = "shell_a_failed_call_with_a_process_left_keeps_the_file_that_efrd_made";
+    let Some((dirs, output)) = made_target_call(test, "mkdir -p ~/out/sub", true).await else {
+        return;
+    };
+    assert!(dirs.home().join("out").is_file(), "{output}");
+    assert!(!output.contains("removed the empty file"), "{output}");
+}
+
 #[tokio::test]
 async fn shell_an_exit_question_resolves_programs_with_the_hidden_shells_path() {
     if !zsh_enabled("shell_an_exit_question_resolves_programs_with_the_hidden_shells_path") {

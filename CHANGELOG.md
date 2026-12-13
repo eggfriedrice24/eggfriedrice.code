@@ -23,6 +23,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - ssh to a host that your allow list has on port 22 works when the call declares the
   host. Before, the proxy cut it. The call still gets the strict review. A host that
   the list has with `private = true` gets the whole network for that call.
+- A failed call no longer leaves an empty file where its command wanted to make a
+  directory. efr removes the empty file or directory that it made for `needs.write`
+  when the call fails or does not start, if nothing changed it. An interrupted call
+  keeps it.
 
 ## [0.0.16] - 2026-12-09
 

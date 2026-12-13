@@ -1000,6 +1000,7 @@ impl DaemonToolbox {
                 taken.discard();
             }
             remove_call_dir(prepared.run.dir.clone()).await;
+            crate::sandbox::remove_made(prepared.made).await;
             return ToolOutcome::error(stop);
         }
         let watch = Stopwatch::start();
@@ -1069,8 +1070,8 @@ impl DaemonToolbox {
         // NOTE: a launcher that wrote no result still runs (a call that answered at its
         // timeout) or was lost, so its command can write after the snapshot below; the
         // turn's record of its roots is then not complete (plan PB39).
-        let ended =
-            matches!(&result, Ok(result) if result.sandbox.is_some() || result.sandbox_failed);
+        let ended = matches!(&result, Ok(result) if launcher_ended(result));
+        let unmake = matches!(&result, Ok(result) if unmakes(result));
         let mut outcome = match result {
             Ok(result) => {
                 if result.sandbox_failed {
@@ -1094,7 +1095,7 @@ impl DaemonToolbox {
                 }
                 // NOTE: a call that ended has nothing left in its dir that anyone reads;
                 // one that runs on past its timeout still needs it.
-                if result.sandbox.is_some() || result.sandbox_failed {
+                if ended {
                     let watch = Stopwatch::start();
                     remove_call_dir(prepared.run.dir.clone()).await;
                     tracing::debug!(phase = "call_dir_remove", elapsed_ms = %watch, "phase=call_dir_remove elapsed_ms={}", watch);
@@ -1147,6 +1148,12 @@ impl DaemonToolbox {
             && !ended
         {
             sandbox.keep_reach(reach, prepared.run.dir.clone());
+        }
+        if unmake {
+            let home = self.home.path();
+            for file in crate::sandbox::remove_made(prepared.made).await {
+                outcome.output = format!("{}\n{}", outcome.output, unmade_note(&file, home));
+            }
         }
         let snapshot = snapshot.map(|(taken, limits)| (taken.runs_on(!ended), limits));
         (outcome.changes, outcome.proof) = self.snapshot_after(snapshot, &call_reach).await;
@@ -2047,6 +2054,31 @@ pub(crate) async fn recheck_covered(
     }
     tracing::info!(call_id = %call.call_id, ?lost, "a covered line is no longer covered under the plan lock");
     Some(COVERAGE_CHANGED.to_owned())
+}
+
+/// True when the launcher of a call through the sandbox ended: it wrote its result, or
+/// the sandbox did not start. A call with no result may still run.
+fn launcher_ended(result: &ToolResult) -> bool {
+    result.sandbox.is_some() || result.sandbox_failed
+}
+
+/// True when efrd removes the targets that it made for the call of `result` (efr's r017
+/// plan, 5.2): the call ended and failed, its command does not run on, and the
+/// launcher could end each of its processes, so none can still hold a target.
+fn unmakes(result: &ToolResult) -> bool {
+    let failed =
+        result.is_error || result.sandbox_failed || result.exit_code.is_some_and(|code| code != 0);
+    launcher_ended(result) && failed && !result.left_running && !result.shell_tainted
+}
+
+/// What the model reads for the empty file `file` that efrd made for `needs.write` and
+/// removed after the call failed.
+fn unmade_note(file: &Path, home: &Path) -> String {
+    format!(
+        "[efr: removed the empty file {} that efr made for needs.write; when the command \
+         makes a directory there, end the word with /.]",
+        efr_permissions::tilde(file, home)
+    )
 }
 
 /// Removes the dir of a sandboxed call that ended. A dir that cannot go stays in efr's

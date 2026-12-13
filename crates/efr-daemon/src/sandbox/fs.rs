@@ -4,7 +4,8 @@
 //!
 //! It also makes the target of an approved write grant (`WriteBind::MakeFile` and
 //! `MakeDir`) through the descriptor of its parent, with no link anywhere on the way,
-//! and deletes an allowed cache delete below the descriptor of its cache.
+//! removes that target again after a failed call when it is still empty and as efrd
+//! made it, and deletes an allowed cache delete below the descriptor of its cache.
 //!
 //! The writes of `efr undo` go through [`Beneath`]: a directory opened with no link on
 //! its path, and each path below it opened with `RESOLVE_BENEATH |
@@ -43,21 +44,72 @@ impl DaemonFs {
     /// Makes `target` as an empty file, or an empty directory when `dir`, through its
     /// parent's descriptor, which is opened with no link on the way. A target that is
     /// there already is left as it is, so a "yes" that comes twice changes nothing.
-    pub(crate) fn make(target: &Path, dir: bool) -> io::Result<()> {
+    /// Returns what efrd made, `None` when the target was there.
+    pub(crate) fn make(target: &Path, dir: bool) -> io::Result<Option<Made>> {
         let (Some(parent), Some(name)) = (target.parent(), target.file_name()) else {
             return Err(io::Error::from(io::ErrorKind::InvalidInput));
         };
         let parent = DaemonFs::open(parent, OFlags::RDONLY | OFlags::DIRECTORY)?;
-        let made = if dir {
-            rustix::fs::mkdirat(&parent, name, Mode::from_raw_mode(0o755))
+        let stat = if dir {
+            rustix::fs::mkdirat(&parent, name, Mode::from_raw_mode(0o755)).and_then(|()| {
+                rustix::fs::statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW).map(|stat| {
+                    let made = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
+                    made.then_some(stat)
+                })
+            })
         } else {
             let flags =
                 OFlags::RDWR | OFlags::CREATE | OFlags::EXCL | OFlags::CLOEXEC | OFlags::NOFOLLOW;
-            rustix::fs::openat(&parent, name, flags, Mode::from_raw_mode(0o644)).map(drop)
+            rustix::fs::openat(&parent, name, flags, Mode::from_raw_mode(0o644))
+                .and_then(|fd| rustix::fs::fstat(&fd))
+                .map(Some)
         };
-        match made {
-            Ok(()) => Ok(()),
-            Err(rustix::io::Errno::EXIST) => Ok(()),
+        match stat {
+            Ok(stat) => Ok(stat.map(|stat| Made {
+                path: target.to_path_buf(),
+                dir,
+                stamp: Stamp::of(&stat),
+            })),
+            Err(rustix::io::Errno::EXIST) => Ok(None),
+            Err(errno) => Err(errno.into()),
+        }
+    }
+
+    /// Removes `made` when it is still the entry that efrd made, unchanged and empty
+    /// (efr's r017 plan, 5.2): the same device, inode and change time at its path, read
+    /// through its parent's descriptor that opens with no link on the way; a file of no
+    /// bytes, or a directory with no entry. Returns whether it removed it. It never
+    /// walks: one `unlinkat`. It blocks.
+    pub(crate) fn remove_made(made: &Made) -> io::Result<bool> {
+        let (Some(parent), Some(name)) = (made.path.parent(), made.path.file_name()) else {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        };
+        let parent = DaemonFs::open(parent, OFlags::RDONLY | OFlags::DIRECTORY)?;
+        let stat = match rustix::fs::statat(&parent, name, AtFlags::SYMLINK_NOFOLLOW) {
+            Ok(stat) => stat,
+            Err(rustix::io::Errno::NOENT) => return Ok(false),
+            Err(errno) => return Err(errno.into()),
+        };
+        // NOTE: a write, a rename, a new link or a new mode each moves the change time.
+        if Stamp::of(&stat) != made.stamp {
+            return Ok(false);
+        }
+        // NOTE: Linux has no remove by inode. Between the stat and the unlinkat another
+        // program could put a new entry at the name, and the unlinkat would take it. The
+        // call's own processes have ended, and the name is one that efrd made for this
+        // call a moment before; no code can close those two system calls of a window.
+        let removed = match (made.dir, FileType::from_raw_mode(stat.st_mode)) {
+            (false, FileType::RegularFile) if stat.st_size == 0 => {
+                rustix::fs::unlinkat(&parent, name, AtFlags::empty())
+            }
+            (true, FileType::Directory) => rustix::fs::unlinkat(&parent, name, AtFlags::REMOVEDIR),
+            _ => return Ok(false),
+        };
+        match removed {
+            Ok(()) => Ok(true),
+            Err(
+                rustix::io::Errno::NOENT | rustix::io::Errno::NOTEMPTY | rustix::io::Errno::EXIST,
+            ) => Ok(false),
             Err(errno) => Err(errno.into()),
         }
     }
@@ -87,6 +139,32 @@ impl DaemonFs {
             Err(errno) => return Err(errno.into()),
         };
         remove_entry(&parent, name, 0)
+    }
+}
+
+/// A target of a write grant that [`DaemonFs::make`] made for a call, as it was right
+/// after: what [`DaemonFs::remove_made`] checks before it removes it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Made {
+    /// The target, absolute.
+    pub(crate) path: PathBuf,
+    /// True for a directory, false for a file.
+    pub(crate) dir: bool,
+    stamp: Stamp,
+}
+
+/// What tells an entry that efrd made from any other: its device, its inode and its
+/// change time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    dev: u64,
+    ino: u64,
+    ctime: (i64, u64),
+}
+
+impl Stamp {
+    fn of(stat: &rustix::fs::Stat) -> Stamp {
+        Stamp { dev: stat.st_dev, ino: stat.st_ino, ctime: (stat.st_ctime, stat.st_ctime_nsec) }
     }
 }
 
@@ -484,3 +562,6 @@ impl FsView for WithAssets<'_> {
         self.inner.open_empty()
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -227,6 +227,9 @@ pub(crate) struct Prepared {
     pub(crate) bus: Option<bus::BusCall>,
     /// The reach socket of a call with a reach plan, served until the call ends (DS42).
     pub(crate) reach: Option<ReachCall>,
+    /// The targets of write grants that efrd made for the call, which a call that fails
+    /// or does not start removes again ([`remove_made`]).
+    pub(crate) made: Vec<fs::Made>,
     /// Counts the call as running until it drops; `None` for a job.
     _running: Option<Running>,
 }
@@ -1059,9 +1062,9 @@ impl SandboxService {
             .collect()
     }
 
-    /// Prepares `call` for the launcher: takes the plan lock of its projects, makes the
-    /// targets of its approved `MakeFile` and `MakeDir` grants, makes `$SCRATCH/jobs`,
-    /// and writes its call dir with `spec.json` and `nonce`.
+    /// Prepares `call` for the launcher: takes the plan lock of its projects, makes
+    /// `$SCRATCH/jobs`, writes its call dir with `spec.json` and `nonce`, and makes the
+    /// targets of its approved `MakeFile` and `MakeDir` grants last.
     pub(crate) async fn prepare(
         &self,
         call: &CallContext,
@@ -1215,7 +1218,6 @@ impl SandboxService {
         {
             notes.push(note.to_owned());
         }
-        make_targets(&call.exits).await?;
         let call_dir = spec.runtime.call_dir.clone();
         let mut nonce = [0_u8; 16];
         self.inner.rng.fill_bytes(&mut nonce);
@@ -1337,6 +1339,16 @@ impl SandboxService {
                 }
             }
         };
+        // NOTE: last of the steps that can fail, still under the plan lock, so a call
+        // that does not start leaves no target that efrd made for it.
+        let made = match make_targets(&call.exits).await {
+            Ok(made) => made,
+            Err(error) => {
+                drop((proxy, bus, reach));
+                remove_dir(call_dir.clone()).await;
+                return Err(error);
+            }
+        };
         let running = match job {
             Some(_) => None,
             None => {
@@ -1372,6 +1384,7 @@ impl SandboxService {
             proxy,
             bus,
             reach,
+            made,
             _running: running,
         })
     }
@@ -1705,8 +1718,9 @@ async fn remove_dir(dir: PathBuf) {
 /// Makes the targets that approved write grants bind and that their program would
 /// make: an empty file or directory, through its parent with no link on the way. For a
 /// path of `needs.write` below a missing directory, it makes the first missing
-/// directory ([`WriteBind::MakeFirstDir`]).
-async fn make_targets(exits: &[ExitNeed]) -> Result<(), DaemonError> {
+/// directory ([`WriteBind::MakeFirstDir`]). Returns what it made; when one target
+/// fails, it removes the ones that it made before.
+async fn make_targets(exits: &[ExitNeed]) -> Result<Vec<fs::Made>, DaemonError> {
     let targets: Vec<(PathBuf, bool)> = exits
         .iter()
         .filter_map(|need| match (&need.bind, &need.target) {
@@ -1717,17 +1731,49 @@ async fn make_targets(exits: &[ExitNeed]) -> Result<(), DaemonError> {
         })
         .collect();
     if targets.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     tokio::task::spawn_blocking(move || {
+        let mut made = Vec::new();
         for (target, dir) in &targets {
-            fs::DaemonFs::make(target, *dir)
-                .map_err(|source| DaemonError::Io { path: target.clone(), source })?;
+            match fs::DaemonFs::make(target, *dir) {
+                Ok(entry) => made.extend(entry),
+                Err(source) => {
+                    remove_made_now(&made);
+                    return Err(DaemonError::Io { path: target.clone(), source });
+                }
+            }
         }
-        Ok(())
+        Ok(made)
     })
     .await
     .map_err(|_| DaemonError::TaskPanicked { task: "sandbox grant targets" })?
+}
+
+/// Removes each target of `made` that is still empty and as efrd made it
+/// ([`fs::DaemonFs::remove_made`]), off the async workers, for a call that failed or
+/// did not start (efr's r017 plan, 5.2). Returns the files that it removed.
+pub(crate) async fn remove_made(made: Vec<fs::Made>) -> Vec<PathBuf> {
+    if made.is_empty() {
+        return Vec::new();
+    }
+    tokio::task::spawn_blocking(move || remove_made_now(&made)).await.unwrap_or_default()
+}
+
+/// [`remove_made`], the last target first, so a directory goes after what efrd made in
+/// it. It blocks.
+fn remove_made_now(made: &[fs::Made]) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    for target in made.iter().rev() {
+        match fs::DaemonFs::remove_made(target) {
+            Ok(true) if !target.dir => files.push(target.path.clone()),
+            Ok(_) => {}
+            Err(error) => {
+                tracing::debug!(%error, path = %target.path.display(), "a target that efrd made for a write grant stays");
+            }
+        }
+    }
+    files
 }
 
 /// Makes `dirs` (0700, in order) and writes `files` (0600, new files) into `call_dir`:

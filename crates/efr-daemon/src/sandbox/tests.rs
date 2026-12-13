@@ -255,24 +255,8 @@ async fn a_prepared_call_has_a_private_call_dir_with_its_spec_and_nonce() {
 
     service.probe(&settings).await;
     let target = fixture.home.join("notes.txt");
-    let need = ExitNeed {
-        kind: ExitKind::Write,
-        grants: vec![Grant::Write { path: target.clone() }],
-        part: "echo hi > ~/notes.txt".into(),
-        approver: Approver::Classifier,
-        names: Vec::new(),
-        hosts: Vec::new(),
-        backup_before_write: false,
-        source: ExitSource::Predicted,
-        target: Some(target.clone()),
-        bind: Some(WriteBind::MakeFile),
-        link: None,
-        copies: Vec::new(),
-        covered: None,
-        notes: Vec::new(),
-        project_env: false,
-    };
     let launch = Launch::Contained { grants: vec![Grant::Write { path: target.clone() }] };
+    let need = make_file_need(&target);
     let prepared = service.prepare(&call(&fixture, launch, vec![need]), &input).await.unwrap();
     let dir = &prepared.run.dir;
     let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
@@ -288,12 +272,69 @@ async fn a_prepared_call_has_a_private_call_dir_with_its_spec_and_nonce() {
     assert_eq!(spec.runtime.launcher, fixture.dirs.runtime().join("bin/efr-sbx"));
     assert_eq!(spec.write_roots[0].path, fixture.home.join("p/app"));
     assert!(target.is_file(), "efrd made the target that the grant binds");
+    let made: Vec<&Path> = prepared.made.iter().map(|made| made.path.as_path()).collect();
+    assert_eq!(made, [target.as_path()]);
     assert_eq!(prepared.projects, [fixture.home.join("p/app")]);
     assert_eq!(prepared.started, dir.join("started"));
-    // The same call id cannot be prepared twice: its files exist.
+    // The same call id cannot be prepared twice: its files exist. efrd makes the
+    // targets last, so the call that does not start makes none.
     drop(prepared);
+    let other = fixture.home.join("other.txt");
+    let launch = Launch::Contained { grants: vec![Grant::Write { path: other.clone() }] };
+    let twice = call(&fixture, launch, vec![make_file_need(&other)]);
+    assert!(service.prepare(&twice, &input).await.is_err());
+    assert!(!other.exists(), "a call that does not start leaves no target");
+}
+
+/// The exit of a `needs.write` of the missing file `target`, which efrd makes.
+fn make_file_need(target: &Path) -> ExitNeed {
+    ExitNeed {
+        kind: ExitKind::Write,
+        grants: vec![Grant::Write { path: target.to_path_buf() }],
+        part: "echo hi > ~/notes.txt".into(),
+        approver: Approver::Classifier,
+        names: Vec::new(),
+        hosts: Vec::new(),
+        backup_before_write: false,
+        source: ExitSource::Predicted,
+        target: Some(target.to_path_buf()),
+        bind: Some(WriteBind::MakeFile),
+        link: None,
+        copies: Vec::new(),
+        covered: None,
+        notes: Vec::new(),
+        project_env: false,
+    }
+}
+
+/// When efrd cannot make one target of a call, the call does not start, and the
+/// targets that it made before go again, with the call dir.
+#[tokio::test]
+async fn a_target_that_cannot_be_made_leaves_no_other_target() {
+    let fixture = Fixture::new().await;
+    let service = fixture.service().await;
+    let settings = Settings::default();
+    let engine = Engine::with_defaults(Locations::new(&fixture.home).unwrap());
+    let input = PrepareInput {
+        settings: &settings,
+        engine: &engine,
+        named_paths: Vec::new(),
+        mount_view: false,
+        reach: None,
+        probe: ProbeAsk::default(),
+    };
+    service.probe(&settings).await;
+    let made = fixture.home.join("made.txt");
+    let missing = fixture.home.join("missing/out.txt");
+    let grants = vec![Grant::Write { path: made.clone() }, Grant::Write { path: missing.clone() }];
+    let needs = vec![make_file_need(&made), make_file_need(&missing)];
+    let both = call(&fixture, Launch::Contained { grants }, needs);
+    let failed = service.prepare(&both, &input).await;
+    assert!(matches!(failed, Err(crate::DaemonError::Io { ref path, .. }) if *path == missing));
+    assert!(!made.exists(), "the target that efrd made first goes again");
+    // The same call id can be prepared again: its call dir went.
     let again = service.prepare(&call(&fixture, Launch::Unsandboxed, Vec::new()), &input).await;
-    assert!(again.is_err());
+    assert!(again.is_ok(), "{again:?}");
 }
 
 #[tokio::test]
