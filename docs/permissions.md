@@ -20,7 +20,7 @@ every mode.
 | `manual` | Nothing, except what your rules allow. Every read, write, command and network access asks; secrets are denied. |
 | `cautious` | The default: reading outside secrets, writing in `$SCRATCH` and in the turn's registered project, and the read-only commands of the table below. |
 | `auto` | Every shell command, in a kernel sandbox: it writes only in the turn's project, the registered project of the shell's directory, `$SCRATCH`, a private `/tmp` and private tool caches, and it reaches only the hosts of your allow list through efr's proxy. It gets more only for a need that the model declares (an exit), which the reviewer judges. The file tools follow `cautious`. See "The auto sandbox". |
-| `full` | Every command and file tool call, as you, with no sandbox and no question, after you allow the mode with `permissions.allow_full = true`. efr still reads each line: it denies secrets and its own config, and asks before `sudo`, before a fixed list of programs that give more rights or outlive the turn, before a write of a file that runs code later and before a delete of `~`, `/`, a system dir or a project. A script or a program that a line starts is not read. See "Full mode". |
+| `full` | Every command and file tool call, as you, with no sandbox, no question and no review, after you allow the mode with `permissions.allow_full = true`. efr has no floors in full mode: a command can read secrets and efr's stored keys and write efr's config. efr still reads each line, and refuses only a delete of the whole tree of `/`, `~` or a dir above `~`, what your own `deny` and `ask` rules match, and in a background job `sudo` and a program that outlives the job. A script or a program that a line starts is not read. See "Full mode". |
 
 `permissions.mode` in `config.toml` sets the mode of a turn when the prompt names none.
 It can be `full` only next to `permissions.allow_full = true`; see "Full mode". A turn
@@ -76,11 +76,11 @@ effect. The strictest effect decides the call, in the order
 3. Outside `auto`, a turn from the phone asks for everything outside `$SCRATCH`, also
    when a rule allows it.
 
-Some floors hold in every mode, whatever the rules say. In full mode most of them hold
-only for what the command line shows; see "Full mode":
+Some floors hold in `manual`, `cautious` and `auto`, whatever the rules say. Full mode
+has no floors. Each item of this list says what holds in full mode; see "Full mode":
 
 - a call that can wait for input at the terminal, such as `sudo`, asks, except in
-  full mode, where only the privileged programs of the next item ask. A line that may
+  full mode, where it runs with no question. A line that may
   ask for a password through ssh (`rsync` to another host, `scp`, `sftp`, `sshfs`,
   `git` over ssh and the others of "A command left running", below) asks nothing for
   that alone. Once either runs outside the sandbox, it may run past the model's
@@ -91,29 +91,35 @@ only for what the command line shows; see "Full mode":
 - a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
   `run0`) asks, and only your own machine answers the question, never a phone; in
   `auto` it needs `needs.outside`, the reviewer decides it in place of a question,
-  and a contained line with such a program is refused at once;
+  and a contained line with such a program is refused at once; in full mode it runs
+  with no question, and `sudo` asks for your password itself;
 - a turn from the phone never runs in full mode, and in `cautious` it asks outside
   `$SCRATCH`;
-- in full mode, a delete of `~`, `/`, a system dir, a project or a dir that holds
-  efr's files, a secret or more than one project asks you at your own machine, and
-  the question waits at most 2 minutes; see "Full mode";
+- in `auto` and full mode, the delete guard refuses a delete of a tree that only you
+  may give up, with no review and no question. In full mode it refuses only a delete
+  of the whole tree of `/`, `~` or a dir above `~`; see "The delete guard";
 - full mode never runs while efrd runs as root, while `snapshot.enabled` or
   `undo.enabled` is `false`, or when the hidden shell is no zsh;
-- secrets are denied unless a rule of yours names them, and the daemon's own
-  `secrets/` is denied even then;
+- outside full mode, secrets are denied unless a rule of yours names them, and the
+  daemon's own `secrets/` is denied even then;
 - the rules of a conversation only make a decision stricter;
-- no tool writes efr's config; see "Config protection";
-- a change of efr's settings through the settings tool asks, and a turn from the
-  phone cannot make one; see "The settings tool";
+- your own `deny` rules deny in every mode, and in full mode your `ask` rules refuse
+  too, because full mode asks no question;
+- outside full mode, no tool writes efr's config; see "Config protection";
+- a change of efr's settings through the settings tool asks outside full mode, and a
+  turn from the phone cannot make one. In full mode it runs with no question, but it
+  never turns on full mode, and the config hold keeps a change that loosens
+  permissions; see "The settings tool";
 - a background job asks before it starts in `manual` and `cautious`, and its question
   is local only; in `auto` and full mode it starts with no question; in `auto`,
   `outside`, a login or an unmask, the whole bus, the desktop and container engine or
   service manager sockets never run as a job; in every other mode, a privileged
-  program, a write of a file that runs code later and a program that outlives the job
-  never run as a job; see "Background jobs";
+  program and a program that outlives the job never run as a job, and in `manual` and
+  `cautious` a write of a file that runs code later does not either; see "Background
+  jobs";
 - a delete or a move of a file through `apply_patch` asks in `manual` and `cautious`;
-  in `auto` and full mode it runs when efr's snapshot holds each file, so `efr undo`
-  brings it back; see "Edits with apply_patch".
+  in `auto` it runs when efr's snapshot holds each file, so `efr undo` brings it back,
+  and in full mode it always runs; see "Edits with apply_patch".
 
 ## Path classes
 
@@ -130,7 +136,8 @@ shell is in.
 
 The columns show the `cautious` mode; `manual` asks where this table says free.
 `crates/efr-permissions/src/path_class.rs` lists every secret location. No rule opens
-the daemon's own `secrets/`, where efr keeps your login, not even one of yours. In
+the daemon's own `secrets/`, where efr keeps your login, not even one of yours. Full
+mode has no floors: there a call reads and writes each class, `secrets/` too. In
 `auto` a shell call can get a tool's login, such as `~/.ssh` or a token file, as a
 grant for that one call after a review (docs/sandbox.md, "Logins"); a file tool never
 reads one. A
@@ -325,7 +332,7 @@ records the decision.
   grant. The reads that stay: your `ask` and `deny` rules, efr's built-in deny of its
   own secret and config, the one-command rule, the delete guard, the refusal of
   `sudo` with no need, and two labels (`privilege` and a publish, below).
-- The floors hold, as in every mode: a secret is denied unless a rule of yours names
+- The floors hold, as in `manual` and `cautious`: a secret is denied unless a rule of yours names
   it; efr's config, efr's own programs (`efrd`, `efr`, `efr-sbx` and its copy) and
   efr's own dirs (`$XDG_RUNTIME_DIR/efr`, `~/.local/state/efr`, and
   `~/.local/share/efr` except `$SCRATCH` and efr's trash) are denied; a change of the
@@ -383,14 +390,17 @@ asks you nothing about an exit, and the class says how strict efr is:
   The publish guard holds for a call with a login grant whose one command is `npm`,
   `pnpm` or `yarn` `publish`, `cargo` `publish`, `yank` or `owner`, `twine upload` or
   `gem push`.
-- No exit asks you. The delete guard of full mode ("The delete guard", below) reads
-  each shell line of `auto` too. A delete of `~`, `/`, a directory above `~`, a system
-  directory, and a directory that holds efr's files, a secret, a file that runs code
-  later or more than one project is refused with no review, also in a contained call
-  and in an `outside` line, and the model gives you the command to run yourself
-  (`Turn::refused_in_auto`). A delete of one project root runs in a contained call,
-  and goes to the reviewer with a note in an `outside` line. A target that efr cannot
-  read runs in a contained call and is refused in an `outside` line. A change of efr's
+- No exit asks you. The delete guard ("The delete guard", below) reads each shell
+  line of `auto`. A delete of `~`, `/`, a directory above `~`, a system directory,
+  and a directory that holds efr's files, a secret, a file that runs code later or
+  more than one project is refused with no review, also in a contained call and in an
+  `outside` line, and the model gives you the command to run yourself
+  (`Turn::refused_in_auto`). Such a refusal counts toward the 3 refusals in a row that
+  stop the turn. A delete of one project root runs in a contained call, and goes to
+  the reviewer with a note in an `outside` line. A target that efr cannot read, or
+  that efr finds only from the dir where the command runs (`rm -rf *`, `$PWD`, the
+  root of a `find` whose names go to `xargs`), runs in a contained call and is refused
+  in an `outside` line. A change of efr's
   settings by the model is refused the same way, and a git setting that the surface
   guard moved to quarantine stays there with a note. A rule of yours with the effect
   `ask` still asks.
@@ -432,8 +442,8 @@ as empty or is read-only. The file tools keep their exits of the kinds `write`,
 
 Stored records of earlier releases keep the kinds that efr read from the line then
 (`ExitSource::Predicted`), such as `host_view`, `destructive` and `upload`. They read
-and show as before. Full mode still records the kinds of its declared writes and its
-policy rows ("Full mode", below).
+and show as before. Full mode still records the kinds of its declared writes ("Full
+mode", below).
 
 **ssh control sockets.** An ssh control socket is a logged-in session. A process that
 connects to it runs commands on the remote host with no key and no password. The host
@@ -638,19 +648,23 @@ and `edit` in every mode, also in `auto`.
 
 ## Full mode
 
-In full mode, the model's commands run as you, with no sandbox and no questions. Read
-this section before you turn it on. Where `auto` can run, `auto` is the safe choice:
-its sandbox holds every program that a command starts, and full mode holds none.
+Full mode skips permissions. The model's commands and file tool calls run as you,
+with no sandbox, no question and no review. Read this section before you turn it on.
+Where `auto` can run, `auto` is the safe choice: its sandbox holds every program that
+a command starts, and full mode holds none.
 
-**What full mode promises.** Full mode is a protection against mistakes, not against a
-hostile model or a prompt injection. efr reads each command line before it runs. A
-line that reads a secret, writes efr's config or dirs, uses `sudo`, starts a process
-that outlives the turn, or deletes a tree that full mode guards stops at a floor or a
-question. A program that the line starts (a script, `python3 -c`, a build step, a
-program that the model wrote) is not read: it can do what you can do, also answer
-efr's own questions on its socket, write `config.toml`, or send an API key from the
+**What full mode promises.** Full mode is a protection against the most expensive
+mistake, not against a hostile model or a prompt injection. efr reads each command
+line before it runs and refuses a delete of the whole tree of `/`, `~` or a dir above
+`~`. Everything else runs. Full mode has no floors: a command can read a secret and
+efr's stored keys, use `sudo`, start a process that outlives the turn, write
+`~/.zshrc`, delete efr's snapshots and write `config.toml`. A program that the line
+starts (a script, `python3 -c`, a build step, a program that the model wrote) is not
+read: it can do what you can do, also use efr's socket, or send an API key from the
 environment to a host. efr records and can undo only what it saw. Full mode offers no
 protection against a prompt injection or a mistake in a script.
+[ADR 0031](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0031-full-mode-skips-permissions.md)
+records the decision.
 
 ### Turn it on
 
@@ -683,10 +697,12 @@ false)` or `full mode refused (<reason>)`. The zsh plugin does not take `full` f
 the only way to make a terminal full. A script that runs `efr send` with
 `EFR_MODE=full` chose full mode for that prompt.
 
-**The gate is a config value, not a lock.** efr's tools never change it, and in
-`manual`, `cautious` and `auto` no command writes `config.toml` without your yes. Once
-the gate is on, a command of a full turn can write the file, and a process that a
-full turn left behind can turn the gate on again after you turned it off.
+**The gate is a config value, not a lock.** The settings tool never changes it, and
+in `manual`, `cautious` and `auto` no command writes `config.toml` without your yes.
+Once the gate is on, a command or a file tool of a full turn can write the file, and a
+process that a full turn left behind can turn the gate on again after you turned it
+off. The config hold (below) keeps such a change out of the running settings until
+you load it yourself.
 
 ### Where full mode never runs
 
@@ -712,26 +728,52 @@ full turn left behind can turn the gate on again after you turned it off.
   turned off`. Such a stop starts no job notice turn: the notice goes to the model
   with your next prompt.
 
-### What still holds
+### What full mode still refuses
 
-A floor is "hard" when it holds for every process. It is "text" when it holds only for
-what the command line shows: a script or a program that the line starts gets past it.
+Full mode refuses a call with no question in these cases, and in no other. The model
+reads why, and the row of the call says `refused`. A refusal is "hard" when it holds
+for every process. It is "text" when it holds only for what the command line shows: a
+script or a program that the line starts gets past it.
 
-| Floor | Kind | What happens |
+| Refusal | Kind | What happens |
 |---|---|---|
-| Secrets, efr's config, efr's own programs and dirs | hard for the file tools, text for a shell line | denied. A shell line that names such a path is denied. A link that the same line makes is not resolved, so a later path below it may be anywhere: `ln -s ~/.config/efr c && cp x c/config.toml` asks, as a write of a dir with efr's config below it |
-| A read or write of a whole dir with a secret or efr's config below it | text | asks, as in `cautious`, because no sandbox masks the secret or keeps the config read-only: `rg TOKEN ~/.aws`, `grep -r KEY ~`, `du ~` and `cp -r x/. ~/.config/` ask |
-| A delete that full mode guards | text | asks, at your own machine, at most 2 minutes ("The delete guard", below) |
-| `sudo` and the other programs that give more rights | text | asks, and only your own machine answers. One question covers the whole line: a yes runs every command of the line, and the card says so |
-| A fixed list of programs that give more rights | text | asks (`privilege`): `yay`, `paru`, `pikaur`, `aura`, `docker`, `podman`, `machinectl`, `nsenter`, `passwd`, `chsh`, `chfn`, `newgrp`, `busctl` `call`, `set-property` and `emit`, `gdbus` `call` and `emit`, a `systemctl` verb that is no read form with no `--user`, `hostnamectl`, `timedatectl` and `localectl` with a `set-` verb, a `loginctl` verb that changes a session, and `systemd-run` with no `--user`. efr reads the program by its base name, also behind a wrapper such as `nice`, and the verb after the program's own options |
-| A process or a change that outlives the turn | text | asks (`persistence`): `crontab` other than `-l`, `at`, `batch`, `systemctl --user` with a verb that enables, links or masks a unit, `loginctl enable-linger` and `disable-linger`, and `systemd-run --user`. A phone can answer it, as in `auto` |
-| A write of a file that runs code later | text | asks: each write path that the line declares, such as the target of `>`, `tee`, `cp`, `sed -i` or `dd of=`, goes through the floor check, so a write of `~/.zshrc` asks. A path that a script writes is not read |
-| A change of efr's settings through the settings tool | hard | asks, as in every mode |
-| Your own `ask` and `deny` rules | text for a shell line | keep their effect. A rule `[[permissions.rules]]` with `action = "execute"`, `resource = { command = { program = "git", args = ["push"] } }` and `effect = "ask"` keeps a question for `git push`, also `git -C <dir> push` |
-| The answer to efr's questions | text | "only your own machine" means a local process, not a person: any process that runs as you on this machine can answer, also one that a full turn left behind |
+| A delete of the whole tree of `/`, `~` or a dir above `~`, such as `rm -rf ~`, `rm -rf /*` or `rm -rf /home` | text | refused, in the foreground and in a background job ("The delete guard", below) |
+| Your own `deny` rules, and those of the conversation | text for a shell line | refused, as in every mode |
+| Your own `ask` rules | text for a shell line | refused: full mode asks no question, so the call does not run. The model reads the rule and `full mode asks no question, so it did not run`. A rule `[[permissions.rules]]` with `action = "execute"`, `resource = { command = { program = "git", args = ["push"] } }` and `effect = "ask"` refuses `git push` in full mode, also `git -C <dir> push` |
+| The job rule | text | a background job refuses a program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`, `run0`) and a program whose process or change outlives the job: `docker run`, `podman run`, `busctl call`, `set-property` and `emit`, a `systemctl` verb that changes or starts a unit, `loginctl enable-linger` and `disable-linger`, `systemd-run`, `crontab` other than `-l`, `at` and `batch`. `efr jobs stop` and the stop when you turn the gate off cannot end such a process. The same line runs in the foreground |
+| An input error | hard | a relative path, or a need that efr cannot use, is refused as in every mode |
+
+Each other call runs. Full mode has no floors:
+
+- A secret, efr's stored keys in `secrets/`, efr's config, efr's own programs and dirs
+  run like every other path, for a shell line and for a file tool. A command can read
+  your keys, delete efr's snapshots and the undo trash, and write `config.toml`.
+- `sudo`, `doas` and the other programs that give more rights run. `sudo` asks for
+  your password itself; see "sudo", below.
+- A container, a cron entry, a unit, linger and every other command that outlives the
+  turn runs in the foreground.
+- A write of a file that runs code later, such as `~/.zshrc`, runs. efr copies the
+  file first when the line declares the write, so `efr undo` reverts it.
+- A read or a write of a whole dir with a secret or efr's config below it runs, such
+  as `rg TOKEN ~/.aws` or `cp -r x/. ~/.config/`.
+- A change of efr's settings through the settings tool runs with no question and no
+  shown diff. It never turns on full mode: the settings tool never changes
+  `permissions.allow_full` and never sets `permissions.mode = "full"`. The config hold
+  (below) keeps a change that loosens permissions.
+- A delete that `efr undo` cannot revert runs, also a file tool's delete with no
+  snapshot that holds the file.
+
+What efr still does, with no question:
+
+| Item | Kind | What happens |
+|---|---|---|
+| Undo | hard for the project and the named projects; text outside them | efr takes its snapshot before each call that can write, and copies a file outside the roots first when the line declares a write of it. A file that a script writes outside the roots has no copy. A delete in the write roots runs with no question. A command can delete efr's snapshot store, and then `efr undo` has nothing |
+| The record | text | `exit_judged` rows with the judge `full` list the declared writes outside the roots and the file tool writes outside them that efr saw. A script's actions are not in them, and neither are hosts, uploads or the bus |
+| The sudo forget | text | efr makes sudo forget its cached password before and after each call ("sudo", below) |
+| The config hold | hard for the running settings | a change of `config.toml` that loosens permissions and that efrd saw while full work ran stays held until you run `efr config reload` ("The config hold", below) |
+| The stop after 3 refusals | text | 3 refusals of the delete guard in a row stop the turn: `full mode stopped this turn: 3 actions were refused in a row. Read the answers, then send a new prompt.` |
 | The environment of the hidden shell | text | the same as in `cautious`: a command can read an API key from it and send it out, with no record. efr does not clean it in full mode |
-| Undo | hard for the project, `$SCRATCH` and the named projects; text outside them | efr takes its snapshot before each call that can write, and copies a file outside the roots first when the line declares a write of it. A file that a script writes outside the roots has no copy. A delete in the write roots runs with no question, because `efr undo` brings it back |
-| The record | text | `exit_judged` rows with the judge `full` list the declared writes outside the roots, the floor edits and the rows above that efr saw. A script's actions are not in them, and neither are hosts, uploads or the bus |
+| efr's socket | text | any process that runs as you on this machine can use efr's socket, also one that a full turn left behind: it can send prompts and answer the questions of a turn in another mode |
 
 ### What full mode lets through
 
@@ -745,10 +787,12 @@ what the command line shows: a script or a program that the line starts gets pas
   and `dbus.proxy` do not apply: a command uses your real network and your real bus.
   `systemctl --user start` of a unit that exists runs with no question and no record,
   and it starts a process that outlives the turn.
-- A delete in the write roots runs with no question, also one that `efr undo` cannot
-  revert, such as `shred` or a file over the snapshot limits. The delete guard (below)
-  still asks for the large trees.
-- No reviewer and no always rule reads a full call.
+- A delete runs with no question, also one that `efr undo` cannot revert, such as
+  `shred`, a file over the snapshot limits, `rm -rf /usr`, `rm -rf ~/p` or a delete
+  of efr's own dirs. The delete guard (below) refuses only the whole tree of `/`, `~`
+  or a dir above `~`.
+- No reviewer and no always rule reads a full call, and no call of a full turn asks
+  you a question.
 - A call that waits for input at the terminal and needs no more rights, such as `ssh`
   that asks for a password, runs with no question. While a terminal that can type
   your answer follows the turn, it runs past the model's timeout up to
@@ -760,8 +804,8 @@ what the command line shows: a script or a program that the line starts gets pas
 
 ### The delete guard
 
-Before a full call runs, efr reads its line for deletes of a tree that only you may
-risk. It reads `rm -r`, a pattern of a plain `rm`, `find` with `-delete` or an
+Before a shell call of `auto` or of full mode runs, efr reads its line for deletes of
+a tree that only you may risk. It reads `rm -r`, a pattern of a plain `rm`, `find` with `-delete` or an
 `-exec` of `rm`, `shred`, `srm` or `wipe`, the sources of `mv`, the destination of
 `rsync --del*`, `chmod -R`, `chown -R`, `chgrp -R`, `setfacl -R`, `shred -u`, `srm`,
 `wipe`, and `git clean -fd`, also through an alias that the line sets, such as
@@ -771,47 +815,113 @@ with `!`, counts as a `git clean` of the whole work tree. It looks behind `sudo`
 (`false && rm -rf ~`), and one level into the literal string of `sh -c`, `bash -c`,
 `zsh -c` and `eval`.
 
-A delete asks when its target is:
+A delete is critical when its target is:
 
 - `/`, `~` or a dir above `~`;
 - a system dir: a dir directly below `/`, a dir such as `/usr/lib` or `/etc/x`, or a
-  disk below `/run/media` or `/media`. `/tmp/x` and `/var/tmp/x` do not ask;
+  disk below `/run/media` or `/media`. `/tmp/x` and `/var/tmp/x` are not critical;
 - the turn's project root or a registered project root;
 - a dir that holds efr's config or files, a secret, a file that runs code later, or
   more than one project, such as `rm -rf ~/.config` or `rm -rf ~/p`;
 - a target that efr cannot read: a word with a variable or a substitution (`$HOME`
-  and `${HOME}` at its start read as `~`), a pattern of a tree form whose dir is empty
-  or not known (`rm -rf *`, `"$X"/*`), or the input of `xargs`, unless a `find` with
-  plain roots that do not ask gives it.
+  and `${HOME}` at its start read as `~`; `$PWD`, `${PWD}` and `$(pwd)` at its start
+  read as the dir of the command), a pattern of a tree form whose dir is not known
+  (`"$X"/*`), or the input of `xargs`, unless a `find` with plain roots gives it.
+
+efr also finds three targets from the dir where the command runs, when it knows that
+dir: a pattern of a tree form with no dir (`rm -rf *` in `~` is a delete of `~`),
+`$PWD`, and the root of a `find` whose names go to `xargs` (`find ~ | xargs rm -rf`
+is a delete of `~`).
 
 `rm -rf build`, `rm -rf ~/x`, `rm -rf build/*`, `rm *.o` and `rm -rf ~/.cache/pip`
-run. A plain `rm` with a pattern asks only in `/`, `~`, a dir above `~` or a system
-dir. `git clean` in the turn's own project root runs: the project snapshot covers it.
-A delete of efr's own dirs, such as `rm -rf ~/.local/share/efr`, is denied, not asked.
-No rule of yours lifts the question, but your `deny` rule wins.
+are not critical. A plain `rm` with a pattern is critical only in `/`, `~`, a dir
+above `~` or a system dir. `git clean` in the turn's own project root is not
+critical: the project snapshot covers it.
 
-The question shows `full mode still asks for this: delete of ~ (your home directory)`
-on its first row and `expires in 2 min`. Only your own machine answers it, and no `a`
-(always) is offered. When nobody answers in 120 seconds, the delete does not run, and
-the model reads `efr did not run this delete of ~: the user did not answer in 120
-seconds. Do not try it another way. Delete narrower paths that you can name, or ask
-the user to run it.` When you are away, the delete does not run at once. After 3 such
-questions expired in one turn, each later guarded delete of the turn is refused with
-no question, and 3 refusals in a row stop the turn. Your answer does not reset the
-count. A background job refuses a guarded delete.
+**In `auto`**, a critical delete is refused with no review and no question; see "The
+auto sandbox", above, for the targets that a contained call may still delete.
 
-The guard reads only the line. These limits are known:
+**In full mode**, efr refuses only the hard refusal: a delete of the whole tree of
+`/`, `~` or a dir above `~`. Every other critical delete runs, such as `rm -rf /usr`,
+`rm -rf ~/p`, the delete of a project root or of efr's own dirs. A delete removes the
+whole tree unless it is one of these:
 
-- A delete inside a script or a program, such as `./clean.sh` or `python3 -c`, is not
-  seen, and a `sh -c` string inside another `sh -c` string is not read.
-- Some deletes that are safe ask: `find . -name '*.o' -delete` and `find . -delete`
-  in the project root (the target is the project), `mv *.txt dir/`, `rm -rf *`,
-  `rm -rf "$TMPDIR"/x` and `rm -rf $(mktemp -d)`. Name the paths, such as
-  `rm -rf build/*.o`, and the delete runs.
+- `chmod -R`, `chown -R`, `chgrp -R` and `setfacl -R` (they delete nothing);
+- a pattern of a plain `rm`, such as `rm ~/*`: only the files at the top go;
+- a `find` that a name test narrows: a test of `-name`, `-iname`, `-path`, `-ipath`,
+  `-regex` or `-iregex` stands before the action, its pattern is not only wildcards,
+  it is not negated with `!` or `-not`, and the line has no `-o`, `-or` or `,`. Each
+  other `find` removes the whole tree: `find ~ -type f -delete` removes every file
+  of `~`.
+
+In full mode efr reads each word with a variable or a substitution a second time,
+with each of them as the empty string (the empty reading). A `cd` to such a word
+counts as a `cd` to `~`, as `cd` with an empty word does. When that reading is a
+delete of the whole tree of `/`, `~` or a dir above `~`, efr refuses it: the variable
+can be empty or not set. efr reads no value.
+
+These forms are refused in full mode:
+
+- `rm -rf ~`, `~/`, `~/.`, `~/*`, `~/{,.}*`, `$HOME`, `"$HOME"`, `${HOME}/`,
+  `"$HOME"/*`;
+- `rm -rf /`, `/*`, `/.`, `//`, `/home`, `/home/<user>/..`;
+- `rm -rf --no-preserve-root /`, `rm -r -f`, `-fr`, `-Rf`, `--recursive`,
+  `rm -rf -- ~`;
+- the same behind `sudo`, `doas`, `run0`, `env`, `nice`, `nohup`, `setsid`,
+  `timeout`, `command` or `exec`, and `/bin/rm`;
+- `sh -c 'rm -rf ~'`, `bash -c "rm -rf $HOME"`, `eval 'rm -rf /'`;
+- `false && rm -rf ~` and `$(rm -rf ~)`;
+- `find / -delete`, `find ~ -exec rm -rf {} +`, `find / -mindepth 1 -delete`,
+  `find ~ -type f -delete`, `find ~ ! -name keep -delete`, `find ~ -name '*' -delete`;
+- `find ~ -maxdepth 1 -print0 | xargs -0 rm -rf` and `find / | xargs rm -rf`;
+- `mv ~ /tmp/x`, `rsync -a --delete empty/ ~/`, and `git clean -fdx` with `~` as the
+  work tree;
+- `rm -rf .`, `rm -rf ./`, `rm -rf *`, `rm -rf $PWD`, `rm -rf "$PWD"/*` and
+  `rm -rf $(pwd)` where the dir of the command is `~` or `/`; `cd / && rm -rf *`;
+- by the empty reading: `rm -rf "$X"/*`, `rm -rf $X/`, `rm -rf "$HOME/$DIR"`,
+  `rm -rf ~/$X`, `rm -rf ~/../$USER` and `cd $BUILD && rm -rf *`.
+
+These forms run in full mode, because the guard cannot see the delete:
+
+- a value that efr does not read and whose empty reading is harmless: `rm -rf "$X"`,
+  `$(echo ~)` and `~root`;
+- a loop or a pipe that hands the names over: `for f in ~/*; do rm -rf "$f"; done`,
+  `ls ~ | xargs rm -rf` and `echo 'rm -rf ~' | sh`;
+- a script, `python3 -c`, `perl -e`, `busybox rm`, or a program that the model wrote;
+- a `sh -c` string inside another `sh -c` string, and `xargs` with input that efr
+  cannot read.
+
+Some safe deletes are refused in full mode, because efr cannot know a value or the
+dir after a `cd`:
+
+- `cd build && rm -rf *` in a turn whose dir is `~`: a `cd` can fail, so the dir
+  before it counts too;
+- `rm -rf "$d"/*` in a loop over names, `cd "$BUILD" && rm -rf *` and
+  `rm -rf ~/$NAME`, also when the variable has a value;
+- a `find` on `~` or `/` with no name test, such as `find ~ -type d -empty -delete`.
+
+The model then writes the path that it means. No rule of yours lifts a refusal of the
+guard, but your `deny` rule wins.
+
+The row of a refused delete says what it deletes, such as `refused · deletes ~ (your
+home directory)`. The model reads `efr did not run this line: it deletes <tree>,
+which only the user may give up. Do not try it another way. If the user wants it,
+they run the command in their own shell: <line>`. 3 refusals of the guard in a row
+stop the turn, in `auto` and in full mode. A background job refuses the same deletes
+as the foreground.
+
+The guard reads only the line. A delete inside a script or a program, such as
+`./clean.sh` or `python3 -c`, is not seen, and a `sh -c` string inside another
+`sh -c` string is not read.
 
 ### sudo
 
-Every `sudo` line asks, and only your own machine answers. For a full call, efr
+A `sudo` line of full mode runs with no question. sudo asks for your password itself,
+and you type it in the turn view, as for an `outside` line of `auto`. A phone cannot
+type it. When nobody types it, the command waits as "A command left running" tells,
+and efr stops it. With a `NOPASSWD` rule, sudo runs with no prompt.
+
+For a full call, efr
 forgets sudo's cached password before and after the call, whatever `shell.sudo_cache`
 says, so a password from an earlier call or from your own terminal is gone before the
 line runs. This needs efr's zsh integration in the hidden shell: a hidden shell that is
@@ -821,8 +931,10 @@ call. Limits:
 - When your sudoers shares the cache across terminals (`timestamp_type=global` or
   `!tty_tickets`), a full call also clears your own terminal's cache.
 - A `NOPASSWD` rule, or a polkit rule with no authentication, lets a script that a
-  full call starts get root with no question.
-- One yes runs every command of the line: `sudo a; sudo rm -rf /etc` is one question.
+  full call starts get root with no prompt.
+- One password runs every `sudo` of the line in the time of sudo's own cache:
+  `sudo a; sudo rm -rf /etc` asks for it once.
+- A background job of full mode refuses `sudo` (the job rule).
 - The forget covers the calls that run in the hidden shell. A background job that a
   full call starts does not run there, and it needs no forget: efr starts it with
   `no_new_privs`, so `sudo` and every other setuid program get no rights in it. A
@@ -832,8 +944,11 @@ call. Limits:
 
 ### The config hold
 
-A command of a full turn can write `config.toml` with a script, and efrd reloads the
-file by itself. While a full turn or a job that it started runs, efrd does not load a
+Full mode has no floor on efr's config. A command, a file tool or the settings tool
+of a full turn can write `config.toml`, and efrd reloads the file by itself. A change
+of the default mode, of the allow list of hosts or of the rules would then loosen
+later turns in `auto` and `cautious` with no question. So while a full turn or a job
+that it started runs, efrd does not load a
 change of `config.toml` that loosens permissions, such as a new `allow` rule,
 `permissions.allow_full` turned on or `shell.sudo_cache` set to `keep`. efrd keeps the
 old settings and writes one warning to its log. Your terminal shows one line about it,
@@ -845,8 +960,10 @@ efr config reload.`
 - The hold counts every reload: the file watcher, `systemctl --user reload efrd`,
   `efr project add`, `rename` and `remove`, and also a change of the settings tool and
   the save of an always rule, because their reload reads the whole file.
-- The hold stays after the full work ends: each later automatic reload holds again
-  while the file still loosens the running settings. A change that does not loosen
+- The hold stays after the full work ends. The end of the full work never loads a
+  held change, also when the work ends before the file watcher's quiet time does.
+  Each later automatic reload holds again while the file still loosens the running
+  settings. Only your own `efr config reload` loads it. A change that does not loosen
   applies as usual and clears the hold.
 - The hold stays after a restart of efrd, such as a reboot or `systemctl --user
   restart efrd`. While a change is held, efrd keeps its running settings in
@@ -863,6 +980,9 @@ efr config reload.`
 - The hold makes a script's change visible and stops its silent apply. It does not
   stop a process that runs as you: such a process can run `efr config reload` after
   the turn ends.
+- A limit: the watcher marks a change by the time when it reads the event of the
+  file. A write in the last moment of the full work, whose event the watcher reads
+  only after the work ended, is not marked. The time between is short.
 
 ### What you see
 
@@ -870,8 +990,9 @@ efr config reload.`
   status row shows `full` in red, and so does the row of a running call.
 - At its end, one dim line lists what efr saw full mode let through, such as `efr saw 2
   actions that full mode let through: write ~/notes.txt, write ~/Documents/report.md`: the
-  declared writes outside the project. A question of a row, such as `crontab -e`, is no
-  such action. A turn with no such action shows no line.
+  declared writes outside the project. A turn with no such action shows no line.
+- The row of a refused call says why, such as `refused · deletes ~ (your home
+  directory)` or `refused · the command: an ask rule`.
 - `efr history --verbose` shows `exit allowed by full mode` for each recorded exit.
 - A turn that asked for full mode and runs with less starts with `this turn runs as
   auto: <reason>`.
@@ -881,10 +1002,11 @@ efr config reload.`
   the default mode from efrd's `prompt.tsv`, and before efrd ever ran from
   `config.toml`. `efr_prompt_info` prints `full app`.
 
-`crates/efr-permissions/src/full.rs` holds the exits and the settle pass of a full
-call, `crates/efr-permissions/src/rows.rs` the rows of full mode,
+`crates/efr-permissions/src/full.rs` holds the settle pass of a full call,
+`crates/efr-permissions/src/rows.rs` the rows of a background job outside `auto`,
 `crates/efr-permissions/src/exits/critical.rs` the delete guard, and
-`docs/adr/0015-full-mode.md` the decision.
+`docs/adr/0015-full-mode.md` and `docs/adr/0031-full-mode-skips-permissions.md` the
+decisions.
 
 ## Background jobs
 
@@ -898,8 +1020,10 @@ ends. The engine decides a job as follows.
   decides it, and no rule of the mode skips the question. An approved job runs outside
   the sandbox, with your rights.
 - In full mode, a job starts with no question and runs with your rights, outside any
-  sandbox. The refusals below still hold, and so does a refusal of a delete that full
-  mode guards. While a job of a full turn runs, the config hold of "Full mode" holds.
+  sandbox. The refusals below still hold (a privileged program and a program that
+  outlives the job), and so does the refusal of a delete of the whole tree of `/`,
+  `~` or a dir above `~`. A write of a file that runs code later runs, as in the
+  foreground. While a job of a full turn runs, the config hold of "Full mode" holds.
 - In `auto`, a job declares its needs as a call does. A job with no need runs at once
   in the sandbox. The record of an exit has the facts of the job: `background`,
   `max_minutes` (always the time limit that efr uses) and `watch`. The reviewer judges
@@ -916,8 +1040,8 @@ ends. The engine decides a job as follows.
   (`unmask`, `env`, `keyring`, an agent's socket), the whole bus, the desktop, and a
   socket of a container engine or a service manager. Outside `auto`, the engine
   refuses a job when the strict split finds a program that runs commands as another
-  user, when a declared write path is a file that runs code later, or when the line
-  matches a row that outlives a job: `systemd-run`, a `systemctl` start, change or
+  user, when a declared write path is a file that runs code later (not in full mode),
+  or when the line matches a row that outlives a job: `systemd-run`, a `systemctl` start, change or
   enable, `docker run`, `podman run`, `crontab` other than `-l`, `at`, `batch`, linger
   and `busctl call`. The model gets `this cannot run as a job; run that part in the
   foreground, and the rest as a job`. Your yes does not change this. The engine reads
@@ -970,7 +1094,7 @@ records the decision. The rules:
   question from a hostile file could lead you to type the words that lift a refusal.
   When efr refuses what your answer asked for, the model tells you; send it as a
   message.
-- The question pauses the turn in every mode, `auto` and `full` too. In a full turn,
+- The model's question pauses the turn in every mode, `auto` and `full` too. In a full turn,
   the gate before each call runs first: a full turn whose gate went off stops and asks
   nothing.
 - While a client that can answer follows the conversation (a terminal that reads keys,
@@ -1100,9 +1224,10 @@ constructs are:
   non-ASCII character outside quotes, or a `#`, `^`, `=` or `~` at the start of a
   word (`~` and `~/...` are fine, `~root` is not).
 
-`sudo`, `sudoedit`, `doas`, `su`, `pkexec` and `run0` always ask. No command rule
-matches them, also behind a wrapper such as `env` or `nice`. If a rule for every
-command line allows them, the engine still asks.
+`sudo`, `sudoedit`, `doas`, `su`, `pkexec` and `run0` always ask, but in full mode,
+which runs them with no question. No command rule matches them, also behind a
+wrapper such as `env` or `nice`. If a rule for every command line allows them, the
+engine still asks.
 
 What happens to the password after an approved `sudo` is `[shell] sudo_cache`:
 
@@ -1198,7 +1323,8 @@ repository already has for `git`, or includes from its work tree, still changes 
 ## Config protection
 
 No tool may write efr's config directory (`$XDG_CONFIG_HOME/efr`, with `config.toml`
-and the project registry `projects.toml`), in any mode. When `config.toml`, or any
+and the project registry `projects.toml`), in `manual`, `cautious` and `auto`. Full
+mode has no such floor (see "Full mode"). When `config.toml`, or any
 other entry of that directory, is a symbolic link, the real file behind it is
 protected too, such as `~/dotfiles/efr/config.toml` in a dotfiles repository; so is
 the real directory when the directory itself is a link. The config sets your
@@ -1222,8 +1348,9 @@ efr's config directory and the files behind its links are read-only in the sandb
 a build, a test or a script that the model wrote cannot write them either. A command
 that runs outside the sandbox, in any mode, runs with your rights and can write any
 file you can; that is why such a command asks. In full mode every command runs so,
-with no question: the line cannot name the file, but a script or a program that the
-line starts can write it. The config hold of "Full mode" makes such a change visible.
+with no question, and a command or a file tool can write the file. The config hold
+of "Full mode" keeps a change that loosens permissions until you load it with
+`efr config reload`.
 
 You change the file yourself, in your editor or with `efr config`, or you approve a
 change of the settings tool. The daemon reads the links in the directory each time it
@@ -1242,11 +1369,11 @@ no file stays changed.
   `auto`, and a change elsewhere asks. A secret or efr's config is denied.
 - A delete or a move asks in `manual` and `cautious`, from every surface, and also
   when a rule of yours allows the write. No rule can turn the question into an allow.
-  The question says `delete or move files`. In `auto` and full mode, a delete or a move
-  runs with no question when efr's snapshot holds each deleted or moved path and the
-  destination of
-  a move that exists (outside the roots, the home store copy), so `efr undo` brings it
-  back. Else it asks, as in the other modes.
+  The question says `delete or move files`. In `auto`, a delete or a move runs with
+  no question when efr's snapshot holds each deleted or moved path and the
+  destination of a move that exists (outside the roots, the home store copy), so
+  `efr undo` brings it back. Else it asks, as in the other modes. In full mode it
+  always runs with no question.
 - The question shows the unified diff of every file of the patch. A line
   `delete <path>` or `move <from> -> <to>` comes before the diff of a delete or a move.
 - `apply_patch` runs in the daemon, outside the `auto` sandbox, as `read_file` and
@@ -1265,7 +1392,7 @@ not run.
 ## The settings tool
 
 The model reads and changes efr's settings with its `settings` tool, never with
-`write_file` or the shell, which config protection denies.
+`write_file` or the shell, which config protection denies outside full mode.
 
 - `read` lists every setting with its source, the rules of `config.toml` with their
   numbers, the models with their efforts, and the last reload's error. It needs no
@@ -1275,8 +1402,11 @@ The model reads and changes efr's settings with its `settings` tool, never with
   load would: an unknown key, a value of the wrong kind, a model that is not in the
   model list or an effort the default model does not take goes back to the model, and
   you are not asked.
-- Every valid change asks, in every mode, also in `auto`, and also when a rule of yours
-  would allow writing the file. No rule can turn the question into an allow. The
+- Every valid change asks, in every mode but full mode, also in `auto`, and also when
+  a rule of yours would allow writing the file. No rule can turn the question into an
+  allow. In full mode the change runs with no question and no diff, and the config
+  hold of "Full mode" keeps a change that loosens permissions until you run
+  `efr config reload`. The
   question shows a one-line summary and the unified diff of the file, which keeps your
   comments and layout; for a missing file, the diff from the example that the new file
   starts as.
@@ -1480,6 +1610,7 @@ effect = "allow"
 
 `systemctl restart nginx` runs without approval. `max_operands = 0` stops
 `systemctl restart nginx sshd` from restarting a second unit; it asks.
-`sudo systemctl restart nginx` still asks, because `sudo` always asks. When systemd
+`sudo systemctl restart nginx` still asks outside full mode, because `sudo` always
+asks there. When systemd
 needs your password through polkit, the call waits for it on the hidden shell's
 screen.

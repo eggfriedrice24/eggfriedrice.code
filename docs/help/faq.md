@@ -95,9 +95,9 @@ sandbox.
 - `auto` runs each command in a kernel sandbox. Use it where the sandbox can run.
 - `manual` asks for nearly everything.
 - `full` runs every command as you, with no sandbox, after you set
-  `permissions.allow_full = true`. efr still reads each line: it denies secrets and its
-  own config, and asks before `sudo`, a process that outlives the turn and a delete of
-  `~`, `/` or a project.
+  `permissions.allow_full = true`. It asks no question and has no floors. efr still
+  reads each line and refuses a delete of `~`, `/` or a directory above `~`, and what
+  your own rules deny or ask.
 
 [Permission modes](../use/modes.md) compares them.
 
@@ -112,11 +112,14 @@ guess what it needs. [The sandbox](../use/sandbox-basics.md) tells more.
 
 ### Is full mode safe?
 
-Full mode is a protection against mistakes. It is not a protection against a hostile
-model or a prompt injection. efr reads each command line before it runs, but it does
-not read a script or a program that the line starts. Such a program can do what you
-can do. Where `auto` can run, `auto` is the safer choice. You must turn full mode on
-yourself with `permissions.allow_full = true`.
+No. Full mode skips permissions: every command runs as you, with no question. It
+guards only against the most expensive mistake, a delete of your home directory or of
+`/`. It is not a protection against a hostile model or a prompt injection. A command
+in full mode can read your secrets and efr's stored keys, use `sudo`, and change
+`config.toml`. efr reads each command line before it runs, but it does not read a
+script or a program that the line starts. Such a program can do what you can do.
+Where `auto` can run, `auto` is the safer choice. You must turn full mode on yourself
+with `permissions.allow_full = true`.
 [Full mode](../permissions.md#full-mode) tells more.
 
 ### Does the reviewer cost money?
@@ -130,13 +133,15 @@ sends no review and asks you about every exit.
 
 ### Can the agent change its own permissions?
 
-Not without you. No tool of the agent can write efr's config directory. The agent
-changes settings only with its settings tool, and each change asks you, in every mode.
-The tool never turns on full mode. [Settings](../configure/settings.md) tells more.
+Not without you. Outside full mode, no tool of the agent can write efr's config
+directory. The agent changes settings only with its settings tool, and each change
+asks you. The tool never turns on full mode. [Settings](../configure/settings.md)
+tells more.
 
-In full mode, a script that a command starts can write `config.toml`. When such a
-change loosens permissions, efrd does not load it. It holds the change until you run
-`efr config reload` ([The config hold](../permissions.md#the-config-hold)).
+In full mode, a command, a file tool or the settings tool can write `config.toml`
+with no question. When such a change loosens permissions, efrd does not load it. It
+holds the change until you run `efr config reload` yourself
+([The config hold](../permissions.md#the-config-hold)).
 
 ## Your data
 

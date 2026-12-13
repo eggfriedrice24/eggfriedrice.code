@@ -516,9 +516,10 @@ efr asks you nothing about an exit. The last column of the table says who decide
 - **Only by name**: the highest risks. efr refuses the action with no review unless a
   message of yours names it. With the name, the reviewer decides it, with your clear
   request. No text that the model read, such as a web page, can bring the name about.
-- **You, in your own shell**: a tree that only you give up, which full mode asks you
-  about too. In `auto` efr refuses it with no review and no question, and the model
-  gives you the command to run yourself.
+- **You, in your own shell**: a tree that only you give up. In `auto` efr refuses it
+  with no review and no question, and the model gives you the command to run
+  yourself. Full mode refuses the same way, but only the whole tree of `~`, `/` or a
+  directory above `~`.
 - **Nobody**: efr refuses it for everybody.
 
 When an action that you want does not run, say it in your next message, for example
@@ -898,8 +899,9 @@ The question shows the whole line, what leaves the sandbox, and how the call run
   network`. When a call of the turn had the whole network (`needs.network`, or a host
   need that opens the whole network), the line says `host network`. When a call of the turn had the
   network view, the line ends with `; host network view (no sending)`.
-- Three refusals in a row without a person (by a floor) stop the turn. A refusal of
-  the reviewer does not count here; it has its own pause (above).
+- Three refusals in a row without a person (by a floor or by the delete guard) stop
+  the turn. A refusal of the reviewer does not count here; it has its own pause
+  (above).
 
 `efr history --verbose` shows the record of each exit: the line, its targets, hosts and
 programs, and how it was judged (by you, a floor or the reviewer). Without a conversation id, it shows the newest
@@ -1694,8 +1696,9 @@ A job can start in every mode.
   something that outlives the job: `systemd-run`, a `systemctl` start or enable,
   `docker run`, `podman run`, `crontab`, `at`, `batch`, linger and `busctl call`.
 - In full mode, a job starts with no question and runs in the exit child with your
-  rights. It refuses the same programs as `cautious` and the policy rows of full mode,
-  and a delete that full mode guards. docs/permissions.md, "Full mode", has the rest.
+  rights. It refuses the same programs as `cautious`, and a delete of the whole tree
+  of `~`, `/` or a directory above `~`. A declared write of a file that runs code
+  later runs, as in the foreground. docs/permissions.md, "Full mode", has the rest.
 - Outside `auto`, efr reads only the line: an approved job runs with your rights, so
   a program that it starts can still do these things. Only a setuid program cannot
   give it more rights.
@@ -2225,17 +2228,20 @@ Undo cannot bring back everything:
   logs one warning at start, and `efr status` shows `undo is off: auto does not review
   deletes in the write roots, and nothing brings the files back`.
 
-The delete guard of full mode (docs/permissions.md, "The delete guard") reads each
-shell line of `auto` too. It only refuses, with no review:
+The delete guard (docs/permissions.md, "The delete guard") reads each shell line of
+`auto`. It only refuses, with no review:
 
 | Target of the delete | Contained call | `outside` line |
 |---|---|---|
 | `~`, `/`, a directory above `~`, a system directory, a directory that holds two or more projects, efr's files, a secret or a file that runs code later | refused | refused |
 | one project root | runs: the sandbox and the snapshot hold it | goes to the reviewer with the note `the line deletes the project {path}` |
 | a target that efr cannot read, such as `"$BUILD"/*` | runs: the sandbox holds it | refused |
+| a target that efr finds from the dir of the command: `rm -rf *`, `$PWD`, or the root of a `find` whose names go to `xargs`, such as `find ~ \| xargs rm -rf` | runs: the sandbox holds it | refused, with its path as the reason |
 
 A refused delete is yours to run: the model gives you the command to run in your own
-shell. In `manual` and `cautious`, efr still asks you for each delete. With
+shell. The row says what the line deletes, such as `refused · deletes ~ (your home
+directory)`, and 3 such refusals in a row stop the turn. In `manual` and `cautious`,
+efr still asks you for each delete. With
 `snapshot.enabled = false`, a floor file edit through `write_file` or `edit` needs
 your clear request, because efr cannot copy it first.
 
@@ -2486,7 +2492,8 @@ real efrd.
 
 The `[sandbox]` table of `config.toml` holds every key; [`docs/config.md`](config.md)
 lists them with their defaults. Each key applies from the next call or turn. A change
-of efr's settings through the settings tool still asks, in every mode.
+of efr's settings through the settings tool still asks, in every mode but full mode,
+where the config hold keeps a change that loosens permissions.
 
 `[classifier]` controls the reviewer: `enabled` (`true`, the default, lets it decide
 each exit alone; `false` asks you about every exit),

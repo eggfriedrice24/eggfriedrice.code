@@ -174,10 +174,11 @@ name about.
 
 A delete of a tree that only you give up does not run in `auto`: `~`, `/`, a
 directory above your home directory, a system directory, and a directory that holds
-efr's files, a secret, a file that runs code later or two or more projects. Full mode
-asks about the same trees. In `auto` efr refuses the line before any review, also a
-line that runs outside the sandbox, and the model gives you the command to run in your
-own shell. A change of efr's settings by the
+efr's files, a secret, a file that runs code later or two or more projects. efr
+refuses the line before any review, also a line that runs outside the sandbox, and
+the model gives you the command to run in your own shell. 3 such refusals in a row
+stop the turn. Full mode refuses only a delete of the whole tree of `~`, `/` or a
+directory above `~`. A change of efr's settings by the
 model is refused the same way. Only a rule of yours with the effect `ask` still asks.
 You answer every exit yourself while `classifier.enabled = false`.
 

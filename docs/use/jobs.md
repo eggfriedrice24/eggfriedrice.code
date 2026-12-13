@@ -34,7 +34,10 @@ A job can start in every mode:
   proxy later, the agent gets one notice. efr does not stop the job; the agent decides.
 - In `cautious` and `manual`, efr asks you before each job starts. An approved job
   runs outside the sandbox, with your rights.
-- In `full`, a job starts with no question and runs with your rights.
+- In `full`, a job starts with no question and runs with your rights. It still
+  refuses `sudo`, the other programs that run as another user, and a program whose
+  process or change outlives the job, such as `docker run` or `crontab`: `efr jobs
+  stop` cannot end such a process. The same line runs in the foreground.
 
 The question of a job names its lifetime:
 

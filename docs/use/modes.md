@@ -13,9 +13,10 @@ There are four modes:
 | `manual` | only what your own rules allow | every read, write, command and network access |
 | `cautious` (the default) | reads outside secrets, writes in `$SCRATCH` and in the turn's registered project, and read-only commands such as `ls`, `cat` and `rg` | every other write and command |
 | `auto` | every shell command, in a kernel sandbox that can write the project; a reviewer model decides each action that leaves the sandbox | only a rule of yours that asks. A delete of a tree such as `~` and a change of efr's settings are refused, and the model gives you the command |
-| `full` | every command, as you, with no sandbox | `sudo`, a process that outlives the turn, a delete of `~`, `/`, a system dir or a project, and some deletes and dir reads (see below) |
+| `full` | every command and file tool call, as you, with no sandbox and no review | nothing. A delete of `~`, `/` or a dir above `~`, and what your own rules deny or ask, are refused (see below) |
 
-In every mode, efr denies secrets and a write of its own config.
+In `manual`, `cautious` and `auto`, efr denies secrets and a write of its own config.
+Full mode has no such floor.
 
 ## Choose a mode
 
@@ -157,9 +158,10 @@ runs as cautious: Landlock ABI 6 found`.
 
 ## full
 
-In `full`, the agent's commands run as you, with no sandbox and no questions. Full
-mode is a protection against mistakes. It is not a protection against a hostile model
-or a prompt injection. Where `auto` can run, `auto` is the safer choice.
+In `full`, efr skips permissions. The agent's commands and file tool calls run as you,
+with no sandbox, no question and no review. Full mode is a protection against the most
+expensive mistake only. It is not a protection against a hostile model or a prompt
+injection. Where `auto` can run, `auto` is the safer choice.
 
 ### Turn it on
 
@@ -191,27 +193,57 @@ status row shows `full` in the error colour.
 `efr status` shows `full mode` with `allowed`, `off (permissions.allow_full is
 false)` or `refused (<reason>)`.
 
+### What full mode refuses
+
+Full mode asks no question. It refuses a call, with no question, only in these cases:
+
+- A delete of the whole tree of `/`, `~` or a dir above `~` that the command line
+  shows, such as `rm -rf ~`, `rm -rf /*`, `rm -rf /home`, `cd / && rm -rf *` or
+  `find ~ -type f -delete`. efr also reads a variable as empty: `rm -rf "$X"/*` and
+  `rm -rf ~/$X` are refused, because `$X` can be empty. The row says what the line
+  deletes, such as `refused · deletes ~ (your home directory)`, and the model gives
+  you the command to run yourself. A narrower path runs, such as `rm -rf ~/p` or
+  `rm -rf /usr`.
+- A rule of yours that denies, and a rule of yours that asks: full mode asks no
+  question, so such a rule refuses the call.
+- In a background job: `sudo` and the other programs that run as another user, and a
+  program whose process or change outlives the job, such as `docker run`,
+  `systemctl --user start`, `crontab` or `systemd-run`. `efr jobs stop` cannot end
+  such a process. The same line runs in the foreground.
+- An input error, such as a relative path.
+
+3 refused deletes in a row stop the turn.
+
+Everything else runs, also what the other modes never allow:
+
+- `sudo` runs. sudo asks for your password itself, and you type it in the turn view.
+  A phone cannot type it.
+- A command can read your secrets and efr's stored keys, delete efr's snapshots, and
+  write `config.toml`: the default mode, the allow list of hosts and the rules.
+- A container, a cron entry, a unit, a change of `~/.zshrc` and a delete that
+  `efr undo` cannot revert run with no question.
+- The settings tool changes efr's settings with no question. It never turns on full
+  mode.
+
 ### What efr still does in full mode
 
-- It reads each command line before it runs. It denies secrets, its own config and its
-  own dirs.
-- It asks before `sudo`, before a process that outlives the turn (such as
-  `systemd-run --user`, `crontab` or a change of `~/.zshrc`), and before a delete of
-  `~`, `/`, a system dir or a project. It also asks before a delete that `efr undo`
-  cannot revert, and before a read or write of a whole dir that holds a secret or
-  efr's config.
-- Only your own machine answers the `sudo` question and the delete question. A phone
-  can answer the question about a process that outlives the turn. A delete question
-  waits 2 minutes.
 - It takes a snapshot before each call, so `efr undo` reverts the project and the
-  files that efr saw.
-- At the end of a turn, one dim line lists what efr saw full mode let through, such as
-  `efr saw 2 actions that full mode let through: write ~/notes.txt, upload (git
-  push)`.
+  files that efr saw. It copies a file outside the project first when the command line
+  names a write of it. A command that deletes efr's snapshot store leaves `efr undo`
+  with nothing.
+- It records each declared write outside the project. At the end of a turn, one dim
+  line lists what efr saw full mode let through, such as `efr saw 2 actions that full
+  mode let through: write ~/notes.txt, write ~/Documents/report.md`.
+- It makes sudo forget its cached password before and after each call.
+- It holds a change of `config.toml` that loosens permissions. When a command of a
+  full turn, or you, change the file while full work runs, efrd does not load a
+  change that loosens permissions. The change stays held after the turn ends, until
+  you run `efr config reload` yourself. `efr status` shows `config held` and the keys
+  that loosen. A change that turns full mode off or down applies at once.
 
 efr does not read a script or a program that a line starts, such as a build step or
-`python3 -c`. Such a program can do what you can do: read a secret, send an API key
-to a host, or write `config.toml`.
+`python3 -c`. Such a program can do what you can do: delete your home directory, read
+a secret, send an API key to a host, or write `config.toml`.
 
 ### Where full mode never runs
 
@@ -270,7 +302,9 @@ search runs inside the model call. So the mode decides whether the model gets it
 search, a mark such as `[1]` for each part of the answer that a page backs, the list of
 those pages after the answer, and the count of the searches on the end line.
 
-## What holds in every mode
+## What holds in every mode but full
+
+Full mode has none of these floors (see [full](#full)):
 
 - Secrets are denied, unless a rule of yours names them. The daemon's own `secrets/`
   is denied even then.
@@ -279,8 +313,10 @@ those pages after the answer, and the count of the searches on the end line.
 - A program that runs commands as another user (`sudo`, `doas`, `su`, `pkexec`,
   `run0`) asks, and only your own machine answers. In `auto` the reviewer decides it
   in place of a question, and you type the password in the turn view.
-- Your own `[[permissions.rules]]` come after the built-in rules of the mode, so your
-  rules win where they match.
+
+In every mode, your own `[[permissions.rules]]` come after the built-in rules of the
+mode, so your rules win where they match. In full mode a rule that asks refuses the
+call.
 
 ## Answer a question
 

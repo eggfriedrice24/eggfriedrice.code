@@ -104,7 +104,8 @@ efr: config.toml has an error; the old settings stay: <error> (<key>, line <n>)
 
 While a full mode turn or one of its jobs runs, efrd does not load a change that
 loosens permissions. The change stays held until you run `efr config reload` after the
-full work ends. [The config hold](../permissions.md#the-config-hold) tells more.
+full work ends. The end of the full work does not load it.
+[The config hold](../permissions.md#the-config-hold) tells more.
 
 ## Ask efr to change a setting
 
@@ -113,8 +114,9 @@ You can ask the agent, as in `, make gpt-5.4 my default model` or
 
 - It reads the settings with no question.
 - It changes the file only after you approve the change. The question shows the diff
-  of the file, in every mode, also in `auto`, and also when a rule of yours allows the
-  write.
+  of the file, in every mode but full mode, also in `auto`, and also when a rule of
+  yours allows the write. Full mode asks no question: the tool writes the change, and
+  the config hold keeps a change that loosens permissions.
 - A change that lets more run without a question is marked "loosens permissions".
 - The tool never writes a rule about secrets. It never turns on full mode
   (`permissions.allow_full`) and never sets `permissions.mode = "full"`. You do that
