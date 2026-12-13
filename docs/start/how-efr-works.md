@@ -101,9 +101,10 @@ Each turn runs in one of four permission modes:
   `$SCRATCH` run with no question. Other actions ask you.
 - `auto`: each command runs in a kernel sandbox. A need that the agent names beyond
   the sandbox goes to a reviewer model or to you.
-- `full`: commands run as you, with no sandbox and no question. efr refuses only a
-  delete of `~` or `/` and what your own rules deny or ask. You must allow this mode
-  in `config.toml` first.
+- `full`: commands run as you, with no sandbox and no question. efr still refuses a
+  delete of `~` or `/`, what your own rules deny or ask, and in a background job
+  `sudo` and a program that outlives the job. You must allow this mode in
+  `config.toml` first.
 
 [Permission modes](../use/modes.md) tells more.
 

@@ -343,8 +343,9 @@ offers it after the registry's tools, as `settings`.
   `tailscaled_socket`, whose whois says who each phone is), and `web.search` to `live`
   or away from `off` (a hosted search cannot ask, so such a change lets the model
   reach more of the web with no question); `loosens::loosening` names each such
-  key). The engine asks about it in every mode
-  and whatever the rules say, and denies it for a remote turn. The approval shows the
+  key). The engine asks about it in every mode but full mode, whatever the rules
+  say, and denies it for a remote turn. In full mode the change runs with no
+  question, and the config hold keeps a change that loosens. The approval shows the
   unified diff of the file (`efr_tools::unified_diff`, as for `write_file`; for a new
   file, the diff from the example), headed by "This change loosens permissions." when
   it does.

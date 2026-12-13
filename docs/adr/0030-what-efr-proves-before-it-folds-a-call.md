@@ -188,7 +188,7 @@ A fold hides work. It must never hide a change. Four facts made this hard:
 
 ## Amendments
 
-0.0.17 (efr's r017 plan, B2 and B3):
+0.0.17:
 
 - **Decision 2.** efr takes no snapshot of `$SCRATCH` and compares only the turn's
   project and the named projects. A contained call may write `$SCRATCH`, `/tmp` and

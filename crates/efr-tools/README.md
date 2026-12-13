@@ -373,9 +373,9 @@ Requirements (pure, like every `requirements`):
   `write_file` of the same path is routine today.
 - A delete or a move (`Operation::is_destructive`) also sets
   `ToolRequirements::destructive`. The daemon copies it to
-  `efr_permissions::Requirements::destructive`, and the engine answers `Ask` for it
-  in every mode, `auto` too, and from every origin, whatever the rules say, until
-  undo exists (phase 4 of the auto spec).
+  `efr_permissions::Requirements::destructive`. The engine asks for it in `manual` and
+  `cautious`, whatever the rules say; in `auto` it runs when undo covers each path; in
+  full mode it always runs.
 
 Preview (the approval card): the unified diff of every file of the patch, none left
 out, each file within the bounds of `written_diff` (`MAX_CALL_DIFF_LINES` lines and

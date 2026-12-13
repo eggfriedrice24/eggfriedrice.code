@@ -38,14 +38,15 @@ use crate::{
 ///    or goes to the reviewer. An interactive call always needs approval.
 ///
 /// A change of efr's own settings ([`Requirements::settings`](crate::Requirements),
-/// declared only by the settings tool) needs approval in every mode, whatever the
-/// rules say, and is denied for a remote origin.
+/// declared only by the settings tool) needs approval in every mode but full mode,
+/// whatever the rules say, and is denied for a remote origin.
 ///
 /// A delete or a move of a file ([`Requirements::destructive`](crate::Requirements))
-/// needs approval in every mode and from every origin, whatever the rules say. In
-/// `auto` on a machine with undo ([`AutoSupport::undo`]) it runs with no question when
-/// efr holds every file that the call writes, so `efr undo` can bring it back (phase
-/// B). Its paths are judged as writes as well, so a denied path stays denied.
+/// needs approval in every mode but full mode and from every origin, whatever the
+/// rules say. In `auto` on a machine with undo ([`AutoSupport::undo`]) it runs with no
+/// question when efr holds every file that the call writes, so `efr undo` can bring it
+/// back (phase B). Its paths are judged as writes as well, so a denied path stays
+/// denied. Full mode settles each such question as a run (`full.rs`).
 ///
 /// A command line is judged one simple command at a time, and its effect is the
 /// strictest of theirs, so a line is allowed only when every simple command in it is.

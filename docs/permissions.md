@@ -1028,7 +1028,7 @@ efr config reload.`
   auto: <reason>`.
 - The prompt corner of the zsh plugin (`efr_corner`) shows `full` in the error colour
   while the terminal's prompts run in full mode, such as `app · full`. Without the
-  corner, sticky mode shows `full` before the scope: `full app › `. The plugin takes
+  corner, sticky mode shows `full` before the scope: `full app 🤖 `. The plugin takes
   the default mode from efrd's `prompt.tsv`, and before efrd ever ran from
   `config.toml`. `efr_prompt_info` prints `full app`.
 

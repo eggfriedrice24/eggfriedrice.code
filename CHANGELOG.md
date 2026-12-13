@@ -53,7 +53,9 @@ into the GitHub release notes, and it stops when the section is missing.
   that terminal the conversation's mode, also `full`. A new terminal that continues a
   conversation with no `,resume` takes its mode too, but at most `auto`. When the
   conversation's mode is `full`, the turn says so: `this turn runs as auto: full mode
-  needs ,mode full in this terminal`. `,mode default` ends it. `efr send --mode` is for one prompt.
+  needs ,mode full in this terminal`. `,mode default` ends the mode of the
+  conversation. `efr send --mode <mode>` is for one prompt, and `--mode default` (or
+  `EFR_MODE=default`) runs that prompt in the mode of `config.toml`.
 - Files in the turn's scratch directory are no longer in the changes row, in
   `efr diff` or in `efr undo`.
 - The changes row, `efr diff` and `efr undo` take only the files that a call of the
