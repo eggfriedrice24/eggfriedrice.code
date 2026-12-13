@@ -165,6 +165,15 @@ its shell runs, or while it follows the conversation. The home conversation is n
 picked up. A conversation that no terminal held, such as one of
 an `efr send` in a script, is never picked up.
 
+A picked-up conversation keeps its permission mode, but at most `auto`. When the new
+terminal chose no mode, its first prompt runs in the conversation's mode, and the
+terminal then takes that mode and prints a muted line, such as `,mode: auto for this
+terminal from the next prompt`. A conversation in full mode runs that prompt as `auto` and says so:
+`this turn runs as auto: full mode needs ,mode full in this terminal`. `,mode full` or
+`,resume` brings full mode back. Until that first prompt, the prompt corner of the new
+terminal shows the mode of `config.toml`. [Permission
+modes](modes.md#the-mode-of-a-conversation) tells more.
+
 `conversation.follow_project = false` keeps one conversation per terminal, in all
 scopes.
 
@@ -223,6 +232,12 @@ When another open terminal holds the conversation, efr asks first:
 
 `y` moves it. The next prompt in the other terminal says where it went.
 `,resume --take 2` moves it with no question.
+
+`,resume` also gives this terminal the permission mode of the conversation, also
+`full`. It runs the same path as `,mode <mode>`, so it prints the same lines. For
+`full` it checks first that `config.toml` allows full mode and prints the two lines
+of `,mode full`. When efr refuses the mode, the terminal keeps its old mode and the
+line says why. [Permission modes](modes.md#the-mode-of-a-conversation) tells more.
 
 ### The search picker
 

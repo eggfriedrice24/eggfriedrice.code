@@ -23,15 +23,18 @@ Full mode has no such floor.
 The mode of a turn comes from the first of these that gives one:
 
 1. A flag for one prompt: `efr send --mode auto <prompt>` or `efr new --mode auto
-   <prompt>`.
+   <prompt>`. `--mode default` (or `EFR_MODE=default`) runs that prompt in the mode
+   of `config.toml`.
 2. The choice of the terminal: `,mode auto`.
-3. `permissions.mode` in `config.toml`.
-4. The default, `cautious`.
+3. The mode of the conversation, at most `auto` (see below).
+4. `permissions.mode` in `config.toml`.
+5. The default, `cautious`.
 
 `,mode auto` sets the mode for the prompts of this terminal only. Other terminals
 keep their own choice, and `,new` keeps the choice of its terminal. efr keeps a value
-only when the daemon accepts it. `,mode default` clears the choice, so the config
-file decides again. Tab completes the names of the modes.
+only when the daemon accepts it. `,mode default` makes the terminal send `default`
+with each prompt, so the config file decides again, and the conversation forgets its
+mode. Tab completes the names of the modes.
 
 `,mode auto` says in one muted line what the next prompt gets:
 
@@ -59,6 +62,41 @@ the model and the effort. The zsh plugin ignores `EFR_MODE=full` and says so:
 `efr: EFR_MODE=full is ignored here; use ,mode full`.
 
 A turn keeps its mode until it ends. A steer with `,!` takes no settings.
+
+### The mode of a conversation
+
+A conversation keeps the newest mode that a terminal chose for it, as it keeps the
+model. Only a prompt of the zsh plugin sets or ends this mode:
+
+| Prompt | What runs | The mode of the conversation |
+|---|---|---|
+| a `,` prompt of a terminal with a mode, such as `,mode auto` | that mode | becomes that mode |
+| a `,` prompt after `,mode default` | the mode of `config.toml` | ends |
+| a `,` prompt of a terminal that chose no mode | the mode of the conversation; `full` runs as `auto` | stays |
+| `efr send --mode <mode>` | that mode, for this prompt | stays |
+| `efr send` with no mode | as a `,` prompt with no mode | stays |
+| a prompt from the phone | the rules of the phone; no mode of the conversation | stays |
+| a turn that a job notice starts | the rules of a job notice turn | stays |
+
+A conversation with no mode runs a prompt that names none in the mode of
+`config.toml`.
+
+So the mode follows the conversation into another terminal:
+
+- `,resume` gives the terminal the mode of the conversation, also `full`. It runs the
+  path of `,mode <mode>`: for `full` it checks the gate and prints the two lines of
+  `,mode full`, and when efr refuses, the terminal keeps its mode.
+- A new terminal that picks up the conversation, or a terminal that chose no mode,
+  runs the conversation's mode at most as `auto`. After that prompt, the terminal
+  takes the mode that the turn ran in, and prints a muted line, such as `,mode: auto
+  for this terminal from the next prompt`. A turn that fell back for another reason,
+  such as `auto` with no sandbox, gives the terminal no mode. Until then the prompt
+  corner and `efr settings` show the mode of `config.toml`.
+
+No turn runs in full mode unless its own prompt names `full` (from `,mode full`, from
+`,resume`, or from `efr send --mode full`) or `config.toml` makes `full` the default.
+A conversation whose mode is `full` runs a prompt with no mode as `auto`, and the turn
+says so: `this turn runs as auto: full mode needs ,mode full in this terminal`.
 
 ### Where you see the mode
 
@@ -174,6 +212,7 @@ injection. Where `auto` can run, `auto` is the safer choice.
    The settings tool of the agent never changes this key.
 2. Choose full mode where you want it:
    - `,mode full` for the prompts of one terminal, and `,mode default` to stop;
+   - `,resume` of a conversation whose mode is `full`, which runs `,mode full` for you;
    - `efr send --mode full` for one prompt;
    - `permissions.mode = "full"` next to `permissions.allow_full = true` for every
      turn that names no mode.
@@ -251,13 +290,17 @@ a secret, send an API key to a host, or write `config.toml`.
   names `auto`. A phone prompt with no mode runs as `cautious`. See
   [the phone app](phone.md).
 - A turn that a job notice starts runs with at most `auto`.
+- A prompt that names no mode runs a conversation's `full` as `auto`: a new terminal
+  that picks the conversation up, a terminal that chose no mode, and `efr send` with
+  no mode. Use `,mode full` or `,resume` in that terminal.
 - efrd refuses full mode when it runs as root, when `snapshot.enabled` or
   `undo.enabled` is `false`, and when the hidden shell is no zsh.
 
 When efrd refuses full mode, a prompt that names full mode fails with the reason, such
 as `full mode cannot run: efrd runs as root`. A turn that gets less than full mode for
 another reason starts with `this turn runs as <mode>: <reason>`, such as `this turn
-runs as auto: a turn that a job notice starts runs with at most auto`.
+runs as auto: a turn that a job notice starts runs with at most auto` or `this turn
+runs as auto: full mode needs ,mode full in this terminal`.
 [Permissions and rules](../permissions.md#full-mode) has every detail of full mode.
 
 ## Web search

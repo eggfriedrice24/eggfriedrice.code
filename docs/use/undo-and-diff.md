@@ -284,7 +284,7 @@ and `snapshot.*` settings.
 | `snapshot.ignored` | `"small"` | Which ignored files a snapshot takes: `none`, or `small` ones such as `.env`. |
 | `snapshot.max_files` | `20000` | A project with more files gets no snapshot. |
 | `snapshot.keep_turns` | `50` | The turns of each conversation whose snapshots stay. |
-| `snapshot.max_age_days` | `30` | Days with no snapshot before efr deletes the store of a project. |
+| `snapshot.max_age_days` | `30` | Days with no snapshot before efr deletes the store of a project. Also the days with no activity before efr removes the `$SCRATCH` of a conversation; the copies of your attachments stay. |
 | `snapshot.mirror_max_mib` | `512` | The most MiB of git objects that efr copies, so undo can move refs back. `0`: no ref undo. |
 | `diff.groups` | `{}` | Your own groups of changed files. |
 

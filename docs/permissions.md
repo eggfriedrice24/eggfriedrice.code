@@ -22,7 +22,8 @@ every mode.
 | `auto` | Every shell command, in a kernel sandbox: it writes only in the turn's project, the registered project of the shell's directory, `$SCRATCH`, a private `/tmp` and private tool caches, and it reaches only the hosts of your allow list through efr's proxy. It gets more only for a need that the model declares (an exit), which the reviewer judges. The file tools follow `cautious`. See "The auto sandbox". |
 | `full` | Every command and file tool call, as you, with no sandbox, no question and no review, after you allow the mode with `permissions.allow_full = true`. efr has no floors in full mode: a command can read secrets and efr's stored keys and write efr's config. efr still reads each line, and refuses only a delete of the whole tree of `/`, `~` or a dir above `~`, what your own `deny` and `ask` rules match, and in a background job `sudo` and a program that outlives the job. A script or a program that a line starts is not read. See "Full mode". |
 
-`permissions.mode` in `config.toml` sets the mode of a turn when the prompt names none.
+`permissions.mode` in `config.toml` sets the mode of a turn when the prompt names none
+and the conversation has no mode of its own (see "Full mode" and docs/use/modes.md).
 It can be `full` only next to `permissions.allow_full = true`; see "Full mode". A turn
 keeps its mode until it ends. In `auto`, the kernel holds what a command does,
 not the engine's reading of the line: build scripts, tests, git hooks and code that the
@@ -673,7 +674,9 @@ records the decision.
    settings tool of the model never changes this key.
 2. Choose full mode where you want it:
    - `,mode full` for the prompts of one terminal, `,mode default` to stop;
-   - `efr send --mode full` (or `--mode=full`) for one prompt;
+   - `,resume` of a conversation whose mode is `full`: it runs the `,mode full` path;
+   - `efr send --mode full` (or `--mode=full`) for one prompt. It sets no mode of the
+     conversation;
    - `permissions.mode = "full"` next to `permissions.allow_full = true` for every
      turn that names no mode. Without the gate key, `mode = "full"` is an error: efrd
      does not start, a reload keeps the old settings, and the error says to set
@@ -693,9 +696,18 @@ says it once, in two lines on stderr, the first in the error colour:
 
 `efr status` shows `full mode allowed`, `full mode off (permissions.allow_full is
 false)` or `full mode refused (<reason>)`. The zsh plugin does not take `full` from an
-`EFR_MODE` of the environment when it loads; it says so on one line. `,mode full` is
-the only way to make a terminal full. A script that runs `efr send` with
-`EFR_MODE=full` chose full mode for that prompt.
+`EFR_MODE` of the environment when it loads; it says so on one line. The `,mode full`
+path is the only way to make a terminal full; `,resume` of a full conversation runs
+that path too. A script that runs `efr send` with `EFR_MODE=full` chose full mode for
+that prompt.
+
+A conversation keeps the newest mode that a terminal chose for it (docs/use/modes.md,
+"The mode of a conversation"). A prompt that names no mode runs that mode, but a
+`full` only as `auto`: no turn runs in full mode unless its own prompt names `full`,
+or `permissions.mode = "full"` makes it the default. Such a turn records the fallback
+`full mode needs ,mode full in this terminal`. So a new terminal that picks up a full
+conversation, a terminal that chose no mode, and `efr send` with no mode never run in
+full mode, also when the gate is on again after it was off.
 
 **The gate is a config value, not a lock.** The settings tool never changes it, and
 in `manual`, `cautious` and `auto` no command writes `config.toml` without your yes.
@@ -709,6 +721,8 @@ you load it yourself.
 - A turn from the phone runs with at most `auto`, with no error. A steer from the
   phone never goes into a running full turn: it fails, or it waits as a prompt of its
   own that runs with at most `auto`.
+- A prompt that names no mode in a conversation whose mode is `full` runs as `auto`
+  and records the fallback `full mode needs ,mode full in this terminal`.
 - A turn that a job notice starts runs with at most `auto` (as `cautious` when the
   sandbox cannot run), and records the fallback `a turn that a job notice starts runs
   with at most auto`. It runs in the newest mode of the conversation. For a job that a

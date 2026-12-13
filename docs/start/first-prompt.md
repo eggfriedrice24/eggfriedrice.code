@@ -211,7 +211,7 @@ mode alone.
 | Command | What it does |
 |---|---|
 | `,new [prompt]` | Starts a new conversation for the scope where you are. |
-| [`,resume`](../use/conversations.md#continue-an-older-conversation) | Finds a conversation and continues it in this terminal. |
+| [`,resume`](../use/conversations.md#continue-an-older-conversation) | Finds a conversation and continues it in this terminal, with its permission mode. |
 | `,mode`, [`,model`, `,effort`](../use/models-and-login.md#choose-a-model) | Shows or sets the permission mode, the model or the effort of this terminal. |
 | [`,compact [focus]`](../use/conversations.md#the-models-context) | Makes room in the model's context now. |
 | [`,context`](../use/conversations.md#the-models-context) | Shows what fills the model's context. |

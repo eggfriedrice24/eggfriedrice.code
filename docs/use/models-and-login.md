@@ -229,7 +229,10 @@ When two accounts list the same model, name the account before the model:
 
 The part before `/` is the account's name, or a provider id such as
 `anthropic-api.work`, or a kind such as `anthropic` or `openai`. A conversation keeps
-the account of its pick: its next prompts without a model stay on it. A model without
+the account of its pick: its next prompts without a model stay on it. The permission
+mode follows the same rule, the newest pick holds until a prompt picks another, but
+only a terminal sets it, and a `full` runs as `auto` ([Permission
+modes](modes.md#the-mode-of-a-conversation)). A model without
 `/` goes to the first provider with a login that lists it. The status row of a running
 turn and `efr history` name the model in the same form. They name the default account
 of a kind only while two or more accounts list the model, such as `openai/gpt-6.1-sol`
