@@ -912,7 +912,8 @@ fn file_write_grant_opens_only_that_file() {
 }
 
 /// A grant of a directory opens all that is in it, but the call cannot remove or rename
-/// the directory itself, which is a mount point (efr's r015 fix plan, B5).
+/// the directory itself, which is a mount point (efr's r015 fix plan, B5). `rm -rf`
+/// removes what is in it and fails at the dir (efr's r017 plan, A9).
 #[test]
 fn dir_write_grant_cannot_remove_the_dir_itself() {
     let ready = sandbox_or_skip!();
@@ -925,6 +926,11 @@ fn dir_write_grant_cannot_remove_the_dir_itself() {
     let moved = fixture.home.join("moved");
     assert_ne!(fixture.run(&format!("mv {} {}", q(&notes), q(&moved))).status, 0);
     assert!(notes.is_dir() && !moved.exists());
+    write(&notes.join("b.txt"), "b\n");
+    write(&notes.join("sub/c.txt"), "c\n");
+    assert_ne!(fixture.run(&format!("rm -rf {}", q(&notes))).status, 0);
+    assert!(notes.is_dir(), "the dir stays");
+    assert_eq!(fs::read_dir(&notes).unwrap().count(), 0, "and is empty");
 }
 
 /// A floor that did not exist below a dir grant has no read-only bind, so the call can
