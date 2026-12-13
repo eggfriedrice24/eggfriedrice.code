@@ -8,6 +8,10 @@
 //! dir that its config names. A change marked
 //! `quarantined` must move to `$SBX/quarantine/<call>/`, outside the sandbox's view,
 //! before anything reads it; efrd then asks the user whether to keep it.
+//!
+//! [`check_floors`] adds the floors that the call made: a floor that did not exist
+//! before the call has no read-only bind, so a call with a write grant above it could
+//! make it.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
@@ -77,6 +81,9 @@ pub enum SurfaceRule {
     /// The submodule git dirs go deeper than the walk's limit, so the guard did not
     /// record all of them.
     ModulesTooDeep,
+    /// A floor that did not exist before the call and that the call could make, such
+    /// as `~/.config/autostart` below a write grant of `~/.config` ([`check_floors`]).
+    FloorCreated,
 }
 
 impl SurfaceRule {
@@ -97,6 +104,7 @@ impl SurfaceRule {
             SurfaceRule::ProtectedNameCreated => "protected_name_created",
             SurfaceRule::ModuleLink => "module_link",
             SurfaceRule::ModulesTooDeep => "modules_too_deep",
+            SurfaceRule::FloorCreated => "floor_created",
         }
     }
 
@@ -108,6 +116,11 @@ impl SurfaceRule {
                 | SurfaceRule::ProtectedNameCreated
                 | SurfaceRule::ModulesTooDeep
         )
+    }
+
+    /// The change of this rule at `path`.
+    fn change(self, path: PathBuf, key: Option<String>) -> SurfaceChange {
+        SurfaceChange { path, rule: self.as_str().to_owned(), key, quarantined: self.quarantines() }
     }
 }
 
@@ -406,12 +419,7 @@ impl SurfaceManifest {
 pub fn check_surface(before: &SurfaceManifest, after: &SurfaceManifest) -> Vec<SurfaceChange> {
     let mut changes = Vec::new();
     let mut flag = |path: PathBuf, rule: SurfaceRule, key: Option<String>| {
-        changes.push(SurfaceChange {
-            path,
-            rule: rule.as_str().to_owned(),
-            key,
-            quarantined: rule.quarantines(),
-        });
+        changes.push(rule.change(path, key))
     };
     for (dir, now) in &after.repos {
         let was = before.repos.get(dir);
@@ -504,6 +512,28 @@ pub fn check_surface(before: &SurfaceManifest, after: &SurfaceManifest) -> Vec<S
         }
     }
     changes
+}
+
+/// A [`SurfaceRule::FloorCreated`] change for each path of `floors` that exists now,
+/// in the order of `floors`. `floors` are the floors that did not exist before the call
+/// in a place where it could write them ([`crate::MountPlan::missing_floors`]); no
+/// contained call may write a floor, so each one that now exists goes to quarantine. A
+/// floor at or below a change of `flagged`, or below another floor of this list, moves
+/// with that one and gets no change of its own.
+pub fn check_floors(
+    floors: &[PathBuf],
+    flagged: &[SurfaceChange],
+    fs: &dyn FsView,
+) -> Vec<SurfaceChange> {
+    let created: Vec<&PathBuf> = floors.iter().filter(|floor| fs.lstat(floor).is_ok()).collect();
+    created
+        .iter()
+        .filter(|floor| {
+            !flagged.iter().any(|change| is_within(floor, &change.path))
+                && !created.iter().any(|other| other != *floor && is_within(floor, other))
+        })
+        .map(|floor| SurfaceRule::FloorCreated.change(floor.to_path_buf(), None))
+        .collect()
 }
 
 fn has_code(config: &ConfigState) -> bool {

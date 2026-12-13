@@ -923,6 +923,76 @@ async fn shell_a_contained_call_runs_in_the_real_sandbox() {
     daemon.stop().await.unwrap();
 }
 
+/// A call with a write grant of `~/.config` makes the missing floor
+/// `~/.config/autostart`: the launcher moves it to the quarantine, the record of the
+/// turn carries the change, and its row reads `floor created` (efr's r017 plan, A10).
+/// The reviewer decides alone, so the change stays in quarantine with no question.
+#[tokio::test]
+async fn shell_a_floor_that_a_call_made_below_a_write_grant_goes_to_quarantine() {
+    let test = "shell_a_floor_that_a_call_made_below_a_write_grant_goes_to_quarantine";
+    if !zsh_enabled(test) {
+        return;
+    }
+    let Some(launcher) = real_launcher(test) else { return };
+    // NOTE: below the target dir, not /tmp, which the sandbox replaces with its own.
+    let dirs = Arc::new(TestDirs::new_in(Path::new(env!("CARGO_TARGET_TMPDIR"))).unwrap());
+    let config = dirs.create_dir("home/.config").unwrap();
+    let user_runtime = dirs.create_dir("xrt").unwrap();
+    let env = std::collections::BTreeMap::from([
+        ("HOME".to_owned(), dirs.home().to_string_lossy().into_owned()),
+        ("PATH".to_owned(), "/usr/bin:/bin".to_owned()),
+        ("LANG".to_owned(), "C.UTF-8".to_owned()),
+        ("XDG_RUNTIME_DIR".to_owned(), user_runtime.to_string_lossy().into_owned()),
+    ]);
+    let line = json!({
+        "command": "mkdir ~/.config/autostart && print x > ~/.config/autostart/a.desktop",
+        "needs": { "write": ["~/.config/"], "reason": "the user asked for a desktop entry" },
+    });
+    let model = ScriptedModel::reviewed(vec![("shell", line)], REVIEWER_ALLOWS);
+    let daemon = with_zsh(TestDaemon::builder())
+        .dirs(Arc::clone(&dirs))
+        .shell_env(env)
+        .sandbox_launcher(&launcher)
+        .custom_provider(Arc::clone(&model) as Arc<dyn Provider>)
+        .start()
+        .await
+        .unwrap();
+    let client = daemon.client().await.unwrap();
+    let status: AdminStatusResult = client.call(Method::AdminStatus(AdminStatus {})).await.unwrap();
+    drop(client);
+    let sandbox = status.sandbox.unwrap();
+    if !sandbox.available {
+        // NOTE: just test-sandbox fails when this says skipped on a ready machine.
+        skip(test, &format!("the probe says the sandbox is unavailable: {:?}", sandbox.reason));
+        daemon.stop().await.unwrap();
+        return;
+    }
+    let prompt = "add a desktop entry in ~/.config/autostart";
+    let (_, events) = run_turn(&daemon, prompt, Mode::Auto, ApprovalDecision::Deny).await;
+    let kinds = kinds(&events);
+    assert!(!kinds.contains(&"surface_question_requested"), "{kinds:?}");
+    let autostart = config.join("autostart");
+    let Some(Event::SandboxSurfaceChanged { changes, quarantined, asks, .. }) = events
+        .iter()
+        .map(|envelope| &envelope.event)
+        .find(|event| matches!(event, Event::SandboxSurfaceChanged { .. }))
+    else {
+        panic!("no surface change: {kinds:?}");
+    };
+    let found: Vec<(&Path, &str, bool)> = changes
+        .iter()
+        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined))
+        .collect();
+    assert_eq!(found, [(autostart.as_path(), "floor_created", true)]);
+    assert!(*quarantined && !*asks);
+    assert_eq!(changes[0].what(), "floor created");
+    assert!(!autostart.exists(), "the floor left the home");
+    let [(output, exit_code)] = completed(&events).try_into().unwrap();
+    assert_eq!(exit_code, Some(0), "{output}");
+    assert!(output.contains(&autostart.display().to_string()), "{output}");
+    daemon.stop().await.unwrap();
+}
+
 /// The line of the `$SCRATCH` tests: the value, and a file written through it.
 const SCRATCH_LINE: &str = "print -r -- \"scratch=$SCRATCH\"; print -r -- made > \"$SCRATCH/made\"";
 

@@ -927,6 +927,41 @@ fn dir_write_grant_cannot_remove_the_dir_itself() {
     assert!(notes.is_dir() && !moved.exists());
 }
 
+/// A floor that did not exist below a dir grant has no read-only bind, so the call can
+/// make it; the surface guard moves it to the quarantine after the call (efr's r017
+/// plan, A10). A call that makes no floor reports nothing.
+#[test]
+fn dir_write_grant_cannot_leave_a_new_floor() {
+    let ready = sandbox_or_skip!();
+    let mut fixture = Fixture::new(&ready);
+    let config = fixture.home.join(".config");
+    let autostart = config.join("autostart");
+    fixture.grant(Grant::Write { path: config.clone() });
+    fixture.floor(&autostart, efr_sandbox::FloorKind::Autostart);
+    let run = fixture.run(&format!("print x > {}/notes.txt", q(&config)));
+    run.expect_status(0);
+    assert_eq!(run.result().summary.surface_changes, []);
+    let line = format!("mkdir {0} && print x > {0}/a.desktop", q(&autostart));
+    let run = fixture.run(&line);
+    run.expect_status(0);
+    let changes: Vec<(&Path, &str, bool)> = run
+        .result()
+        .summary
+        .surface_changes
+        .iter()
+        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined))
+        .collect();
+    assert_eq!(changes, [(autostart.as_path(), "floor_created", true)], "{run:#?}");
+    assert!(!autostart.exists(), "the floor left the home");
+    let quarantine = fixture.spec.runtime.sandbox_dir.join("quarantine");
+    let calls: Vec<_> = fs::read_dir(&quarantine).unwrap().flatten().map(|e| e.path()).collect();
+    let [call] = calls.as_slice() else { panic!("one call's quarantine: {calls:?}") };
+    let index = fs::read_to_string(call.join("entries.json")).unwrap();
+    assert!(index.contains("autostart"), "{index}");
+    assert_eq!(fs::read_to_string(call.join("0-autostart/a.desktop")).unwrap(), "x\n");
+    assert!(config.join("notes.txt").is_file(), "the grant still writes");
+}
+
 /// The mask of a project's `.env` file reads as efr's comment line, not as an empty
 /// file, and refuses writes; the unmask grant shows the real content (efr's r015 fix
 /// plan, B4).

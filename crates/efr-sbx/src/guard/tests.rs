@@ -170,6 +170,7 @@ fn a_call_from_the_home_dir_scans_only_the_guard_roots() {
         roots: vec![project.clone()],
         chain_roots: vec![project.clone(), cache.clone()],
         protected: Vec::new(),
+        floors: Vec::new(),
         lister: GitLister { git: None },
         listings: ConfigListings::default(),
         kept: Vec::new(),

@@ -18,6 +18,8 @@ into the GitHub release notes, and it stops when the section is missing.
   legacy model. efr does not offer the `persistent` level of gpt-6.3-astra: it is a
   mode of Codex, not an effort that efr can send.
 - efrd warns in its log when it is a test build.
+- A call with a write grant for a directory can no longer leave a new protected path
+  there, such as `~/.config/autostart`. efr moves it to the quarantine.
 
 ### Fixed
 

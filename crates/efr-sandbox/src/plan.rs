@@ -262,7 +262,8 @@ pub struct Mount {
 pub enum PlanNote {
     /// A mask that does not exist.
     MissingMask(PathBuf),
-    /// A floor that does not exist; the surface guard covers new names.
+    /// A floor that does not exist; when the call could make it, the surface guard
+    /// checks it after the call ([`MountPlan::missing_floors`]).
     MissingFloor(PathBuf),
     /// A floor at or below a mask: the mask wins.
     FloorUnderMask {
@@ -289,6 +290,7 @@ pub struct MountPlan {
     pub(crate) net_view: bool,
     pub(crate) write_dirs: Vec<PathBuf>,
     pub(crate) write_files: Vec<PathBuf>,
+    pub(crate) missing_floors: Vec<PathBuf>,
     pub(crate) resolve_unix: Vec<PathBuf>,
     pub(crate) devices: Vec<PathBuf>,
     pub(crate) env: Vec<(String, String)>,
@@ -360,6 +362,15 @@ impl MountPlan {
     /// The single files that a write grant on a file makes writable.
     pub fn write_files(&self) -> &[PathBuf] {
         &self.write_files
+    }
+
+    /// The floors that did not exist when the plan was built and that the call could
+    /// make: in a write root or a write grant, under no mask, by their real paths. They
+    /// have no read-only bind, so the surface guard flags each one that exists after
+    /// the call ([`crate::check_floors`]). The floors of the git surface and of the
+    /// agent and editor configs are not in the list: the guard's own rules check them.
+    pub fn missing_floors(&self) -> &[PathBuf] {
+        &self.missing_floors
     }
 
     /// The cache overlays that `efr-sbx layers` mounts after bwrap's setup; `None`

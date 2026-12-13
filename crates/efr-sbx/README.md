@@ -63,7 +63,7 @@ where `efr-sbx guard-check` reads it while the job runs.
 |---|---|
 | `run --call-dir DIR` | one call, contained or in the exit child |
 | `run --call-dir DIR --job` | one background job that efrd started; the spec must have a job plan, and without `--job` it must not |
-| `guard-check --call-dir DIR --state-dir SBXJOB` | compares a contained job's git surface with the record of its start, moves what breaks a rule to its quarantine, writes `guard.json`; exit status 0 with no change, 3 with a change, 1 on an error |
+| `guard-check --call-dir DIR --state-dir SBXJOB` | compares a contained job's git surface with the record of its start, and checks the floors that were missing at its start, moves what breaks a rule to its quarantine, writes `guard.json`; exit status 0 with no change, 3 with a change, 1 on an error |
 | `inner --policy-fd N` (hidden) | inside bwrap: starts the bridge of a proxy call, the forwarder of a job with port forwards and the reach helper of a call with a reach, waits for the cache overlays while they start, then Landlock, seccomp and the child shell; a forwarder or a reach helper that does not start leaves the job with no forwards or the call with no reach and is no setup error |
 | `layers --pid N [--ping]` (hidden) | enters the namespaces of the inner stage `N`; with `--ping` it first sets `net.ipv4.ping_group_range` of the call's network namespace to its own group (a failure changes nothing else); then it mounts the cache overlays of the plan on stdin (none for an empty stdin), and sends the descriptors of their upper dirs back over its stdout, a Unix socket |
 | `probe --json --dir DIR` | the checks of the spec's section 12.1 and one real launch with the self-test; when it passes, a second launch with `Grant::NetView` runs the network view's self-test, whose result is the report's `netview` (a failure there is a warning, never a failed probe); a third launch with a proxy plan runs the proxy's self-test against a socket of the probe that answers `CONNECT` with `200` and echoes, whose result is the report's `proxy` (a warning too) |
@@ -93,7 +93,7 @@ where `efr-sbx guard-check` reads it while the job runs.
 | `src/landlock.rs`, `src/seccomp.rs` | the policy of `efr-sandbox` applied with the `landlock` and `seccompiler` crates |
 | `src/exit_child.rs` | the exit child as a subreaper |
 | `src/finish.rs` | the records filtered for the trusted shell and the sandbox state |
-| `src/guard.rs` | the surface guard: manifests, git as the config lister, quarantine |
+| `src/guard.rs` | the surface guard: manifests, git as the config lister, the floors of the plan that were missing at the start and that a call made (`floor_created`, r017 A10), quarantine |
 | `src/probe.rs`, `src/probe/fixture.rs`, `src/self_test.rs` | the probe and its self-test |
 | `src/fds.rs` | the only `unsafe` code: descriptor numbers the process does not own yet (ADR 0007) |
 | `src/real_fs.rs` | `FsView` over `openat2(RESOLVE_NO_SYMLINKS)` |
@@ -123,7 +123,7 @@ What the launcher writes, in order:
 | `$R/sbx/<conversation>/config-listings.json` | contained calls only, after the surface guard, when its listings changed: git's listing of each config content that the call read. git reads the content on stdin, so a listing depends on the content alone, and the next call runs git only for a new content. A listing of another git (path, inode, size or times) is never used |
 | `$CALL/result.json` | last, by a rename, after every process of the call is gone; a contained call lists its cache deletes in `summary.cache_deletes` (at most 4096 paths and 256 KiB) and counts the rest in `cache_deletes_more` |
 | `$SBX/jobs/<call>/config-listings.json` | a contained job only, before its child starts: the config listings of the job's start, in the format of the shell dir's file. `guard-check` reads them and writes them back, under the job's guard lock, when its listings changed, so a check runs git only for a config content that is new since the last check. A file that is missing, too large or bad is no listing, and the check runs git for each config |
-| `$SBX/jobs/<call>/surface-before.json` | a contained job only, before its child starts: the guard's record of the job's start, on disk, for `guard-check` |
+| `$SBX/jobs/<call>/surface-before.json` | a contained job only, before its child starts: the guard's record of the job's start, on disk, for `guard-check`, with the floors that were missing at the start (`floors`, left out when empty) |
 | `$SBX/jobs/<call>/guard.json` | `guard-check` only: `{ "changes", "quarantined" }` |
 
 A call that efrd moved into a job (Ctrl+B in `efr`) ends as a job does. efrd makes

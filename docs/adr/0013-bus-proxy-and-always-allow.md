@@ -2,7 +2,8 @@
 
 Status: accepted, 2026-10-19. Amended by ADR 0029 (0.0.15): decision 5 changes. No
 line rule gives the filtered bus now. The model declares it with `needs.view`
-(`system_bus`, `session_bus`), with no review.
+(`system_bus`, `session_bus`), with no review. Amended in 0.0.17: a floor that a
+call makes below a one-time write grant goes to quarantine (see "Consequences").
 
 ## Context
 
@@ -150,6 +151,7 @@ also under prompt injection.
   write `config.toml` can add a rule; the reload applies it.
 - A one-time yes for a write to a dir above a floor that does not exist yet, such as
   `~/.config` with no `~/.config/autostart`, can make that floor. Always rules never
-  cover such a dir; the one-time case waits for a later change of the plan builder.
+  cover such a dir. Since 0.0.17 the one-time case is closed too: the plan lists such
+  a floor, and the surface guard moves it to quarantine after the call.
 - The tests need `xdg-dbus-proxy`, `dbus-daemon` and Python's Gio on the test machine
   and in CI. They run private buses with a fake service and never reach a real bus.

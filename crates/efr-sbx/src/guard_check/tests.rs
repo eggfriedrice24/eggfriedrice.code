@@ -2,7 +2,8 @@ use std::fs;
 use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 
-use efr_sandbox::CONFIG_LISTINGS_FILE;
+use efr_protocol::Grant;
+use efr_sandbox::{CONFIG_LISTINGS_FILE, Floor, FloorKind};
 
 use crate::call_dir::PrivateDir;
 use crate::guard::{Guard, JobPlaces};
@@ -180,4 +181,41 @@ fn a_bad_listings_file_is_an_empty_cache_and_the_check_still_passes() {
         assert_eq!(job.check().changes, [], "case {n}");
         assert_eq!(job.take_runs(), 0, "case {n}");
     }
+}
+
+/// A job's record keeps the floors of its start that the job could make, so a check
+/// moves one that the job made to the quarantine (efr's r017 plan, A10).
+#[test]
+fn a_check_quarantines_a_floor_that_the_job_made() {
+    let mut call = TestCall::new();
+    let config = call.spec.runtime.home.join(".config");
+    private_dir(&config);
+    let autostart = config.join("autostart");
+    call.spec.grants = vec![Grant::Write { path: config.clone() }];
+    call.spec.floors.push(Floor { path: autostart.clone(), kind: FloorKind::Autostart });
+    let state = call.spec.runtime.job_state_dir(call.spec.call);
+    private_dir(&state);
+    let plan = call.plan();
+    let shell_dir = PrivateDir::open(&call.spec.runtime.shell_dir).unwrap();
+    let start = call.project().to_path_buf();
+    let guard = Guard::before(&call.spec, &plan, &start, &shell_dir);
+    let quarantine = call.root.join("quarantine");
+    let places = JobPlaces { start, quarantine: quarantine.clone() };
+    guard.save(&PrivateDir::open(&state).unwrap(), &places).unwrap();
+    let check = || check(&call.root.join("r/gone"), &state).unwrap();
+    assert_eq!(check().changes, []);
+    fs::create_dir(&autostart).unwrap();
+    fs::write(autostart.join("a.desktop"), "x").unwrap();
+    let report = check();
+    let found: Vec<(&Path, &str, bool)> = report
+        .changes
+        .iter()
+        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined))
+        .collect();
+    assert_eq!(found, [(autostart.as_path(), "floor_created", true)]);
+    assert!(report.quarantined);
+    assert!(!autostart.exists());
+    let index = fs::read_to_string(quarantine.join("entries.json")).unwrap();
+    assert!(index.contains("autostart"), "{index}");
+    assert_eq!(check().changes, [], "the next check finds nothing new");
 }

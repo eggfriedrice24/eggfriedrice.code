@@ -10,6 +10,10 @@
 //! listed before is not listed again: the listings stay in the hidden shell's sandbox
 //! dir between calls ([`efr_sandbox::ConfigListings`]).
 //!
+//! The guard also checks each floor that did not exist at the start and that the call
+//! could make ([`MountPlan::missing_floors`]): one that exists after the run goes to
+//! the quarantine too ([`efr_sandbox::check_floors`]).
+//!
 //! A contained job keeps the record of its start in its state dir, `$SBX/jobs/<call>`,
 //! so `efr-sbx guard-check` can compare with it while the job runs, and after a
 //! restart. The two hold the job's guard lock while they compare and move entries. The
@@ -27,7 +31,7 @@ use efr_protocol::SurfaceChange;
 use efr_sandbox::{
     CONFIG_LISTINGS_FILE, ConfigLister, ConfigListings, FileKind, FsView, GitDirTarget,
     MAX_CONFIG_LISTINGS_BYTES, MountOp, MountOrigin, MountPlan, SURFACE_BEFORE_FILE, SandboxSpec,
-    ScanLimits, SurfaceManifest, check_surface, is_within, scan_git_dirs,
+    ScanLimits, SurfaceManifest, check_floors, check_surface, is_within, scan_git_dirs,
 };
 use rustix::fs::MemfdFlags;
 use serde::{Deserialize, Serialize};
@@ -134,6 +138,8 @@ pub(crate) struct Guard {
     roots: Vec<PathBuf>,
     chain_roots: Vec<PathBuf>,
     protected: Vec<String>,
+    /// The floors that the call could make and that did not exist at its start.
+    floors: Vec<PathBuf>,
     lister: GitLister,
     listings: ConfigListings,
     /// The listings file as the call found it.
@@ -171,11 +177,20 @@ impl Guard {
             .flatten()
             .unwrap_or_default();
         let listings = ConfigListings::from_json(&kept, &git);
+        // NOTE: a floor that appeared since the plan was built is not the call's: the
+        // guard checks only the ones that are still missing now.
+        let floors = plan
+            .missing_floors()
+            .iter()
+            .filter(|floor| RealFs.lstat(floor).is_err())
+            .cloned()
+            .collect();
         let mut guard = Guard {
             pins,
             roots: spec.guard_roots.clone(),
             chain_roots,
             protected: spec.protected_names.clone(),
+            floors,
             lister,
             listings,
             kept,
@@ -218,7 +233,8 @@ impl Guard {
     }
 
     /// Records the surface after the run, with `cwd` the host path of the final dir,
-    /// and returns the changes. A git dir that only the second scan finds counts as new
+    /// and returns the changes, then a `floor_created` change for each floor of the
+    /// start that now exists. A git dir that only the second scan finds counts as new
     /// when it or its config, commondir or hooks changed during the call; one that sat
     /// unchanged where the first scan did not look is left out.
     pub(crate) fn after(&mut self, cwd: &Path) -> Vec<SurfaceChange> {
@@ -237,7 +253,12 @@ impl Guard {
             &self.lister,
             &mut self.listings,
         );
-        check_surface(&self.before, &after)
+        let mut changes = check_surface(&self.before, &after);
+        // NOTE: after the git changes, so the quarantine moves a git change inside a new
+        // floor before it moves the floor.
+        let floors = check_floors(&self.floors, &changes, &RealFs);
+        changes.extend(floors);
+        changes
     }
 
     fn changed(&self, git_dir: &Path) -> bool {
@@ -275,6 +296,10 @@ struct Saved {
     roots: Vec<PathBuf>,
     chain_roots: Vec<PathBuf>,
     protected: Vec<String>,
+    /// The floors of the job's start that it could make. Left out when empty, so a
+    /// launcher that does not know the field still reads most records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    floors: Vec<PathBuf>,
     git: Option<PathBuf>,
     /// The host path of the job's start dir.
     start: PathBuf,
@@ -309,6 +334,7 @@ impl Guard {
             roots: self.roots.clone(),
             chain_roots: self.chain_roots.clone(),
             protected: self.protected.clone(),
+            floors: self.floors.clone(),
             git: self.lister.git.clone(),
             start: places.start.clone(),
             quarantine: places.quarantine.clone(),
@@ -342,6 +368,7 @@ impl Guard {
             roots: saved.roots,
             chain_roots: saved.chain_roots,
             protected: saved.protected,
+            floors: saved.floors,
             lister,
             listings,
             kept,
@@ -370,9 +397,9 @@ fn now() -> (i64, u32) {
 }
 
 /// The most bytes that the quarantine of one call copies when an entry lies on another
-/// file system than the quarantine dir. A flagged entry is a git config, a hook or a
-/// protected file, which is small; the cap keeps a planted giant file from filling the
-/// disk.
+/// file system than the quarantine dir. A flagged entry is a git config, a hook, a
+/// protected file or a new floor that one call made, which is small; the cap keeps a
+/// planted giant file from filling the disk.
 const MAX_QUARANTINE_COPY: u64 = 64 * 1024 * 1024;
 
 /// One entry of [`QUARANTINE_INDEX`].

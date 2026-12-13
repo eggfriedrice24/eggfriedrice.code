@@ -49,6 +49,7 @@ struct Builder<'a> {
     roots: Vec<Writable>,
     widenings: Vec<Writable>,
     caches: Vec<PathBuf>,
+    missing_floors: Vec<PathBuf>,
     layer_dirs: Vec<PathBuf>,
     resolve_unix: Vec<PathBuf>,
     devices: Vec<PathBuf>,
@@ -94,6 +95,7 @@ impl MountPlan {
             roots: Vec::new(),
             widenings: Vec::new(),
             caches: Vec::new(),
+            missing_floors: Vec::new(),
             layer_dirs: Vec::new(),
             resolve_unix: Vec::new(),
             devices: Vec::new(),
@@ -177,8 +179,13 @@ impl Builder<'_> {
     /// True when `path` lies in a place that a call may write: a write root, a
     /// widening or a cache overlay. Only there does a floor need a mount.
     fn writable(&self, path: &Path) -> bool {
+        self.writes_through(path) || self.caches.iter().any(|cache| is_within(path, cache))
+    }
+
+    /// True when `path` lies in a write root or a widening, where a write of the call
+    /// reaches the host's file system. A write in a cache overlay stays in its layer.
+    fn writes_through(&self, path: &Path) -> bool {
         self.roots.iter().chain(&self.widenings).any(|root| is_within(path, &root.path))
-            || self.caches.iter().any(|cache| is_within(path, cache))
     }
 
     fn masked_by(&self, path: &Path) -> Option<&PlannedMask> {
@@ -592,7 +599,9 @@ impl Builder<'_> {
     }
 
     /// One floor: resolved, refused when a link on the way lies where a call can write,
-    /// skipped when missing or outside every writable place, dropped below a mask.
+    /// skipped when outside every writable place, dropped below a mask. A missing floor
+    /// gets no bind; the surface guard checks it after the call when the call could
+    /// make it ([`MountPlan::missing_floors`]).
     fn floor(&mut self, path: &Path, kind: FloorKind) -> Result<(), SandboxError> {
         let resolved = self.resolve(path)?;
         if let Some(link) = resolved.links.iter().find(|link| self.writable(link)) {
@@ -603,6 +612,13 @@ impl Builder<'_> {
         }
         if !resolved.exists {
             self.notes.push(PlanNote::MissingFloor(path.to_path_buf()));
+            let guarded = !git_rules_check(kind)
+                && self.writes_through(&resolved.path)
+                && self.hides(&resolved.path).is_none()
+                && !self.missing_floors.contains(&resolved.path);
+            if guarded {
+                self.missing_floors.push(resolved.path);
+            }
             return Ok(());
         }
         if !self.writable(&resolved.path) {
@@ -1033,6 +1049,7 @@ impl Builder<'_> {
             roots,
             widenings,
             mut caches,
+            missing_floors,
             resolve_unix,
             devices,
             env,
@@ -1103,6 +1120,7 @@ impl Builder<'_> {
             net_view,
             write_dirs,
             write_files: files,
+            missing_floors,
             resolve_unix,
             devices,
             env,
@@ -1116,6 +1134,17 @@ impl Builder<'_> {
             reach,
         }
     }
+}
+
+/// True for a floor kind whose new path the surface guard's own rules check: the git
+/// surface (`hook_planted`, `config_code_key` and the rest) and an agent or editor
+/// config at a project root (`protected_name_created`). Such a missing floor stays out
+/// of [`MountPlan::missing_floors`], so one change gets one rule.
+fn git_rules_check(kind: FloorKind) -> bool {
+    matches!(
+        kind,
+        FloorKind::GitConfig | FloorKind::GitHooks | FloorKind::GitFile | FloorKind::ProtectedName
+    )
 }
 
 /// The overlays of `mounts` for the launcher's helper, and the layer dir of each one

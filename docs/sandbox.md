@@ -314,6 +314,14 @@ file into its home store (below). The reviewer allows a dir, a link, the git sur
 and `sandbox.protect`, and a floor file that no message of yours names, only with your
 clear request ("Exits").
 
+A floor that does not exist yet cannot be read-only. So the launcher checks each such
+floor that a call can write: in a project, or below a write grant such as `~/.config`
+for a missing `~/.config/autostart`. When the call makes it, the launcher moves it to
+quarantine after the call, as a planted git setting ("Git settings"). The row under
+the call names the path and `moved to quarantine`, and the model reads the path. A
+missing floor of the git surface or an agent or editor config has its own rule there.
+A job's check while it runs and at its end does the same.
+
 A change of a unit link, a crontab or linger has no named route and no undo since
 0.0.15. `systemctl --user enable`, `crontab`, `at` and `loginctl enable-linger` run
 only with `needs.outside`, and `efr undo` does not take them back. An undo entry of
@@ -2546,7 +2554,7 @@ the config hold of full mode holds it.
 | a script that runs `systemctl --user` itself | it fails, because systemd looks only for its private socket | run `systemctl --user` on the line, where the sandbox's shell gives it the session bus |
 | a running job keeps the bus rules of its start | a removed `[[dbus.allow]]` entry or `dbus.proxy = false` does not reach it | `efr jobs stop` ends it |
 | an always rule stays open for every later call | a message or a file that steers the model can use a host or a write dir that a rule opened | narrow kinds; the floors; the confirm step; `efr sandbox allow remove N` |
-| a one-time "yes" for a write to a dir above a floor that does not exist yet, such as `~/.config` with no `~/.config/autostart` | the call can make that floor | always rules never cover such a dir; the reviewer sees the dir |
+| a floor that does not exist yet, below a one-time write grant such as `~/.config` with no `~/.config/autostart` | the call can make that floor; it stays until the call ends, and in a job until the next check | the launcher moves it to quarantine; always rules never cover such a dir; the reviewer sees the dir |
 | `tty` and `$$` show the sandbox's view | confusing output for system work | the prompt text says so; `df`, `findmnt`, `ss` and `ip` show your machine through the views of `needs.view` |
 | a call with the network view runs in your network namespace and can run any code | a gap in the seccomp profile would let it send from your machine | only Unix and netlink sockets, and only two netlink protocols; `listen` and `pidfd_getfd` refused; Landlock refuses TCP; the probe checks each refusal at every start; the view only beside `write` and `unmask` grants |
 | a host program can send a datagram to an abstract socket name that a network view call binds, also with a socket in it (`SCM_RIGHTS`) | the call could receive a connected socket from a host program and send through it | it needs a host program that sends to that name on purpose; `listen` fails, so no stream service; a job ends at its time limit |

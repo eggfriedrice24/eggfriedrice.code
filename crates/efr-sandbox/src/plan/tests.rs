@@ -2177,7 +2177,8 @@ fn always_allow_under_dir_keeps_floor_binds() {
     let at = |op: &MountOp| plan.mounts().iter().position(|mount| mount.op == *op).unwrap();
     assert!(at(&rw("/home/u/dotfiles")) < at(&ro("/home/u/dotfiles/zsh/.zshrc")));
     // A floor that does not exist below a dir grant gets no bind, only a note; the
-    // engine refuses an always rule for such a dir (DE20 (b)).
+    // engine refuses an always rule for such a dir (DE20 (b)). The surface guard checks
+    // it after the call (efr's r017 plan, A10).
     let mut spec = crate::testing::spec();
     spec.grants = vec![Grant::Write { path: "/home/u/.config".into() }];
     spec.floors
@@ -2185,6 +2186,36 @@ fn always_allow_under_dir_keeps_floor_binds() {
     let missing = plan_of(&spec, &world());
     assert!(missing.notes().contains(&PlanNote::MissingFloor("/home/u/.config/autostart".into())));
     assert!(!floors(&missing).iter().any(|(path, _)| path.ends_with("autostart")));
+    assert_eq!(missing.missing_floors(), [PathBuf::from("/home/u/.config/autostart")]);
+}
+
+/// The guard checks a missing floor only where a write of the call reaches the host: a
+/// write root or a grant, under no mask. The git surface and the protected names have
+/// rules of their own (efr's r017 plan, A10).
+#[test]
+fn plan_lists_the_missing_floors_that_the_call_could_make() {
+    let mut spec = spec();
+    spec.grants = vec![Grant::Write { path: "/home/u/.config".into() }];
+    let floor = |path: &str, kind: FloorKind| Floor { path: path.into(), kind };
+    spec.floors.extend([
+        floor("/home/u/.config/systemd", FloorKind::Autostart),
+        floor("/home/u/.config/systemd", FloorKind::User),
+        floor("/home/u/p/app/bin", FloorKind::PathDir),
+        floor("/home/u/p/app/.claude", FloorKind::ProtectedName),
+        floor("/home/u/p/app/.githooks", FloorKind::GitHooks),
+        floor("/home/u/.local/bin", FloorKind::ToolConfig),
+        floor("/home/u/p/app/secret/rc", FloorKind::User),
+        floor("/home/u/.cargo/bin", FloorKind::ToolConfig),
+    ]);
+    spec.masks.push(Mask { path: "/home/u/p/app/secret".into(), kind: MaskKind::User });
+    let mut fs = world();
+    fs.dir("/home/u/p/app/secret");
+    let plan = plan_of(&spec, &fs);
+    assert_eq!(
+        plan.missing_floors(),
+        [PathBuf::from("/home/u/.config/systemd"), PathBuf::from("/home/u/p/app/bin")],
+        "once each; not outside the write places, under the ssh mask or in the cargo cache"
+    );
 }
 
 /// The data binds of `plan`, by target.

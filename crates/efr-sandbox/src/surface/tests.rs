@@ -6,8 +6,8 @@ use pretty_assertions::assert_eq;
 
 use crate::git_config::parse_config;
 use crate::surface::{
-    ConfigLister, ConfigListings, GitDirTarget, ScanLimits, SurfaceManifest, check_surface,
-    report_file, scan_git_dirs,
+    ConfigLister, ConfigListings, GitDirTarget, ScanLimits, SurfaceManifest, SurfaceRule,
+    check_floors, check_surface, report_file, scan_git_dirs,
 };
 use crate::testing::FakeFs;
 
@@ -601,4 +601,37 @@ fn a_manifest_of_an_older_launcher_still_reads() {
     assert!(repo.remove("named").is_some());
     let old: SurfaceManifest = serde_json::from_value(json).unwrap();
     assert_eq!(old, manifest);
+}
+
+/// A floor that the call made goes to quarantine as `floor_created`; one that is still
+/// missing, one inside another new floor and one at or below a git change get no change
+/// of their own (efr's r017 plan, A10).
+#[test]
+fn a_floor_that_the_call_made_is_quarantined() {
+    let mut fs = FakeFs::new();
+    fs.file("/h/.config/autostart/a.desktop", "x")
+        .dir("/h/.config/systemd/user")
+        .file("/p/app/.git/hooks/pre-commit", "#!/bin/sh\n");
+    let floors: Vec<PathBuf> = [
+        "/h/.config/autostart",
+        "/h/.config/hypr",
+        "/h/.config/systemd",
+        "/h/.config/systemd/user",
+        "/p/app/.git/hooks/pre-commit",
+    ]
+    .map(PathBuf::from)
+    .into();
+    let hook = SurfaceRule::HookPlanted.change("/p/app/.git/hooks/pre-commit".into(), None);
+    let found: Vec<(PathBuf, String, bool)> = check_floors(&floors, &[hook], &fs)
+        .into_iter()
+        .map(|change| (change.path, change.rule, change.quarantined))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            ("/h/.config/autostart".into(), "floor_created".to_owned(), true),
+            ("/h/.config/systemd".into(), "floor_created".to_owned(), true),
+        ]
+    );
+    assert_eq!(check_floors(&[], &[], &fs), []);
 }
