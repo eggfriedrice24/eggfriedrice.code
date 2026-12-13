@@ -362,7 +362,7 @@ fn the_scratch_dirs_get_a_row_over_the_limit() {
     let options = RenderOptions::new(200).with_terminal(false);
     let with = |scratch| shown(&AdminStatusResult { scratch, ..status_result() }, &[], &options);
     let out = with(Some(usage(12_400_000_000, 37)));
-    insta::assert_snapshot!(out.lines().find(|line| line.starts_with("scratch")).unwrap(), @"scratch     12.4 GB in 37 dirs · biggest 8.1 GB: ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d");
+    insta::assert_snapshot!(out.lines().find(|line| line.starts_with("scratch")).unwrap(), @"scratch     12.4 GB in 37 dirs · biggest 8.1 GB: 2026-12-01-build-1a2b3c4d");
     let one = ScratchUsage { biggest: None, ..usage(SCRATCH_WARNING_BYTES + 1, 1) };
     let out = with(Some(one));
     assert!(out.contains("\nscratch     5.3 GB in 1 dir\n"), "{out}");
@@ -374,7 +374,19 @@ fn the_scratch_dirs_get_a_row_over_the_limit() {
         &design_options(Depth::Ansi16, 200),
     );
     let row = terminal.lines().find(|line| line.contains("scratch")).unwrap();
-    insta::assert_snapshot!(crate::testing::readable(row), @r"\e[2mscratch\e[0m     \e[33m12.4 GB in 37 dirs · biggest 8.1 GB: ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d\e[0m");
+    insta::assert_snapshot!(crate::testing::readable(row), @r"\e[2mscratch\e[0m     \e[33m12.4 GB in 37 dirs · biggest 8.1 GB: 2026-12-01-build-1a2b3c4d\e[0m");
+    // The row fits 100 columns; below 80 it gives only the total.
+    for (width, room) in [(100, 100), (60, 60)] {
+        let screen = shown(
+            &AdminStatusResult { scratch: Some(usage(12_400_000_000, 37)), ..status_result() },
+            &[],
+            &design_options(Depth::Ansi16, width),
+        );
+        let row = screen.lines().find(|line| line.contains("scratch")).unwrap();
+        let plain = bare(row);
+        assert!(plain.chars().count() <= room, "{width}: {plain}");
+        assert_eq!(plain.contains("biggest"), width >= 80, "{width}: {plain}");
+    }
 }
 
 #[test]

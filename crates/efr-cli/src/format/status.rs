@@ -186,7 +186,8 @@ pub(crate) fn status(view: &StatusView<'_>, options: &RenderOptions) -> String {
     // NOTE: a daemon from before the scratch use reports none, so there is nothing to
     // show.
     if let Some(scratch) = status.scratch.as_ref().filter(|scratch| scratch.over_limit()) {
-        rows.row("scratch", vec![(scratch_words(scratch, view.home, &dot), Tone::Attention)]);
+        let words = scratch_words(scratch, !narrow(options), &dot);
+        rows.row("scratch", vec![(words, Tone::Attention)]);
     }
     // NOTE: a daemon from before full mode reports none, so there is nothing to show.
     if let Some(full) = &status.full_mode {
@@ -444,17 +445,18 @@ fn sandbox_rows(rows: &mut Labelled<'_>, sandbox: &SandboxStatus, dot: &str) {
 
 /// The row of scratch dirs that use more disk than `efr_protocol::SCRATCH_WARNING_BYTES`
 /// (efr's r017 plan, T6): `12.4 GB in 37 dirs · biggest 8.1 GB:
-/// ~/.local/share/efr/scratch/2026-12-01-build-1a2b3c4d`.
-fn scratch_words(scratch: &ScratchUsage, home: Option<&Path>, dot: &str) -> String {
+/// 2026-12-01-build-1a2b3c4d`, the biggest dir by its name in the scratch root, which
+/// `efr paths` names. With no `biggest` (a screen narrower than [`NARROW`]), only the
+/// total.
+fn scratch_words(scratch: &ScratchUsage, biggest: bool, dot: &str) -> String {
     let noun = if scratch.dirs == 1 { "dir" } else { "dirs" };
     let mut words = format!("{} in {} {noun}", super::size(scratch.total_bytes), scratch.dirs);
-    if let Some(biggest) = &scratch.biggest {
-        let _ = write!(
-            words,
-            "{dot}biggest {}: {}",
-            super::size(biggest.bytes),
-            tilde(&biggest.path, home)
-        );
+    if let Some(dir) = scratch.biggest.as_ref().filter(|_| biggest) {
+        let name = dir
+            .path
+            .file_name()
+            .map_or_else(|| dir.path.to_string_lossy(), |name| name.to_string_lossy());
+        let _ = write!(words, "{dot}biggest {}: {}", super::size(dir.bytes), one_line(&name));
     }
     words
 }
