@@ -400,8 +400,8 @@ impl DaemonToolbox {
         };
         let engine = Arc::clone(&engine.borrow());
         // NOTE: a job gets the snapshot of its start and keeps it.
-        let (named_paths, mount_view) =
-            super::declared_names(sandbox, &engine, conversation, &declared).await;
+        let variables = self.judged_variables(call.context.call_id);
+        let (named_paths, mount_view) = super::declared_names(&engine, &declared, &variables);
         let input = PrepareInput {
             settings: &settings,
             engine: &engine,

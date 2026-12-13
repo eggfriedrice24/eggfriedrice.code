@@ -945,7 +945,10 @@ spec; `docs/sandbox.md` for the user's view):
   of the hidden shell's directory at the start of the call and the registered projects
   that `needs.write` names (`sandbox.write_projects`; efrd reads no line for them),
   never one at or above the home
-  directory.
+  directory. A `$NAME` word of `needs.write` takes the value that the facts of the call
+  read for the turn's decision (`DaemonToolbox::judged_variables`, kept per `shell`
+  call, a job's too), so the plan opens what the reviewer saw and reads no `env` file
+  again; a call with no facts opens nothing for such a word.
   With `"named"`, the grants for the model's note of a failed call and for the start
   answer of a job add a `Grant::Write` of each such project (`noted_grants`), so the
   model knows that it could write there.

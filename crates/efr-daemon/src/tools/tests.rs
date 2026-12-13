@@ -1154,33 +1154,83 @@ async fn shell_facts_come_from_the_declared_needs() {
 
 /// What a shell call names for its plan (efr's r014 plan, 2.2): where it starts and the
 /// paths of its `needs.write`, and the mount view only when it declares it.
-#[tokio::test]
-async fn the_plan_names_come_from_the_declared_needs() {
+#[test]
+fn the_plan_names_come_from_the_declared_needs() {
     let (_temp, root) = canonical_temp();
-    let toolbox = sandboxed(&root, Settings::default()).await;
-    let Some((sandbox, engine)) = toolbox.sandbox.as_ref() else { unreachable!() };
-    let engine = Arc::clone(&engine.borrow());
     let home = root.join("home");
+    let engine = Engine::with_defaults(Locations::new(&home).unwrap());
     let app = home.join("p/app");
-    let conversation = ConversationId::from_uuid(uuid::Uuid::from_u128(1));
     let declared = |needs: Option<Needs>| {
         let mut declared =
             ToolRequirements::none().with_command("df > ~/p/other/df.txt").with_command_dir(&app);
         declared.needs = needs;
         declared
     };
+    let variables = [("WORK".to_owned(), home.join("p/work"))];
 
-    let plain = declared_names(sandbox, &engine, conversation, &declared(None)).await;
+    let plain = declared_names(&engine, &declared(None), &variables);
     let needs = Needs {
-        write: vec!["~/p/other/df.txt".to_owned(), "$NO_SUCH_VAR/x".to_owned()],
+        write: vec![
+            "~/p/other/df.txt".to_owned(),
+            "$NO_SUCH_VAR/x".to_owned(),
+            "$WORK/out".to_owned(),
+        ],
         view: vec![NeedView::Mounts],
         reason: Some("the user asked for it".to_owned()),
         ..Needs::default()
     };
-    let named = declared_names(sandbox, &engine, conversation, &declared(Some(needs))).await;
+    let named = declared_names(&engine, &declared(Some(needs.clone())), &variables);
+    let unjudged = declared_names(&engine, &declared(Some(needs)), &[]);
 
     assert_eq!(plain, (vec![app.clone()], false), "the line names no path and no view");
-    assert_eq!(named, (vec![app, home.join("p/other/df.txt")], true));
+    let other = home.join("p/other/df.txt");
+    assert_eq!(named, (vec![app.clone(), other.clone(), home.join("p/work/out")], true));
+    assert_eq!(unjudged, (vec![app, other], true), "a variable with no judged value opens nothing");
+}
+
+/// The plan of a shell call reads the values of its `$NAME` words that the turn judged,
+/// not the `env` file of the hidden shell again: a value that changed after the decision
+/// opens nothing that the reviewer did not see (efr's r017 plan, A8). A job's call keeps
+/// its judged values too.
+#[tokio::test]
+async fn the_plan_reads_the_variables_that_the_turn_judged() {
+    let (_temp, root) = canonical_temp();
+    let home = root.join("home");
+    let toolbox = sandboxed(&root, Settings::default()).await;
+    let (table, _store) = job_table(&home).await;
+    let toolbox = toolbox.with_jobs(table, None);
+    let Some((sandbox, engine)) = toolbox.sandbox.clone() else { unreachable!() };
+    let engine = Arc::clone(&engine.borrow());
+    let conversation = ConversationId::from_uuid(uuid::Uuid::from_u128(1));
+    let env_file = sandbox.shell_dir(conversation).join(efr_sandbox::ENV_FILE);
+    std::fs::create_dir_all(env_file.parent().unwrap()).unwrap();
+    let (judged, later) = (home.join("p/judged"), home.join("p/later"));
+    let reason = "the user asked for it";
+
+    for (n, background) in [(3_u128, false), (4, true)] {
+        std::fs::write(&env_file, format!("WORK={}\0", judged.display())).unwrap();
+        let input = json!({
+            "command": "./build",
+            "background": background,
+            "needs": { "write": ["$WORK/out"], "reason": reason },
+        });
+        let mut shell = call("shell", input, &home);
+        shell.context = shell.context.with_mode(Mode::Auto);
+        shell.context.call_id = CallId::from_uuid(uuid::Uuid::from_u128(n));
+        let requirements = toolbox.requirements(&shell).await.unwrap();
+        assert_eq!(requirements.background, background);
+        std::fs::write(&env_file, format!("WORK={}\0", later.display())).unwrap();
+
+        let variables = toolbox.judged_variables(shell.context.call_id);
+        assert_eq!(variables, [("WORK".to_owned(), judged.clone())], "background {background}");
+        let context = toolbox.context(&shell.context);
+        let declared = toolbox.registry.requirements("shell", &context, &shell.input).unwrap();
+        let (named, _) = declared_names(&engine, &declared, &variables);
+        assert!(named.contains(&judged.join("out")), "{named:?}");
+        assert!(!named.iter().any(|path| path.starts_with(&later)), "{named:?}");
+    }
+    let unjudged = CallId::from_uuid(uuid::Uuid::from_u128(9));
+    assert!(toolbox.judged_variables(unjudged).is_empty(), "no facts, no values");
 }
 
 /// A contained call whose `needs` name a desktop or the session bus that this machine

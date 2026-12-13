@@ -215,8 +215,8 @@ pub(crate) struct DaemonToolbox {
     /// The full work that runs: each turn from its first full call to its end, which a
     /// reload reads for the config hold.
     full: FullTurns,
-    /// What the turn judged of each foreground `shell` call, until it runs: the job
-    /// decision of a move reads it again (DS19).
+    /// What the turn judged of each `shell` call, until it runs: the job decision of a
+    /// move reads it again (DS19), and the plan reads its variables (r017 A8).
     judged: Arc<Mutex<HashMap<CallId, Answered>>>,
 }
 
@@ -572,32 +572,27 @@ fn names_programs(needs: &Needs) -> bool {
         || !needs.sockets.is_empty()
 }
 
-/// What the shell call of `declared` in `conversation` names for its plan (efr's r014
-/// plan, 2.2): the directory where it starts and the paths of its `needs.write`, whose
-/// registered projects it may write with `sandbox.write_projects = "named"`, and true
-/// when it declares the mount view (`needs.view` with `mounts`). efr reads no path of
-/// the line for them.
-pub(crate) async fn declared_names(
-    sandbox: &SandboxService,
+/// What the shell call of `declared` names for its plan (efr's r014 plan, 2.2): the
+/// directory where it starts and the paths of its `needs.write`, whose registered
+/// projects it may write with `sandbox.write_projects = "named"`, and true when it
+/// declares the mount view (`needs.view` with `mounts`). efr reads no path of the line
+/// for them. A `$NAME` of a path takes its value from `variables`, the values that the
+/// turn judged ([`DaemonToolbox::judged_variables`]): the plan opens what the reviewer
+/// saw, and reads no `env` file again.
+pub(crate) fn declared_names(
     engine: &Engine,
-    conversation: ConversationId,
     declared: &ToolRequirements,
+    variables: &[(String, PathBuf)],
 ) -> (Vec<PathBuf>, bool) {
     let command_dir = declared.command_dir.as_deref();
     let mut named: Vec<PathBuf> = command_dir.map(Path::to_path_buf).into_iter().collect();
     let Some(needs) = declared.needs.as_ref() else { return (named, false) };
-    if !needs.write.is_empty() {
-        let locations = engine.locations();
-        let request =
-            efr_permissions::FactRequest::default().with_needs(Some(needs), command_dir, locations);
-        let variables = sandbox.shell_variables(conversation, &request.variables).await;
-        named.extend(efr_permissions::exits::declared_write_paths(
-            needs,
-            command_dir,
-            locations,
-            &variables,
-        ));
-    }
+    named.extend(efr_permissions::exits::declared_write_paths(
+        needs,
+        command_dir,
+        engine.locations(),
+        variables,
+    ));
     (named, needs.view.contains(&NeedView::Mounts))
 }
 
@@ -940,9 +935,8 @@ impl DaemonToolbox {
         let mut mount_view = false;
         let mut probe = ProbeAsk::default();
         if let Ok(declared) = self.registry.requirements(&call.name, &context, &call.input) {
-            let conversation = call.context.conversation_id;
-            (named_paths, mount_view) =
-                declared_names(sandbox, &engine, conversation, &declared).await;
+            let variables = self.judged_variables(call.context.call_id);
+            (named_paths, mount_view) = declared_names(&engine, &declared, &variables);
             timeout = declared.timeout;
             probe = declared.probe;
         }
@@ -1558,6 +1552,18 @@ impl DaemonToolbox {
         judged.get(&call).map(|(_, requirements)| requirements.clone())
     }
 
+    /// The values of the variables of the `needs` paths of the shell call `call`, as its
+    /// facts read them for the turn's decision; empty when the turn read no facts, so a
+    /// `$NAME` word then opens no project (efr's r017 plan, A8).
+    fn judged_variables(&self, call: CallId) -> Vec<(String, PathBuf)> {
+        let judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
+        judged
+            .get(&call)
+            .and_then(|(_, requirements)| requirements.facts.as_ref())
+            .map(|facts| facts.variables.clone())
+            .unwrap_or_default()
+    }
+
     /// Changes the home tally of the turn `turn`.
     fn tally(&self, turn: TurnId, change: impl FnOnce(&mut HomeTally)) {
         let mut turns = self.home_turns.lock().unwrap_or_else(PoisonError::into_inner);
@@ -1760,8 +1766,9 @@ impl Toolbox for DaemonToolbox {
                     None => requirements,
                 };
                 // NOTE: a foreground shell call may move into a job while it runs; the
-                // job decision reads what the turn judged (DS19).
-                if call.name == ShellTool::NAME && !requirements.background {
+                // job decision reads what the turn judged (DS19). The plan of every shell
+                // call, a job's too, reads the variables that the turn judged (r017 A8).
+                if call.name == ShellTool::NAME {
                     let mut judged = self.judged.lock().unwrap_or_else(PoisonError::into_inner);
                     judged
                         .insert(call.context.call_id, (call.context.turn_id, requirements.clone()));
