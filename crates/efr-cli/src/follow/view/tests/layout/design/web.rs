@@ -55,6 +55,7 @@ fn play_of(turn_id: TurnId, depth: Depth, cols: u16) -> Play {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let started = Event::TurnStarted {
         turn_id,

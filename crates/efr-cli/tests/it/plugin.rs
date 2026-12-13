@@ -1457,9 +1457,11 @@ fn e2e_the_terminals_settings_reach_its_prompts_and_new_conversations() {
             [Some("auto"), Some("gpt-5.4"), Some("high")],
             // A steer joins a running turn, which keeps its settings.
             [None, None, None],
-            [None, Some("gpt-5.4"), Some("high")],
-            [None, None, Some("high")],
-            [None, None, Some("high")],
+            // `,mode default` stays the terminal's value: each prompt sends it, and it
+            // ends the mode of the conversation (A4).
+            [Some("default"), Some("gpt-5.4"), Some("high")],
+            [Some("default"), None, Some("high")],
+            [Some("default"), None, Some("high")],
         ]
     );
     // An empty variable hides the values that the shell itself exported.
@@ -1998,7 +2000,7 @@ fn e2e_in_sticky_mode_the_marker_stands_before_the_text_and_stays_on_enter() {
         prompts,
         [
             (Some("what changed?"), [Some("auto"), Some("gpt-5.4"), None]),
-            (Some("and now"), [None, None, None]),
+            (Some("and now"), [Some("default"), None, None]),
         ]
     );
 }

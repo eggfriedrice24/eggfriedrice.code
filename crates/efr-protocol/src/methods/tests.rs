@@ -253,6 +253,7 @@ fn a_prompt_send_result_reports_the_settings_of_its_turn() {
             overridden: OverriddenSettings { model: true, ..OverriddenSettings::default() },
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         }),
         route: None,
     };

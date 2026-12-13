@@ -1411,3 +1411,13 @@ No protocol version has shipped yet.
   control characters before it shows them. The search index, the notices and the
   pushes do not read the event. An older reader decodes it as an unknown event. New
   fixtures `events/thought_ended.json` and `events/thought_ended_words.json`.
+- Version 1, additive (unreleased, v0.0.17): the mode of a conversation. The effective
+  `settings` of `turn_started` and of the `prompt.send` result gain an optional
+  `mode_pick`: the newest mode that a prompt of the zsh plugin picked in the
+  conversation, which a later local prompt with no mode runs in, at most as `auto`;
+  absent means no pick. The `settings` of `prompt.send` and of `prompt_queued` gain
+  `default_mode` (false when absent): the prompt asks for the mode of efrd's config and,
+  from the zsh plugin, ends the pick. `prompt.send` refuses `default_mode` together with
+  `mode` (`invalid`). A phone prompt ignores `default_mode`. The fixtures
+  `events/turn_started.json` and `prompt_send_result.json` now set `mode_pick`, and
+  `events/prompt_queued.json` sets `default_mode`.

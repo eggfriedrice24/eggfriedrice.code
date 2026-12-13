@@ -127,6 +127,10 @@ pub struct ConversationActor {
     /// The notices of the conversation's background jobs, and the limits of the turns
     /// that they start.
     notices: notices::Notices,
+    /// The conversation's mode pick after its newest turn (`sticky.rs`), so the settings
+    /// that `prompt.send` answers name the mode that the turn will run in. The turn
+    /// itself reads the pick from the log when it starts.
+    mode_pick: Option<Mode>,
 }
 
 /// The idle period of an actor that keeps turns in memory: when it started, and the
@@ -452,6 +456,7 @@ impl ConversationActor {
             compacting: None,
             undoing: None,
             notices: notices::Notices::default(),
+            mode_pick: None,
         };
         let span = tracing::info_span!("conversation", conversation_id = %conversation_id);
         tokio::spawn(actor.run().instrument(span));
@@ -462,6 +467,7 @@ impl ConversationActor {
         efr_stdx::mark::hit("actor.spawned");
         self.notices =
             notices::Notices::seeded(self.wake_starts().await, self.held_notices().await);
+        self.mode_pick = self.newest_mode_pick().await;
         efr_stdx::mark::hit("actor.seeded");
         let mut open = true;
         let mut stopped_reply = None;
@@ -708,6 +714,7 @@ impl ConversationActor {
             home: engine.locations().home(),
             // NOTE: a wake turn never comes through here: the actor starts it itself.
             wake: false,
+            pick: self.mode_pick,
         };
         let mut effective = settings::resolve(settings, &config, origin, place)?;
         let provider =
@@ -749,6 +756,36 @@ impl ConversationActor {
             tracing::warn!(error = %error, "the held job notices could not be read");
             Vec::new()
         })
+    }
+
+    /// The mode pick of the conversation's newest turn, as its `turn_started` recorded
+    /// it; `None` for a new conversation, before its first turn, and when the log
+    /// cannot be read.
+    async fn newest_mode_pick(&self) -> Option<Mode> {
+        if matches!(self.start, ConversationStart::New { .. }) {
+            return None;
+        }
+        let conversation_id = self.conversation_id();
+        // NOTE: by kind, so a long turn with many events after its start still counts.
+        let newest = self
+            .shared
+            .deps
+            .readers
+            .with(move |conn| {
+                efr_store::events::newest_of_kind(conn, conversation_id, "turn_started")
+            })
+            .await;
+        match newest {
+            Ok(Some(envelope)) => match envelope.event {
+                Event::TurnStarted { settings, .. } => settings?.mode_pick,
+                _ => None,
+            },
+            Ok(None) => None,
+            Err(error) => {
+                tracing::warn!(error = %error, "the mode pick of the newest turn could not be read");
+                None
+            }
+        }
     }
 
     fn new_turn_id(&self) -> TurnId {
@@ -1531,6 +1568,9 @@ impl ConversationActor {
         match ended {
             Ok(mut end) => {
                 self.record_end(std::mem::take(&mut end.record)).await;
+                if let Some(settings) = &end.settings {
+                    self.mode_pick = settings.mode_pick;
+                }
                 self.notices.ended(&running.spec, &mut end);
                 if let Some(fresh) = end.fresh.take() {
                     self.fresh = Some(fresh);

@@ -1250,6 +1250,7 @@ pub(crate) fn default_settings() -> Option<EffectiveSettings> {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     })
 }
 

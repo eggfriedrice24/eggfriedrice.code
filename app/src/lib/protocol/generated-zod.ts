@@ -1281,6 +1281,7 @@ export const recentCommandSchema = z.object({
 export const modeSchema = z.enum(["manual", "cautious", "auto", "full"]) satisfies z.ZodType<Mode>;
 
 export const turnSettingsSchema = z.object({
+  default_mode: z.boolean().exactOptional(),
   effort: z.string().nullable().exactOptional(),
   mode: modeSchema.nullable().exactOptional(),
   model: z.string().nullable().exactOptional(),
@@ -1655,6 +1656,7 @@ export const effectiveSettingsSchema = z.object({
   fallback: modeFallbackSchema.nullable().exactOptional(),
   many_accounts: z.boolean().exactOptional(),
   mode: modeSchema,
+  mode_pick: modeSchema.nullable().exactOptional(),
   model: z.string(),
   overridden: overriddenSettingsSchema.exactOptional(),
   provider: z.string().nullable().exactOptional(),

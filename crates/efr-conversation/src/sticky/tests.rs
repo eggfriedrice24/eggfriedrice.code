@@ -1,6 +1,6 @@
-use efr_protocol::{EffectiveSettings, Mode, OverriddenSettings, TurnSettings};
+use efr_protocol::{EffectiveSettings, Mode, Origin, OverriddenSettings, TurnSettings};
 
-use super::{asked, switched};
+use super::{ModePick, asked, mode_pick, switched};
 use crate::ConversationConfig;
 
 fn ran(model: &str, provider: &str, picked: bool, effort: Option<&str>) -> EffectiveSettings {
@@ -13,15 +13,15 @@ fn ran(model: &str, provider: &str, picked: bool, effort: Option<&str>) -> Effec
         overridden: OverriddenSettings { mode: false, model: picked, effort: effort.is_some() },
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     }
 }
 
 fn prompt(model: Option<&str>, effort: Option<&str>) -> TurnSettings {
     TurnSettings {
-        mode: None,
         model: model.map(str::to_owned),
-        provider: None,
         effort: effort.map(str::to_owned),
+        ..TurnSettings::default()
     }
 }
 
@@ -118,4 +118,48 @@ fn a_pick_of_an_account_keeps_its_account_while_its_list_has_the_model() {
     let logged_out = asked(&prompt(None, None), Some(&before), &config);
     assert_eq!(logged_out.model.as_deref(), Some("claude-opus-5-5"));
     assert_eq!(logged_out.provider, None, "the router picks again");
+}
+
+/// A prompt that names `mode`, or asks for the config's mode with `default`.
+fn moded(mode: Option<Mode>, default: bool) -> TurnSettings {
+    TurnSettings { mode, default_mode: default, ..TurnSettings::default() }
+}
+
+#[test]
+fn a_plugin_prompt_sets_or_ends_the_pick_and_runs_in_it_when_it_names_no_mode() {
+    let full = Some(Mode::Full);
+    let pick = |asked: TurnSettings, before| mode_pick(&asked, before, Origin::Shell, false);
+
+    let named = pick(moded(Some(Mode::Manual), false), full);
+    assert_eq!(named, ModePick { carried: None, after: Some(Mode::Manual) });
+    let named_full = pick(moded(full, false), Some(Mode::Auto));
+    assert_eq!(named_full, ModePick { carried: None, after: full });
+    let default = pick(moded(None, true), full);
+    assert_eq!(default, ModePick { carried: None, after: None }, ",mode default ends it");
+    let nothing = pick(moded(None, false), full);
+    assert_eq!(nothing, ModePick { carried: Some(Mode::Auto), after: full }, "at most auto");
+    let cautious = pick(moded(None, false), Some(Mode::Cautious));
+    assert_eq!(cautious.carried, Some(Mode::Cautious));
+    assert_eq!(pick(moded(None, false), None), ModePick::default(), "no pick, no carry");
+}
+
+#[test]
+fn another_local_prompt_runs_in_the_pick_but_never_sets_it() {
+    let manual = Some(Mode::Manual);
+    for origin in [Origin::Cli, Origin::Proxy] {
+        let pick = |asked: TurnSettings| mode_pick(&asked, manual, origin, false);
+        assert_eq!(pick(moded(Some(Mode::Full), false)), ModePick { carried: None, after: manual });
+        assert_eq!(pick(moded(None, true)), ModePick { carried: None, after: manual });
+        assert_eq!(pick(moded(None, false)), ModePick { carried: manual, after: manual });
+    }
+}
+
+#[test]
+fn a_phone_prompt_and_a_wake_turn_pass_the_pick_on_and_never_run_in_it() {
+    let full = Some(Mode::Full);
+    let passed = ModePick { carried: None, after: full };
+    for asked in [moded(None, false), moded(None, true), moded(Some(Mode::Auto), false)] {
+        assert_eq!(mode_pick(&asked, full, Origin::Phone, false), passed, "{asked:?}");
+        assert_eq!(mode_pick(&asked, full, Origin::Shell, true), passed, "{asked:?}");
+    }
 }

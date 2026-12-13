@@ -313,8 +313,9 @@ pub(crate) struct TurnEnd {
     pub(crate) read: HashMap<TurnId, Arc<CachedTurn>>,
     /// The background jobs that the turn's calls started.
     pub(crate) jobs: Vec<JobInfo>,
-    /// The mode the turn ran with; `None` when it stopped before it resolved one.
-    pub(crate) mode: Option<Mode>,
+    /// The settings the turn ran with, its mode and the conversation's mode pick among
+    /// them; `None` when it stopped before it resolved them.
+    pub(crate) settings: Option<EffectiveSettings>,
     /// The user's directory of the turn.
     pub(crate) cwd: PathBuf,
     /// The exits, refusals and classifier denials of the turn.
@@ -664,15 +665,16 @@ impl Turn {
             Scope::Project(id) => engine.locations().project_root(id),
             _ => None,
         };
+        // NOTE: the settings of the turn before, as the log has them: a prompt that names
+        // no model or no mode takes the conversation's pick from there (`sticky.rs`).
+        let previous = snapshot.newest_settings().cloned();
         let place = Place {
             sandbox: &sandbox,
             project_root,
             home: engine.locations().home(),
             wake: self.spec.is_wake(),
+            pick: previous.as_ref().and_then(|previous| previous.mode_pick),
         };
-        // NOTE: the settings of the turn before, as the log has them: a prompt that names
-        // no model takes the conversation's pick from there (`sticky.rs`).
-        let previous = snapshot.newest_settings().cloned();
         let asked = sticky::asked(&self.spec.settings, previous.as_ref(), &config);
         let mut settings = match settings::resolve(&asked, &config, self.spec.origin, place) {
             Ok(settings) => settings,
@@ -1117,7 +1119,7 @@ impl Turn {
             carried: self.carried,
             read: self.read,
             jobs: self.jobs,
-            mode: self.settings.map(|settings| settings.mode),
+            settings: self.settings,
             cwd: self.cwd,
             exits: self.exits,
             untaken,

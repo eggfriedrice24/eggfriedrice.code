@@ -35,7 +35,13 @@ fn ready() -> SandboxStatus {
 
 /// A turn outside any registered project, with `sandbox`.
 fn place(sandbox: &SandboxStatus) -> Place<'_> {
-    Place { sandbox, project_root: None, home: Path::new(HOME), wake: false }
+    Place { sandbox, project_root: None, home: Path::new(HOME), wake: false, pick: None }
+}
+
+/// A turn outside any registered project, with a ready sandbox, of a conversation
+/// whose mode pick is `pick`.
+fn picked(sandbox: &SandboxStatus, pick: Mode) -> Place<'_> {
+    Place { pick: Some(pick), ..place(sandbox) }
 }
 
 /// A wake turn outside any registered project, with `sandbox`.
@@ -73,7 +79,13 @@ fn asked(mode: Option<Mode>, model: Option<&str>, effort: Option<&str>) -> TurnS
         model: model.map(str::to_owned),
         provider: None,
         effort: effort.map(str::to_owned),
+        default_mode: false,
     }
+}
+
+/// A prompt that asks for the config's mode: `,mode default` or `--mode default`.
+fn default_mode() -> TurnSettings {
+    TurnSettings { default_mode: true, ..TurnSettings::default() }
 }
 
 #[test]
@@ -96,6 +108,7 @@ fn a_prompt_without_settings_runs_with_the_config_defaults() {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         }
     );
 }
@@ -571,6 +584,126 @@ fn a_phone_wake_turn_of_full_runs_as_auto_with_no_fallback() {
     let full = asked(Some(Mode::Full), None, None);
     let settings = resolve(&full, &allowing_full(None), Origin::Phone, woke(&ready())).unwrap();
     assert_eq!((settings.mode, settings.fallback), (Mode::Auto, None));
+}
+
+#[test]
+fn a_local_prompt_with_no_mode_runs_in_the_pick() {
+    let config = allowing_full(None);
+    for origin in [Origin::Shell, Origin::Cli, Origin::Proxy] {
+        for pick in [Mode::Manual, Mode::Cautious, Mode::Auto] {
+            let settings =
+                resolve(&TurnSettings::default(), &config, origin, picked(&ready(), pick)).unwrap();
+            assert_eq!(settings.mode, pick, "{origin:?}");
+            assert_eq!(settings.mode_pick, Some(pick), "{origin:?}: the pick goes on");
+            assert!(!settings.overridden.mode, "the prompt named no mode");
+            assert_eq!(settings.fallback, None);
+        }
+    }
+}
+
+#[test]
+fn a_pick_of_full_runs_a_prompt_with_no_mode_as_auto() {
+    // NOTE: also with the gate on (it went off and on again): only a prompt that names
+    // full runs in full mode.
+    for config in [allowing_full(None), config()] {
+        for origin in [Origin::Shell, Origin::Cli] {
+            let settings =
+                resolve(&TurnSettings::default(), &config, origin, picked(&ready(), Mode::Full))
+                    .unwrap();
+            assert_eq!(settings.mode, Mode::Auto, "{origin:?}");
+            assert_eq!(settings.fallback, None, "no fallback row until the agreed words");
+            assert_eq!(settings.mode_pick, Some(Mode::Full), "the pick goes on");
+        }
+    }
+    let mut config = allowing_full(None);
+    config.mode = Mode::Full;
+    let settings =
+        resolve(&TurnSettings::default(), &config, Origin::Shell, picked(&ready(), Mode::Auto));
+    assert_eq!(settings.unwrap().mode, Mode::Auto, "a pick wins over a config default of full");
+    let none = resolve(&TurnSettings::default(), &config, Origin::Shell, place(&ready()));
+    assert_eq!(none.unwrap().mode, Mode::Full, "a config default of full with no pick stays");
+}
+
+#[test]
+fn a_named_mode_runs_and_only_the_plugin_picks_it() {
+    let allowed = allowing_full(None);
+    let shell = resolve(
+        &asked(Some(Mode::Full), None, None),
+        &allowed,
+        Origin::Shell,
+        picked(&ready(), Mode::Auto),
+    )
+    .unwrap();
+    assert_eq!((shell.mode, shell.mode_pick), (Mode::Full, Some(Mode::Full)));
+    // `efr send --mode full` runs full for this prompt and leaves the pick.
+    let cli = resolve(
+        &asked(Some(Mode::Full), None, None),
+        &allowed,
+        Origin::Cli,
+        picked(&ready(), Mode::Manual),
+    )
+    .unwrap();
+    assert_eq!((cli.mode, cli.mode_pick), (Mode::Full, Some(Mode::Manual)));
+    let first =
+        resolve(&asked(Some(Mode::Full), None, None), &allowed, Origin::Cli, place(&ready()));
+    assert_eq!(first.unwrap().mode_pick, None, "a cli prompt sets no pick");
+    // A named full with the gate off still fails.
+    let off = resolve(
+        &asked(Some(Mode::Full), None, None),
+        &config(),
+        Origin::Shell,
+        picked(&ready(), Mode::Full),
+    );
+    assert!(matches!(off, Err(ConversationError::FullModeOff)), "{off:?}");
+}
+
+#[test]
+fn a_prompt_that_asks_for_the_default_mode_runs_the_config_default() {
+    let mut config = allowing_full(None);
+    config.mode = Mode::Auto;
+    let shell =
+        resolve(&default_mode(), &config, Origin::Shell, picked(&ready(), Mode::Full)).unwrap();
+    assert_eq!((shell.mode, shell.mode_pick), (Mode::Auto, None), ",mode default ends the pick");
+    assert!(!shell.overridden.mode);
+    let cli =
+        resolve(&default_mode(), &config, Origin::Cli, picked(&ready(), Mode::Manual)).unwrap();
+    assert_eq!(
+        (cli.mode, cli.mode_pick),
+        (Mode::Auto, Some(Mode::Manual)),
+        "--mode default is for one prompt"
+    );
+}
+
+#[test]
+fn a_phone_prompt_keeps_its_own_rule_and_passes_the_pick_on() {
+    let config = allowing_full(None);
+    let on_phone = |settings: TurnSettings, pick: Mode| {
+        let settings = resolve(&settings, &config, Origin::Phone, picked(&ready(), pick)).unwrap();
+        (settings.mode, settings.mode_pick)
+    };
+    let full = Some(Mode::Full);
+    assert_eq!(on_phone(TurnSettings::default(), Mode::Full), (Mode::Cautious, full));
+    assert_eq!(on_phone(asked(Some(Mode::Auto), None, None), Mode::Full), (Mode::Auto, full));
+    assert_eq!(on_phone(asked(Some(Mode::Full), None, None), Mode::Full), (Mode::Auto, full));
+    assert_eq!(on_phone(default_mode(), Mode::Full), (Mode::Cautious, full), "ignored");
+    let manual = Some(Mode::Manual);
+    assert_eq!(on_phone(default_mode(), Mode::Manual), (Mode::Cautious, manual));
+    assert_eq!(on_phone(TurnSettings::default(), Mode::Manual), (Mode::Cautious, manual));
+}
+
+#[test]
+fn a_wake_turn_of_a_full_pick_runs_as_auto_and_passes_the_pick_on() {
+    let ready = ready();
+    let full = asked(Some(Mode::Full), None, None);
+    let place = Place { pick: Some(Mode::Full), ..woke(&ready) };
+    let settings = resolve(&full, &allowing_full(None), Origin::Shell, place).unwrap();
+    assert_eq!(settings.mode, Mode::Auto);
+    assert_eq!(settings.fallback.map(|f| f.reason), Some(ModeFallback::WAKE_REASON.to_owned()));
+    assert_eq!(settings.mode_pick, Some(Mode::Full), "a wake turn never changes the pick");
+    let auto = asked(Some(Mode::Auto), None, None);
+    let place = Place { pick: Some(Mode::Manual), ..woke(&ready) };
+    let settings = resolve(&auto, &allowing_full(None), Origin::Shell, place).unwrap();
+    assert_eq!((settings.mode, settings.mode_pick), (Mode::Auto, Some(Mode::Manual)));
 }
 
 #[test]

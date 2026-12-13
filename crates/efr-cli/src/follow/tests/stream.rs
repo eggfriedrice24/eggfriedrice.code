@@ -327,12 +327,7 @@ fn compose() -> Compose {
         context: ShellContext::new("/home/user/project"),
         last_command: None,
         recent_commands: Vec::new(),
-        settings: TurnSettings {
-            mode: Some(Mode::Auto),
-            provider: None,
-            model: None,
-            effort: None,
-        },
+        settings: TurnSettings { mode: Some(Mode::Auto), ..TurnSettings::default() },
     }
 }
 

@@ -818,6 +818,7 @@ pub fn auto() -> EffectiveSettings {
         many_accounts: false,
         overridden: OverriddenSettings::default(),
         fallback: None,
+        mode_pick: None,
     }
 }
 

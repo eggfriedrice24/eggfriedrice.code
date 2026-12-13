@@ -100,6 +100,7 @@ async fn a_prompts_settings_reach_the_request_and_are_recorded() {
         model: Some("gpt-5.4".to_owned()),
         provider: None,
         effort: Some("high".to_owned()),
+        default_mode: false,
     };
     params.settings = asked.clone();
 
@@ -115,6 +116,8 @@ async fn a_prompts_settings_reach_the_request_and_are_recorded() {
         overridden: OverriddenSettings { mode: true, model: true, effort: true },
         fallback: None,
         default_effort: None,
+        // NOTE: a prompt of the plugin that names a mode picks it.
+        mode_pick: Some(Mode::Auto),
     };
     assert_eq!(sent.settings, Some(effective.clone()));
     let events = h.events().await;

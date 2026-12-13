@@ -52,3 +52,14 @@ fn an_empty_prompt_or_a_contradiction_is_refused() {
     assert!(matches!(validate(&both), Err(DaemonError::InvalidParams { .. })));
     assert!(validate(&prompt(Some(TTY))).is_ok());
 }
+
+#[test]
+fn a_mode_and_the_default_mode_together_are_refused() {
+    let default = efr_protocol::TurnSettings { default_mode: true, ..Default::default() };
+    let both =
+        efr_protocol::TurnSettings { mode: Some(efr_protocol::Mode::Auto), ..default.clone() };
+    let with = |settings| PromptSend { settings, ..prompt(Some(TTY)) };
+
+    assert!(validate(&with(default.clone())).is_ok());
+    assert!(matches!(validate(&with(both)), Err(DaemonError::InvalidParams { .. })));
+}

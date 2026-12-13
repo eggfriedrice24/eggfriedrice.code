@@ -28,7 +28,9 @@ use std::str::FromStr;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser as _};
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use efr_protocol::{ConversationId, JobId, Mode, TurnId};
+use efr_protocol::{ConversationId, JobId, TurnId};
+
+use crate::turn_settings::ModeWord;
 
 /// The parsed command line.
 #[derive(Debug, Parser)]
@@ -372,9 +374,9 @@ pub(crate) struct NewArgs {
 /// variable, and without that from the daemon's config.
 #[derive(Debug, Clone, Default, Args)]
 pub(crate) struct TurnSettingsArgs {
-    /// The permission mode of the turn [env: EFR_MODE]
+    /// The permission mode of the turn, or `default` for the config's mode [env: EFR_MODE]
     #[arg(long, value_name = "MODE", value_parser = mode_parser())]
-    pub(crate) mode: Option<Mode>,
+    pub(crate) mode: Option<ModeWord>,
 
     /// The model of the turn, one that `efr models` lists [env: EFR_MODEL]
     #[arg(long, value_name = "MODEL")]
@@ -385,9 +387,10 @@ pub(crate) struct TurnSettingsArgs {
     pub(crate) effort: Option<String>,
 }
 
-/// Reads a mode by its wire name, and lists the names in the help and in the error.
-fn mode_parser() -> impl clap::builder::TypedValueParser<Value = Mode> {
-    PossibleValuesParser::new(Mode::ALL.map(Mode::as_str)).try_map(|name| name.parse::<Mode>())
+/// Reads a mode by its wire name, or `default`, and lists the words in the help and in
+/// the error.
+fn mode_parser() -> impl clap::builder::TypedValueParser<Value = ModeWord> {
+    PossibleValuesParser::new(ModeWord::words()).try_map(|word| word.parse::<ModeWord>())
 }
 
 /// The arguments of `efr models`.

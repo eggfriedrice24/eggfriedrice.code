@@ -446,6 +446,7 @@ fn each_turn_shows_its_mode_model_and_effort_after_its_prompt() {
         overridden: OverriddenSettings { mode: true, ..OverriddenSettings::default() },
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let cautious = EffectiveSettings {
         mode: Mode::Cautious,
@@ -457,6 +458,7 @@ fn each_turn_shows_its_mode_model_and_effort_after_its_prompt() {
         fallback: None,
         // NOTE: no effort sent: the line names the model's default (TM-Commands 4).
         default_effort: Some("medium".to_owned()),
+        mode_pick: None,
     };
     // NOTE: TM-Accounts 7 (D1): the default ChatGPT plan has a name only while another
     // account lists the model too.
@@ -469,6 +471,7 @@ fn each_turn_shows_its_mode_model_and_effort_after_its_prompt() {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let page = ConversationHistoryResult {
         events: vec![
@@ -503,6 +506,7 @@ fn sandbox_events() -> Vec<EventEnvelope> {
         overridden: OverriddenSettings::default(),
         fallback: Some(ModeFallback { asked: Mode::Auto, reason: "Landlock ABI 6".to_owned() }),
         default_effort: None,
+        mode_pick: None,
     };
     let facts = ExitFacts {
         programs: vec![program_fact("sudo", "/usr/bin/sudo")],
@@ -2145,6 +2149,7 @@ fn two_turns() -> ConversationHistoryResult {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         };
         let started = Event::TurnStarted {
             turn_id,
@@ -2293,6 +2298,7 @@ fn first_turn_with_calls() -> ConversationHistoryResult {
                     overridden: OverriddenSettings::default(),
                     fallback: None,
                     default_effort: None,
+                    mode_pick: None,
                 }),
                 unread_attachments: Vec::new(),
             },
@@ -2465,6 +2471,7 @@ fn commands_4() -> ConversationHistoryResult {
                     many_accounts: false,
                     overridden: OverriddenSettings::default(),
                     fallback: None,
+                    mode_pick: None,
                 }),
                 unread_attachments: Vec::new(),
             },

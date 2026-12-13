@@ -279,6 +279,7 @@ fn settings(provider: &str, model: &str, effort: &str) -> EffectiveSettings {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     }
 }
 

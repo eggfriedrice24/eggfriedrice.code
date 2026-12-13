@@ -90,7 +90,7 @@ impl Notices {
     pub(super) fn ended(&mut self, spec: &TurnSpec, end: &mut TurnEnd) {
         let wake = spec.is_wake();
         let depth = spec.wake_depth();
-        if let Some(mode) = end.mode {
+        if let Some(mode) = end.settings.as_ref().map(|settings| settings.mode) {
             for job in &end.jobs {
                 self.starts.insert(
                     job.id.clone(),

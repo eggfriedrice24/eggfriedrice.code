@@ -9,6 +9,7 @@ use super::{
     ProviderName,
 };
 use crate::testing::{CONVERSATION, command, conversation};
+use crate::turn_settings::ModeWord;
 
 fn parse_error(args: &[&str]) -> ErrorKind {
     let mut argv = vec!["efr"];
@@ -368,25 +369,28 @@ fn send_and_new_take_the_turn_settings() {
     else {
         panic!("not send");
     };
-    assert_eq!(args.settings.mode, Some(Mode::Auto));
+    assert_eq!(args.settings.mode, Some(ModeWord::Mode(Mode::Auto)));
     assert_eq!(args.settings.model.as_deref(), Some("gpt-5.4"));
     assert_eq!(args.settings.effort.as_deref(), Some("high"));
     let Command::New(args) = command(&["new", "--mode", "manual", "--", "x"]) else {
         panic!("not new");
     };
-    assert_eq!(args.settings.mode, Some(Mode::Manual));
+    assert_eq!(args.settings.mode, Some(ModeWord::Mode(Mode::Manual)));
 }
 
 #[test]
-fn every_mode_parses_and_an_unknown_one_is_a_usage_error() {
+fn every_mode_and_default_parse_and_an_unknown_one_is_a_usage_error() {
     for mode in Mode::ALL {
         let Command::Settings(args) = command(&["settings", "--mode", mode.as_str()]) else {
             panic!("not settings");
         };
-        assert_eq!(args.mode, Some(mode));
+        assert_eq!(args.mode, Some(ModeWord::Mode(mode)));
     }
+    let Command::Send(args) = command(&["send", "--mode", "default", "--", "x"]) else {
+        panic!("not send");
+    };
+    assert_eq!(args.settings.mode, Some(ModeWord::Default));
     assert_eq!(parse_error(&["settings", "--mode", "fast"]), ErrorKind::InvalidValue);
-    assert_eq!(parse_error(&["send", "--mode", "default", "--", "x"]), ErrorKind::InvalidValue);
 }
 
 #[test]

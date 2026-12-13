@@ -157,6 +157,7 @@ fn a_prompt_queued_event_keeps_the_settings_the_prompt_asked_for() {
         model: Some("gpt-5.4".to_owned()),
         provider: None,
         effort: Some("high".to_owned()),
+        default_mode: false,
     };
     let event = Event::PromptQueued {
         turn_id: turn(),
@@ -193,6 +194,7 @@ fn a_turn_started_event_records_the_settings_the_turn_runs_with() {
         overridden: OverriddenSettings { effort: true, ..OverriddenSettings::default() },
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let event = Event::TurnStarted {
         turn_id: turn(),

@@ -36,7 +36,14 @@ turns.
   model's own default effort and never fails a turn. A prompt that names no model,
   and a wake turn, take the model and the effort of the turn before when a prompt
   picked them and the model list still has the model (`sticky.rs`); the turn records
-  them as its own, so the pick goes from turn to turn. A turn on another model, or on
+  them as its own, so the pick goes from turn to turn. The mode follows the same rule
+  with its own member, `EffectiveSettings::mode_pick` (`sticky::mode_pick`, efr's
+  r017 plan, A4): only a prompt of the zsh plugin (origin `shell`) sets it (a named
+  mode) or ends it (`default_mode`). A local prompt with no mode runs in the pick, at
+  most as `auto`, so no turn runs in full unless its own prompt names `full`. A phone
+  prompt and a wake turn keep their own rules and pass the pick on. The actor keeps
+  the pick in one field, seeded from the newest `turn_started` at its start and set
+  from each `TurnEnd`. A turn on another model, or on
   another provider, than the turn before records `model_switched` after
   `turn_started`, and its preamble says once which model ran before. A turn that
   names no model of its own fails with `ForeignModel` (`invalid`, with the cause and

@@ -30,6 +30,7 @@ fn events() -> Vec<Event> {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let mut read = shot();
     read.id = id(2);

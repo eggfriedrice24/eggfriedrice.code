@@ -77,7 +77,8 @@ use crate::{DaemonError, receipts};
 
 const METHOD: &str = "prompt.send";
 
-/// Refuses an empty prompt, and one that names a conversation and asks for a new one.
+/// Refuses an empty prompt, one that names a conversation and asks for a new one, and
+/// one that names a mode and asks for the config's mode.
 pub(crate) fn validate(params: &PromptSend) -> Result<(), DaemonError> {
     if params.text.trim().is_empty() {
         return Err(DaemonError::InvalidParams { reason: "the prompt is empty" });
@@ -85,6 +86,11 @@ pub(crate) fn validate(params: &PromptSend) -> Result<(), DaemonError> {
     if params.conversation_id.is_some() && params.new_conversation {
         return Err(DaemonError::InvalidParams {
             reason: "new_conversation and conversation_id exclude each other",
+        });
+    }
+    if params.settings.mode.is_some() && params.settings.default_mode {
+        return Err(DaemonError::InvalidParams {
+            reason: "settings.mode and settings.default_mode exclude each other",
         });
     }
     Ok(())

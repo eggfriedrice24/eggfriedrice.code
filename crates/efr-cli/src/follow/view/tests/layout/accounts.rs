@@ -54,6 +54,7 @@ fn plan_turn_started(many: bool) -> Event {
         many_accounts: many,
         overridden: OverriddenSettings::default(),
         fallback: None,
+        mode_pick: None,
     };
     Event::TurnStarted {
         turn_id,

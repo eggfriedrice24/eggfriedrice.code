@@ -544,3 +544,86 @@ async fn full_offers_no_always_rule_and_saves_none() {
     assert_eq!(judgements(&h).await, vec![(JudgeKind::Full, Verdict::Allow)]);
     assert!(writer.rules().is_empty(), "full mode saves no always-allow rule");
 }
+
+/// Sends a prompt with `settings` from `origin`, waits for its turn, and gives the
+/// mode that the `prompt.send` result names, the mode that the turn ran in, and the
+/// pick that it recorded.
+async fn picked_turn(
+    h: &mut Harness,
+    settings: TurnSettings,
+    origin: Origin,
+) -> (Mode, Mode, Option<Mode>) {
+    let cwd = h.cwd.clone();
+    let mut params = h.prompt_params(&cwd, "go on");
+    params.settings = settings;
+    let sent = h.handle.send_prompt(params, origin).await.expect("prompt accepted");
+    h.wait_end(sent.turn_id).await;
+    let settings = h
+        .events()
+        .await
+        .into_iter()
+        .find_map(|event| match event {
+            Event::TurnStarted { turn_id, settings, .. } if turn_id == sent.turn_id => settings,
+            _ => None,
+        })
+        .expect("the turn started with its settings");
+    let answered = sent.settings.expect("the result names the settings").mode;
+    (answered, settings.mode, settings.mode_pick)
+}
+
+fn named(mode: Mode) -> TurnSettings {
+    TurnSettings { mode: Some(mode), ..TurnSettings::default() }
+}
+
+#[tokio::test]
+async fn a_pick_of_full_runs_a_later_prompt_that_names_no_mode_as_auto() {
+    let mut setup = full(None);
+    setup.config.mode = Mode::Cautious;
+    let script = Script::new(Vec::new());
+    let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
+    let full = Some(Mode::Full);
+
+    let first = picked_turn(&mut h, named(Mode::Full), Origin::Shell).await;
+    assert_eq!(first, (Mode::Full, Mode::Full, full), "the terminal picks full");
+    for origin in [Origin::Shell, Origin::Cli] {
+        let plain = picked_turn(&mut h, TurnSettings::default(), origin).await;
+        assert_eq!(plain, (Mode::Auto, Mode::Auto, full), "{origin:?}: never full by a pick");
+    }
+    let phone = picked_turn(&mut h, TurnSettings::default(), Origin::Phone).await;
+    assert_eq!(phone, (Mode::Cautious, Mode::Cautious, full), "a phone keeps its rule");
+    let phone_full = picked_turn(&mut h, named(Mode::Full), Origin::Phone).await;
+    assert_eq!(phone_full, (Mode::Auto, Mode::Auto, full));
+    let once = picked_turn(&mut h, named(Mode::Manual), Origin::Cli).await;
+    assert_eq!(once, (Mode::Manual, Mode::Manual, full), "efr send --mode is for one prompt");
+
+    // NOTE: a restart reads the pick from the log for the answer of `prompt.send`.
+    let mut h = h.restart_model(script as Arc<dyn efr_provider::Provider>).await;
+    let restarted = picked_turn(&mut h, TurnSettings::default(), Origin::Shell).await;
+    assert_eq!(restarted, (Mode::Auto, Mode::Auto, full));
+    let ended = TurnSettings { default_mode: true, ..TurnSettings::default() };
+    let ended = picked_turn(&mut h, ended, Origin::Shell).await;
+    assert_eq!(ended, (Mode::Cautious, Mode::Cautious, None), ",mode default ends the pick");
+    let after = picked_turn(&mut h, TurnSettings::default(), Origin::Shell).await;
+    assert_eq!(after, (Mode::Cautious, Mode::Cautious, None));
+}
+
+#[tokio::test]
+async fn a_phone_steer_reaches_a_turn_that_runs_a_pick_of_full_as_auto() {
+    let mut setup = full(None);
+    setup.config.mode = Mode::Cautious;
+    // NOTE: the first turn ends at once; the second one waits at the model's question.
+    let script = Script::new(vec![(DONE, Value::Null), ask_db()]);
+    let mut h = setup.start_model(Arc::clone(&script) as Arc<dyn efr_provider::Provider>).await;
+    let first = picked_turn(&mut h, named(Mode::Full), Origin::Shell).await;
+    assert_eq!(first, (Mode::Full, Mode::Full, Some(Mode::Full)));
+
+    let plain = h.prompt("go on").await;
+    let question_id = h.wait_user_question().await;
+    let params = h.steer_params(Some(plain.turn_id), "check the logs too", false);
+    let taken = h.handle.steer(params, Origin::Phone).await;
+    assert!(taken.is_ok(), "the turn runs as auto, so the phone may steer it: {taken:?}");
+    h.reply(question_id, QuestionReply::Option { index: 0 }).await;
+    h.wait_end(plain.turn_id).await;
+    assert_eq!(started(&h, plain.turn_id).await, (Mode::Auto, None));
+    assert_eq!(count(&h, "turn_steered").await, 1);
+}

@@ -11,7 +11,8 @@
       "mode": true,
       "model": true,
       "effort": true
-    }
+    },
+    "mode_pick": "auto"
   },
   "route": {
     "scope": {

@@ -64,12 +64,7 @@ fn compose() -> Compose {
         context,
         last_command: Some(LastCommand::from("cargo test".to_owned())),
         recent_commands: vec![RecentCommand::new("git pull")],
-        settings: TurnSettings {
-            mode: Some(Mode::Auto),
-            provider: None,
-            model: None,
-            effort: None,
-        },
+        settings: TurnSettings { mode: Some(Mode::Auto), ..TurnSettings::default() },
     }
 }
 
@@ -2180,6 +2175,7 @@ fn started_auto() -> Event {
         overridden: efr_protocol::OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let mut event = started(turn());
     if let Event::TurnStarted { settings: slot, .. } = &mut event {

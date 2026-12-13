@@ -254,6 +254,7 @@ async fn a_prompts_settings_are_answered_and_recorded_on_its_turn() {
         provider: None,
         model: Some("gpt-6-sol".to_owned()),
         effort: None,
+        default_mode: false,
     };
 
     let sent: PromptSendResult = client.call(Method::PromptSend(params)).await.unwrap();
@@ -279,6 +280,8 @@ async fn a_prompts_settings_are_answered_and_recorded_on_its_turn() {
             reason: "efr-sbx is not installed next to efrd".to_owned(),
         }),
         default_effort: None,
+        // NOTE: the client is the shell plugin, so the mode that it names is the pick.
+        mode_pick: Some(Mode::Auto),
     };
     assert_eq!(sent.settings, Some(expected.clone()));
     let started = seen.iter().find_map(|envelope| match &envelope.event {

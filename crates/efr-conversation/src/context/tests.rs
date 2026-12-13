@@ -174,6 +174,7 @@ fn the_count_of_another_model_is_no_base() {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         }),
         unread_attachments: Vec::new(),
     };
@@ -213,6 +214,7 @@ fn the_count_of_another_provider_is_no_base() {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         }),
         unread_attachments: Vec::new(),
     };

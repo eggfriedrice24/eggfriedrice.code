@@ -24,7 +24,7 @@
     }
   },
   "settings": {
-    "mode": "auto",
+    "default_mode": true,
     "model": "gpt-5.4",
     "provider": "openai-api",
     "effort": "high"

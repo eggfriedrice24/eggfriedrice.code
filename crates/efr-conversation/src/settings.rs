@@ -21,6 +21,11 @@
 //! snapshots are off, the shell is no zsh): the turn runs as `auto` and records why, as
 //! the config's `permissions.mode = "full"` needs `permissions.allow_full` anyway.
 //!
+//! A local prompt that names no mode runs in the conversation's mode pick before the
+//! config default (`sticky.rs`), but in `auto` at most: a pick of `full` runs as `auto`
+//! with no fallback, because the prompt asked for no mode. So only a prompt that names
+//! `full`, or a config default of `full`, runs a turn in full mode.
+//!
 //! A turn that names no model of its own fails while the config's default model is a
 //! model of another company than its provider
 //! ([`ConversationConfig::foreign_model`]), with the cause and the fix. efrd refuses
@@ -35,15 +40,15 @@
 
 use std::path::Path;
 
-use crate::{ConversationConfig, ConversationError};
+use crate::{ConversationConfig, ConversationError, sticky};
 use efr_protocol::{
     EffectiveSettings, ErrorBody, ErrorCode, FullRefusal, Mode, ModeFallback, ModelInfo, Origin,
     OverriddenSettings, SandboxStatus, TurnSettings, is_effort_word,
 };
 
 /// Where a turn runs, for the fallback of `auto`: the probe's latest result, the root of
-/// the turn's registered project, if any, and the home directory; and whether job
-/// notices started the turn, for the cap of a wake turn.
+/// the turn's registered project, if any, and the home directory; whether job notices
+/// started the turn, for the cap of a wake turn; and the conversation's mode pick.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Place<'a> {
     pub(crate) sandbox: &'a SandboxStatus,
@@ -51,10 +56,15 @@ pub(crate) struct Place<'a> {
     pub(crate) home: &'a Path,
     /// True for a turn that job notices started: it runs with at most `auto`.
     pub(crate) wake: bool,
+    /// The mode pick of the turn before ([`EffectiveSettings::mode_pick`]), which a
+    /// local prompt with no mode runs in (`sticky.rs`).
+    pub(crate) pick: Option<Mode>,
 }
 
 /// The settings a turn runs with: `asked`, the prompt's own, over the defaults of
-/// `config`. A turn from a remote origin runs with at most `auto`
+/// `config`. A local prompt that names no mode runs in the conversation's pick, at most
+/// `auto`, before the config default ([`sticky::mode_pick`]), and the result records
+/// the pick after the turn. A turn from a remote origin runs with at most `auto`
 /// ([`efr_permissions::effective_mode`]), and only when its prompt names a mode: with
 /// no mode it runs as `cautious`, not with the config default, so only a phone that
 /// checked its user (Face ID or the passcode) asks for `auto`. An `auto` turn that `place` cannot hold
@@ -76,8 +86,10 @@ pub(crate) fn resolve(
     } else {
         config.mode.min(Mode::Cautious)
     };
+    let pick = sticky::mode_pick(asked, place.pick, origin, place.wake);
     // NOTE: the engine's own cap, so the recorded mode is the one the engine decides by.
-    let mode = efr_permissions::effective_mode(asked.mode.unwrap_or(default), origin);
+    let mode =
+        efr_permissions::effective_mode(asked.mode.or(pick.carried).unwrap_or(default), origin);
     // NOTE: before the gate, so a wake turn of a full conversation runs as `auto` also
     // after the user turned full mode off (DF15).
     let woke = place.wake && mode == Mode::Full;
@@ -146,6 +158,7 @@ pub(crate) fn resolve(
             effort: asked.effort.is_some(),
         },
         fallback,
+        mode_pick: pick.after,
     })
 }
 

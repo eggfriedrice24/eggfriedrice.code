@@ -208,6 +208,7 @@ fn a_turn_on_the_default_effort_names_that_effort_live_1() {
         many_accounts: false,
         overridden: OverriddenSettings::default(),
         fallback: None,
+        mode_pick: None,
     };
     let shown = Shown { model: Some(Model::of(&settings)), ..Shown::new(State::Model, 2).ctx(12) };
     check("Live", 1, &[shown]);

@@ -3711,6 +3711,14 @@ export interface RecentCommand {
  */
 export interface TurnSettings {
   /**
+   * True when the prompt asks for the config's mode, not for the mode of the
+   * conversation's pick ([`EffectiveSettings::mode_pick`]): `,mode default` and
+   * `--mode default`. A prompt of the zsh plugin with it also ends the pick. Only
+   * without `mode`: `prompt.send` refuses both (`invalid`). A phone prompt ignores
+   * it. Absent when it is false.
+   */
+  default_mode?: boolean;
+  /**
    * The reasoning effort, such as `high`. A plain string, because the efforts belong to
    * the model and the backend, so a new effort needs no protocol change.
    */
@@ -5014,6 +5022,17 @@ export interface EffectiveSettings {
    * `cautious` when the prompt names no mode, whatever the config asked for.
    */
   mode: Mode;
+  /**
+   * The mode that the conversation's terminal chose, as it holds after this turn: the
+   * newest pick holds until a prompt picks another. A prompt of the zsh plugin
+   * (origin `shell`) that names a mode sets it, and one with
+   * [`TurnSettings::default_mode`] ends it. Every other turn passes it on. A local
+   * prompt that names no mode runs in the pick, but in `auto` at most: only a prompt
+   * that names `full` runs in full mode. A phone turn and a turn that job notices
+   * start never run in it. Absent when there is no pick, and from a daemon before it
+   * recorded one.
+   */
+  mode_pick?: Mode | null;
   /**
    * The model id.
    */

@@ -235,6 +235,7 @@ impl Script {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         });
         let cwd = PathBuf::from(format!("/home/u/cwd{}", self.facts.next_u64() % 3));
         let started = Event::TurnStarted {

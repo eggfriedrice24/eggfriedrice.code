@@ -12,10 +12,55 @@
 //!
 //! A turn on another model, or on another provider, than the turn before records
 //! `model_switched` and tells the new model once, in its preamble ([`switched`]).
+//!
+//! The mode follows the same rule, but only a terminal sets it ([`mode_pick`]): a
+//! prompt of the zsh plugin that names a mode picks it, and one that asks for the
+//! config's mode (`,mode default`) ends the pick. Every other turn passes the pick on.
+//! A local prompt that names no mode runs in the pick, but in `auto` at most, so no
+//! turn runs in full mode unless its own prompt names `full`. A phone prompt and a
+//! turn that job notices start keep their own rules and never run in the pick. The
+//! turn records the pick in `mode_pick`, so it goes from turn to turn as the model
+//! does.
 
-use efr_protocol::{EffectiveSettings, SwitchedModel, TurnSettings};
+use efr_protocol::{EffectiveSettings, Mode, Origin, SwitchedModel, TurnSettings};
 
 use crate::ConversationConfig;
+
+/// What the conversation's mode pick decides for one turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ModePick {
+    /// The mode that the turn runs in when its prompt names none: the pick, at most
+    /// `auto`. `None` when the pick does not decide the mode of the turn.
+    pub(crate) carried: Option<Mode>,
+    /// The pick after the turn ([`EffectiveSettings::mode_pick`]).
+    pub(crate) after: Option<Mode>,
+}
+
+/// The mode pick for a turn of `asked` from `origin`, with `before`, the pick of the
+/// turn before; `wake` for a turn that job notices start.
+pub(crate) fn mode_pick(
+    asked: &TurnSettings,
+    before: Option<Mode>,
+    origin: Origin,
+    wake: bool,
+) -> ModePick {
+    // NOTE: a phone keeps its own rule (no mode is `cautious`), and a wake turn names
+    // its mode itself; neither runs in the pick nor changes it.
+    if wake || !efr_permissions::is_local(origin) {
+        return ModePick { carried: None, after: before };
+    }
+    let carried = (asked.mode.is_none() && !asked.default_mode)
+        .then(|| before.map(|mode| mode.min(Mode::Auto)))
+        .flatten();
+    // NOTE: only the terminal's own choice sets the pick: `efr send --mode` and
+    // `EFR_MODE` by hand are for one prompt.
+    let after = match (origin, asked.mode) {
+        (Origin::Shell, Some(mode)) => Some(mode),
+        (Origin::Shell, None) if asked.default_mode => None,
+        _ => before,
+    };
+    ModePick { carried, after }
+}
 
 /// The settings that a turn asks for: the prompt's own, `asked`, with the model and the
 /// effort of `previous`, the settings of the turn before, where the prompt names no

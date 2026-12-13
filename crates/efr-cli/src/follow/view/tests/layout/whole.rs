@@ -916,6 +916,7 @@ fn work_opus() -> efr_protocol::EffectiveSettings {
         overridden: efr_protocol::OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     }
 }
 

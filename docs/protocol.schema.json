@@ -4643,6 +4643,17 @@
           "$ref": "#/$defs/Mode",
           "description": "The permission mode. For a turn from a remote origin it is at most `auto`, and\n`cautious` when the prompt names no mode, whatever the config asked for."
         },
+        "mode_pick": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Mode"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The mode that the conversation's terminal chose, as it holds after this turn: the\nnewest pick holds until a prompt picks another. A prompt of the zsh plugin\n(origin `shell`) that names a mode sets it, and one with\n[`TurnSettings::default_mode`] ends it. Every other turn passes it on. A local\nprompt that names no mode runs in the pick, but in `auto` at most: only a prompt\nthat names `full` runs in full mode. A phone turn and a turn that job notices\nstart never run in it. Absent when there is no pick, and from a daemon before it\nrecorded one."
+        },
         "model": {
           "description": "The model id.",
           "type": "string"
@@ -14201,6 +14212,10 @@
     "TurnSettings": {
       "description": "The settings that a prompt asks for its turn. Each one it leaves out comes from the\ndaemon's config when the turn starts.\n\nThe daemon checks each given value at `prompt.send` and again when the turn starts:\nthe mode by name, the model against `models.list`, the effort against the efforts\nthat `models.list` names for the turn's model.",
       "properties": {
+        "default_mode": {
+          "description": "True when the prompt asks for the config's mode, not for the mode of the\nconversation's pick ([`EffectiveSettings::mode_pick`]): `,mode default` and\n`--mode default`. A prompt of the zsh plugin with it also ends the pick. Only\nwithout `mode`: `prompt.send` refuses both (`invalid`). A phone prompt ignores\nit. Absent when it is false.",
+          "type": "boolean"
+        },
         "effort": {
           "description": "The reasoning effort, such as `high`. A plain string, because the efforts belong to\nthe model and the backend, so a new effort needs no protocol change.",
           "type": [

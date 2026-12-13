@@ -600,6 +600,7 @@ fn a_fallback_says_which_mode_was_asked_for_and_why() {
             reason: "auto cannot use your home directory as a project".to_owned(),
         }),
         default_effort: None,
+        mode_pick: None,
     };
     assert_eq!(
         serde_json::to_value(&settings).unwrap(),

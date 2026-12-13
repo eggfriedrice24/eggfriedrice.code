@@ -1458,6 +1458,7 @@ fn started_in(scope: Scope, fallback: Option<ModeFallback>) -> Event {
             overridden: OverriddenSettings::default(),
             fallback,
             default_effort: None,
+            mode_pick: None,
         }),
         unread_attachments: Vec::new(),
     }

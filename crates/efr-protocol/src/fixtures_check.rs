@@ -888,10 +888,18 @@ fn turn_settings() -> TurnSettings {
         model: Some("gpt-5.4".into()),
         provider: Some("openai-api".into()),
         effort: Some("high".into()),
+        default_mode: false,
     }
 }
 
-/// What [`turn_settings`] runs with: every value comes from the prompt.
+/// A prompt that asks for the config's mode (`,mode default`), so
+/// `events/prompt_queued.json` freezes `default_mode`.
+fn default_mode_settings() -> TurnSettings {
+    TurnSettings { mode: None, default_mode: true, ..turn_settings() }
+}
+
+/// What [`turn_settings`] runs with: every value comes from the prompt, and the
+/// terminal's pick is the mode that it named.
 fn effective_settings() -> EffectiveSettings {
     EffectiveSettings {
         mode: Mode::Auto,
@@ -902,6 +910,7 @@ fn effective_settings() -> EffectiveSettings {
         overridden: OverriddenSettings { mode: true, model: true, effort: true },
         fallback: None,
         default_effort: None,
+        mode_pick: Some(Mode::Auto),
     }
 }
 
@@ -2934,7 +2943,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             text: "why is the disk full".into(),
             origin: Origin::Shell,
             context: Some(shell_context()),
-            settings: turn_settings(),
+            settings: default_mode_settings(),
             steers: vec![Seq::new(45)],
             attachments: vec![image_attachment()],
         },

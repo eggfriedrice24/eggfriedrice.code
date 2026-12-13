@@ -138,7 +138,7 @@ table names the same set. An empty value counts as unset.
 | `EFR_EVAL_CASES` | An absolute path to the cases of the live reviewer eval (`just eval-reviewer`). Without it, the eval does not run. |
 | `EFR_EVAL_OUT` | An absolute path where the live reviewer eval writes one result line per case. |
 | `EFR_EVAL_ANTHROPIC_KEY` | The Anthropic API key with which the live reviewer eval asks the real reviewer model. It stays out of every child process. |
-| `EFR_MODE` | The permission mode that `efr send`, `efr new` and `efr settings` ask for: `manual`, `cautious` or `auto`. A flag wins over it. The zsh plugin hands over the terminal's choice in it. |
+| `EFR_MODE` | The permission mode that `efr send`, `efr new` and `efr settings` ask for: `manual`, `cautious`, `auto` or `full`, or `default` for the mode of the config. A flag wins over it. The zsh plugin hands over the terminal's choice in it. |
 | `EFR_MODEL` | The model that `efr send`, `efr new` and `efr settings` ask for. A flag wins over it. The zsh plugin hands over the terminal's choice in it. |
 | `EFR_EFFORT` | The reasoning effort that `efr send`, `efr new` and `efr settings` ask for. A flag wins over it. The zsh plugin hands over the terminal's choice in it. |
 | `EFR_CONTEXT` | Private. The shell context JSON that the zsh plugin hands to `efr send` and `efr new`. |

@@ -208,10 +208,11 @@ autoload -Uz add-zsh-hook is-at-least
 typeset -g _efr_sticky=0
 # This terminal's turn settings, which every `,` and `,new` prompt hands to efr: the
 # permission mode, the model and the reasoning effort. Empty means that the daemon's
-# config decides. They start from EFR_MODE, EFR_MODEL and EFR_EFFORT; re-sourcing keeps
-# what the terminal chose since.
-# Full mode is never inherited: a terminal becomes full only by `,mode full`, which
-# checks the gate and says what full mode does.
+# config decides; for the mode, the mode of the conversation decides first, at most
+# `auto`, and `default` (`,mode default`) means the config's mode. They start from
+# EFR_MODE, EFR_MODEL and EFR_EFFORT; re-sourcing keeps what the terminal chose since.
+# Full mode is never inherited: a terminal becomes full only through the `,mode full`
+# path, which checks the gate and says what full mode does.
 if (( ! ${+_efr_turn_mode} )); then
   if [[ ${EFR_MODE-} == full ]]; then
     typeset -g _efr_turn_mode=
@@ -647,12 +648,12 @@ _efr_settings() {
 }
 
 # Sets REPLY to the permission mode of a prompt sent now from this terminal, which the
-# corner shows: the terminal's own value (`,mode`), else the default that efrd wrote to
-# prompt.tsv (see _efr_read_prompt_file), else, before efrd ever ran, the one of
-# efr's config.toml (see _efr_config_mode), else `cautious`. efrd decides the mode of
-# each turn.
+# corner shows: the terminal's own value (`,mode`, where `default` counts as none),
+# else the default that efrd wrote to prompt.tsv (see _efr_read_prompt_file), else,
+# before efrd ever ran, the one of efr's config.toml (see _efr_config_mode), else
+# `cautious`. efrd decides the mode of each turn.
 _efr_mode_now() {
-  if [[ -n $_efr_turn_mode ]]; then
+  if [[ -n $_efr_turn_mode && $_efr_turn_mode != default ]]; then
     REPLY=$_efr_turn_mode
   elif _efr_read_prompt_file && [[ -n $_efr_default_mode ]]; then
     REPLY=$_efr_default_mode
@@ -929,7 +930,9 @@ function ,effort {
 # The commands `,mode`, `,model` and `,effort`: $1 names the setting, and the word
 # after it is the value. Without a value, prints the setting that a prompt from this
 # terminal gets now, with its source and the choices. `default` clears the terminal's
-# value, so the config decides again. Any other value is kept only when `efr settings`
+# value, so the config decides again. For the mode, the terminal keeps `default` and
+# sends it with each prompt: it also ends the mode of the conversation, which a
+# terminal with no value takes. Any other value is kept only when `efr settings`
 # accepts it together with the terminal's other values; otherwise efr says why and
 # lists the choices, and nothing changes. A value that is kept, or `default`, prints
 # one muted line that says what the next prompt gets (see _efr_said_setting).
@@ -945,7 +948,11 @@ _efr_turn_setting() {
   local value=$1
   local -a reply
   if [[ $value == default ]]; then
-    typeset -g -- "$var="
+    if [[ $name == mode ]]; then
+      typeset -g -- "$var=default"
+    else
+      typeset -g -- "$var="
+    fi
     _efr_settings || return
     _efr_said_setting $name default
   elif [[ -n $value ]]; then

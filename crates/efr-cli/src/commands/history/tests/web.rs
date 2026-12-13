@@ -100,6 +100,7 @@ fn page(steps: Vec<(f64, Event)>, sources: Vec<WebSource>) -> ConversationHistor
                     overridden: OverriddenSettings::default(),
                     fallback: None,
                     default_effort: None,
+                    mode_pick: None,
                 }),
                 unread_attachments: Vec::new(),
             },

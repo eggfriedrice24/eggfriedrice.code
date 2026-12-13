@@ -25,6 +25,7 @@ fn settings(mode: Mode) -> EffectiveSettings {
         many_accounts: false,
         overridden: OverriddenSettings::default(),
         fallback: None,
+        mode_pick: None,
     }
 }
 

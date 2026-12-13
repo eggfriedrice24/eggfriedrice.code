@@ -701,6 +701,7 @@ async fn the_turn_settings_come_from_the_flags_over_the_variables() {
             model: Some("gpt-5.5".to_owned()),
             provider: None,
             effort: Some("high".to_owned()),
+            default_mode: false,
         }
     );
 }
@@ -774,6 +775,7 @@ fn effective(overridden: OverriddenSettings) -> EffectiveSettings {
         overridden,
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     }
 }
 

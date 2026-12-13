@@ -5,7 +5,7 @@
 use std::io;
 
 use efr_config::ConfigError;
-use efr_protocol::{ErrorBody, ErrorCode, FullRefusal, Mode};
+use efr_protocol::{ErrorBody, ErrorCode, FullRefusal};
 use efr_stdx::StdxError;
 use efr_stdx::env::Var;
 use efr_transport::client::ClientError;
@@ -214,8 +214,9 @@ pub(crate) enum CliError {
         source: serde_json::Error,
     },
 
-    /// `EFR_MODE` names no mode. A flag with no mode is clap's usage error.
-    #[error("{} names the mode {value:?}, which does not exist; choose one of: {}", .input.name(), Mode::ALL.map(Mode::as_str).join(", "))]
+    /// `EFR_MODE` names no mode and is not `default`. A flag with no mode is clap's usage
+    /// error.
+    #[error("{} names the mode {value:?}, which does not exist; choose one of: {}", .input.name(), crate::turn_settings::ModeWord::words().collect::<Vec<_>>().join(", "))]
     UnknownMode { input: Var, value: String },
 
     /// `--mode full` while the daemon's config does not allow full mode

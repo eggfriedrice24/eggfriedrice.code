@@ -80,6 +80,7 @@ fn the_config_file_gives_the_defaults_it_sets() {
 fn what_a_prompt_asks_for_wins_over_the_config() {
     let asked = Asked {
         mode: Some(Given { value: Mode::Auto, source: SettingSource::Var(Var::Mode) }),
+        default_mode: false,
         model: given("gpt-5.4", SettingSource::Flag("--model")),
         effort: given("low", SettingSource::Var(Var::Effort)),
     };
@@ -94,6 +95,14 @@ fn what_a_prompt_asks_for_wins_over_the_config() {
         ]
     );
     assert_eq!(lines[2].choices, ["low", "medium", "high"], "the efforts of the asked model");
+}
+
+#[test]
+fn the_default_mode_shows_the_mode_of_the_config() {
+    let asked = Asked { default_mode: true, ..Asked::default() };
+    let defaults = defaults(Some(Mode::Manual), None, None);
+    let lines = resolve(&asked, &defaults, &models().models).unwrap();
+    assert_eq!(values(&lines)[0], ("mode", Some("manual".to_owned()), file()));
 }
 
 #[test]

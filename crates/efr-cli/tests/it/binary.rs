@@ -373,6 +373,7 @@ fn the_terminals_settings_reach_the_prompt_and_the_reply_has_no_first_line() {
                 model: Some("gpt-5.4".to_owned()),
                 provider: None,
                 effort: Some("high".to_owned()),
+                default_mode: false,
             }
         );
         let turn_id = TURN.parse().unwrap();
@@ -385,6 +386,7 @@ fn the_terminals_settings_reach_the_prompt_and_the_reply_has_no_first_line() {
             overridden: OverriddenSettings { mode: true, model: true, effort: false },
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         };
         conn.reply(
             id,
@@ -443,7 +445,7 @@ fn an_unknown_mode_in_the_variable_exits_two_before_any_connection() {
     assert_eq!(
         stderr_of(&output),
         "efr: EFR_MODE names the mode \"yolo\", which does not exist; choose one of: manual, \
-         cautious, auto, full\n"
+         cautious, auto, full, default\n"
     );
 }
 

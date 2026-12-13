@@ -46,6 +46,7 @@ fn started(mode: Mode) -> Event {
             overridden: OverriddenSettings::default(),
             fallback: None,
             default_effort: None,
+            mode_pick: None,
         }),
         unread_attachments: Vec::new(),
     }

@@ -83,11 +83,15 @@ Turn settings: `efr send` and `efr new` ask for a permission mode, a model and a
 reasoning effort with `--mode`, `--model` and `--effort`, else with `EFR_MODE`,
 `EFR_MODEL` and `EFR_EFFORT`, in which the plugin hands over the terminal's choice.
 The plugin does not take `full` from an `EFR_MODE` that it inherits when it loads:
-only `,mode full` makes a terminal full. `efr send` with `EFR_MODE=full` in a script
+only the `,mode full` path makes a terminal full. `efr send` with `EFR_MODE=full` in a script
 still asks for full mode for that prompt, and efrd checks the gate. A
 flag wins over its variable, and an empty variable counts as unset. Each value left
 out is not sent, and the daemon's config decides it when the turn starts
-(`prompt.send` `params.settings`). The CLI checks only the mode's name, before it
+(`prompt.send` `params.settings`); a mode left out runs in the mode of the
+conversation, at most `auto`, when a prompt of the plugin picked one. The mode
+`default` (`--mode default`, `EFR_MODE=default`) sends `default_mode`: the mode of the
+config. From the plugin it also ends the mode of the conversation; `efr send --mode`
+is for one prompt and never sets or ends it. The CLI checks only the mode's name, before it
 connects (exit 2 with the choices); the daemon checks the model and the effort against
 its model list. `efr send --steer` takes no settings, because a running turn keeps its
 own, and it ignores the variables. `efr settings` shows what a prompt would get: the
@@ -2057,7 +2061,8 @@ prompt, and `,mode full` with the gate off (the error, and the terminal keeps it
 mode) and on (the warning on stderr once per `,mode full`, and never for a bare
 `,mode` or another setting). The fake prints canned output for `efr settings` and `efr models`, so the tests cover
 `,mode`, `,model` and `,effort` (a value is kept only when `efr settings` accepts it,
-`default` clears it, a bare one prints its line), the handover of `EFR_MODE`,
+`default` clears it, a bare one prints its line; `,mode default` stays the terminal's
+`default` and goes with each prompt), the handover of `EFR_MODE`,
 `EFR_MODEL` and `EFR_EFFORT` to `,` and `,new` and not to `,!` or `,compact`,
 `,compact` with its focus in `EFR_PROMPT` and no last command (a bare one too, and
 one typed at a terminal with quotes, `$`, `*` and `!!`, which arrive as typed, and

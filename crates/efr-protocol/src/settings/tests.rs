@@ -96,11 +96,35 @@ fn effective_settings_leave_out_an_absent_effort_and_unset_flags() {
         overridden: OverriddenSettings::default(),
         fallback: None,
         default_effort: None,
+        mode_pick: None,
     };
     let value = serde_json::to_value(&settings).unwrap();
     assert_eq!(value, json!({ "mode": "cautious", "model": "gpt-5.5" }));
     let back: EffectiveSettings = serde_json::from_value(value).unwrap();
     assert_eq!(back, settings);
+}
+
+#[test]
+fn the_mode_pick_is_written_only_when_there_is_one() {
+    let settings: EffectiveSettings =
+        serde_json::from_value(json!({ "mode": "auto", "model": "gpt-5.5" })).unwrap();
+    assert_eq!(settings.mode_pick, None, "a daemon before the member records no pick");
+    let picked = EffectiveSettings { mode_pick: Some(Mode::Full), ..settings };
+    let value = serde_json::to_value(&picked).unwrap();
+    assert_eq!(value, json!({ "mode": "auto", "model": "gpt-5.5", "mode_pick": "full" }));
+    let back: EffectiveSettings = serde_json::from_value(value).unwrap();
+    assert_eq!(back, picked);
+}
+
+#[test]
+fn default_mode_is_a_setting_of_its_own_and_written_only_when_true() {
+    let default = TurnSettings { default_mode: true, ..TurnSettings::default() };
+    assert!(!default.is_empty());
+    assert_eq!(serde_json::to_value(&default).unwrap(), json!({ "default_mode": true }));
+    let back: TurnSettings = serde_json::from_value(json!({ "default_mode": true })).unwrap();
+    assert_eq!(back, default);
+    let old: TurnSettings = serde_json::from_value(json!({ "mode": "auto" })).unwrap();
+    assert!(!old.default_mode, "a client before the member never asks for it");
 }
 
 #[test]

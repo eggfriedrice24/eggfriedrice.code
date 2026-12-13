@@ -477,6 +477,8 @@ after the proof it holds its device's scopes, at most `read`, `operate` and `app
   prompt fails, the shell ends. A job keeps running, and its notices go
   to the new terminal, because they follow the projection's `tty`. A `held` answer
   keeps no receipt, so the client asks and sends a new command with `take`.
+- `prompt.send` refuses settings that ask for a `mode` and for `default_mode` together
+  (`invalid`).
 - `conversation.delete` (`methods/conversation_delete.rs`, scope `terminal`) deletes a
   conversation and everything that efr keeps of it. When another open terminal holds
   it (the rule of `held`, as for a resume; the terminal of the connection's hello

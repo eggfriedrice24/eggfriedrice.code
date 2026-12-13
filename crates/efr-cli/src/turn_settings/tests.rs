@@ -44,6 +44,7 @@ fn the_variables_ask_for_the_settings() {
             model: Some("gpt-5.4".to_owned()),
             provider: None,
             effort: Some("high".to_owned()),
+            default_mode: false,
         }
     );
 }
@@ -69,6 +70,26 @@ fn a_flag_wins_over_its_variable() {
 }
 
 #[test]
+fn default_asks_for_the_config_mode_from_the_flag_or_the_variable() {
+    let env = TestEnv::new();
+    let ctx = context(&env, &[(Var::Mode, "default")]);
+    let asked = Asked::read(&ctx, &args(&["settings"])).unwrap();
+    assert_eq!((asked.mode.clone(), asked.default_mode), (None, true));
+    assert_eq!(asked.to_wire(), TurnSettings { default_mode: true, ..TurnSettings::default() });
+    let flag = Asked::read(&env.context(), &args(&["settings", "--mode", "default"])).unwrap();
+    assert_eq!((flag.mode, flag.default_mode), (None, true));
+    // A flag wins over the variable, in both directions.
+    let over = Asked::read(&ctx, &args(&["settings", "--mode", "manual"])).unwrap();
+    assert_eq!(
+        (over.mode.map(|given| given.value), over.default_mode),
+        (Some(Mode::Manual), false)
+    );
+    let auto = context(&env, &[(Var::Mode, "auto")]);
+    let back = Asked::read(&auto, &args(&["settings", "--mode", "default"])).unwrap();
+    assert_eq!((back.mode, back.default_mode), (None, true));
+}
+
+#[test]
 fn an_empty_variable_counts_as_unset() {
     let env = TestEnv::new();
     let ctx = context(&env, &[(Var::Mode, ""), (Var::Model, ""), (Var::Effort, "")]);
@@ -85,7 +106,7 @@ async fn an_unknown_mode_in_the_variable_is_a_usage_error_with_the_choices() {
     assert_eq!(
         run::message(&error),
         "efr: EFR_MODE names the mode \"yolo\", which does not exist; choose one of: manual, \
-         cautious, auto, full\n"
+         cautious, auto, full, default\n"
     );
     assert_eq!(error.exit(), crate::error::Exit::Usage);
 }
