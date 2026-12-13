@@ -945,7 +945,11 @@ spec; `docs/sandbox.md` for the user's view):
   of the hidden shell's directory at the start of the call and the registered projects
   that `needs.write` names (`sandbox.write_projects`; efrd reads no line for them),
   never one at or above the home
-  directory; the git dirs of a worktree project when its `.git` file still matches the
+  directory.
+  With `"named"`, the grants for the model's note of a failed call and for the start
+  answer of a job add a `Grant::Write` of each such project (`noted_grants`), so the
+  model knows that it could write there.
+  Then the git dirs of a worktree project when its `.git` file still matches the
   record that `admin.project_add` wrote (`sandbox/projects.rs`, in
   `$XDG_STATE_HOME/efr/sandbox/projects/`); the user's roots and caches; the engine's
   secrets, the sandbox-only masks and the project `.env` files as masks; efr's config

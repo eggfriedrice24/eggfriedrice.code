@@ -847,6 +847,40 @@ async fn job_in_manual_asks_user() {
     job_asks_user_in(Mode::Manual).await;
 }
 
+/// The start answer of a contained job names the registered project that its
+/// `needs.write` opened (`sandbox.write_projects = "named"`, the default), so the model
+/// knows that the job may write there (efr's r017 plan, A7).
+#[tokio::test]
+async fn job_start_answer_names_the_project_that_its_write_need_opened() {
+    let fake = Fake::new();
+    let fifo = fake.fifo("go");
+    let lib = fake.dirs.create_dir("home/lib").unwrap();
+    let call = json!({
+        "command": format!("read answer < {}", fifo.display()),
+        "background": true,
+        "needs": { "write": ["~/lib/out.txt"], "reason": "the job writes its result to lib" },
+    });
+    let model = Recorder::new(vec![Some(("shell", call)), None]);
+    let daemon = fake.start(Arc::clone(&model)).await;
+    let client = daemon.client().await.unwrap();
+    let add = Method::AdminProjectAdd(AdminProjectAdd { path: lib, name: None, git_root: false });
+    let _: AdminProjectAddResult = client.call(add).await.unwrap();
+
+    let (sent, events) = auto_turn(&daemon, 1, "build into lib", ApprovalDecision::Deny).await;
+
+    let [(info, _)] = one_job(&events);
+    assert!(matches!(info.launch, Launch::Contained { .. }), "{:?}", info.launch);
+    let [(output, _)] = outputs(&events).try_into().unwrap();
+    assert!(output.contains("in the auto sandbox with these grants: "), "{output}");
+    // NOTE: the project itself, not only the file of the need below it.
+    let named = ["write ~/lib,", "write ~/lib."].iter().any(|word| output.contains(word));
+    assert!(named, "{output}");
+    release(&fifo).await;
+    let end = ended(&daemon, sent.conversation_id, "j1").await;
+    assert_eq!(end.state, JobState::Exited, "{}", end.tail);
+    daemon.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn job_question_denied_starts_no_job() {
     let fake = Fake::new();

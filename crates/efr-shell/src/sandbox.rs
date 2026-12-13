@@ -39,8 +39,9 @@ pub struct SandboxRun {
     /// Contained in the sandbox, or the exit child of an approved exit. Hidden input
     /// reaches only the exit child.
     pub launch: SpecLaunch,
-    /// The grants of a contained call as the launcher gets them, for the model's note
-    /// after a failed call; none for the exit child.
+    /// The grants of a contained call as the launcher gets them and the registered
+    /// projects that the call named and may write, for the model's note after a failed
+    /// call; none for the exit child.
     pub grants: Vec<Grant>,
     /// True when the call reaches the network through efr's proxy; false with no
     /// network, an open one, or the exit child.

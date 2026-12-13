@@ -922,7 +922,10 @@ socket, so it fails at the route lookup. efr does not read the counters of a cal
 the whole network or the network view, because such a call has your namespace.
 
 Each note is one line after the output. The F4 note lists the real grants of the call,
-so a directory that efr opened for a declared file shows as the directory:
+so a directory that efr opened for a declared file shows as the directory. A
+registered project that the call can write because `needs.write` names it
+(`sandbox.write_projects = "named"`) shows as a write of the project. The start
+answer of a job lists its grants the same way:
 
 ```
 [efr: this ran in the auto sandbox with no grants. If it failed for access, call shell again with the narrowest need that fits.]

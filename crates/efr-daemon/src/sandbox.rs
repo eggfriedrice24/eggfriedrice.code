@@ -27,7 +27,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use efr_config::Settings;
+use efr_config::{Settings, WriteProjects};
 use efr_conversation::CallContext;
 use efr_permissions::{Engine, ExitNeed, WriteBind};
 use efr_protocol::{
@@ -1380,7 +1380,10 @@ impl SandboxService {
         // a call whose sends found no route; both are the launch's own (r015).
         let run = match launch {
             SpecLaunch::Contained => SandboxRun::new(call_dir.clone(), call.call_id, nonce, launch)
-                .with_launch_facts(spec.grants.clone(), proxy.is_some()),
+                .with_launch_facts(
+                    noted_grants(&spec, input.settings.sandbox.write_projects),
+                    proxy.is_some(),
+                ),
             _ => SandboxRun::new(call_dir.clone(), call.call_id, nonce, launch),
         };
         Ok(Prepared {
@@ -1682,6 +1685,23 @@ fn mount_masks(spec: &efr_sandbox::SandboxSpec) -> (Vec<PathBuf>, Vec<PathBuf>) 
         runtime.state.clone(),
     ];
     (masks, below)
+}
+
+/// The grants of the call of `spec` for the model's note of a failed call and the start
+/// answer of a job: its grants, and with `sandbox.write_projects = "named"` a write of
+/// each registered project that the call named, so the model knows that it could write
+/// there. With `"all"` every project is open for every call, so none is named.
+fn noted_grants(spec: &efr_sandbox::SandboxSpec, write_projects: WriteProjects) -> Vec<Grant> {
+    let mut grants = spec.grants.clone();
+    if write_projects == WriteProjects::Named {
+        grants.extend(
+            spec.write_roots
+                .iter()
+                .filter(|root| root.kind == efr_sandbox::WriteRootKind::NamedProject)
+                .map(|root| Grant::Write { path: root.path.clone() }),
+        );
+    }
+    grants
 }
 
 /// The proxy policy of the call of `spec`, frozen at its bind (DP24): its host grants,

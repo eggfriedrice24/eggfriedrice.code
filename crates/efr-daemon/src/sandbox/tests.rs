@@ -390,6 +390,49 @@ async fn a_desktop_grant_binds_the_socket_of_the_prompts_terminal() {
     );
 }
 
+/// The grants for the note of a failed call and the start answer of a job name the
+/// registered project that the call named and may write with
+/// `sandbox.write_projects = "named"`; with `"turn"` it cannot write it, and with
+/// `"all"` every call may write every project (efr's r017 plan, A7).
+#[tokio::test]
+async fn the_grants_for_the_note_name_the_projects_that_the_call_named() {
+    let fixture = Fixture::new().await;
+    let lib = fixture.home.join("p/lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    let registry = format!(
+        "[[project]]\nid = \"{}\"\nroot = \"{}\"\n\n[[project]]\nid = \"{}\"\nroot = \"{}\"\n",
+        ProjectId::from_uuid(uuid::Uuid::from_u128(9)),
+        fixture.home.join("p/app").display(),
+        ProjectId::from_uuid(uuid::Uuid::from_u128(10)),
+        lib.display(),
+    );
+    std::fs::write(fixture.dirs.config().join("projects.toml"), registry).unwrap();
+    let service = fixture.service().await;
+    let engine = project_engine(&fixture);
+    let mut settings = Settings::default();
+    service.probe(&settings).await;
+    let mut grants = Vec::new();
+    for (n, write_projects) in [
+        (3, efr_config::WriteProjects::Named),
+        (4, efr_config::WriteProjects::Turn),
+        (5, efr_config::WriteProjects::All),
+    ] {
+        settings.sandbox.write_projects = write_projects;
+        let input = PrepareInput {
+            settings: &settings,
+            engine: &engine,
+            named_paths: vec![lib.join("out.txt")],
+            mount_view: false,
+            reach: None,
+            probe: ProbeAsk::default(),
+        };
+        let call = call_n(&fixture, n, Launch::contained(), Vec::new());
+        let prepared = service.prepare(&call, &input).await.unwrap();
+        grants.push(prepared.run.grants.clone());
+    }
+    assert_eq!(grants, [vec![Grant::Write { path: lib }], Vec::new(), Vec::new()]);
+}
+
 /// The engine of the fixture's project.
 fn project_engine(fixture: &Fixture) -> Engine {
     let locations = Locations::new(&fixture.home)

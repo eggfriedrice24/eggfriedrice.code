@@ -29,6 +29,8 @@ into the GitHub release notes, and it stops when the section is missing.
   keeps it.
 - A call that needs a desktop or a session bus that the machine does not have fails at
   once with the reason, before a review.
+- The note of a failed call and the start answer of a job name a project that the call
+  could write.
 
 ## [0.0.16] - 2026-12-09
 
