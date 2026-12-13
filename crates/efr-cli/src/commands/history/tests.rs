@@ -1788,6 +1788,10 @@ fn history_names_the_files_of_another_program_below_the_changes_row() {
     let text = transcript(conversation(), &page, &shown_in(&wide));
     let others = "1 file changed by another program \u{b7} todo.txt \u{b7} efr undo leaves it\n";
     assert!(text.contains(&format!("{changed}  {others}")), "{text}");
+    // NOTE: `,last` is `efr history --last -v`.
+    let last = Shown { verbose: true, last: true, ..shown_in(&wide) };
+    let text = transcript(conversation(), &page, &last);
+    assert!(text.contains(&format!("{changed}  {others}")), ",last: {text}");
     // NOTE: on a terminal 60 columns wide the row is wider than the lane, so its path
     // goes.
     let narrow = RenderOptions::new(60);
