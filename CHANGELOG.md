@@ -44,6 +44,10 @@ into the GitHub release notes, and it stops when the section is missing.
   default` ends it. `efr send --mode` is for one prompt.
 - Files in the turn's scratch directory are no longer in the changes row, in
   `efr diff` or in `efr undo`.
+- The changes row, `efr diff` and `efr undo` take only the files that a call of the
+  turn changed. A file that another program saved in the project between the calls of
+  the turn is not counted, and `efr undo` never removes or reverts it, also with
+  `--force`.
 - An interrupted call's files are in the turn's changes, and `efr undo` reverts them
   with no `--force`. The same is true for a call whose snapshot after it failed.
 - `efr undo` takes back each file of a turn that changed more than 5000 files. Before,

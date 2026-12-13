@@ -1,6 +1,7 @@
 //! What a finished turn changed, read back from the refs that
 //! [`Snapshots::finish_turn`] kept, for `conversation.diff`.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs;
@@ -32,6 +33,10 @@ struct Meta {
     shown: String,
     /// The changed paths that are ignored, whose content the diff leaves out.
     hidden: Vec<String>,
+    /// The paths that the turn's calls changed.
+    record: BTreeSet<String>,
+    /// The commit's tree.
+    tree: String,
 }
 
 /// One store that holds snapshots of a conversation.
@@ -42,11 +47,11 @@ struct Holder {
 }
 
 impl Snapshots {
-    /// What the turn `turn` of `conversation` changed: its first snapshot against its
-    /// last in every root it wrote. Without `turn`, the newest turn that has
-    /// snapshots. With `with_diff`, also the unified diff, cut after `max_lines` lines
-    /// with a line `... N more lines`. `None` when the conversation has no snapshot
-    /// at all and no turn was named.
+    /// What the turn `turn` of `conversation` changed: its own changes
+    /// ([`Snapshots::own_changes`]) in every root it wrote, and the patch of the same
+    /// diff. Without `turn`, the newest turn that has snapshots. With `with_diff`, also
+    /// the unified diff, cut after `max_lines` lines with a line `... N more lines`.
+    /// `None` when the conversation has no snapshot at all and no turn was named.
     pub async fn turn_diff(
         &self,
         conversation: ConversationId,
@@ -76,8 +81,11 @@ impl Snapshots {
             let base = format!("refs/efr/{conversation}/{name}");
             let pre = format!("{base}/pre");
             let post = format!("{base}/post");
-            let Meta { shown: prefix, hidden } = self.meta_of(&holder.store, &post).await?;
-            let changes = self.diff_trees(&holder.store, &pre, &post).await?;
+            let Meta { shown: prefix, hidden, record, tree } =
+                self.meta_of(&holder.store, &post).await?;
+            let plain = self.diff_trees(&holder.store, &pre, &tree).await?;
+            let own = self.own_changes(&holder.store, &pre, &tree, plain, &record).await?;
+            let changes = own.changes;
             if with_diff && !changes.is_empty() {
                 let src = format!("--src-prefix=a/{prefix}");
                 let dst = format!("--dst-prefix=b/{prefix}");
@@ -92,7 +100,7 @@ impl Snapshots {
                     src.as_str(),
                     dst.as_str(),
                     pre.as_str(),
-                    post.as_str(),
+                    own.tree.as_str(),
                 ]
                 .into_iter()
                 .map(OsString::from)
@@ -144,18 +152,27 @@ impl Snapshots {
         Ok(Some(TurnDiff { turn_id: wanted, changes, diff }))
     }
 
-    /// What the turn's last commit in `store` recorded: the prefix of its paths and
-    /// its ignored changed paths.
+    /// What the turn's last commit in `store` recorded: the prefix of its paths, its
+    /// ignored changed paths, the paths of the turn's calls and its tree.
     async fn meta_of(&self, store: &Store, commit: &str) -> Result<Meta, SnapshotError> {
         let out = self
             .runner()
             .checked(store, "cat-file", &["cat-file", "commit", commit], Run::default())
             .await?;
-        let meta = crate::meta::Meta::of_commit(&String::from_utf8_lossy(&out));
+        let text = String::from_utf8_lossy(&out);
+        let tree = text.lines().next().and_then(|line| line.strip_prefix("tree "));
+        let Some(tree) = tree.filter(|tree| tree.bytes().all(|byte| byte.is_ascii_hexdigit()))
+        else {
+            return Err(SnapshotError::BadOutput { command: "cat-file" });
+        };
+        let tree = tree.to_owned();
+        let meta = crate::meta::Meta::of_commit(&text);
+        let record = self.read_record(store, &meta).await.paths;
         // NOTE: a commit without the line names no prefix; the root's path stands in.
         let shown = (!meta.root.is_empty()).then_some(meta.shown);
         let hidden = meta.hidden;
-        Ok(Meta { shown: shown.unwrap_or_else(|| format!("{}/", store.root().display())), hidden })
+        let shown = shown.unwrap_or_else(|| format!("{}/", store.root().display()));
+        Ok(Meta { shown, hidden, record, tree })
     }
 
     /// The stores with refs of `conversation`, with the turns of each that have a

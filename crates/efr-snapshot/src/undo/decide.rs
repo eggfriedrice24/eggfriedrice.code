@@ -37,15 +37,9 @@ impl Side {
     }
 }
 
-/// What else decides the path.
+/// What else decides a path of the record.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Facts {
-    /// A call of the turn changed the path (or, for a redo, the undo wrote it).
-    pub(crate) touched: bool,
-    /// Why a path that no call changed may still be one of the turn's: the record of
-    /// the turn's paths is cut ([`UndoReason::OutsideTurnCalls`]) or a snapshot failed
-    /// ([`UndoReason::SnapshotFailed`]). `force` acts on such a path.
-    pub(crate) maybe_touched: Option<UndoReason>,
     /// The source is the state after the turn (`post`); without it undo needs `force`.
     pub(crate) has_post: bool,
     /// The root is another directory than the one that the snapshot took.
@@ -55,8 +49,25 @@ pub(crate) struct Facts {
     pub(crate) force: bool,
 }
 
-/// The entry of `path`; `target_link` is the target of a link in the target tree.
-/// The action's mode is filled in later for a file that undo makes again.
+/// The entry of a path that is not in the turn's record (a redo has none): no call of
+/// the turn changed it, so undo never acts on it, also with `force`, and reads nothing
+/// of it on disk. A path that a snapshot left out says so; a path past a cut record is
+/// not covered, because the record cannot tell.
+pub(crate) fn outside(path: &str, target: &Side, source: &Side, cut: bool) -> PlanEntry {
+    let left_out = [target, source].into_iter().find_map(|side| match side {
+        Side::LeftOut(reason) => Some(*reason),
+        _ => None,
+    });
+    let action = match left_out.or(cut.then_some(LeftOutReason::RecordCut)) {
+        Some(reason) => PlanAction::NotCovered(reason),
+        None => PlanAction::Skip(UndoReason::OutsideTurnCalls),
+    };
+    PlanEntry { path: path.to_owned(), action, expect: Expect::Unknown, trash: None, forced: None }
+}
+
+/// The entry of `path`, a path of the turn's record (or, for a redo, one that the undo
+/// wrote); `target_link` is the target of a link in the target tree. The action's mode
+/// is filled in later for a file that undo makes again.
 pub(crate) fn decide(
     path: &str,
     target: &Side,
@@ -84,13 +95,6 @@ pub(crate) fn decide(
         }
     }
     let mut forced = None;
-    if !facts.touched {
-        match facts.maybe_touched {
-            Some(reason) if facts.force => forced = Some(reason),
-            Some(reason) => return skip(reason),
-            None => return skip(UndoReason::OutsideTurnCalls),
-        }
-    }
     if *current == Current::Unknown {
         return skip(UndoReason::Unknown);
     }

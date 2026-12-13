@@ -685,10 +685,10 @@ Replies:
   with the file name whole (`new ~/…/imv.desktop +6`), else the fact is cut with `…`.
   A connection that efr's proxy blocked gets a muted row with the host in `warning`:
   `network: blocked registry.npmjs.org:443 (not on the allow list) · 3 times`. Every
-  path passes through `format::one_line`. The row and the turn's line say what changed
-  in the roots while the call or the turn ran, not who changed it: the snapshots
-  cannot tell, so a file that another conversation or the user's editor saved at the
-  same time shows too.
+  path passes through `format::one_line`. The row of a call says what changed in the
+  roots while the call ran, not who changed it: the snapshots cannot tell, so a file
+  that another conversation or the user's editor saved at the same time shows too.
+  The turn's line counts only the files that a call of the turn changed.
 - When stdout is not a terminal, the rows go to stderr in plain text, in the order
   that a terminal keeps them: the question of a call and the line of its answer, then
   the row of the call when it ends (with the last lines of a failure's output). The

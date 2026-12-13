@@ -523,9 +523,10 @@ async fn a_file_that_grows_past_its_limit_leaves_the_snapshot_and_shows_as_chang
     assert_eq!(tree.keys().collect::<Vec<_>>(), [".gitignore"], "both large files are left out");
 }
 
-/// The lists say what changed in a root while a call or a turn ran: a snapshot cannot
+/// The list of a call says what changed in a root while the call ran: a snapshot cannot
 /// tell who made a change, so another conversation's write at the same time shows in
-/// both. The docs say so (the README of this crate and of efr-cli).
+/// both, and joins the turn's record (limit L1). A write after a call is in no record
+/// of that turn. The docs say so (the README of this crate and of efr-cli).
 #[tokio::test]
 async fn two_conversations_on_one_project_each_see_what_changed_during_their_call() {
     let world = World::new();
@@ -549,5 +550,5 @@ async fn two_conversations_on_one_project_each_see_what_changed_during_their_cal
     let turn_one = world.snapshots.finish_turn(turn(1), limits()).await.unwrap();
     assert_eq!(turn_one.files.len(), 2, "and so does its turn");
     let turn_two = world.snapshots.finish_turn(turn(2), limits()).await.unwrap();
-    assert_eq!(turn_two.files.len(), 2);
+    assert_eq!(turn_two.files.len(), 1, "the first conversation wrote a.txt after its call");
 }

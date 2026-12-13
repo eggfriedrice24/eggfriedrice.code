@@ -437,7 +437,7 @@ async fn an_interrupted_call_joins_the_record_at_the_end_of_its_turn() {
     assert!(end.not_covered.is_empty() && end.kept, "{end:?}");
     let shown: Vec<&str> =
         end.changes.iter().flat_map(|changes| &changes.files).map(|f| f.path.as_str()).collect();
-    assert!(shown.contains(&"a.txt"), "{shown:?}");
+    assert_eq!(shown, ["a.txt"], "the file of another program is not the turn's");
 
     let plan = plan(&world, 1, false, 1).await;
     let a = entry(&plan, "a.txt");
@@ -482,7 +482,7 @@ async fn a_call_whose_compare_failed_joins_the_record_at_the_end_of_its_turn() {
 }
 
 #[tokio::test]
-async fn call_that_runs_on_marks_its_root_and_keeps_its_own_paths() {
+async fn call_that_runs_on_marks_its_root_and_leaves_its_late_file_also_with_force() {
     let world = World::new();
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "old\n");
@@ -495,11 +495,16 @@ async fn call_that_runs_on_marks_its_root_and_keeps_its_own_paths() {
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     assert!(end.not_covered.iter().any(|(_, reason)| reason == NOT_COVERED_UNFINISHED), "{end:?}");
 
+    let changed: Vec<&str> =
+        end.changes.as_ref().unwrap().files.iter().map(|file| file.path.as_str()).collect();
+    assert_eq!(changed, ["a.txt"], "the late file is in no record");
+
     let plain = plan(&world, 1, false, 1).await;
     assert!(entry(&plain, "a.txt").acts(), "{plain:#?}");
-    assert_eq!(entry(&plain, "late.txt").action, PlanAction::Skip(UndoReason::SnapshotFailed));
+    let outside = PlanAction::Skip(UndoReason::OutsideTurnCalls);
+    assert_eq!(entry(&plain, "late.txt").action, outside);
     let forced = plan(&world, 1, true, 1).await;
-    assert_eq!(entry(&forced, "late.txt").action, PlanAction::Delete);
+    assert_eq!(entry(&forced, "late.txt").action, outside);
 }
 
 #[tokio::test]

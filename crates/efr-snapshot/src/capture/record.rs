@@ -31,6 +31,9 @@ pub enum LeftOutReason {
     NestedRepo,
     /// The whole root: it holds more files than `snapshot.max_files`.
     RootTooLarge,
+    /// Not from a snapshot: a turn of an older efr kept only its first 5000 changed
+    /// paths, so undo cannot tell whether the turn changed this one.
+    RecordCut,
 }
 
 /// One path that a snapshot left out.

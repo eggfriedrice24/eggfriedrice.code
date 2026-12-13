@@ -24,6 +24,7 @@ async fn a_turn_compares_its_first_snapshot_with_its_last_across_calls_and_write
     // A file tool's write: the turn already has its first snapshot of this root.
     world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
     write(&dir.join("b.txt"), "new\n");
+    world.snapshots.after_write(turn(1), vec![dir.join("b.txt")], limits()).await;
 
     let changes = world.snapshots.finish_turn(turn(1), limits()).await.unwrap();
     let files: Vec<(&str, ChangeKind, u32, u32)> = changes
@@ -80,8 +81,9 @@ async fn a_turn_diff_shows_the_prefix_of_a_named_project() {
     let world = World::new();
     let named = world.dir("p/lib");
     let roots = vec![efr_snapshot::Root::new(&named, "~/p/lib/")];
-    world.snapshots.before_call(conversation(1), turn(1), roots, limits()).await.discard();
+    let call = world.snapshots.before_call(conversation(1), turn(1), roots, limits()).await;
     write(&named.join("plot.py"), "print(1)\n");
+    world.snapshots.after_call(call, limits()).await.unwrap();
     world.snapshots.finish_turn(turn(1), limits()).await.unwrap();
     let diff = world.snapshots.turn_diff(conversation(1), None, true, 100).await.unwrap().unwrap();
     assert_eq!(diff.changes.files[0].path, "~/p/lib/plot.py");
@@ -363,7 +365,7 @@ async fn after_call_moves_last_and_records_touched() {
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     let changed: Vec<&str> =
         end.changes.as_ref().unwrap().files.iter().map(|file| file.path.as_str()).collect();
-    assert_eq!(changed, ["a.txt", "b.txt", "d.txt", "e.txt"], "the turn lists every change");
+    assert_eq!(changed, ["a.txt", "d.txt", "e.txt"], "the turn lists only its calls' changes");
     let post = meta_of(&store, &home, &turn_ref(1, "post")).await;
     assert_eq!(
         post["touched"],

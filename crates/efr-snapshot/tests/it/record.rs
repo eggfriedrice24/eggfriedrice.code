@@ -1,13 +1,12 @@
 //! The record of a turn's changed paths with no cap: a turn of more than 5000 paths
 //! keeps them all in a blob, and undo, redo, a job's end and a stop of efrd read them
 //! whole. A turn of an older efr with a cut record and no blob acts on the paths of its
-//! line only.
+//! line only, and names the rest as not covered.
 
 use std::path::Path;
 use std::time::Duration;
 
-use efr_protocol::UndoReason;
-use efr_snapshot::{PlanAction, Snapshots, UndoPlan};
+use efr_snapshot::{LeftOutReason, PlanAction, Snapshots, UndoPlan};
 use efr_stdx::time::Clock as _;
 use pretty_assertions::assert_eq;
 
@@ -190,5 +189,8 @@ async fn an_older_turn_with_a_cut_record_acts_on_the_paths_of_its_line() {
     let (acts, rest) = acting(&undo);
     assert_eq!((acts.len(), rest.len()), (5000, MANY - 5000));
     let beyond = undo.roots[0].entries.iter().find(|entry| entry.path == "many/05999.txt");
-    assert_eq!(beyond.unwrap().action, PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    let not_covered = PlanAction::NotCovered(LeftOutReason::RecordCut);
+    assert_eq!(beyond.unwrap().action, not_covered, "the cut record cannot tell");
+    let forced = plan(&world, 1, true, 2).await;
+    assert_eq!(acting(&forced).0.len(), 5000, "force acts on no path outside the record");
 }

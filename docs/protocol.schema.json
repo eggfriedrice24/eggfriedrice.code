@@ -14647,7 +14647,7 @@
         },
         {
           "const": "outside_turn_calls",
-          "description": "The path changed between two calls of the turn, not in a call.",
+          "description": "No call of the turn changed the path, such as a file that another program saved\nbetween two calls or after the last one. Undo leaves it, also with `force`.",
           "type": "string"
         },
         {
@@ -14672,7 +14672,7 @@
         },
         {
           "const": "snapshot_failed",
-          "description": "A snapshot of the root failed in the turn.",
+          "description": "A snapshot of the root failed in the turn. Only an older efrd gives it.",
           "type": "string"
         },
         {

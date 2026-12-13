@@ -136,7 +136,8 @@ pub enum UndoReason {
     NoMirror,
     /// The objects of a ref are no longer in the store.
     ObjectsMissing,
-    /// The path changed between two calls of the turn, not in a call.
+    /// No call of the turn changed the path, such as a file that another program saved
+    /// between two calls or after the last one. Undo leaves it, also with `force`.
     OutsideTurnCalls,
     /// The path already has its state from before the turn.
     AlreadyDone,
@@ -147,7 +148,7 @@ pub enum UndoReason {
     Unknown,
     /// The call that changed the path did not finish, so no copy from after it exists.
     CallUnfinished,
-    /// A snapshot of the root failed in the turn.
+    /// A snapshot of the root failed in the turn. Only an older efrd gives it.
     SnapshotFailed,
     /// The snapshot store changed under an approved command that ran outside the
     /// sandbox.

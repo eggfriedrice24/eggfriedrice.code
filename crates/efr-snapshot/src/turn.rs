@@ -476,20 +476,27 @@ impl Snapshots {
             }
         };
         end.add_left_out(&path, &post.left_out);
-        let changes = if post.tree == kept.pre.tree {
+        let plain = if post.tree == kept.pre.tree {
             Some(Vec::new())
         } else {
             self.compare(&path, &kept.pre.tree, &post.tree).await
         };
-        let hidden = match &changes {
-            Some(changes) if !changes.is_empty() => self.ignored(&path, changes).await,
+        let hidden = match &plain {
+            Some(plain) if !plain.is_empty() => self.ignored(&path, plain).await,
             _ => Vec::new(),
         };
-        if let Some(changes) = &changes
-            && !changes.is_empty()
-        {
-            let shown = root.shown().to_owned();
-            end.changes = Some(Shown { root: path.clone(), shown, changes: changes.clone() });
+        if let Some(plain) = plain.filter(|plain| !plain.is_empty()) {
+            let store = Store::new(self.dir(), &path);
+            match self.own_changes(&store, &kept.pre.tree, &post.tree, plain, &kept.touched).await {
+                Ok(own) if !own.changes.is_empty() => {
+                    let shown = root.shown().to_owned();
+                    end.changes = Some(Shown { root: path.clone(), shown, changes: own.changes });
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    tracing::warn!(error = %efr_stdx::with_causes(&error), root = %path.display(), "the turn's own changes could not be found");
+                }
+            }
         }
         if !self.pre_holds(conversation, turn, &path, &kept.commit).await {
             end.not_covered.push((path, NOT_COVERED_STORE_CHANGED.to_owned()));

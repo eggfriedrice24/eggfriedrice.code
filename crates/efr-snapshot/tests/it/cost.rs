@@ -402,3 +402,38 @@ async fn a_record_over_the_cap_costs_one_blob_only_for_a_call_that_grows_it() {
     let same = call_runs(&world, 2, &dir, || write(&dir.join("many/00000.txt"), "again\n")).await;
     assert_eq!(same, below, "a record that did not grow keeps its blob");
 }
+
+#[tokio::test]
+async fn a_turn_end_builds_the_own_tree_only_when_another_program_changed_a_file() {
+    let world = World::with_git_log();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "0\n");
+    let mut ends = Vec::new();
+    for (n, theirs) in [(1, None), (2, Some("b.txt")), (3, Some("c.txt"))] {
+        let own = n != 3;
+        call_runs(&world, n, &dir, || {
+            if own {
+                write(&dir.join("a.txt"), &format!("{n}\n"));
+            }
+        })
+        .await;
+        if let Some(theirs) = theirs {
+            write(&dir.join(theirs), "another program's\n");
+        }
+        world.git_runs();
+        world.snapshots.turn_end(turn(n), limits()).await;
+        ends.push(world.git_runs());
+    }
+    let builds = |runs: &[String]| {
+        ["ls-tree", "read-tree", "update-index"].iter().any(|name| runs.contains(&(*name).into()))
+    };
+    assert!(!builds(&ends[0]), "each change is the calls': no tree more {:?}", ends[0]);
+    assert!(!builds(&ends[2]), "no change is the calls': no tree more {:?}", ends[2]);
+    // NOTE: turns 2 and 3 take the same `post`: a file that came after the last call.
+    let mut own_tree = ends[2].clone();
+    own_tree.extend(
+        ["diff-tree", "ls-tree", "read-tree", "update-index", "write-tree"].map(String::from),
+    );
+    own_tree.sort();
+    assert_eq!(ends[1], own_tree, "the own tree and its diff");
+}

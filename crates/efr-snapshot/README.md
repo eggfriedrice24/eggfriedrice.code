@@ -77,8 +77,8 @@ auto spec, section 10).
   so the call's paths join `touched` and the window of the call ends with the turn.
   Only a compare that fails there too leaves the root not complete. A call snapshot
   marked `runs_on` (a command that runs past its timeout) marks its roots as not
-  complete for the turn: undo acts on their paths outside `touched` only with
-  `--force`.
+  complete for the turn. What its command writes after the call is in no record: the
+  turn's changes do not count it, and undo leaves it, also with `--force`.
 - The mirror (`mirror.rs`): at the turn's first snapshot of a root with trusted git
   dirs (`Root::with_git`), the store fetches the project's `refs/heads/*`,
   `refs/tags/*`, `refs/stash` and a detached `HEAD` into
@@ -105,6 +105,18 @@ auto spec, section 10).
 - A snapshot that fails marks the root for the turn. When the first one fails, no
   later snapshot becomes `pre`, because a call of the turn may have written in
   between.
+- The turn's changes of a root (`changes.rs`, `Snapshots::own_changes`), the one rule
+  of the changes row, `efr diff` and undo: the diff of `pre` against the own tree,
+  which is `pre` with each path of the record as `post` has it. A file that changed in
+  the root with no call of the turn, such as a file that another program saved
+  between two calls, is not in it. When each path of the plain compare of `pre` and
+  `post` is in the record, that compare is the result and no git command runs; when
+  none is, the result is empty. Else the own tree is `post` with the other paths as
+  `pre` has them, built in the second index (`with_paths`: `read-tree`, `ls-tree`,
+  `update-index` and `write-tree`), and one `diff-tree` more gives the result. The
+  patch of `turn_diff` is the diff of `pre` against the own tree too, so it holds no
+  line of another program's file, and git pairs a rename only between the turn's own
+  paths.
 - `Snapshots::turn_end` (`TurnEnd`): the turn's last tree of each root as `post`, a
   child of `pre` (`last` goes, `post` holds `touched`), and the turn's changes, the
   `pre` and `post` of each root (`SnapshotInfo`), what they left out, and the roots
@@ -167,10 +179,10 @@ auto spec, section 10).
   it goes back to `pre`; a path that already has its `pre` state is `AlreadyDone`; a
   path that changed after the turn, that a later turn that is not undone changed, of a
   turn with no `post`, or in a root with another `(dev, ino)` waits for `force`. A path
-  that no call changed is `OutsideTurnCalls` (also with `force`, unless the record of
-  the turn's paths is cut or a snapshot failed). A path that `pre` or `post` left out,
-  or that the cut record may have left out, is not covered: undo never writes or
-  removes it. A path that is now a directory, a special file or below a link is
+  that no call changed is `OutsideTurnCalls`, also with `force`, and undo does not read
+  it on disk. A path that `pre` or `post` left out, or a path outside a cut record
+  (`RecordCut`), is not covered: undo never writes or removes it. A path that is now a
+  directory, a special file or below a link is
   `Unknown`: never written, also with `force`. Each write over an existing path and
   each removal names the blob of what is there now, for the undo trash. A file that
   undo makes again gets the mode that a snapshot recorded, else 0600 when it is
@@ -256,11 +268,13 @@ files and the first path, once per root for the life of the process, from the fi
 8 KiB of git's standard error. A git that stops with exit code 128 adds nothing, and
 the log gives a warning with git's `fatal:` line at each snapshot.
 
-The lists say what changed in a root between two snapshots, not who changed it. A
-write by another conversation's call, or by the user's editor, between a call's
-snapshots (or a turn's first and last) shows in that call's list (or turn's) too,
-also in `efr diff`. The plan lock of `auto` does not cover the snapshot after a call,
-and the other modes take no lock for a `shell` call.
+The list of a call says what changed in a root between its two snapshots, not who
+changed it. A write by another conversation's call, or by the user's editor, between
+a call's snapshots shows in that call's list too, and joins the turn's record (limit
+L1 of the docs). The plan lock of `auto` does not cover the snapshot after a call, and
+the other modes take no lock for a `shell` call. The list of a turn, and `efr diff`,
+hold only the paths of the turn's record (`own_changes`): a write between two calls
+or after the last one is not in them.
 
 A changed path shows with its root's prefix (`shown_prefix`): nothing for the turn's
 project, `~/...` below the home directory, else the absolute path.
@@ -327,7 +341,8 @@ files, links, ignored, large and build files and the file limit, the left-out re
 the modes, and a project whose config would run code at every git key it can;
 `bytes.rs` exact bytes under any `.gitattributes`; `turns.rs` the turn's refs, `last`,
 `touched`, a failed snapshot, a lost `pre`, and its diff with and without the patch;
-`record.rs` a turn of 6000 changed paths through undo, redo, a job's end, a stop of
+`own.rs` the one rule of the turn's changes, `efr diff` and undo for files of another
+program; `record.rs` a turn of 6000 changed paths through undo, redo, a job's end, a stop of
 efrd and the collector, and a cut record of an older efr; `mirror.rs` the mirror and each reason for none; `cover.rs` the coverage check;
 `undo.rs` undo, redo and the stack with an applier of the test that does what the
 daemon's does, the refs by compare and swap and with objects that the project lost,

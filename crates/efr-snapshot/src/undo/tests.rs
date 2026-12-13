@@ -2,7 +2,7 @@ use efr_protocol::UndoReason;
 use pretty_assertions::assert_eq;
 
 use super::current::Current;
-use super::decide::{Facts, Side, decide};
+use super::decide::{Facts, Side, decide, outside};
 use super::{Expect, PlanAction, valid_undo_id};
 use crate::capture::LeftOutReason;
 use crate::object::{blob_id, link_id};
@@ -16,7 +16,7 @@ fn blob(text: &str) -> Side {
 }
 
 fn turn_path() -> Facts {
-    Facts { touched: true, has_post: true, ..Facts::default() }
+    Facts { has_post: true, ..Facts::default() }
 }
 
 fn action(target: &Side, source: &Side, current: &Current, facts: Facts) -> PlanAction {
@@ -44,12 +44,6 @@ fn the_checks_come_in_their_order() {
         action(&left, &blob("new"), &Current::Unknown, forced),
         PlanAction::NotCovered(LeftOutReason::TooLarge),
         "a left out path is never touched"
-    );
-    let outside = Facts { touched: false, force: true, ..turn_path() };
-    assert_eq!(
-        action(&blob("old"), &blob("new"), &file("new"), outside),
-        PlanAction::Skip(UndoReason::OutsideTurnCalls),
-        "force does not reach a path that no call changed"
     );
     assert_eq!(
         action(&blob("old"), &blob("new"), &Current::Unknown, forced),
@@ -83,18 +77,23 @@ fn force_names_what_it_overrides() {
     let entry = decide("a", &blob("old"), &blob("new"), &file("mine"), None, forced);
     assert_eq!(entry.forced, Some(UndoReason::ChangedAfterTurn));
     assert_eq!(entry.trash, Some((blob_id(b"mine"), 0o100_644)), "the user's bytes are kept");
-    let maybe = Facts {
-        touched: false,
-        maybe_touched: Some(UndoReason::SnapshotFailed),
-        force: true,
-        ..turn_path()
-    };
-    let entry = decide("a", &blob("old"), &blob("new"), &file("new"), None, maybe);
-    assert_eq!(entry.forced, Some(UndoReason::SnapshotFailed));
-    let without = Facts { force: false, ..maybe };
+}
+
+#[test]
+fn a_path_outside_the_record_is_never_touched_and_never_read() {
+    let entry = outside("a", &blob("old"), &blob("new"), false);
+    assert_eq!(entry.action, PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    assert_eq!((entry.expect, entry.trash, entry.forced), (Expect::Unknown, None, None));
     assert_eq!(
-        action(&blob("old"), &blob("new"), &file("new"), without),
-        PlanAction::Skip(UndoReason::SnapshotFailed)
+        outside("a", &blob("old"), &blob("new"), true).action,
+        PlanAction::NotCovered(LeftOutReason::RecordCut),
+        "a cut record cannot tell"
+    );
+    let left = Side::LeftOut(LeftOutReason::TooLarge);
+    assert_eq!(
+        outside("a", &blob("old"), &left, true).action,
+        PlanAction::NotCovered(LeftOutReason::TooLarge),
+        "a snapshot's reason comes first"
     );
 }
 

@@ -1,12 +1,17 @@
 //! What differs between two trees of one store, or a tree and the store's index, from
-//! `git diff-tree` or `git diff-index --cached` with `-z -M --raw --numstat`, and the
-//! list of a call or a turn across its roots.
+//! `git diff-tree` or `git diff-index --cached` with `-z -M --raw --numstat`, the
+//! turn's own changes of a root, and the list of a call or a turn across its roots.
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fs;
+use std::iter::once;
 use std::path::{Path, PathBuf};
 
 use efr_protocol::{ChangeKind, FileChange, FileChanges};
+
+use crate::SnapshotError;
+use crate::snapshots::Snapshots;
+use crate::store::Store;
 
 /// The arguments of the comparison of two trees, before the two tree ids.
 pub(crate) const DIFF_TREE: &[&str] =
@@ -92,6 +97,56 @@ pub(crate) fn parse(out: &[u8]) -> Vec<RootChange> {
         });
     }
     changes
+}
+
+/// The turn's own changes of one root, from [`Snapshots::own_changes`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Own {
+    /// The diff of `pre` against [`Own::tree`].
+    pub(crate) changes: Vec<RootChange>,
+    /// The own tree: `pre` with each path of the record as `post` has it. A git name
+    /// of `post` itself when each path of the plain compare is in the record, and of
+    /// `pre` when none is.
+    pub(crate) tree: String,
+    /// The paths of the plain compare (and where a renamed file was) that are not in
+    /// the record, sorted.
+    pub(crate) foreign: Vec<String>,
+}
+
+impl Snapshots {
+    /// The one rule of the changes row, `efr diff` and `efr undo`: the turn's changes
+    /// of a root are the diff of `pre` against the own tree, which is `pre` with each
+    /// path of `record` as `post` (a tree id) has it. `plain` is the compare of `pre`
+    /// and `post`.
+    /// When each of its paths is in `record`, it is the result and no git command
+    /// runs; when none is, nothing is. Else this builds the own tree as `post` with
+    /// the other paths as `pre` has them, so the list and the patch come from one
+    /// diff, and git pairs a rename only between the turn's own paths.
+    pub(crate) async fn own_changes(
+        &self,
+        store: &Store,
+        pre: &str,
+        post: &str,
+        plain: Vec<RootChange>,
+        record: &BTreeSet<String>,
+    ) -> Result<Own, SnapshotError> {
+        let paths = || plain.iter().flat_map(|change| once(&change.path).chain(&change.from));
+        let foreign: BTreeSet<&String> = paths().filter(|path| !record.contains(*path)).collect();
+        if foreign.is_empty() {
+            return Ok(Own { changes: plain, tree: post.to_owned(), foreign: Vec::new() });
+        }
+        let foreign: Vec<String> = foreign.into_iter().cloned().collect();
+        if !paths().any(|path| record.contains(path)) {
+            return Ok(Own { changes: Vec::new(), tree: pre.to_owned(), foreign });
+        }
+        let tree = {
+            let slot = self.slot(store.root());
+            let _turn = slot.enter().await;
+            self.with_paths(store, post, pre, &foreign).await?
+        };
+        let changes = self.diff_trees(store, pre, &tree).await?;
+        Ok(Own { changes, tree, foreign })
+    }
 }
 
 /// Shows a deletion of a file that is still a regular file in `root` as a change with

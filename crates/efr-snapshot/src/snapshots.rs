@@ -1,7 +1,7 @@
 //! [`Snapshots`]: the store of every root and the snapshots of each call. The turn's
 //! refs are in `turn.rs`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
@@ -26,6 +26,9 @@ pub(crate) use slot::{Pin, Slot};
 /// How long one git run of a snapshot may take. The first snapshot of a large root
 /// hashes every file.
 pub const DEFAULT_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// The most paths that [`Snapshots::with_paths`] names on a command line.
+const MAX_PATH_ARGS: usize = 1000;
 
 /// The directory below efr's data root that holds every store.
 pub const SNAPSHOTS_DIR: &str = "snapshots";
@@ -738,6 +741,90 @@ impl Snapshots {
         args.extend([from, to]);
         let out = self.runner().checked(store, "diff-tree", &args, Run::default()).await?;
         self.read_changes(store, &out).await
+    }
+
+    /// The tree `base` (an object id, whose length gives the form of the zero id) with
+    /// each of `paths` as the tree (or commit) `from` has it: taken from `from`, or gone
+    /// when `from` lacks it. Built in a second index, so the store's persistent index
+    /// keeps its stat cache. The caller holds the store's gate.
+    pub(crate) async fn with_paths(
+        &self,
+        store: &Store,
+        base: &str,
+        from: &str,
+        paths: &[String],
+    ) -> Result<String, SnapshotError> {
+        let index = store.build_index();
+        let result = self.build_tree(store, &index, base, from, paths).await;
+        let _ = std::fs::remove_file(&index);
+        result
+    }
+
+    async fn build_tree(
+        &self,
+        store: &Store,
+        index: &Path,
+        base: &str,
+        from: &str,
+        paths: &[String],
+    ) -> Result<String, SnapshotError> {
+        let _ = std::fs::remove_file(index);
+        let built = |stdin: Option<Vec<u8>>, literal: bool| Run {
+            stdin,
+            literal,
+            index: Some(index),
+            ..Run::default()
+        };
+        self.runner().checked(store, "read-tree", &["read-tree", base], built(None, false)).await?;
+        // NOTE: a long list of paths could pass the limit of a command line, so it reads
+        // the whole tree. A path names the files below a directory too, so only an
+        // exact path of `paths` counts.
+        let mut args: Vec<&str> = vec!["ls-tree", "-r", "-z", "--full-tree", from];
+        if paths.len() <= MAX_PATH_ARGS {
+            args.push("--");
+            args.extend(paths.iter().map(String::as_str));
+        }
+        let listed = self.runner().checked(store, "ls-tree", &args, built(None, true)).await?;
+        let wanted: HashSet<&str> = paths.iter().map(String::as_str).collect();
+        let mut found: HashSet<&str> = HashSet::new();
+        let mut taken: Vec<u8> = Vec::new();
+        for record in listed.split(|byte| *byte == 0) {
+            let path = record
+                .iter()
+                .position(|byte| *byte == b'\t')
+                .and_then(|tab| std::str::from_utf8(&record[tab + 1..]).ok());
+            if let Some(path) = path.and_then(|path| wanted.get(path)) {
+                found.insert(path);
+                taken.extend_from_slice(record);
+                taken.push(0);
+            }
+        }
+        // NOTE: the paths that are gone go first, so a file that became a directory
+        // leaves before the files below it come.
+        let zero = "0".repeat(base.len());
+        let mut info: Vec<u8> = Vec::new();
+        for path in paths.iter().filter(|path| !found.contains(path.as_str())) {
+            info.extend_from_slice(format!("0 {zero}\t{path}").as_bytes());
+            info.push(0);
+        }
+        info.extend(taken);
+        self.runner()
+            .checked(
+                store,
+                "update-index",
+                &["update-index", "-z", "--replace", "--index-info"],
+                built(Some(info), false),
+            )
+            .await?;
+        let out =
+            self.runner().checked(store, "write-tree", &["write-tree"], built(None, false)).await?;
+        let tree = String::from_utf8(out)
+            .map(|tree| tree.trim().to_owned())
+            .map_err(|_| SnapshotError::BadOutput { command: "write-tree" })?;
+        if tree.is_empty() || !tree.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(SnapshotError::BadOutput { command: "write-tree" });
+        }
+        Ok(tree)
     }
 
     /// The changes in `out`, the output of [`changes::DIFF_TREE`] or
