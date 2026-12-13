@@ -1247,7 +1247,8 @@ What happens to the password after an approved `sudo` is `[shell] sudo_cache`:
 
 - `keep` (the default): sudo keeps its own credential cache for the hidden shell's
   terminal, 5 minutes unless `timestamp_timeout` in sudoers says otherwise, so a
-  second `sudo` in that time runs without the password. It still asks for approval.
+  second `sudo` in that time runs without the password. It still asks for approval,
+  but in full mode.
 - `per_call`: after each shell call, before anything else runs in that hidden shell,
   efr makes it forget the credentials (`sudo -k`, and `doas -L` when doas exists), so
   the next `sudo` asks for the password again. Nothing of this shows on the screen or
