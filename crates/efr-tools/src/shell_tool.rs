@@ -398,8 +398,8 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
         "network",
         "The machine's whole network with no proxy: ping, traceroute, a Wi-Fi or DNS check, \
          UDP, the LAN. Only for a call that sends to the network. A read of local state (a \
-         file, /proc, /sys, a log in $SCRATCH, iw ... get) needs no network; keep such a \
-         read out of the network call.",
+         file, /proc, /sys, a log in $SCRATCH) needs no network; keep such a read out of \
+         the network call.",
     ),
     (
         "view",

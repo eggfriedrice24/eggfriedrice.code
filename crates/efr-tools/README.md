@@ -142,8 +142,9 @@ The tools:
   The `view` text says that `ss -p` names no process of the machine, the `unmask`
   text that an unmask opens only the hidden path that it names, and the `network` text
   that it is only for a call that sends to the network: a read of local state (a file,
-  `/proc`, `/sys`, a log in `$SCRATCH`, `iw ... get`) needs none and stays out of the
-  network call (E6, 0.0.17).
+  `/proc`, `/sys`, a log in `$SCRATCH`) needs none and stays out of the network call
+  (E6, 0.0.17). It does not name `iw`: the sandbox refuses the netlink protocol of
+  `iw`, so the `view` text says that `iw` needs `needs.network`.
   Its job sentences say that `background: true` answers after at most 2 seconds with
   a job id, an output file and what the sandbox refused the job in that time, that the
   job runs until it ends, `max_minutes` passes or `job_stop` stops it, that a notice

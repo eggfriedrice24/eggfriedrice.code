@@ -13,7 +13,9 @@ use crate::testing::{FakeRunner, Fixture};
 use crate::{AccessMode, NoOutput, Tool as _, ToolError};
 
 /// E6: a read of local state needs no network, and the network need is for a call that
-/// sends (the r16 runs asked the whole network for a read of /sys or an `iw ... get`).
+/// sends (the r16 runs asked the whole network for a read of /sys). `iw` is not such a
+/// read: the sandbox refuses its netlink protocol, so the text of `view` says that iw
+/// needs `needs.network`, and the text of `network` does not name it.
 #[test]
 fn the_network_need_is_only_for_a_call_that_sends() {
     let members = super::super::NEEDS_MEMBERS;
@@ -21,11 +23,14 @@ fn the_network_need_is_only_for_a_call_that_sends() {
     assert!(text.contains("Only for a call that sends to the network."), "{text}");
     assert!(
         text.contains(
-            "A read of local state (a file, /proc, /sys, a log in $SCRATCH, iw ... get) needs \
-             no network; keep such a read out of the network call."
+            "A read of local state (a file, /proc, /sys, a log in $SCRATCH) needs no network; \
+             keep such a read out of the network call."
         ),
         "{text}"
     );
+    assert!(!text.contains("iw"), "{text}");
+    let (_, view) = members.iter().find(|(name, _)| *name == "view").unwrap();
+    assert!(view.contains("iw needs needs.network"), "{view}");
 }
 
 #[test]
