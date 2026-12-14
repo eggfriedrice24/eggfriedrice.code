@@ -1772,7 +1772,10 @@ A model-side peer holds no `approve` scope at all.
   (`SandboxService::launcher_runs`, plan PB39). `other_files` sums the files of
   another program of the roots (`TurnEnd::other_files`) and keeps the first path of
   all; it is absent while a job of the turn runs, because the job's files join the
-  turn's record only at the job's end.
+  turn's record only at the job's end. `TurnChanges::stopped` is `TurnEnd::stopped`:
+  what the call that an interrupt stopped changed in the roots up to the end of the
+  turn. Its home files are not in it; they are in `not_covered` as a call that did
+  not finish.
 - Undo (`tools/undo.rs`, `Toolbox::undo`): `efr-snapshot` plans; efrd writes. It
   refuses with `undo.enabled = false`, from a phone, while a newer turn is not undone
   (unless `force`), and lists the turns. An undo that stopped half way resumes first.

@@ -89,7 +89,10 @@ auto spec, section 10).
   failed, hand their trees before the call to the turn's record: `turn_end` compares
   each with its root before it takes `post`, with the same compare as after a call,
   so the call's paths join `touched` and the window of the call ends with the turn.
-  Only a compare that fails there too leaves the root not complete. A call snapshot
+  Only a compare that fails there too leaves the root not complete. What the trees of
+  dropped call snapshots show is also in `TurnEnd::stopped`, so the end of an
+  interrupted turn can say what the stopped call changed; a failed compare is not in
+  it. A call snapshot
   marked `runs_on` (a command that runs past its timeout) marks its roots as not
   complete for the turn. What its command writes after the call is in no record: the
   turn's changes do not count it, and undo leaves it, also with `--force`.

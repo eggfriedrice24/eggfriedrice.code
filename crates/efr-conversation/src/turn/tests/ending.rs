@@ -1,15 +1,15 @@
 //! How a turn ends: the marker after a turn that did not complete, so the next turn
 //! does not answer a cancelled prompt, and why the model stopped when it gave no answer.
 
-use efr_protocol::{Event, Origin, StopReason as WireStop, TurnId, TurnStop};
+use efr_protocol::{Event, Origin, StopReason as WireStop, StoppedCall, TurnId, TurnStop};
 use efr_provider::{Message, ProviderEvent, StopReason};
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use crate::history::INTERRUPTED_MARKER;
 use crate::testing::{
-    Harness, LogText, Setup, answer, done, expect_request, failure, request, result_message,
-    text_answer, tool_answer, tool_message,
+    Harness, LogText, Setup, answer, done, edited, expect_request, failure, find, hold, request,
+    result_message, text_answer, tool_answer, tool_message,
 };
 use crate::turn::{NOT_RUN, STOPPED};
 
@@ -86,6 +86,63 @@ async fn only_the_call_that_an_interrupt_stopped_is_marked_interrupted() {
         .collect();
     assert_eq!(marks, [(STOPPED.to_owned(), true), (NOT_RUN.to_owned(), false)]);
     h.finish();
+}
+
+/// `turn_interrupted` names the call that the interrupt stopped, with what the toolbox
+/// says that the call changed up to the end of the turn.
+#[tokio::test]
+async fn an_interrupted_turn_names_the_stopped_call_and_what_it_changed() {
+    let setup = Setup::new();
+    let state = setup.live_state(&setup.cwd, "wait");
+    let records = vec![
+        expect_request(request(vec![setup.prompt(&state, "wait")])),
+        answer(&tool_answer("call_1", "hang", &json!({}))),
+    ];
+    let mut h = setup.start(records).await;
+    *h.toolbox.turn_stopped.lock().unwrap() = Some(edited());
+
+    let sent = h.prompt("wait").await;
+    interrupt(&mut h, sent.turn_id).await;
+
+    let events = h.events().await;
+    let Event::ToolCallCompleted { call_id, .. } =
+        find(&events, |e| matches!(e, Event::ToolCallCompleted { interrupted: true, .. }))
+    else {
+        unreachable!("find returns an event it accepted");
+    };
+    let end = find(&events, |e| matches!(e, Event::TurnInterrupted { .. }));
+    let Event::TurnInterrupted { stopped_call, .. } = end else {
+        unreachable!("find returns an event it accepted");
+    };
+    assert_eq!(
+        stopped_call.map(|call| *call),
+        Some(StoppedCall { call_id, changes: Some(edited()) })
+    );
+    h.finish();
+}
+
+/// A turn that the interrupt stopped while no call ran names no stopped call, also when
+/// the toolbox reports changes of a call with no compare after it.
+#[tokio::test]
+async fn an_interrupt_while_the_model_answers_names_no_stopped_call() {
+    let setup = Setup::new();
+    let state = setup.live_state(&setup.cwd, "wait");
+    let records = vec![
+        expect_request(request(vec![setup.prompt(&state, "wait")])),
+        answer(&[ProviderEvent::TextDelta { text: "Working.".to_owned() }]),
+        hold(),
+        answer(&[done(StopReason::EndTurn, None)]),
+    ];
+    let mut h = setup.start(records).await;
+    *h.toolbox.turn_stopped.lock().unwrap() = Some(edited());
+
+    let sent = h.prompt("wait").await;
+    h.wait_for(|e| matches!(e, Event::AssistantMessageUpdated { .. })).await;
+    let params = h.interrupt_params(Some(sent.turn_id), Vec::new(), Vec::new());
+    h.handle.interrupt(params, Origin::Shell).await.expect("interrupt accepted");
+
+    let end = h.wait_end(sent.turn_id).await;
+    assert!(matches!(end, Event::TurnInterrupted { stopped_call: None, .. }), "{end:?}");
 }
 
 /// The marker comes after every message of the interrupted request and its answer, so

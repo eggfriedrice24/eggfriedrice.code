@@ -10,8 +10,8 @@ use efr_permissions::{
     Requirements, Resource, Rule,
 };
 use efr_protocol::{
-    ApprovedBy, BusyShell, CallId, ConversationId, InputWait, Launch, Mode, NeedView, Needs,
-    Origin, ProjectId, Scope, TurnId,
+    ApprovedBy, BusyShell, CallId, ChangeKind, ConversationId, InputWait, Launch, Mode, NeedView,
+    Needs, Origin, ProjectId, Scope, TurnId,
 };
 use efr_provider::EditTool;
 use efr_scope::Home;
@@ -1996,6 +1996,32 @@ async fn turn_end_names_a_home_copy_whose_call_did_not_finish() {
 
     let undo = changes.undo.unwrap();
     assert_eq!(undo.not_covered, ["~/notes.md (the call did not finish)"]);
+}
+
+#[tokio::test]
+async fn turn_end_reports_what_a_stopped_call_changed() {
+    let (_temp, root) = canonical_temp();
+    let kept = kept(&root, Settings::default()).await;
+    let app = kept_project(&kept);
+    std::fs::write(app.join("a.txt"), "old\n").unwrap();
+    std::fs::write(app.join("b.txt"), "old\n").unwrap();
+    let call = kept_call(&kept, 2, 1, "shell", json!({"command": "rm a.txt"}));
+
+    // NOTE: the snapshot before the call, then the call deletes a file and an interrupt
+    // drops the call before its snapshot after.
+    let before = kept.toolbox.snapshot_before(&call.context, &[]).await;
+    assert!(before.as_ref().is_some_and(|(taken, _)| !taken.is_empty()));
+    std::fs::remove_file(app.join("a.txt")).unwrap();
+    drop(before);
+    let id = |n: u128| uuid::Uuid::from_u128(n);
+    let changes =
+        kept.toolbox.turn_changes(ConversationId::from_uuid(id(1)), TurnId::from_uuid(id(2))).await;
+
+    let stopped = changes.stopped.expect("what the stopped call changed");
+    let files: Vec<(&str, ChangeKind)> =
+        stopped.files.iter().map(|file| (file.path.as_str(), file.kind)).collect();
+    assert_eq!(files, [("a.txt", ChangeKind::Deleted)]);
+    assert_eq!(changes.changes, Some(stopped), "the turn's changes hold the call's window");
 }
 
 #[test]

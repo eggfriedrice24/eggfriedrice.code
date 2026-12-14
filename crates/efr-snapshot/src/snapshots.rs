@@ -196,7 +196,7 @@ impl Drop for CallSnapshot {
             "a call ended without its snapshot after it; the end of its turn compares its roots"
         );
         for (root, tree, pin) in std::mem::take(&mut self.before) {
-            owner.hand(turn, root.path(), tree, pin);
+            owner.hand(turn, root.path(), tree, pin, true);
         }
     }
 }
@@ -419,7 +419,7 @@ impl Snapshots {
                         // NOTE: the end of the turn tries the compare once more, so the
                         // call's writes stay in its record (efr's r017 plan, 4.4).
                         if let Some(turn) = turn {
-                            self.hand(turn, root.path(), before, pin);
+                            self.hand(turn, root.path(), before, pin, false);
                         }
                         let state = match missed {
                             Missed::TooLarge => CallState::TooLarge,

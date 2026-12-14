@@ -70,6 +70,12 @@ pub struct TurnEnd {
     /// their count and the first path in sorted order, in the form of the changes row.
     /// Only for a root whose record of the turn is complete.
     pub other_files: Vec<(PathBuf, OtherFiles)>,
+    /// What the calls that stopped before their compare after it changed, such as a
+    /// call that an interrupt stopped: the end of the turn compares the tree before
+    /// each such call with its root, so the window of the call ends with the turn.
+    /// `None` when no such call changed a file, and for a call whose compare after it
+    /// failed.
+    pub stopped: Option<FileChanges>,
 }
 
 /// The reason in [`TurnEnd::not_covered`] for a root whose snapshot failed in the turn.
@@ -129,7 +135,7 @@ pub(crate) struct Kept {
     /// The trees before the calls that ended with no compare after them: an
     /// interrupted call, or one whose compare failed. The end of the turn compares
     /// each with the root, so the window of such a call ends with the turn.
-    pub(crate) handed: Vec<(String, Pin)>,
+    pub(crate) handed: Vec<Handed>,
     /// The paths of `touched` that another program changed too ([`Record::mixed`]).
     pub(crate) mixed: BTreeSet<String>,
     /// The tree of the newest compare of the root: `pre`, then the tree after each
@@ -143,6 +149,18 @@ pub(crate) struct Kept {
     /// The blob of the record that `last` names, once the record is over
     /// [`MAX_TOUCHED`].
     pub(crate) blob: Option<WrittenBlob>,
+    _pin: Pin,
+}
+
+/// The tree of a root before a call that ended with no compare after it
+/// ([`Kept::handed`]).
+#[derive(Debug, Clone)]
+pub(crate) struct Handed {
+    tree: String,
+    /// True when the call stopped: its snapshot dropped before the compare after it, as
+    /// when an interrupt stops the call. False when its compare after it failed.
+    stopped: bool,
+    /// Keeps `tree` until the end of the turn compares it.
     _pin: Pin,
 }
 
@@ -337,10 +355,12 @@ impl Snapshots {
     /// Hands `tree`, the snapshot of `root` before a call of the turn `turn` that ended
     /// with no compare after it, to the turn's record: the end of the turn compares it
     /// with the root and adds what changed to `touched`. `pin` keeps the tree until
-    /// then. Nothing happens for a root that the turn kept no `pre` of.
-    pub(crate) fn hand(&self, turn: TurnId, root: &Path, tree: String, pin: Pin) {
+    /// then. `stopped` says that the call stopped before its compare, so the end of the
+    /// turn also reports what changed ([`TurnEnd::stopped`]). Nothing happens for a
+    /// root that the turn kept no `pre` of.
+    pub(crate) fn hand(&self, turn: TurnId, root: &Path, tree: String, pin: Pin, stopped: bool) {
         self.with_kept(turn, root, |_, kept| {
-            kept.handed.push((tree, pin));
+            kept.handed.push(Handed { tree, stopped, _pin: pin });
             // NOTE: what changed since is the call's or another program's, and no
             // compare can tell them apart, so the next snapshot starts a new window.
             kept.seen = None;
@@ -498,9 +518,11 @@ impl Snapshots {
         .await;
         let mut end = TurnEnd::default();
         let mut shown = Vec::new();
+        let mut stopped = Vec::new();
         let mut others = Vec::new();
         let mut left_seen = HashSet::new();
         for root in ended {
+            stopped.extend(root.stopped);
             end.snapshots.extend(root.snapshots);
             for left in root.left_out {
                 push_once(&mut end.left_out, &mut left_seen, left);
@@ -512,6 +534,7 @@ impl Snapshots {
             others.extend(root.others);
         }
         end.changes = changes::merge(shown);
+        end.stopped = changes::merge(stopped);
         end.other_files = changes::others(others, &all);
         end
     }
@@ -560,13 +583,23 @@ impl Snapshots {
             end.not_covered.push((path.clone(), format!("{NOT_COVERED_REFS}{reason}")));
         }
         // NOTE: a call that ended with no compare after it changed what it changed up
-        // to now; the same compare as after a call, before `post`, takes its paths.
-        for (tree, pin) in std::mem::take(&mut kept.handed) {
-            match self.changes_since(&path, &tree, &limits, false).await {
-                Ok(compared) => kept.add(&compared.changes, false),
+        // to now; the same compare as after a call, before `post`, takes its paths. Each
+        // tree stays pinned until its compare ends.
+        let mut stopped = Vec::new();
+        for handed in std::mem::take(&mut kept.handed) {
+            match self.changes_since(&path, &handed.tree, &limits, false).await {
+                Ok(compared) => {
+                    kept.add(&compared.changes, false);
+                    if handed.stopped {
+                        stopped.extend(compared.changes);
+                    }
+                }
                 Err(_) => kept.failed = true,
             }
-            drop(pin);
+        }
+        if !stopped.is_empty() {
+            let shown = root.shown().to_owned();
+            end.stopped = Some(Shown { root: path.clone(), shown, changes: stopped });
         }
         let post = match self.snap(&path, &limits, Taking::Ignored).await {
             Ok(post) => post,
@@ -841,6 +874,8 @@ impl Snapshots {
 #[derive(Debug, Default)]
 struct RootEnd {
     changes: Option<Shown>,
+    /// What the stopped calls changed in the root ([`TurnEnd::stopped`]).
+    stopped: Option<Shown>,
     snapshots: Vec<SnapshotInfo>,
     left_out: Vec<(PathBuf, LeftOutReason)>,
     /// The entries of `left_out`, so a check for one costs O(1).

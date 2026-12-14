@@ -617,6 +617,10 @@ pub struct TurnChanges {
     /// The snapshots of the turn: both phases of each root, and the copies of files
     /// outside the roots.
     pub snapshots: Vec<SnapshotRecord>,
+    /// What the call that an interrupt stopped changed up to the end of the turn, from
+    /// the snapshot before it; `None` when it changed nothing or efr took no snapshot.
+    /// The turn puts it in the `stopped_call` of `turn_interrupted`.
+    pub stopped: Option<FileChanges>,
 }
 
 /// A turn that an undo may take back, from the log of the conversation.

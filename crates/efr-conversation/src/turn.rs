@@ -70,8 +70,8 @@ use efr_protocol::{
     AccountOut, ApprovalDecision, ApprovedBy, Attachment, AttachmentId, CallId, ConversationId,
     ConversationSummary, EffectiveSettings, ErrorBody, ErrorCode, Event, ExitKind, InputWait,
     JobInfo, JudgeKind, Launch, LimitKind, LimitReached, Mode, Origin, QuestionId, QuestionReply,
-    RecentCommand, Scope, ShellContext, StopReason as WireStop, SurfaceChange, SwitchedModel,
-    TurnId, TurnSettings, TurnStop, UserAnswer, Verdict, WithheldReason,
+    RecentCommand, Scope, ShellContext, StopReason as WireStop, StoppedCall, SurfaceChange,
+    SwitchedModel, TurnId, TurnSettings, TurnStop, UserAnswer, Verdict, WithheldReason,
 };
 use efr_provider::{
     AttachmentPart, ContentBlock, EditTool, InputKinds, Message, Provider, ProviderError, Request,
@@ -511,6 +511,9 @@ struct Turn {
     final_stop: Option<TurnStop>,
     /// The background jobs that the turn's calls started.
     jobs: Vec<JobInfo>,
+    /// The call that an interrupt stopped while it ran, for the `stopped_call` of
+    /// `turn_interrupted`.
+    stopped_call: Option<CallId>,
     /// How many tool calls the turn judged, for the limit of a wake turn.
     calls: usize,
     /// True once the turn recorded the `job_notice` events of its notices.
@@ -621,6 +624,7 @@ impl Turn {
             answer_stop: None,
             final_stop: None,
             jobs: Vec::new(),
+            stopped_call: None,
             calls: 0,
             notices_recorded: false,
             unanswered: None,
@@ -1035,7 +1039,7 @@ impl Turn {
         // interrupted or failed turn too, and every ending reports what changed and
         // what `efr undo` can take back.
         let watch = Stopwatch::start();
-        let TurnChanges { changes, undo, snapshots } =
+        let TurnChanges { changes, undo, snapshots, stopped } =
             self.shared.deps.toolbox.turn_changes(conversation_id, turn_id).await;
         tracing::debug!(phase = "turn_changes", elapsed_ms = %watch, "phase=turn_changes elapsed_ms={}", watch);
         let usage = self.usage.map(|sum| {
@@ -1082,7 +1086,9 @@ impl Turn {
                 context,
                 changes,
                 undo,
-                stopped_call: None,
+                stopped_call: self
+                    .stopped_call
+                    .map(|call_id| Box::new(StoppedCall { call_id, changes: stopped })),
             },
         };
         let key = self.model_key();
@@ -1528,6 +1534,9 @@ impl Turn {
             let watch = Stopwatch::start();
             let (refusal, refusal_kind) =
                 refused.map_or((None, None), |refused| (Some(refused.text), refused.kind));
+            if stopped {
+                self.stopped_call = Some(call_id);
+            }
             let mut events = vec![Event::ToolCallCompleted {
                 turn_id,
                 call_id,

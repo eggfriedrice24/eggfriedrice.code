@@ -438,6 +438,9 @@ async fn an_interrupted_call_joins_the_record_at_the_end_of_its_turn() {
     let shown: Vec<&str> =
         end.changes.iter().flat_map(|changes| &changes.files).map(|f| f.path.as_str()).collect();
     assert_eq!(shown, ["a.txt"], "the file of another program is not the turn's");
+    let stopped = end.stopped.expect("what the stopped call changed");
+    let stopped: Vec<&str> = stopped.files.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(stopped, ["a.txt"], "the window of the stopped call starts at its snapshot");
 
     let plan = plan(&world, 1, false, 1).await;
     let a = entry(&plan, "a.txt");
@@ -473,6 +476,7 @@ async fn a_call_whose_compare_failed_joins_the_record_at_the_end_of_its_turn() {
     assert_eq!(world.snapshots.after_call(call, limits()).await, None, "the compare failed");
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     assert!(end.not_covered.is_empty() && end.kept, "{end:?}");
+    assert_eq!(end.stopped, None, "the call ran to its end, so no call stopped");
 
     let plan = plan(&world, 1, false, 1).await;
     let a = entry(&plan, "a.txt");

@@ -1988,7 +1988,7 @@ impl Toolbox for DaemonToolbox {
             (changes, true) => changes,
             (changes, false) => Some(changes.unwrap_or_default().with_files(files)),
         };
-        TurnChanges { changes, undo, snapshots: records }
+        TurnChanges { changes, undo, snapshots: records, stopped: ended.end.stopped }
     }
 
     async fn undo(&self, request: UndoRequest) -> Result<TurnUndoResult, UndoRefused> {

@@ -771,8 +771,10 @@ by field:
   `efr undo` can take back (`TurnUndoInfo`) and the snapshots that the turn took; the
   turn asks once before its terminal event, whatever the ending, records one
   `snapshot_taken` per snapshot right before it, and puts the files and the undo info
-  in `turn_completed`, `turn_failed` or `turn_interrupted`; the default takes no
-  snapshot.
+  in `turn_completed`, `turn_failed` or `turn_interrupted`. `TurnChanges::stopped` is
+  what the call that an interrupt stopped changed up to the end of the turn; the turn
+  puts it in the `stopped_call` of `turn_interrupted`, with the id of that call, and
+  sends no `stopped_call` when no call ran. The default takes no snapshot.
 - `undo`: takes back the file and ref changes of one turn (`turn.undo`), or with
   `dry_run` only says what it would do; the default has no undo and refuses with
   `off`. `call_runs`: true while a call of the conversation still runs after its tool

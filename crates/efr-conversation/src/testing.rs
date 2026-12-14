@@ -119,6 +119,8 @@ pub(crate) struct FakeToolbox {
     pub(crate) turn_undo: Mutex<Option<TurnUndoInfo>>,
     /// The snapshots that `turn_changes` reports.
     pub(crate) snapshots: Mutex<Vec<SnapshotRecord>>,
+    /// What `turn_changes` says that the stopped call changed.
+    pub(crate) turn_stopped: Mutex<Option<FileChanges>>,
     /// When set, `turn_changes` signals [`end_reached`](Self::end_reached) and waits
     /// for [`end_released`](Self::end_released): the turn has decided how it ends and
     /// has not ended yet.
@@ -574,6 +576,7 @@ impl Toolbox for FakeToolbox {
             changes: answer.0.clone(),
             undo: self.turn_undo.lock().unwrap_or_else(PoisonError::into_inner).clone(),
             snapshots: self.snapshots.lock().unwrap_or_else(PoisonError::into_inner).clone(),
+            stopped: self.turn_stopped.lock().unwrap_or_else(PoisonError::into_inner).clone(),
         }
     }
 
