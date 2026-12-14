@@ -117,6 +117,32 @@ fn a_group_with_no_process_and_entries_that_are_no_process_read_nothing() {
     assert_eq!(tree.reads(), ReadsTerminal::No);
 }
 
+/// A refusal for a process of another user (`sudo`) is not known for that read, with no
+/// error, so the shell reads again at its next quiet row; a refusal for a process of
+/// efrd's user is the kernel's refusal of the read, an error.
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
+#[test]
+fn a_refusal_for_a_process_of_another_user_is_not_known_for_that_read() {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    let tree = Tree::new();
+    tree.process(100, GROUP, NULL_TTY, &[&read_of_fd0()], Path::new(NULL));
+    let syscall = tree.root().join("100/task/1000/syscall");
+    std::fs::set_permissions(&syscall, std::fs::Permissions::from_mode(0o000)).unwrap();
+    // NOTE: root reads a file with no permissions, so there the test has no refusal.
+    if std::fs::read(&syscall).is_ok() {
+        return;
+    }
+    let owner = std::fs::metadata(tree.root().join("100")).unwrap().uid();
+    let other = ProcReads::at(tree.root()).for_user(owner.wrapping_add(1));
+    assert_eq!(other.reads_terminal(GROUP).unwrap(), ReadsTerminal::NotKnown);
+    let own = ProcReads::at(tree.root()).for_user(owner).reads_terminal(GROUP);
+    assert_eq!(own.unwrap_err().kind(), std::io::ErrorKind::PermissionDenied);
+    // The next process of the job reads the terminal: the refusal does not hide it.
+    tree.process(101, GROUP, NULL_TTY, &[&read_of_fd0()], Path::new(NULL));
+    assert_eq!(other.reads_terminal(GROUP).unwrap(), ReadsTerminal::Yes);
+}
+
 #[test]
 fn a_tty_nr_names_its_major_and_minor() {
     // /dev/pts/208 is 136:208, and a minor over 255 keeps its high bits.

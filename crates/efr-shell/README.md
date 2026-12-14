@@ -138,7 +138,9 @@ and `D`, or the two sentinels):
   `NotKnown` waits `unknown_input_quiet` (10 s). The read of `syscall` needs ptrace
   access, which the Yama setting 1 gives efrd as the ancestor of the job; when the
   kernel refuses it, or on an arch with no table here, the session asks no more and
-  every such prompt waits the 10 s. A raw terminal (a relay such as `sudo`'s
+  every such prompt waits the 10 s. A refusal for a process of another user than
+  efrd's, such as a command that runs as root through `sudo`, is `NotKnown` for that
+  read only, and the next quiet row reads again. A raw terminal (a relay such as `sudo`'s
   `use_pty`) keeps the 3 s rule, as the relay's reads tell nothing of the program
   behind it. A full-screen program on the alternate screen is
   judged only at the timeout, as above. A run that ends, is left at its timeout or is

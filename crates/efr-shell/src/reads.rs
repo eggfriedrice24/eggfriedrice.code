@@ -20,7 +20,9 @@
 //! `ptrace_scope = 1` allows; a value of 2 or 3 refuses. A refusal is an error of
 //! [`ForegroundReads::reads_terminal`], and the shell then keeps "not known" with no
 //! further read ([`ShellReads`]), so a machine that refuses the read pays for one
-//! failed read for each shell.
+//! failed read for each shell. The kernel also refuses the read for a process of another
+//! user, such as a command that runs as root through `sudo`: that is "not known" for
+//! that read only, and the next quiet row reads again.
 
 use std::fmt;
 use std::fs;
@@ -62,11 +64,14 @@ pub trait ForegroundReads: Send + Sync + fmt::Debug {
 #[derive(Debug, Clone)]
 pub struct ProcReads {
     root: PathBuf,
+    /// The user of efrd: a refusal for a process of this user says that the kernel
+    /// refuses the read; one for a process of another user does not.
+    uid: u32,
 }
 
 impl Default for ProcReads {
     fn default() -> Self {
-        ProcReads { root: PathBuf::from("/proc") }
+        ProcReads { root: PathBuf::from("/proc"), uid: rustix::process::getuid().as_raw() }
     }
 }
 
@@ -74,7 +79,13 @@ impl ProcReads {
     /// Reads a tree laid out as `/proc` at `root`, for a test.
     #[cfg(test)]
     pub(crate) fn at(root: &Path) -> Self {
-        ProcReads { root: root.to_path_buf() }
+        ProcReads { root: root.to_path_buf(), ..ProcReads::default() }
+    }
+
+    /// The same reader as efrd of the user `uid`, for a test.
+    #[cfg(test)]
+    pub(crate) fn for_user(self, uid: u32) -> Self {
+        ProcReads { uid, ..self }
     }
 }
 
@@ -98,7 +109,7 @@ impl ForegroundReads for ProcReads {
             if pgrp != group || tty == 0 {
                 continue;
             }
-            match process_reads(&dir, tty)? {
+            match process_reads(&dir, tty, self.uid)? {
                 ReadsTerminal::Yes => return Ok(ReadsTerminal::Yes),
                 ReadsTerminal::NotKnown => found = ReadsTerminal::NotKnown,
                 ReadsTerminal::No => {}
@@ -109,8 +120,23 @@ impl ForegroundReads for ProcReads {
 }
 
 /// What the threads of the process in `dir`, whose controlling terminal is `tty`
-/// (field 7 of its `stat`), wait for.
-fn process_reads(dir: &Path, tty: u32) -> io::Result<ReadsTerminal> {
+/// (field 7 of its `stat`), wait for. The kernel refuses the read also for a process of
+/// another user than `uid`, such as a command that runs as root through `sudo`, `su`
+/// or `doas`: that refusal says nothing of the machine, so it is not known for this read
+/// only, with no error.
+fn process_reads(dir: &Path, tty: u32, uid: u32) -> io::Result<ReadsTerminal> {
+    match thread_reads(dir, tty) {
+        Err(error) if error.kind() == io::ErrorKind::PermissionDenied => {
+            let other = fs::metadata(dir).is_ok_and(|meta| meta.uid() != uid);
+            if other { Ok(ReadsTerminal::NotKnown) } else { Err(error) }
+        }
+        reads => reads,
+    }
+}
+
+/// What the threads of the process in `dir`, whose controlling terminal is `tty`, wait
+/// for; an error when the kernel refuses the read.
+fn thread_reads(dir: &Path, tty: u32) -> io::Result<ReadsTerminal> {
     let tasks = match fs::read_dir(dir.join("task")) {
         Ok(tasks) => tasks,
         // The process ended.
