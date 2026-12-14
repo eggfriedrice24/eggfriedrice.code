@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use efr_protocol::{
     ApprovedBy, BusyShell, ConversationSubscribe, ErrorBody, ErrorCode, Event, InputRespond,
-    InputRespondResult, InputWait, Method, RequestId, ShellCommandEnd, ShellInterrupt,
+    InputRespondResult, InputWait, Method, RequestId, ShellCall, ShellCommandEnd, ShellInterrupt,
     ShellInterruptResult, ShellStatusResult,
 };
 use efr_test_support::Wait;
@@ -144,6 +144,28 @@ async fn a_free_shell_says_so_and_subscribes_to_nothing() {
         .await;
     result.unwrap();
     assert_eq!(out, "the hidden shell is free\n");
+    assert_eq!(setup.keys.starts(), 0, "no key is read");
+}
+
+#[tokio::test]
+async fn a_call_of_the_turn_is_named_and_takes_no_keys() {
+    let setup = Setup::new();
+    let call = ShellCall {
+        call_id: call(),
+        command: "read x\nsecond".to_owned(),
+        since: now() - jiff::SignedDuration::from_secs(250),
+    };
+    let status = ShellStatusResult { busy: None, call: Some(call) };
+    let (result, out, _) = run(&setup, true, status, |mut conn, _| async move {
+        assert!(conn.until_closed().await.is_empty(), "no input.respond and no subscribe");
+    })
+    .await;
+    result.unwrap();
+    assert_eq!(
+        out,
+        "the hidden shell runs a call of the turn: read x second (for 4m 10s); answer it in \
+         its turn view\n"
+    );
     assert_eq!(setup.keys.starts(), 0, "no key is read");
 }
 

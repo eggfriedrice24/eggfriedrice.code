@@ -188,6 +188,51 @@ async fn busy_tells_the_command_left_running_until_it_ends() {
 }
 
 #[tokio::test]
+async fn running_tells_the_call_whose_run_is_active_and_never_with_busy() {
+    let harness = Harness::new(ZSH);
+    assert_eq!(harness.sessions.running(conversation(1)), None, "no shell yet");
+    let run = spawn_run(
+        &harness.sessions,
+        request("read -r answer").with_call(call()).with_timeout(Duration::from_secs(5)),
+    );
+    let mut terminal = harness.holder.terminal(0).await;
+    terminal.prompt().await;
+    terminal.typed_line().await;
+    let sessions = harness.sessions.clone();
+    Wait::new("the active run of the call")
+        .until(|| sessions.running(conversation(1)).is_some())
+        .await
+        .unwrap();
+    let running = harness.sessions.running(conversation(1)).unwrap();
+    assert_eq!(running.call_id, call());
+    assert_eq!(running.command, "read -r answer");
+    assert_eq!(running.since, efr_test_support::TestClock::START);
+    assert_eq!(harness.sessions.busy(conversation(1)), None, "the run has its caller");
+
+    // At its timeout the command is left running: busy, and no longer running.
+    terminal.print(b"\r\n\x1b]133;C\x07").await;
+    harness.clock.wait_for_sleeps(3).await;
+    harness.clock.advance(Duration::from_secs(5));
+    assert_eq!(run.await.unwrap().unwrap().completion, Completion::StillRunning);
+    assert!(harness.sessions.busy(conversation(1)).is_some());
+    assert_eq!(harness.sessions.running(conversation(1)), None, "never together with busy");
+    terminal.print(b"\x1b]133;D;0\x07").await;
+    Wait::new("the end of the command left running")
+        .until(|| sessions.busy(conversation(1)).is_none())
+        .await
+        .unwrap();
+
+    // A run that names no call is no call of a turn.
+    let run = spawn_run(&harness.sessions, request("true"));
+    terminal.prompt().await;
+    terminal.typed_line().await;
+    assert_eq!(harness.sessions.running(conversation(1)), None);
+    terminal.run(b"", 0).await;
+    run.await.unwrap().unwrap();
+    assert_eq!(harness.sessions.running(conversation(1)), None, "the run ended");
+}
+
+#[tokio::test]
 async fn a_failing_command_reports_its_status() {
     let harness = Harness::new(ZSH);
     let (mut terminal, run) = typed(&harness, "false").await;
@@ -1311,6 +1356,7 @@ async fn a_run_whose_shell_goes_away_while_it_waits_reports_no_wait_last() {
         life,
         activity: watch::channel(crate::session::Activity::default()).1,
         left: watch::channel(None).1,
+        running: watch::channel(None).1,
         size: Arc::new(Mutex::new(SIZE)),
         trusted: None,
         scratch: Arc::new(Mutex::new(None)),

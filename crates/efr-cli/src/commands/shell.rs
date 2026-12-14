@@ -6,8 +6,12 @@
 //!
 //! It reads `shell.status`, which reads efrd's live state: `the hidden shell is free`,
 //! else one line for the command, such as `the hidden shell runs: rsync -a ... (for 4m
-//! 10s; you approved it)`, and the row that it waits at. On a terminal it then
-//! subscribes to the conversation and stays inline until the command ends:
+//! 10s; you approved it)`, and the row that it waits at. While a call of a running turn
+//! runs in the hidden shell, one line names it, such as `the hidden shell runs a call of
+//! the turn: read x (for 4m); answer it in its turn view`, and `efr shell` ends: it
+//! reads no key and sends nothing for that call. For a command left running, on a
+//! terminal it then subscribes to the conversation and stays inline until the command
+//! ends:
 //!
 //! - Enter sends the typed line with `input.respond` and the command's call id: a hidden
 //!   answer for a hidden wait, an answer that is not shown for a visible wait that looks
@@ -32,7 +36,8 @@
 use efr_protocol::{
     CallBackground, CallBackgroundResult, ConversationId, ConversationSubscribe,
     ConversationSubscribeItem, ErrorCode, Event, InputRespond, InputRespondResult, InputWait,
-    Method, Origin, ShellInterrupt, ShellInterruptResult, ShellStatus, ShellStatusResult,
+    Method, Origin, ShellCall, ShellInterrupt, ShellInterruptResult, ShellStatus,
+    ShellStatusResult,
 };
 use efr_transport::client::{Client, ClientError, ItemStream};
 use futures::StreamExt as _;
@@ -52,6 +57,12 @@ use crate::output::Output;
 
 /// What the line of the command starts with.
 const RUNS: &str = "the hidden shell runs: ";
+
+/// What starts the line of a call of a running turn that the hidden shell runs.
+const CALL_RUNS: &str = "the hidden shell runs a call of the turn: ";
+
+/// What ends that line: the turn view answers the call, not `efr shell`.
+const CALL_ANSWER: &str = "answer it in its turn view";
 
 /// What starts the row that the command waits at.
 const BAR: &str = "  \u{2502} ";
@@ -132,7 +143,10 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ShellArgs) -> Re
     let method = Method::ShellStatus(ShellStatus { conversation_id });
     let status: ShellStatusResult = client.call(method).await?;
     let Some(busy) = status.busy else {
-        return out.out("the hidden shell is free\n");
+        return match status.call {
+            Some(call) => out.out(&call_line(ctx, &call)),
+            None => out.out("the hidden shell is free\n"),
+        };
     };
     let mut line = format!("{RUNS}{}", format::one_line(&busy.command));
     let mut facts = vec![format!("for {}", format::took(since_then(busy.since, ctx.clock.now())))];
@@ -168,6 +182,13 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ShellArgs) -> Re
     let result = session.run(out, &mut busy, stream, &mut reader).await;
     reader.stop_discarding().await;
     result
+}
+
+/// The line for a `shell` call that the hidden shell runs for a running turn (T6). Its
+/// turn view answers it, so `efr shell` reads no key and sends nothing for it.
+fn call_line(ctx: &Context, call: &ShellCall) -> String {
+    let took = format::took(since_then(call.since, ctx.clock.now()));
+    format!("{CALL_RUNS}{} (for {took}); {CALL_ANSWER}\n", format::one_line(&call.command))
 }
 
 /// Writes the muted line on stderr that says which conversation the command picked.

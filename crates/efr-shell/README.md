@@ -84,6 +84,11 @@ The `cd` waits at most `MOVE_TIMEOUT` (5 s).
   until the command ends or the shell exits. A run whose caller went away (a turn that
   the user interrupted) and a run that is stopped because nobody can answer its hidden
   wait also go on until their end, but they are not left running in this sense.
+- `ShellSessions::running(conversation)` tells the `shell` call whose run is active, as
+  an `efr_protocol::ShellCall` (the call, the first 200 characters of the line and the
+  start). The actor publishes it next to the command left running, after each message.
+  It is `None` for a run that names no call, and while a command left running holds the
+  shell, so it is never set together with `busy`.
 - A run with `RunRequest::interactive_limit` (the daemon sets it for a call that the
   user approved because it may wait for input) whose command runs keeps waiting past
   its timeout while `RunProgress::can_answer` says that a person who can type answers
@@ -363,10 +368,11 @@ Ctrl+B in the turn view:
   `ShellNotice::Adopted` with the old PTY: the daemon must never route it to the
   conversation's next shell.
 - The conversation's slot lets go of the old shell at the move. `state`, `write`,
-  `answer`, `interrupt`, `close`, `close_all`, `busy` and `screen` of the conversation
-  no longer reach it. The next run of the conversation starts a new shell in the old
-  shell's directory, while that is still a directory; else in the run's start
-  directory. The new shell has none of the old shell's variables, functions or aliases.
+  `answer`, `interrupt`, `close`, `close_all`, `busy`, `running` and `screen` of the
+  conversation no longer reach it. The next run of the conversation starts a new shell
+  in the old shell's directory, while that is still a directory; else in the run's
+  start directory. The new shell has none of the old shell's variables, functions or
+  aliases.
 - The old shell's actor keeps the command as its adopted run. Its end answers
   `AdoptedRun::ended` with the exit status of its `D` mark, or with the launcher's
   `result.json` for a sandboxed call, as a run's end does. When the shell ends first,

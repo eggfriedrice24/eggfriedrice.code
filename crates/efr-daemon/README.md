@@ -899,7 +899,10 @@ after the proof it holds its device's scopes, at most `read`, `operate` and `app
   answer for a command in the sandbox (`conflict`). `shell.status` (scope `read`,
   `methods/shell_status.rs`) answers the command as a `BusyShell` from the shell's
   live state, never from the log, so the event of an efrd that stopped since never
-  shows as busy. `shell.interrupt` (scope `terminal`, so never the phone or a
+  shows as busy. When no command is left running, it answers the `shell` call of a
+  running turn whose run is active in the hidden shell as `call`
+  (`ShellSessions::running`); the turn view answers that call, so `efr shell` only
+  names it. `shell.interrupt` (scope `terminal`, so never the phone or a
   model-side peer, `methods/shell_interrupt.rs`) sends `SIGINT` to the command's job
   only while that job holds the terminal and is not the shell itself, or with `close`
   closes the hidden shell; it is `not_found` once the command no longer runs and

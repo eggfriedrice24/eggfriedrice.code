@@ -339,9 +339,15 @@ async fn shell_timed_out_call_records_detached_and_left_running() {
     let daemon = place.daemon(&server, answers).await;
     let client = daemon.client_for_tty(TTY).await.unwrap();
     let (conversation_id, mut stream) = start(&daemon, &client, &client, None, false).await;
+    // While the call waits for its command, the shell runs a call of the turn (M5).
+    let running = status(&client, conversation_id).await;
+    assert_eq!(running.busy, None);
+    let running = running.call.expect("the call of the turn that the shell runs");
+    assert_eq!(running.command, line);
 
     let (call_id, completed, seen) = until_left(&daemon, &mut stream).await;
 
+    assert_eq!(running.call_id, call_id);
     let Event::ToolCallCompleted { left_running, is_error, .. } = completed else { unreachable!() };
     assert!(left_running, "the call answered while its command goes on");
     assert!(!is_error);
@@ -357,7 +363,9 @@ async fn shell_timed_out_call_records_detached_and_left_running() {
     });
     let approved_by = asked.then_some(ApprovedBy::You);
     assert_eq!(detached, Some((call_id, line.clone(), false, InputWait::None, approved_by)));
-    let busy = status(&client, conversation_id).await.busy.unwrap();
+    let left = status(&client, conversation_id).await;
+    assert_eq!(left.call, None, "never together with busy");
+    let busy = left.busy.unwrap();
     assert_eq!(
         (busy.call_id, busy.command.as_str(), busy.input),
         (call_id, line.as_str(), InputWait::None)
@@ -368,7 +376,7 @@ async fn shell_timed_out_call_records_detached_and_left_running() {
 
     place.release().await;
     assert_eq!(until_ended(&daemon, &mut stream).await, (ShellCommandEnd::Ended, Some(0)));
-    assert_eq!(status(&client, conversation_id).await.busy, None, "the shell is free");
+    assert_eq!(status(&client, conversation_id).await, ShellStatusResult::default(), "free");
     drop((stream, client));
     daemon.stop().await.unwrap();
 }

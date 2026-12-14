@@ -16,7 +16,8 @@ use std::time::Duration;
 use bytes::Bytes;
 use efr_holder::{ChildStatus, HolderError, PtyHolder, Signal, SignalTarget, Size};
 use efr_protocol::{
-    ApprovedBy, CallId, ConversationId, InputWait, PtyId, SecretText, Seq, ShellCommandEnd,
+    ApprovedBy, CallId, ConversationId, InputWait, PtyId, SecretText, Seq, ShellCall,
+    ShellCommandEnd,
 };
 use efr_screen::{ScreenHandle, SemanticPromptEvent, ShellMark, ShellMarkKind, ShellMarkScanner};
 use efr_stdx::time::{Clock, Sleep, Stopwatch};
@@ -564,6 +565,21 @@ impl SessionCore {
     /// The command left running in the shell, if any.
     pub(crate) fn left_running(&self) -> Option<LeftRunning> {
         self.orphan.as_ref().and_then(Orphan::view)
+    }
+
+    /// The `shell` call whose run is active, which its caller still waits for: its
+    /// turn view answers it. `None` for a run that names no call, and while a command
+    /// left running holds the shell, which [`left_running`](Self::left_running) tells.
+    pub(crate) fn running_call(&self) -> Option<ShellCall> {
+        if self.orphan.as_ref().is_some_and(|orphan| orphan.left) {
+            return None;
+        }
+        let active = self.active.as_ref()?;
+        Some(ShellCall {
+            call_id: active.call?,
+            command: active.command.clone(),
+            since: active.since,
+        })
     }
 
     /// What the runs do now.
@@ -1471,6 +1487,8 @@ pub(crate) struct SessionActor {
     pub(crate) activity: watch::Sender<Activity>,
     /// The command left running in the shell, after each message.
     pub(crate) left: watch::Sender<Option<LeftRunning>>,
+    /// The `shell` call whose run is active, after each message.
+    pub(crate) running: watch::Sender<Option<ShellCall>>,
     /// The deadline for the first marked prompt; `None` once it passed or is moot.
     pub(crate) startup: Option<Sleep>,
 }
@@ -1560,17 +1578,23 @@ impl SessionActor {
     fn publish_activity(&self) {
         // NOTE: the command left running goes first, so a reader that saw the activity
         // change finds it.
-        let left = self.core.left_running();
-        self.left.send_if_modified(|published| {
-            if *published == left {
-                return false;
-            }
-            *published = left;
-            true
-        });
+        publish(&self.left, self.core.left_running());
+        publish(&self.running, self.core.running_call());
         let now = self.core.activity();
         self.activity.send_if_modified(|published| std::mem::replace(published, now) != now);
     }
+}
+
+/// Sends `value` on `sender` only when it differs from the value published last, so a
+/// reader wakes only for a change.
+fn publish<T: PartialEq>(sender: &watch::Sender<Option<T>>, value: Option<T>) {
+    sender.send_if_modified(|published| {
+        if *published == value {
+            return false;
+        }
+        *published = value;
+        true
+    });
 }
 
 /// Types an answer for `call` when its command runs, the run reported a wait of the
@@ -1703,6 +1727,8 @@ pub(crate) struct SessionHandle {
     pub(crate) activity: watch::Receiver<Activity>,
     /// The command left running in the shell, as the actor last published it.
     pub(crate) left: watch::Receiver<Option<LeftRunning>>,
+    /// The `shell` call whose run is active, as the actor last published it.
+    pub(crate) running: watch::Receiver<Option<ShellCall>>,
     /// The terminal size the shell's programs see, shared by every clone; a finished
     /// command's output is replayed at this width.
     pub(crate) size: Arc<Mutex<Size>>,

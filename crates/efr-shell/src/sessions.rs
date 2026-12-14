@@ -13,7 +13,7 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use efr_holder::{PtyHandle, Signal, SignalTarget, Size, SpawnSpec};
 use efr_protocol::{
-    ApprovedBy, CallId, ConversationId, InputWait, PtyId, SecretText, ShellCommandEnd,
+    ApprovedBy, CallId, ConversationId, InputWait, PtyId, SecretText, ShellCall, ShellCommandEnd,
 };
 use efr_screen::ScreenHandle;
 use efr_stdx::StdxError;
@@ -685,6 +685,15 @@ impl ShellSessions {
         session.left.borrow().clone()
     }
 
+    /// The `shell` call of a running turn whose run is active in the conversation's
+    /// hidden shell: its turn view answers it. `None` when the conversation has no
+    /// shell, no run of a call is active, or a command left running holds the shell
+    /// ([`busy`](Self::busy) tells that one); never set together with `busy`.
+    pub fn running(&self, conversation: ConversationId) -> Option<ShellCall> {
+        let session = self.existing(conversation).ok()?;
+        session.running.borrow().clone()
+    }
+
     /// The screen of the conversation's shell, for attach snapshots.
     pub fn screen(&self, conversation: ConversationId) -> Option<ScreenHandle> {
         self.existing(conversation).ok().map(|session| session.screen)
@@ -916,6 +925,7 @@ impl ShellSessions {
         let (activity, activities) =
             watch::channel(Activity { starting: integration, ..Activity::default() });
         let (left, lefts) = watch::channel(None);
+        let (running, runs) = watch::channel(None);
         let targets = ReaderTargets {
             pty_id,
             recording: Arc::clone(&deps.recording),
@@ -947,6 +957,7 @@ impl ShellSessions {
             life,
             activity,
             left,
+            running,
             startup: integration.then(|| deps.clock.sleep(inner.config.startup_timeout)),
         };
         tokio::spawn(actor.run(messages));
@@ -961,6 +972,7 @@ impl ShellSessions {
             life: lives,
             activity: activities,
             left: lefts,
+            running: runs,
             size: Arc::new(Mutex::new(inner.config.size)),
             trusted,
             scratch: Arc::new(Mutex::new(None)),

@@ -157,6 +157,11 @@ in your history. In sticky mode, it goes to the agent.
 approved it and the row where it waits, or `the hidden shell is free`. It stays inline
 until the command ends.
 
+While a call of a running turn runs in the hidden shell, `,shell` shows one line, such
+as `the hidden shell runs a call of the turn: read x (for 12s); answer it in its turn
+view`, and stops. The turn view of that turn answers the call, so `,shell` reads no
+keys for it.
+
 | Key | What it does |
 |---|---|
 | Enter | Answer the wait. A password is not shown. |
