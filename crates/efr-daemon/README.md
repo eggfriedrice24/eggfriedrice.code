@@ -1020,11 +1020,14 @@ spec; `docs/sandbox.md` for the user's view):
   what it made (`Prepared::made`, `fs::Made`: the device, inode and change time).
   efrd removes a made target again (`sandbox::remove_made`, one `unlinkat` through the
   parent's descriptor) only when it is still that inode with the same change time and
-  empty, and only after a call that ended and failed with no process left
-  (`tools::unmakes`: no `left_running`, no `shell_tainted`), after a stop by the cover
-  check, or for a job that did not start. The model gets a note for each removed
-  file. An interrupted call removes nothing: its command may still run. The window
-  between the check and the `unlinkat` stays (efr's r017 plan, 5.2).
+  empty. After a call that ended and failed with no process left (`tools::unmakes`:
+  no `left_running`, no `shell_tainted`), efrd removes only the made files, and the
+  model gets a note for each removed file. A made directory stays, and the model gets
+  the note of `made_dir_note`: a `mkdir` of it without `-p` fails. A stop by the
+  cover check and a job that did not start remove both files and directories
+  (`Prepared::not_started`). An interrupted call removes nothing: its command may
+  still run. The window between the check and the `unlinkat` stays (efr's r017 plan,
+  5.2).
   Before `prepare`, the toolbox waits until the conversation's shell has no other run
   (`ShellSessions::until_free`, up to the call's timeout), so a call that queues behind
   a command still running holds no lock while it waits.
