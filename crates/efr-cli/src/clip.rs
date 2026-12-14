@@ -127,6 +127,8 @@ const DENIED_IN_DIALOG: &str = "efr: Ghostty denied the clipboard read. Nothing 
                                 config.";
 const NO_PRIMARY: &str = "efr: this clipboard is not available (primary selection).";
 const NOTHING: &str = "efr: the clipboard has no image and no text.";
+const NO_IMAGE_DATA: &str =
+    "efr: Ghostty sent no data for the image on the clipboard. Nothing was added.";
 
 /// The text while the terminal asks the user to allow the read (board LN7-Attach), with
 /// the separator of the locale.
@@ -294,6 +296,7 @@ fn answer(got: Got, clips: &Path, shell: u32, now: SystemTime, glyphs: &Glyphs) 
         End::Text(text) if text.len() > TEXT_IN_LINE_MAX => file("txt", &text),
         End::Text(text) => Answer { kind: Kind::Text, text, typed: Vec::new() },
         End::Nothing => Answer::message(Kind::Error, NOTHING),
+        End::NoImageData => Answer::message(Kind::Error, NO_IMAGE_DATA),
         End::TooLarge { bytes, limit } => {
             let message = format!(
                 "efr: the clipboard image is {}. The limit is {} (attachments.max_file_mib). \
@@ -322,6 +325,9 @@ enum End {
     Text(Vec<u8>),
     /// The clipboard had neither.
     Nothing,
+    /// The event listed an image, and the reply had no data at all: Ghostty could not
+    /// read the image from the clipboard of the desktop.
+    NoImageData,
     /// The image or the text had `bytes`, more than `limit`.
     TooLarge { bytes: u64, limit: u64 },
     /// The terminal does not allow the read (`EPERM`).
@@ -639,7 +645,8 @@ impl Reply {
                 End::Image { media, bytes: std::mem::take(&mut self.image_bytes) }
             }
             _ if !self.text.is_empty() => End::Text(std::mem::take(&mut self.text)),
-            _ => End::Nothing,
+            Some(_) => End::NoImageData,
+            None => End::Nothing,
         }
     }
 

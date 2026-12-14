@@ -143,6 +143,20 @@ fn a_text_reply_gives_the_text_and_one_with_nothing_says_so() {
 }
 
 #[test]
+fn a_listed_image_with_no_data_says_that_ghostty_sent_none() {
+    let empty = [packet("type=read:status=OK", ""), packet("type=read:status=DONE", "")].concat();
+    let (end, _) = reply(true, 100, empty.as_bytes(), 64);
+    assert_eq!(end, Some(End::NoImageData));
+    let state = tempfile::tempdir().unwrap();
+    let answer = answered(got_end(End::NoImageData), state.path(), 1);
+    assert_eq!(answer.kind, Kind::Error);
+    assert_eq!(
+        String::from_utf8(answer.text).unwrap(),
+        "efr: Ghostty sent no data for the image on the clipboard. Nothing was added."
+    );
+}
+
+#[test]
 fn an_image_over_the_limit_is_read_to_its_end_and_dropped() {
     let stream = [
         data("image/png", &[1; 60]),

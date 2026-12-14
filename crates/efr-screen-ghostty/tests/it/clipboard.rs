@@ -21,6 +21,8 @@ const PASSWORD: &str = "Zml4dHVyZS1wdw==";
 enum Clipboard {
     /// It serves `data` for its one type.
     Serves(&'static str),
+    /// It has no data for its type.
+    Empty,
     /// The read is denied: `clipboard-read = deny`, or Deny in the dialog.
     Denied,
 }
@@ -34,6 +36,7 @@ const CASES: &[(&str, &str, Clipboard)] = &[
     // read with no dialog, and only the gap of the fixture differs.
     ("dialog_allow.bin", "image/png", Clipboard::Serves("image.png")),
     ("dialog_deny.bin", "image/png", Clipboard::Denied),
+    ("image_no_data.bin", "image/png", Clipboard::Empty),
 ];
 
 fn fixtures() -> PathBuf {
@@ -67,7 +70,7 @@ fn the_clipboard_fixtures_are_what_libghostty_vt_sends_for_the_read_of_efr_clip(
         let (event, request, reply) = fixture(name);
         let data = match clipboard {
             Clipboard::Serves(file) => std::fs::read(fixtures().join(file)).unwrap(),
-            Clipboard::Denied => Vec::new(),
+            Clipboard::Empty | Clipboard::Denied => Vec::new(),
         };
         let output = RefCell::new(Vec::new());
         let granted = Cell::new(None);
@@ -77,7 +80,7 @@ fn the_clipboard_fixtures_are_what_libghostty_vt_sends_for_the_read_of_efr_clip(
             .on_clipboard_read(|_, read| {
                 granted.set(Some(read.granted()));
                 match clipboard {
-                    Clipboard::Serves(_) => {
+                    Clipboard::Serves(_) | Clipboard::Empty => {
                         let content = [ClipboardReplyContent::new(mime.as_bytes(), &data)];
                         read.reply(Ok(&content), &[], false);
                     }

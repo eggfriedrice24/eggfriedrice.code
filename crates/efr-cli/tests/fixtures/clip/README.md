@@ -24,6 +24,7 @@ made, no screenshot) and `text.txt`. An image goes in DATA packets of 4096 bytes
 | `denied.bin` | `clipboard-read = deny`: Ghostty sends `EPERM` at once. |
 | `dialog_allow.bin` | Ghostty shows its dialog, and the user clicks Allow after 4 s. |
 | `dialog_deny.bin` | Ghostty shows its dialog, and the user clicks Deny after 4 s. |
+| `image_no_data.bin` | The event lists an image, and Ghostty serves no data for it. |
 
 libghostty-vt has no dialog. So the check compares the bytes of the dialog cases with
 the reply of libghostty-vt to a granted or a denied read, and not their gaps.

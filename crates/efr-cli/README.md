@@ -1734,8 +1734,10 @@ Attachments (ADR 0026, `docs/use/attachments.md`):
   works once) and waits up to 120 s for the reply, and a lone Esc (no byte after it
   for 0.2 s) or Ctrl+C answers `none`. An `EPERM` under 250 ms after the read is the
   policy `clipboard-read = deny` (`off`); a later one, or one in the wait, is a click
-  on Deny (`error` with the board text, and the paste stays on). `--drain` reads a
-  late reply to its end and prints an empty kind.
+  on Deny (`error` with the board text, and the paste stays on). A reply with no data
+  for a listed image and no text is `error` with its own text, not the text of an
+  empty clipboard. `--drain` reads a late reply to its end and prints an
+  empty kind.
 - `format/attach.rs` writes the row of a prompt with attachments (the kind, the name,
   the pixels of an image, the size, `as a path`) and the rows of
   `attachments_withheld`. The name is an OSC 8 link to the copy

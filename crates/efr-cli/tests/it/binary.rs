@@ -920,6 +920,20 @@ fn a_deny_that_comes_later_than_the_policy_is_a_click_in_the_dialog() {
 }
 
 #[test]
+fn a_listed_image_that_ghostty_serves_no_data_for_says_so() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("image_no_data.bin");
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    ghostty.join().unwrap();
+    let message = "efr: Ghostty sent no data for the image on the clipboard. Nothing was added.";
+    assert_eq!(stdout_of(&output), format!("error\0{message}\0"), "{}", stderr_of(&output));
+}
+
+#[test]
 fn ctrl_c_gives_up_the_wait() {
     let roots = Roots::new();
     let pty = Pty::new();
