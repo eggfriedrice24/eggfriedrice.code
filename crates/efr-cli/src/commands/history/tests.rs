@@ -192,7 +192,8 @@ fn a_failed_turn_shows_its_message_safely() {
         next_cursor: None,
     };
     let text = show(&page, &RenderOptions::new(60).with_terminal(false));
-    assert!(text.ends_with("\u{2717} failed\n  boom\u{241b}[2J\n"), "{text}");
+    // NOTE: the reason stands under the outcome, as in the view (TM-Endings 21).
+    assert!(text.ends_with("\u{2717} failed\n    boom\u{241b}[2J\n"), "{text}");
 }
 
 #[test]

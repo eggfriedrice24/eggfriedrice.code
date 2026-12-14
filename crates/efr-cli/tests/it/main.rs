@@ -4,7 +4,8 @@
 //! plugin, `smoke` runs `efr` against a real daemon and `search_cost` measures `efr
 //! search --picker`, the command of each key of the picker, and `,resume` up to its
 //! first rows. `glyphs` checks that no source file writes a glyph of the table as a
-//! literal. `fake_daemon` holds the connection of the fake daemon that `binary`,
+//! literal. `notice` runs the hidden `efr notice` on a pseudo-terminal and in a pipe.
+//! `fake_daemon` holds the connection of the fake daemon that `binary`, `notice`,
 //! `picker`, `search_cost` and `perf` share.
 //! nextest names a test `efr-cli::it <module>::<test>`; `-E 'test(/^plugin::/)'`
 //! picks one module.
@@ -16,6 +17,7 @@
 mod binary;
 mod fake_daemon;
 mod glyphs;
+mod notice;
 mod perf;
 mod picker;
 mod plugin;

@@ -34,6 +34,9 @@ pub(crate) async fn main(cli: Cli, term: TermFacts) -> Exit {
             Command::Search(args) if args.is_hidden() => {
                 search::without_context(args, &error, &mut out)
             }
+            // NOTE: on any fault `efr notice` writes nothing, so the plugin prints the
+            // plain text of its lines.
+            Command::Notice(_) => Exit::DaemonError,
             _ => report(&error, &mut out, efr_config::DEFAULT_PROVIDER, &options),
         },
     }
@@ -76,6 +79,7 @@ pub(crate) async fn run(command: &Command, ctx: &Context, out: &mut Output) -> E
         Command::Push(command) => push::run(ctx, out, command).await,
         Command::Warm(args) => warm::run(ctx, args).await,
         Command::Clip(args) => crate::clip::run(ctx, out, args).await,
+        Command::Notice(args) => history::notice::run(ctx, out, args).await,
     };
     match result {
         Ok(()) => Exit::Success,

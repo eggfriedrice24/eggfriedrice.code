@@ -417,6 +417,11 @@ pub(crate) enum CliError {
     #[error("the turn was cancelled because the daemon restarted")]
     TurnCancelled,
 
+    /// `efr notice` wrote no rows: its stdout is no terminal, a mark is not one, or the
+    /// read failed or took too long. The plugin then prints the plain text of the lines.
+    #[error("the rows of the notice could not be written")]
+    NoticeNotShown,
+
     /// The daemon ended the subscription before the turn ended.
     #[error("the daemon stopped sending the turn's events before it ended")]
     SubscriptionEnded,

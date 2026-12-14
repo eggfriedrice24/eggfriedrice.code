@@ -547,3 +547,64 @@ fn the_room_of_a_held_text_is_10_rows_or_a_third_of_the_screen() {
     assert_eq!(Talk::room(24), 8);
     assert_eq!(Talk::room(2), 0);
 }
+
+/// The answers of LN7-Wake as lines of rows and blanks: "Finished" at 60 columns, and
+/// "Longer than its room" at 100 and 60.
+const FINISHED_60: [(usize, bool); 6] =
+    [(2, false), (1, true), (2, false), (1, false), (1, true), (2, false)];
+const LONGER_100: [(usize, bool); 14] = [
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, false),
+];
+const LONGER_60: [(usize, bool); 14] = [
+    (2, false),
+    (1, true),
+    (2, false),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, false),
+    (1, true),
+    (1, false),
+    (1, true),
+    (2, false),
+    (1, true),
+    (1, false),
+    (1, false),
+];
+
+/// The rows of the first `lines` lines of `answer`.
+fn rows_of_first(answer: &[(usize, bool)], lines: usize) -> usize {
+    answer[..lines].iter().map(|(rows, _)| rows).sum()
+}
+
+#[test]
+fn an_answer_is_cut_between_its_lines_as_ln7_wake_draws_it() {
+    // "Finished" at 60 columns on 24 rows: 6 rows and 3 more; the blank row before the
+    // last paragraph does not stand before the mark.
+    let (shown, hidden) = cut_at_block(&FINISHED_60, Talk::room(24));
+    assert_eq!((rows_of_first(&FINISHED_60, shown), hidden), (6, 3));
+    // "Longer than its room": 9 rows and 5 more at 100 columns on 30 rows, 8 rows and 9
+    // more at 60 columns on 24 rows.
+    let (shown, hidden) = cut_at_block(&LONGER_100, Talk::room(30));
+    assert_eq!((rows_of_first(&LONGER_100, shown), hidden), (9, 5));
+    let (shown, hidden) = cut_at_block(&LONGER_60, Talk::room(24));
+    assert_eq!((rows_of_first(&LONGER_60, shown), hidden), (8, 9));
+    // An answer that fits shows whole, and a first paragraph that alone is too tall
+    // shows nothing of it.
+    assert_eq!(cut_at_block(&FINISHED_60, 9), (6, 0));
+    assert_eq!(cut_at_block(&[(12, false), (1, true), (1, false)], 8), (0, 14));
+    assert_eq!(cut_at_block(&[], 8), (0, 0));
+}

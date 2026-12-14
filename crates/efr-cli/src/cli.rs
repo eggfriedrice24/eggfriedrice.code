@@ -154,6 +154,11 @@ pub(crate) enum Command {
     /// it with the paste event of the terminal in EFR_CLIP_EVENT).
     #[command(hide = true)]
     Clip(ClipArgs),
+    /// Write the rows of a job notice turn or a job event above the waiting prompt (the
+    /// zsh plugin runs it for a marked line of the notice file, with stdout on the
+    /// terminal).
+    #[command(hide = true)]
+    Notice(NoticeArgs),
 }
 
 /// The `efr device` commands.
@@ -533,7 +538,7 @@ impl Command {
     /// error message.
     pub(crate) fn is_quiet(&self) -> bool {
         matches!(self, Command::Search(args) if args.is_hidden())
-            || matches!(self, Command::Warm(_) | Command::Clip(_))
+            || matches!(self, Command::Warm(_) | Command::Clip(_) | Command::Notice(_))
     }
 }
 
@@ -652,6 +657,15 @@ pub(crate) struct ClipArgs {
     /// Read a reply of the terminal that came too late to its end and drop it.
     #[arg(long)]
     pub(crate) drain: bool,
+}
+
+/// The arguments of `efr notice`.
+#[derive(Debug, Args)]
+pub(crate) struct NoticeArgs {
+    /// The events to write, each as `<conversation id>:<first seq>-<last seq>`, as efrd
+    /// marks a line of the notice file.
+    #[arg(required = true, value_name = "MARK")]
+    pub(crate) marks: Vec<String>,
 }
 
 /// The arguments of `efr away`.

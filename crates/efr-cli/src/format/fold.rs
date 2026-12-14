@@ -558,6 +558,35 @@ impl Talk {
     }
 }
 
+/// The cut of an answer to `room` rows (LN7-Wake "Longer than its room"): `lines` gives
+/// for each line of the rendered answer the rows that the terminal wraps it into and
+/// whether it is blank. Gives how many lines from the first show, and how many rows the
+/// rest takes, blank rows too. The cut comes only between two lines, so it is never
+/// inside a wrapped paragraph or list item; no blank line ends the shown part. An
+/// answer that fits shows whole. An answer whose first line alone takes more than
+/// `room` rows shows no line. Pure: the caller writes the rows and
+/// [`super::full::more_rows`] for the rest.
+pub(crate) fn cut_at_block(lines: &[(usize, bool)], room: usize) -> (usize, usize) {
+    let total: usize = lines.iter().map(|(rows, _)| rows).sum();
+    if total <= room {
+        return (lines.len(), 0);
+    }
+    let mut shown: usize = 0;
+    let mut used = 0;
+    for (rows, _) in lines {
+        if used + rows > room {
+            break;
+        }
+        used += rows;
+        shown += 1;
+    }
+    while let Some(&(rows, true)) = shown.checked_sub(1).and_then(|last| lines.get(last)) {
+        used -= rows;
+        shown -= 1;
+    }
+    (shown, total - used)
+}
+
 /// The row of a lane note, with its newline, for the options of the lane: `text`, a text
 /// of the model, as one plain line (no marks of Markdown, `format::markdown_words`; safe
 /// to print, `plain_words`; a path under `home` from `~`), in `DimItalic`, cut after a

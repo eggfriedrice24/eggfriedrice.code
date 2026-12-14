@@ -63,7 +63,9 @@ use efr_protocol::{
     JudgeKind, Method, Origin, PageCursor, QuestionId, QuestionOption, Scope, Seq, StoppedCall,
     StoredCopyReason, SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
-use efr_render::{Glyphs, RenderOptions, render, render_trace, text_width};
+use efr_render::{
+    Glyphs, RenderOptions, display_rows, display_width, render, render_trace, text_width,
+};
 use efr_transport::client::Client;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -462,17 +464,8 @@ pub(crate) fn print(
     if shown.last_undone {
         undone.extend(last_started(&page.events));
     }
-    let mut transcript = Transcript::new(conversation_id, shown, out, undone);
-    for group in in_turn_order(&page.events) {
-        transcript.home_changes(&group);
-        transcript.web_group(&group);
-        for (at, envelope) in group.iter().enumerate() {
-            transcript.event(envelope, group.get(at + 1..).unwrap_or_default());
-        }
-        transcript.end_group();
-    }
-    let turns = transcript.turns;
-    let mut printed = transcript.finish();
+    let transcript = Transcript::new(conversation_id, shown, out, undone);
+    let (mut printed, turns) = transcript.events(page);
     if turns > 0 && !shown.verbose {
         let footer = format::paint(VERBOSE_ADDS, Tone::Dim, options);
         let _ = write!(printed.text, "\n{footer}\n");
@@ -481,6 +474,28 @@ pub(crate) fn print(
     // the prompt theme sets the space above the next prompt (user decision of
     // 2026-12-08).
     printed
+}
+
+/// The rows of `page` above a waiting prompt (`efr notice`, LN7-Wake): the rows of a
+/// job event, or the turn of a job notice as a transcript writes it, with no head of
+/// the conversation and no model row, each answer cut between its lines to `room` rows
+/// with `… 5 more rows · ,last shows all` for the rest, and one blank row after the end
+/// of a turn.
+pub(crate) fn notice_rows(
+    conversation_id: ConversationId,
+    page: &ConversationHistoryResult,
+    shown: &Shown<'_>,
+    room: usize,
+) -> String {
+    let mut transcript =
+        Transcript::new(conversation_id, shown, String::new(), undone_turns(&page.events));
+    transcript.notice = Some(room);
+    let (printed, turns) = transcript.events(page);
+    let mut rows = printed.text;
+    if turns > 0 {
+        rows.push('\n');
+    }
+    rows
 }
 
 /// The last line of a transcript without `--verbose`.
@@ -680,6 +695,9 @@ struct Transcript<'a> {
     stopped: Option<Box<EventEnvelope>>,
     /// The effort of the turn that started last, for its line of a switch of model.
     effort: Option<String>,
+    /// The provider that ran the turn that started last: the login fix of a failed turn
+    /// names its login.
+    provider: Option<String>,
     /// The turns that started on the page.
     turns: usize,
     /// The prompt that was written last: its turn and where its lines start in `out`.
@@ -755,6 +773,9 @@ struct Transcript<'a> {
     /// The turns that `efr undo` took back ([`undone_turns`]): their end rows give no
     /// undo hint (O1).
     undone: HashSet<TurnId>,
+    /// The rows above a waiting prompt ([`notice_rows`]): the room of an answer. A turn
+    /// there has no model row.
+    notice: Option<usize>,
 }
 
 /// The rows that a text of the model has to be a lane note in a transcript (D37): a
@@ -822,6 +843,7 @@ impl<'a> Transcript<'a> {
             at: None,
             stopped: None,
             effort: None,
+            provider: None,
             turns: 0,
             prompt_at: None,
             switch: None,
@@ -850,7 +872,23 @@ impl<'a> Transcript<'a> {
             files: Vec::new(),
             changed: TurnFiles::default(),
             undone,
+            notice: None,
         }
+    }
+
+    /// Writes the events of `page` by turn ([`in_turn_order`]); gives the transcript and
+    /// the count of the turns that started on the page.
+    fn events(mut self, page: &ConversationHistoryResult) -> (Printed, usize) {
+        for group in in_turn_order(&page.events) {
+            self.home_changes(&group);
+            self.web_group(&group);
+            for (at, envelope) in group.iter().enumerate() {
+                self.event(envelope, group.get(at + 1..).unwrap_or_default());
+            }
+            self.end_group();
+        }
+        let turns = self.turns;
+        (self.finish(), turns)
     }
 
     /// Starts the steps of web search of `group`: the sources that its report names
@@ -1114,7 +1152,12 @@ impl<'a> Transcript<'a> {
                 if let Some(settings) = settings {
                     self.effort =
                         settings.effort.clone().or_else(|| settings.default_effort.clone());
-                    self.model_line(settings);
+                    self.provider.clone_from(&settings.provider);
+                    // NOTE: above a waiting prompt the head row of the turn stands alone
+                    // (LN7-Wake).
+                    if self.notice.is_none() {
+                        self.model_line(settings);
+                    }
                 }
                 if let Some(attachments) = self.chips.remove(turn_id) {
                     let rows = attach::chip_rows(
@@ -1698,6 +1741,7 @@ impl<'a> Transcript<'a> {
             Event::TurnCompleted { turn_id, stop, changes, undo, usage, context, .. } => {
                 self.flush_calls();
                 self.unread_steers();
+                self.end_block();
                 let glyphs = self.options.glyphs();
                 if let Some(stop) = stop {
                     self.pieces(&ending::stop_line(stop, glyphs));
@@ -1717,6 +1761,7 @@ impl<'a> Transcript<'a> {
                 // as the next prompt, or the user takes them back: that prompt or the
                 // note of `steering_withdrawn` shows them.
                 self.steers.clear();
+                self.end_block();
                 self.end_rows(*turn_id, false, changes.as_ref(), undo.as_ref());
                 let line =
                     ending::interrupted_line(self.took(), context.as_ref(), self.options.glyphs());
@@ -1726,6 +1771,7 @@ impl<'a> Transcript<'a> {
             Event::TurnFailed { turn_id, error, changes, undo, usage, account_out, .. } => {
                 self.flush_calls();
                 self.unread_steers();
+                self.end_block();
                 self.end_rows(*turn_id, false, changes.as_ref(), undo.as_ref());
                 let failed = ending::failed_line(self.took(), self.options.glyphs());
                 // NOTE: an account that was out keeps its reason on the row of the
@@ -1741,10 +1787,18 @@ impl<'a> Transcript<'a> {
                     self.usage(usage.as_ref());
                     return;
                 }
-                // NOTE: the reason stands under the outcome and the note of the stored
-                // copy under both, as in the turn (`follow::view::ending`).
+                // NOTE: the reason and its fix stand under the outcome, each on its row,
+                // and the note of the stored copy under them, as in the turn
+                // (`follow::view::ending`, TM-Endings 21, 22).
                 let note = self.outcome_line(failed, None);
-                self.note(&format::one_line(&error.message));
+                let provider = self.provider.as_deref().unwrap_or(efr_config::DEFAULT_PROVIDER);
+                let (reason, fix) = crate::error::turn_failure(error, provider);
+                for row in ending::failure_rows(&reason, fix.as_ref()) {
+                    self.out.push_str(&format::lane_rows(
+                        &ending::rows(&row, UNDER, &self.inner),
+                        format::LANE,
+                    ));
+                }
                 self.stored_copy_note(note);
                 self.usage(usage.as_ref());
             }
@@ -1830,6 +1884,21 @@ impl<'a> Transcript<'a> {
         if let Some(usage) = usage.filter(|_| self.verbose) {
             self.dim_lines(&[format::usage_line(usage)]);
         }
+    }
+
+    /// Above a waiting prompt, the blank row before the end rows of a turn, after a row
+    /// too, as the view writes it (`Block::End`, LN7-Wake 12). The end rows that follow
+    /// stand together.
+    fn end_block(&mut self) {
+        // NOTE: a transcript keeps its end rows right under a row, as its snapshots
+        // and TM-Web 14 have them.
+        if self.notice.is_none() {
+            return;
+        }
+        self.out.push_str(self.spacing.before(Block::End));
+        // NOTE: the end rows go out as rows of the design, with no blank row between
+        // them.
+        let _ = self.spacing.before(Block::Row);
     }
 
     /// The end rows of a turn that `completed` or not, as the view shows them
@@ -2086,6 +2155,10 @@ impl<'a> Transcript<'a> {
     /// steer that lands… (5 rows)`.
     fn answer(&mut self, text: &str, rendered: &str, rows: usize) {
         self.out.push_str(self.spacing.before(Block::Message));
+        if let Some(room) = self.notice {
+            self.capped(rendered, room);
+            return;
+        }
         if !self.last {
             self.out.push_str(rendered);
             if !rendered.ends_with('\n') {
@@ -2110,6 +2183,32 @@ impl<'a> Transcript<'a> {
             (count, Tone::Dim),
         ];
         self.out.push_str(&format::own_line(&row, self.options));
+    }
+
+    /// An answer above a waiting prompt (LN7-Wake): the lines of `rendered` that fit in
+    /// `room` rows, cut between two lines (`fold::cut_at_block`), then the muted row
+    /// `… 5 more rows · ,last shows all` in the lane for the rest.
+    fn capped(&mut self, rendered: &str, room: usize) {
+        let (width, method) = (self.options.width(), self.options.width_method());
+        let lines: Vec<&str> = rendered.split_inclusive('\n').collect();
+        let sizes: Vec<(usize, bool)> = lines
+            .iter()
+            .map(|line| {
+                let line = line.strip_suffix('\n').unwrap_or(line);
+                (display_rows(line, usize::from(width), method), display_width(line, method) == 0)
+            })
+            .collect();
+        let (shown, hidden) = fold::cut_at_block(&sizes, room);
+        for line in &lines[..shown] {
+            self.out.push_str(line);
+        }
+        if !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
+        if hidden > 0 {
+            self.out
+                .push_str(&format::lane_rows(&full::more_rows(hidden, &self.inner), format::LANE));
+        }
     }
 
     /// The row of a phase of reasoning that ran `secs` seconds (`--verbose`, the spec row
@@ -2312,5 +2411,6 @@ fn short_time(at: Timestamp, zone: &TimeZone) -> String {
     jiff::fmt::strtime::format("%H:%M", &zoned).unwrap_or_default()
 }
 
+pub(crate) mod notice;
 #[cfg(test)]
 mod tests;
