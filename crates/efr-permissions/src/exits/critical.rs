@@ -33,7 +33,7 @@ use std::ptr;
 
 use super::ExitInput;
 use super::envelope::{Envelope, resolve};
-use super::placed::placed_commands;
+use super::placed::{placed_commands, wrapper_options};
 use super::scan::{self, CdTarget, OPAQUE, Segment, is_assignment};
 use crate::command::{base_name, git};
 use crate::path_class::normalize;
@@ -183,7 +183,7 @@ impl Guard<'_> {
                     commands[..index].iter().any(|(outer, _)| program(outer) == "xargs");
                 // NOTE: `env -C ~ rm -rf .` runs `rm` in `~`, as `cd ~ && rm -rf .`.
                 if let Some((outer, _)) = index.checked_sub(1).and_then(|at| commands.get(at))
-                    && let Some(cd) = wrapper_dir(&with_raw(segment, outer))
+                    && let Some(cd) = wrapper_dir(segment, outer)
                 {
                     let from = moved.as_deref().unwrap_or(dirs);
                     moved = Some(wrapper_dirs(&cd, from, self.locations, self.empty));
@@ -527,29 +527,27 @@ fn with_raw<'s>(segment: &'s Segment, command: &'s [String]) -> Vec<Word<'s>> {
 const CHDIR_OPTIONS: &[(&str, &[&str])] =
     &[("env", &["-C", "--chdir"]), ("sudo", &["-D", "--chdir"]), ("run0", &["-D", "--chdir"])];
 
-/// The dir that the wrapper `words` gives the command that it runs, as the target of a
-/// `cd`: the value of `-C dir`, `--chdir dir` or `--chdir=dir`. `None` for another
-/// program and with no such option.
-fn wrapper_dir(words: &[Word<'_>]) -> Option<CdTarget> {
-    let (first, rest) = words.split_first()?;
-    let program = base_name(first.text);
-    let (_, options) = CHDIR_OPTIONS.iter().find(|(name, _)| *name == program)?;
+/// The dir that the wrapper `command`, a command of `segment`, gives the command that it
+/// runs, as the target of a `cd`: the value of `-C dir`, `--chdir dir` or
+/// `--chdir=dir`, the last one when there are more. The options of the wrapper come from
+/// the walk of `placed.rs` ([`wrapper_options`]), so the value of another option is
+/// never read as one (`sudo -u root -D / ...`). `None` for another program and with no
+/// such option.
+fn wrapper_dir(segment: &Segment, command: &[String]) -> Option<CdTarget> {
+    let program = program(command);
+    let (_, chdir) = CHDIR_OPTIONS.iter().find(|(name, _)| *name == program)?;
+    let options = wrapper_options(program, command.get(1..)?)?;
+    let words = with_raw(segment, command);
+    let rest = words.get(1..)?;
     let mut found = None;
-    let mut at = 0;
-    while let Some(word) = rest.get(at) {
-        if word.text == "--" || !word.text.starts_with('-') || word.text.len() == 1 {
-            break;
-        }
-        if options.contains(&word.text) {
-            let value = rest.get(at + 1)?;
+    for (at, value) in options {
+        let word = rest[at];
+        if chdir.contains(&word.text) {
+            let value = rest.get(value?)?;
             found = Some(CdTarget { word: value.text.to_owned(), raw: value.raw.to_owned() });
-            at += 2;
         } else if let Some(value) = word.text.strip_prefix("--chdir=") {
             let raw = word.raw.strip_prefix("--chdir=").unwrap_or(value);
             found = Some(CdTarget { word: value.to_owned(), raw: raw.to_owned() });
-            at += 1;
-        } else {
-            at += 1;
         }
     }
     found

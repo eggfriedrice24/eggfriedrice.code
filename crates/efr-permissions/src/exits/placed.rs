@@ -247,22 +247,49 @@ fn skip_assignments(words: &[String]) -> &[String] {
 
 /// The words after a wrapper's options, assignments and positional words.
 fn past_wrapper<'a>(words: &'a [String], values: &[&str], positional: usize) -> &'a [String] {
+    let at = (walk_options(words, values, |_, _| {}) + positional).min(words.len());
+    &words[at..]
+}
+
+/// The options of the wrapper `program` in `words`, the words after the program, before
+/// the command that it runs: the index of each option word, with the index of its value
+/// word when the option takes the next word as its value (the value word may be
+/// missing). `None` when `program` is no wrapper of [`WRAPPERS`].
+pub(super) fn wrapper_options(
+    program: &str,
+    words: &[String],
+) -> Option<Vec<(usize, Option<usize>)>> {
+    let (_, values, _) = WRAPPERS.iter().find(|(name, _, _)| *name == program)?;
+    let mut found = Vec::new();
+    walk_options(words, values, |at, value| found.push((at, value)));
+    Some(found)
+}
+
+/// Walks the options and assignments of a wrapper at the start of `words`, the words
+/// after its program, where `values` are the options that take the next word as their
+/// value. Gives `option` the index of each option word and the index of its value word,
+/// if it takes one. Returns the index past the options, which can be past the end.
+fn walk_options(
+    words: &[String],
+    values: &[&str],
+    mut option: impl FnMut(usize, Option<usize>),
+) -> usize {
     let mut at = 0;
     while let Some(word) = words.get(at) {
         if word == "--" {
-            at += 1;
-            break;
+            return at + 1;
         }
         if word.starts_with('-') && word.len() > 1 {
-            at += if values.contains(&word.as_str()) { 2 } else { 1 };
+            let takes_value = values.contains(&word.as_str());
+            option(at, takes_value.then_some(at + 1));
+            at += if takes_value { 2 } else { 1 };
         } else if is_assignment(word) {
             at += 1;
         } else {
             break;
         }
     }
-    let at = (at + positional).min(words.len());
-    &words[at..]
+    at
 }
 
 /// The commands of the `-exec`, `-execdir`, `-ok` and `-okdir` actions of `find`.
