@@ -49,6 +49,19 @@ pub fn span(seconds: u64) -> String {
     }
 }
 
+/// A running time in whole seconds, as the status row and a job row count it: `0s` to
+/// `59s`, then `1m 00s`, then `1h 00m 00s`. The seconds keep two digits from one minute
+/// on, so a counter that runs does not change its width at each second.
+pub fn elapsed(time: Duration) -> String {
+    let seconds = time.as_secs();
+    let (hours, minutes, secs) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
+    match (hours, minutes) {
+        (0, 0) => format!("{secs}s"),
+        (0, _) => format!("{minutes}m {secs:02}s"),
+        _ => format!("{hours}h {minutes:02}m {secs:02}s"),
+    }
+}
+
 /// One MiB, the unit of `attachments.max_file_mib`.
 pub const MIB: u64 = 1024 * 1024;
 

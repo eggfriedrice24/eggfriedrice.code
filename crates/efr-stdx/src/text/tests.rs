@@ -4,7 +4,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 
 use super::{
-    FORMAT_CHARS, INPUT_WAITS, NOTICE_BODY_MAX, QUESTION_WAITS, byte_size, hex, is_format,
+    FORMAT_CHARS, INPUT_WAITS, NOTICE_BODY_MAX, QUESTION_WAITS, byte_size, elapsed, hex, is_format,
     notice_body, notice_ended, notice_place, omitted_marker, one_line, span,
 };
 
@@ -16,6 +16,26 @@ use super::{
 #[case(3 * 86_400 + 4 * 3_600 + 59, "3d 4h")]
 fn a_span_has_its_two_largest_units(#[case] seconds: u64, #[case] want: &str) {
     assert_eq!(span(seconds), want);
+}
+
+#[rstest]
+#[case(0, "0s")]
+#[case(1, "1s")]
+#[case(59, "59s")]
+#[case(60, "1m 00s")]
+#[case(61, "1m 01s")]
+#[case(119, "1m 59s")]
+#[case(120, "2m 00s")]
+#[case(3_599, "59m 59s")]
+#[case(3_600, "1h 00m 00s")]
+#[case(3_725, "1h 02m 05s")]
+fn elapsed_time_counts_seconds_then_minutes_then_hours(#[case] seconds: u64, #[case] want: &str) {
+    assert_eq!(elapsed(Duration::from_secs(seconds)), want);
+}
+
+#[test]
+fn elapsed_time_counts_whole_seconds() {
+    assert_eq!(elapsed(Duration::from_millis(1_999)), "1s");
 }
 
 #[test]

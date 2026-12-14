@@ -12,6 +12,7 @@ use std::time::Duration;
 
 use efr_protocol::{ApprovalDecision, Origin};
 use efr_render::{Attrs, ColourMode, RenderOptions, Role, WidthMethod, text_width};
+pub(crate) use efr_stdx::text::elapsed;
 use efr_stdx::text::{is_format, span};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
@@ -1144,18 +1145,6 @@ pub(crate) fn ago(then: Timestamp, now: Timestamp) -> String {
 pub(crate) fn until(then: Timestamp, now: Timestamp) -> String {
     let seconds = then.duration_since(now).as_secs();
     if seconds < 0 { ago(then, now) } else { format!("in {}", span(seconds.unsigned_abs())) }
-}
-
-/// A running time in whole seconds, as the status row counts it: `0s` to `59s`, then
-/// `1m 00s`, then `1h 00m 00s`.
-pub(crate) fn elapsed(time: Duration) -> String {
-    let seconds = time.as_secs();
-    let (hours, minutes, secs) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
-    match (hours, minutes) {
-        (0, 0) => format!("{secs}s"),
-        (0, _) => format!("{minutes}m {secs:02}s"),
-        _ => format!("{hours}h {minutes:02}m {secs:02}s"),
-    }
 }
 
 /// How long a turn took: tenths of a second under 10 s, such as `4.2s`, else as

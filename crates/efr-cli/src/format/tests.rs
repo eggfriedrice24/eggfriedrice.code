@@ -14,9 +14,9 @@ use serde_json::json;
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
     approval_summary, call_text, code_block, cut, cut_middle, cut_path_middle, cut_pieces,
-    cut_pieces_at_words, cut_words, elapsed, lane_rows, lines, local_time, markdown_words,
-    one_line, paint, path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
-    until, usage_line, wrap_command, wrap_spans, wrap_words,
+    cut_pieces_at_words, cut_words, lane_rows, lines, local_time, markdown_words, one_line, paint,
+    path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result, until, usage_line,
+    wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -316,24 +316,6 @@ fn format_characters_show_as_a_stand_in_in_every_line() {
     // Text without one stays as it is.
     assert!(matches!(lines("plain\ntext"), std::borrow::Cow::Borrowed(_)));
     assert_eq!(one_line("naïve 日本 \u{1f600}"), "naïve 日本 \u{1f600}");
-}
-
-#[test]
-fn elapsed_time_counts_seconds_then_minutes_then_hours() {
-    let cases = [
-        (0, "0s"),
-        (1, "1s"),
-        (59, "59s"),
-        (60, "1m 00s"),
-        (61, "1m 01s"),
-        (3_599, "59m 59s"),
-        (3_600, "1h 00m 00s"),
-        (3_725, "1h 02m 05s"),
-    ];
-    for (seconds, shown) in cases {
-        assert_eq!(elapsed(Duration::from_secs(seconds)), shown, "{seconds}");
-    }
-    assert_eq!(elapsed(Duration::from_millis(1_999)), "1s");
 }
 
 #[test]

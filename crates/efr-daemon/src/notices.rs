@@ -63,7 +63,7 @@ use efr_protocol::{
     ApprovedBy, CallId, ConversationId, ErrorCode, Event, EventEnvelope, HeldReason, InputWait,
     JobState, JobStopBy, Scope, ShellCommandEnd, TurnId,
 };
-use efr_stdx::text::{INPUT_WAITS, QUESTION_WAITS, notice_body, notice_place, one_line};
+use efr_stdx::text::{INPUT_WAITS, QUESTION_WAITS, elapsed, notice_body, notice_place, one_line};
 use jiff::Timestamp;
 use tokio::sync::broadcast::error::RecvError;
 use tokio_util::sync::CancellationToken;
@@ -245,7 +245,7 @@ fn exited_line(
     command: Option<&str>,
     extra: &str,
 ) -> String {
-    let head = format!("efr: job {job_id} ended after {}", elapsed(ran_secs));
+    let head = format!("efr: job {job_id} ended after {}", elapsed(Duration::from_secs(ran_secs)));
     let mut tail = String::new();
     if let Some(command) = command.map(|command| one_line(command.trim(), COMMAND_CHARS)) {
         tail.push_str(&format!(" \u{b7} {command}"));
@@ -295,16 +295,6 @@ fn painted(pieces: &[(&str, &str)]) -> String {
         .map(|(role, text)| format!("{role}\t{}", one_line(text, MAX_CHARS)))
         .collect();
     parts.join("\t")
-}
-
-/// How long a job ran, as efr counts a running time: `42s`, `4m 12s`, `1h 05m 00s`.
-fn elapsed(seconds: u64) -> String {
-    let (hours, minutes, secs) = (seconds / 3_600, seconds / 60 % 60, seconds % 60);
-    match (hours, minutes) {
-        (0, 0) => format!("{secs}s"),
-        (0, _) => format!("{minutes}m {secs:02}s"),
-        _ => format!("{hours}h {minutes:02}m {secs:02}s"),
-    }
 }
 
 /// The most characters of the row that asks for input in a notice.

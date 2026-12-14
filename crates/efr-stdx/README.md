@@ -45,7 +45,8 @@ Modules, in the order of the milestone 1 file map:
   wake of a waiting prompt) and `efr` (the notice of a wait and of the end of a turn)
   both use it, with the two phrases that they share: `QUESTION_WAITS` (`a question
   waits`) and `INPUT_WAITS` (`a command waits for input`). The other texts that efrd
-  and `efr` both write: `span(seconds)` (`4m 12s`), `notice_ended(place, took,
+  and `efr` both write: `span(seconds)` (`4m 12s`), `elapsed(time)` (a running time,
+  `42s`, `4m 02s`, `1h 05m 00s`, in the status row and a job row), `notice_ended(place, took,
   failed)` (the body of the end of a turn), `byte_size(bytes)` (`14 KB`, `2.1 MB`, for
   the label of an attachment and its row), `omitted_marker(n)` (`[... N bytes omitted
   ...]`, the one marker of a cut output) and `hex(bytes)` (lowercase hex, for a
