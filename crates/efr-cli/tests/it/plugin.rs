@@ -1602,7 +1602,7 @@ fn e2e_a_pick_up_gives_the_terminal_the_mode_that_its_turn_ran_in() {
         assert!(!Path::new(&file).exists(), "the plugin removes the file: {word}");
         let expected: Vec<String> = match taken {
             Some(mode) => vec![
-                format!(",mode: {mode} for this terminal from the next prompt"),
+                format!("  ,mode: {mode} for this terminal from the next prompt"),
                 format!("corner {mode}"),
             ],
             None => vec!["corner cautious".to_owned()],

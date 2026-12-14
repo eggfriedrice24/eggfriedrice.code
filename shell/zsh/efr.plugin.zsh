@@ -617,7 +617,8 @@ _efr_take_mode() {
     _efr_turn_setting mode $word
   elif [[ $word != full ]]; then
     typeset -g _efr_turn_mode=$word
-    _efr_print_painted muted ",mode: $word for this terminal from the next prompt" >&2
+    # Two columns in, as a row of the turn that took the mode (LN8-Pickup).
+    _efr_print_painted muted "  ,mode: $word for this terminal from the next prompt" >&2
   fi
   return 0
 }
