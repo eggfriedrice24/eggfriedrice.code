@@ -37,6 +37,7 @@ sections Context, Decision and Consequences.
 - [0029: In auto, a call gets only what the model declares](0029-declared-needs-only.md). Status: accepted, 2026-11-20.
 - [0030: What efr proves before it folds a call](0030-what-efr-proves-before-it-folds-a-call.md). Status: accepted, 2026-12-08.
 - [0031: Full mode skips permissions](0031-full-mode-skips-permissions.md). Status: accepted, 2026-12-13.
+- [0032: One renderer for the rows above a prompt](0032-one-renderer-for-the-rows-above-a-prompt.md). Status: accepted, 2026-12-14.
 
 Record 0005 is still open. efr-render uses syntect for now, and the project can
 change this choice later.
