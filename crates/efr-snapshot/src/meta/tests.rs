@@ -23,22 +23,27 @@ fn a_record_past_the_cap_keeps_the_first_paths_in_the_line_and_names_its_blob() 
     let paths: BTreeSet<String> = (0..=MAX_TOUCHED).map(|n| format!("f/{n:05}")).collect();
     let mixed: BTreeSet<String> = ["f/00001".to_owned()].into();
     let mut meta = Meta { touched_blob: Some("old".to_owned()), ..Meta::default() };
-    meta.set_record(&paths, &mixed);
+    assert!(meta.set_record(&paths, &mixed, false, None), "a new record needs its own blob");
     assert_eq!((meta.touched.len(), meta.touched_more), (MAX_TOUCHED, true));
     assert!(meta.mixed.is_empty(), "past the cap the blob holds the mixed paths");
-    assert_eq!(meta.touched_blob, None, "a new record needs its own blob");
+    assert_eq!(meta.touched_blob, None);
     assert_eq!(meta.record_ref("refs/x/touched"), "");
-    meta.touched_blob = Some("b10b".to_owned());
+    let known = Some("b10b".to_owned());
+    assert!(!meta.set_record(&paths, &mixed, false, known.clone()), "the known blob serves");
+    assert_eq!(meta.touched_blob, known);
     assert_eq!(meta.record_ref("refs/x/touched"), "update refs/x/touched b10b\n");
     assert_eq!(Meta::of_commit(&meta.message()), meta);
     let within: BTreeSet<String> = paths.into_iter().take(3).collect();
-    meta.set_record(&within, &mixed);
+    assert!(!meta.set_record(&within, &mixed, false, known.clone()), "the line is the record");
     assert_eq!((meta.touched.len(), meta.touched_more), (3, false));
     assert_eq!(meta.mixed, ["f/00001"]);
     assert_eq!(meta.touched_blob, None);
     assert!(!meta.message().contains("touched_blob"), "a line within the cap names no blob");
     assert_eq!(Meta::of_commit(&meta.message()), meta);
-    meta.set_record(&within, &BTreeSet::new());
+    assert!(meta.set_record(&within, &mixed, true, None), "a cut record needs its blob");
+    assert_eq!((meta.touched.len(), meta.touched_more), (3, true));
+    assert!(meta.mixed.is_empty(), "the blob of a cut record holds the mixed paths");
+    meta.set_record(&within, &BTreeSet::new(), false, None);
     assert!(!meta.message().contains("mixed"), "a record with no mixed path names none");
 }
 

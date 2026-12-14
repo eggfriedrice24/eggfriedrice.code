@@ -410,12 +410,12 @@ impl Snapshots {
             }
             let mut meta = kept.meta.clone();
             meta.phase = "last".to_owned();
-            meta.set_record(&kept.touched, &kept.mixed);
-            meta.failed = kept.failed;
             // NOTE: over the cap, the blob of the record is written again only when the
             // record grew since, so a stop of efrd in the turn keeps every path.
-            meta.touched_blob = kept.known_blob();
-            let grown = (meta.touched_more && meta.touched_blob.is_none()).then(|| kept.record());
+            let grown = meta
+                .set_record(&kept.touched, &kept.mixed, false, kept.known_blob())
+                .then(|| kept.record());
+            meta.failed = kept.failed;
             (conversation, meta, grown)
         });
         let Some((conversation, mut meta, grown)) = taken else { return };
@@ -424,12 +424,10 @@ impl Snapshots {
         meta.set_modes(&slot.modes());
         let moved = async {
             if let Some(record) = grown {
-                let id = self.record_blob(&Store::new(self.dir(), root), &record).await?;
+                let store = Store::new(self.dir(), root);
+                let id = self.write_record_blob(&store, &mut meta, &record).await?;
                 let lens = (record.paths.len(), record.mixed.len());
-                self.with_kept(turn, root, |_, kept| {
-                    kept.blob = Some((lens.0, lens.1, id.clone()))
-                });
-                meta.touched_blob = Some(id);
+                self.with_kept(turn, root, |_, kept| kept.blob = Some((lens.0, lens.1, id)));
             }
             self.move_last(conversation, turn, root, tree, meta).await
         }
@@ -625,8 +623,7 @@ impl Snapshots {
         meta.failed = kept.failed;
         meta.set_left_out(&post.left_out);
         meta.set_modes(&post.modes);
-        meta.set_record(&kept.touched, &kept.mixed);
-        meta.touched_blob = kept.known_blob();
+        let needs_blob = meta.set_record(&kept.touched, &kept.mixed, false, kept.known_blob());
         if let Some((dirs, pins)) = kept.mirror.as_ref().and_then(|mirror| mirror.git.as_ref()) {
             match self.refs_at_end(dirs, *pins).await {
                 Ok(refs) => {
@@ -651,9 +648,9 @@ impl Snapshots {
             }
         }
         let kept_post = async {
-            if meta.touched_more && meta.touched_blob.is_none() {
+            if needs_blob {
                 let store = Store::new(self.dir(), &path);
-                meta.touched_blob = Some(self.record_blob(&store, &kept.record()).await?);
+                self.write_record_blob(&store, &mut meta, &kept.record()).await?;
             }
             self.keep_post(conversation, turn, &path, &post.tree, &kept.commit, meta).await
         }

@@ -123,13 +123,23 @@ impl Meta {
     }
 
     /// Sets the record of the line from `paths` and `mixed`: the first [`MAX_TOUCHED`]
-    /// paths, and `touched_more` when there are more; `mixed` only with all paths. The
-    /// blob of the whole record is not set ([`Snapshots::write_record`] sets it).
-    pub(crate) fn set_record(&mut self, paths: &BTreeSet<String>, mixed: &BTreeSet<String>) {
+    /// paths, and `touched_more` when there are more or the record was `cut`; `mixed`
+    /// only with all paths. With `touched_more` the line names `known`, a blob that holds
+    /// this record already. True when the line needs a new blob of the whole record
+    /// ([`Snapshots::write_record_blob`]).
+    pub(crate) fn set_record(
+        &mut self,
+        paths: &BTreeSet<String>,
+        mixed: &BTreeSet<String>,
+        cut: bool,
+        known: Option<String>,
+    ) -> bool {
         self.touched = paths.iter().take(MAX_TOUCHED).cloned().collect();
-        self.touched_more = paths.len() > MAX_TOUCHED;
+        // NOTE: a record that was cut stays cut; only its blob can say so.
+        self.touched_more = paths.len() > MAX_TOUCHED || cut;
         self.mixed = if self.touched_more { Vec::new() } else { mixed.iter().cloned().collect() };
-        self.touched_blob = None;
+        self.touched_blob = known.filter(|_| self.touched_more);
+        self.touched_more && self.touched_blob.is_none()
     }
 
     /// Sets the record of the line to the record of `other`, its blob too.
@@ -174,20 +184,18 @@ impl Snapshots {
         meta: &mut Meta,
         record: &Record,
     ) -> Result<(), SnapshotError> {
-        meta.set_record(&record.paths, &record.mixed);
-        // NOTE: a record that was cut stays cut; only its blob can say so.
-        meta.touched_more |= record.cut;
-        if meta.touched_more {
-            meta.mixed.clear();
-            meta.touched_blob = Some(self.record_blob(store, record).await?);
+        if meta.set_record(&record.paths, &record.mixed, record.cut, None) {
+            self.write_record_blob(store, meta, record).await?;
         }
         Ok(())
     }
 
-    /// Writes the blob of `record` into `store`; its id.
-    pub(crate) async fn record_blob(
+    /// Writes the blob of `record` into `store` and names it in `meta`, the line of the
+    /// record ([`Meta::set_record`]); its id.
+    pub(crate) async fn write_record_blob(
         &self,
         store: &Store,
+        meta: &mut Meta,
         record: &Record,
     ) -> Result<String, SnapshotError> {
         let bytes = serde_json::to_vec(record)
@@ -205,6 +213,7 @@ impl Snapshots {
         if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
             return Err(SnapshotError::BadOutput { command: "hash-object" });
         }
+        meta.touched_blob = Some(id.clone());
         Ok(id)
     }
 
