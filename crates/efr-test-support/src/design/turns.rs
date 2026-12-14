@@ -32,6 +32,8 @@
 //! - [`ends_forced`] and [`ends_some_forced`]: the turns of LN8-Ends (B). Edits of
 //!   files that another program also changed, so the end shows the `--force` row: all
 //!   of them (6 s, `ctx 3%`), then 1 of 3, with `efr undo reverts 2` (11 s, `ctx 4%`).
+//! - [`ends_refs`], [`ends_scratch`] and [`ends_other_program`]: the turns of LN7-Ends
+//!   "Refs only", "Scratch" and "Another program", for the rows at their end.
 //! - [`clean_home`]: the calls of LN7-Calls 5 in `full`, the delete of 1 812 files and
 //!   the refused delete of the home directory.
 //! - [`suite`]: the call of LN7-Calls 6, a failed test run whose output has 212 lines
@@ -1405,6 +1407,66 @@ pub fn ends_some_forced() -> Vec<(i64, Event)> {
                 Some(forced_undo(1, 2)),
             ),
         ),
+    ]
+}
+
+/// The turn of LN7-Ends "Refs only" (frames 2 to 5), in the project `~/p/app`: a
+/// commit and a tag, which change no file and move `main` and the tag `v0.0.17`. 3 s,
+/// `ctx 4%`.
+pub fn ends_refs() -> Vec<(i64, Event)> {
+    let refs = RootFiles {
+        refs: 2,
+        ref_names: vec!["refs/heads/main".to_owned(), "refs/tags/v0.0.17".to_owned()],
+        ..RootFiles::new("app", 0)
+    };
+    let undo = TurnUndoInfo { undoable: true, roots: vec![refs], ..TurnUndoInfo::default() };
+    let commit = json!({ "command": "git commit -m 'store: sessions in SQLite'" });
+    vec![
+        (0, turn_started("p/app")),
+        (500, started(1, "shell", commit, true)),
+        (900, completed(1, 0, false)),
+        (1_000, started(2, "shell", json!({ "command": "git tag v0.0.17" }), true)),
+        (1_200, completed(2, 0, false)),
+        (2_500, answer(0, "Committed as 4be1a2c and tagged v0.0.17. Nothing is pushed.")),
+        (3_000, turn_completed(8_000, None, Some(undo))),
+    ]
+}
+
+/// The turn of LN7-Ends "Scratch" (frames 6, 7 and 10), in the project `~/p/app`: a
+/// download into scratch, which the end rows do not name, and an edit of
+/// `src/map/tiles.rs`. 31 s, `ctx 8%`.
+pub fn ends_scratch() -> Vec<(i64, Event)> {
+    let tiles = file("src/map/tiles.rs", ChangeKind::Modified, 3, 1);
+    let fetch = "curl -sL https://data.example.org/tiles.tar.gz -o $SCRATCH/tiles.tar.gz";
+    let undo = TurnUndoInfo {
+        undoable: true,
+        roots: vec![RootFiles::new("app", 1)],
+        ..TurnUndoInfo::default()
+    };
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "shell", json!({ "command": fetch }), true)),
+        (15_000, completed(1, 0, false)),
+        (16_000, started(2, "edit", edit_input("src/map/tiles.rs"), false)),
+        (16_010, ended(2, End { changes: Some(changes_of(&[&tiles])), ..End::default() })),
+        (30_000, answer(0, "The map reads $TILES now; the tiles are in scratch.")),
+        (31_000, turn_completed(16_000, Some(changes_of(&[&tiles])), Some(undo))),
+    ]
+}
+
+/// The turn of LN7-Ends "Another program" (frames 11 to 13), in the project `~/p/app`:
+/// a build that changes no file of its own while another program changes
+/// `docs/shot.png`. 52 s, `ctx 6%`.
+pub fn ends_other_program() -> Vec<(i64, Event)> {
+    let others = efr_protocol::OtherFiles { files: 1, first: "docs/shot.png".to_owned() };
+    let undo =
+        TurnUndoInfo { undoable: true, other_files: Some(others), ..TurnUndoInfo::default() };
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "shell", json!({ "command": "cargo build --timings" }), true)),
+        (49_000, completed(1, 0, false)),
+        (51_000, answer(0, "The bindgen step of efr-sbx takes 31 of the 48 s.")),
+        (52_000, turn_completed(12_000, None, Some(undo))),
     ]
 }
 
