@@ -25,6 +25,8 @@ into the GitHub release notes, and it stops when the section is missing.
   copies of the files that you attached stay.
 - `efr status` warns when the scratch directories hold more than 5 GiB, and names the
   biggest one.
+- The full form of a call shows how many earlier lines of its output it leaves out,
+  such as `… 212 earlier lines`.
 
 ### Changed
 
@@ -89,6 +91,7 @@ into the GitHub release notes, and it stops when the section is missing.
 - At a narrow width the changes row keeps its first names and counts the rest.
 - `efr history -v` says `home copy before a call` for a copy of a directory in the
   home directory.
+- The row of a call that failed in under 0.1 s shows no time.
 
 ### Fixed
 
@@ -119,6 +122,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The live view and `efr history` show the same end rows for a turn whose files only
   a job changed, and the same time for a call that the reviewer allowed.
 - `efr history` shows no undo hint for a turn that `efr undo` already reverted.
+- A row of a big delete counts every file: `deleted 1 812 files`.
+- A read outside a project with the home directory as cwd shows its path from `~`.
 
 ## [0.0.16] - 2026-12-09
 
