@@ -1144,13 +1144,15 @@ impl DaemonToolbox {
         let ended = matches!(&result, Ok(result) if launcher_ended(result));
         let unmake = matches!(&result, Ok(result) if unmakes(result));
         let mut outcome = match result {
-            Ok(result) => {
+            Ok(mut result) => {
                 if result.sandbox_failed {
                     tracing::info!(call_id = %call.context.call_id, "a sandboxed call could not start; checking the sandbox again");
                     sandbox.reprobe(Arc::clone(&settings));
                 }
-                if let Some(summary) = &result.sandbox {
-                    sandbox.turns().changes(turn_id, &summary.surface_changes);
+                if let Some(summary) = &mut result.sandbox {
+                    let changes = &mut summary.surface_changes;
+                    quarantine::mark_floors(&prepared.run.dir, changes).await;
+                    sandbox.turns().changes(turn_id, changes);
                 }
                 // NOTE: a process that the launcher could not end (one that sudo left
                 // running as root), or a call whose launcher was lost after the start,

@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{BusKind, CacheMode, CallId, ConversationId, DesktopKind, Grant};
+use efr_protocol::{BusKind, CacheMode, CallId, ConversationId, DesktopKind, Grant, PathDoes};
 use serde::{Deserialize, Serialize};
 
 use crate::SandboxError;
@@ -468,6 +468,31 @@ pub enum FloorKind {
     /// A git dir that a job finds at its start, pinned or nested: read-only whole, so a
     /// job that runs for hours cannot plant a hook or a config in it.
     JobGitDir,
+}
+
+impl FloorKind {
+    /// What a new floor of this kind does, in the words of the wire
+    /// (`SurfaceChange.does`); `None` for a kind that has no words for a person, such as
+    /// efr's own config or the target of a link.
+    pub const fn does(self) -> Option<PathDoes> {
+        match self {
+            FloorKind::ShellStartup => Some(PathDoes::ShellStartup),
+            FloorKind::Autostart => Some(PathDoes::Autostart),
+            FloorKind::PathDir => Some(PathDoes::PathDir),
+            FloorKind::ToolConfig => Some(PathDoes::ToolConfig),
+            FloorKind::Config
+            | FloorKind::LinkTarget
+            | FloorKind::EfrBinary
+            | FloorKind::GitConfig
+            | FloorKind::GitHooks
+            | FloorKind::GitFile
+            | FloorKind::ProtectedName
+            | FloorKind::User
+            | FloorKind::JobOutput
+            | FloorKind::Attachments
+            | FloorKind::JobGitDir => None,
+        }
+    }
 }
 
 /// A path that stays read-only even inside a write root.

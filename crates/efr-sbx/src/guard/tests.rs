@@ -193,3 +193,35 @@ fn a_call_from_the_home_dir_scans_only_the_guard_roots() {
     // A start dir in a cache adds its own chain, never a scan of the cache.
     assert_eq!(guard.chain(&cache.join("tool")), vec![cache.join("tool"), cache.clone()]);
 }
+
+/// The record of a job's guard keeps only the paths of its floors: what a new floor
+/// does comes from efrd, so a record that a launcher of 0.0.16 wrote, with its floors or
+/// with none, still loads (r017 slice 2, D25).
+#[test]
+fn a_saved_record_of_an_older_launcher_still_loads() {
+    let temp = temp_dir();
+    let state = temp.path().canonicalize().unwrap().join("state");
+    crate::testing::private_dir(&state);
+    let dir = PrivateDir::open(&state).unwrap();
+    let mut record = serde_json::json!({
+        "before": SurfaceManifest::default(),
+        "started": [1_760_000_000, 0],
+        "pins": [],
+        "roots": ["/h/p/app"],
+        "chain_roots": ["/h/p/app"],
+        "protected": [".envrc"],
+        "git": null,
+        "start": "/h/p/app",
+        "quarantine": "/s/quarantine/call",
+    });
+    let load = |record: &serde_json::Value| {
+        dir.write_atomic(SURFACE_BEFORE_FILE, &serde_json::to_vec(record).unwrap()).unwrap();
+        Guard::load(&dir).unwrap()
+    };
+    let (guard, places) = load(&record);
+    assert!(guard.floors.is_empty());
+    assert_eq!(places.start, PathBuf::from("/h/p/app"));
+    record["floors"] = serde_json::json!(["/h/.config/autostart"]);
+    let (guard, _) = load(&record);
+    assert_eq!(guard.floors, [PathBuf::from("/h/.config/autostart")]);
+}

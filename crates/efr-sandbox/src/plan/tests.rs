@@ -2218,6 +2218,43 @@ fn plan_lists_the_missing_floors_that_the_call_could_make() {
     );
 }
 
+/// What a new protected path does comes from the kind of its floor in the spec: a dir
+/// of the hidden shell's `PATH` first, then the floors in their order; a kind with no
+/// words, or no floor, gives none (r017 slice 2, D25).
+#[test]
+fn a_missing_floor_does_what_its_kind_says() {
+    use efr_protocol::PathDoes;
+    let mut spec = spec();
+    spec.shell_path = "/usr/bin:/home/u/.local/bin".to_owned();
+    let floor = |path: &str, kind: FloorKind| Floor { path: path.into(), kind };
+    spec.floors.extend([
+        floor("/home/u/.config/autostart", FloorKind::Autostart),
+        floor("/home/u/.bashrc", FloorKind::ShellStartup),
+        floor("/home/u/.config/nvim", FloorKind::ToolConfig),
+        floor("/home/u/.local/bin", FloorKind::ToolConfig),
+        floor("/home/u/dotfiles/zsh/.zshenv", FloorKind::LinkTarget),
+        floor("/home/u/.zshenv", FloorKind::ShellStartup),
+    ]);
+    let fs = world();
+    let does = |path: &str| spec.floor_does(Path::new(path), &fs);
+    assert_eq!(does("/home/u/.config/autostart"), Some(PathDoes::Autostart));
+    assert_eq!(does("/home/u/.bashrc"), Some(PathDoes::ShellStartup));
+    assert_eq!(does("/home/u/.config/nvim"), Some(PathDoes::ToolConfig));
+    assert_eq!(does("/home/u/.local/bin"), Some(PathDoes::PathDir), "the PATH dir first");
+    assert_eq!(does("/home/u/dotfiles/zsh/.zshenv"), None, "a link target has no words");
+    assert_eq!(does("/home/u/.config/efr"), None, "efr's own config has no words");
+    assert_eq!(does("/home/u/.config/sway"), None, "no floor of this spec");
+    // A floor below a linked dir is the path that the plan resolved it to.
+    let mut fs = world();
+    fs.remove("/home/u/.config")
+        .dir("/home/u/dotfiles/config")
+        .link("/home/u/.config", "/home/u/dotfiles/config");
+    let does = |path: &str| spec.floor_does(Path::new(path), &fs);
+    assert_eq!(does("/home/u/dotfiles/config/autostart"), Some(PathDoes::Autostart));
+    assert_eq!(does("/home/u/dotfiles/config/nvim"), Some(PathDoes::ToolConfig));
+    assert_eq!(does("/home/u/elsewhere/autostart"), None);
+}
+
 /// The data binds of `plan`, by target.
 fn data_binds(plan: &MountPlan) -> Vec<(PathBuf, &'static [u8])> {
     plan.mounts()

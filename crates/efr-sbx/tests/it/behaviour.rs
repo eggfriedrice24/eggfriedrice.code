@@ -950,14 +950,15 @@ fn dir_write_grant_cannot_leave_a_new_floor() {
     let line = format!("mkdir {0} && print x > {0}/a.desktop", q(&autostart));
     let run = fixture.run(&line);
     run.expect_status(0);
-    let changes: Vec<(&Path, &str, bool)> = run
+    let changes: Vec<(&Path, &str, bool, bool)> = run
         .result()
         .summary
         .surface_changes
         .iter()
-        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined))
+        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined, change.dir))
         .collect();
-    assert_eq!(changes, [(autostart.as_path(), "floor_created", true)], "{run:#?}");
+    // The launcher says that the floor is a directory; efrd adds what it does.
+    assert_eq!(changes, [(autostart.as_path(), "floor_created", true, true)], "{run:#?}");
     assert!(!autostart.exists(), "the floor left the home");
     let quarantine = fixture.spec.runtime.sandbox_dir.join("quarantine");
     let calls: Vec<_> = fs::read_dir(&quarantine).unwrap().flatten().map(|e| e.path()).collect();

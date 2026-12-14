@@ -302,6 +302,55 @@ async fn a_prepared_call_has_a_private_call_dir_with_its_spec_and_nonce() {
     assert!(!other.exists(), "a call that does not start leaves no target");
 }
 
+/// efrd says what a new protected path does from the floors of the spec that it wrote
+/// for the call: an autostart dir and a shell startup file get their kinds; a git change,
+/// a path that is no floor and a call dir with no spec get none (r017 slice 2, D25).
+#[tokio::test]
+async fn efrd_names_what_a_new_protected_path_does_from_the_spec_of_the_call() {
+    use efr_protocol::{FLOOR_CREATED, PathDoes, SurfaceChange};
+    let fixture = Fixture::new().await;
+    let service = fixture.service().await;
+    let settings = Settings::default();
+    let engine = project_engine(&fixture);
+    let input = PrepareInput {
+        settings: &settings,
+        engine: &engine,
+        named_paths: Vec::new(),
+        mount_view: false,
+        reach: None,
+        probe: ProbeAsk::default(),
+    };
+    service.probe(&settings).await;
+    let prepared =
+        service.prepare(&call(&fixture, Launch::contained(), Vec::new()), &input).await.unwrap();
+    let change = |path: PathBuf, rule: &str| SurfaceChange {
+        path,
+        rule: rule.to_owned(),
+        key: None,
+        quarantined: true,
+        does: None,
+        dir: false,
+    };
+    let floor = |path: &str| change(fixture.home.join(path), FLOOR_CREATED);
+    let mut changes = vec![
+        floor(".config/autostart"),
+        floor(".zshrc"),
+        floor("p/app/no-floor"),
+        change(fixture.home.join("p/app/.git/hooks/pre-commit"), "hook_planted"),
+    ];
+    super::quarantine::mark_floors(&prepared.run.dir, &mut changes).await;
+    let does: Vec<Option<PathDoes>> = changes.iter().map(|change| change.does).collect();
+    assert_eq!(does, [Some(PathDoes::Autostart), Some(PathDoes::ShellStartup), None, None]);
+    assert_eq!(changes[0].what(), "a program in it runs at login");
+    // A kind that is there stays; a call dir with no spec leaves the rest absent.
+    let mut changes = vec![floor(".config/autostart"), floor(".zshrc")];
+    changes[1].does = Some(PathDoes::ToolConfig);
+    super::quarantine::mark_floors(&fixture.home.join("p/app"), &mut changes).await;
+    assert_eq!(changes[0].does, None);
+    assert_eq!(changes[1].does, Some(PathDoes::ToolConfig));
+    prepared.not_started().await;
+}
+
 /// The exit of a `needs.write` of the missing file `target`, which efrd makes.
 fn make_file_need(target: &Path) -> ExitNeed {
     ExitNeed {

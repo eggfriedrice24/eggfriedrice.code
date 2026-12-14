@@ -4,13 +4,15 @@
 //! efrd moves the named entries back, through descriptors opened with no link on the
 //! way, and never over something that is there now. An entry whose copy across file
 //! systems was cut short (`truncated` in the index) stays: moving it back would put a
-//! part of a file where the whole one was.
+//! part of a file where the whole one was. Before a change reaches the record, efrd
+//! says what a new protected path does ([`mark_floors`]).
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::SurfaceChange;
+use efr_protocol::{FLOOR_CREATED, SurfaceChange};
+use efr_sandbox::{MAX_SPEC_BYTES, SPEC_FILE, SandboxSpec};
 use rustix::fs::{OFlags, RenameFlags};
 use serde::Deserialize;
 
@@ -65,6 +67,38 @@ pub(crate) fn restore(dir: &Path, changes: &[SurfaceChange]) -> Result<(), Strin
         }
     }
     if failed.is_empty() { Ok(()) } else { Err(failed.join("; ")) }
+}
+
+/// Sets what each new protected path of `changes` does (`SurfaceChange.does`), from the
+/// floors of the spec that efrd wrote to `call_dir` for the call
+/// ([`SandboxSpec::floor_does`]). The launcher knows only the paths of the floors; the
+/// spec has their kinds. Only a `floor_created` change with no `does` makes efrd read
+/// the spec, so a call that made no protected path reads nothing. A spec that cannot be
+/// read leaves `does` absent, and the row says `a new protected path`.
+pub(crate) async fn mark_floors(call_dir: &Path, changes: &mut [SurfaceChange]) {
+    let unmarked = |change: &SurfaceChange| change.rule == FLOOR_CREATED && change.does.is_none();
+    let paths: Vec<PathBuf> = changes
+        .iter()
+        .filter(|change| unmarked(change))
+        .map(|change| change.path.clone())
+        .collect();
+    if paths.is_empty() {
+        return;
+    }
+    let spec = call_dir.join(SPEC_FILE);
+    let found = tokio::task::spawn_blocking(move || {
+        let bytes = DaemonFs::read(&spec, MAX_SPEC_BYTES).ok()?;
+        let spec = SandboxSpec::from_json(&bytes).ok()?;
+        Some(paths.iter().map(|path| spec.floor_does(path, &DaemonFs)).collect::<Vec<_>>())
+    })
+    .await;
+    let Ok(Some(found)) = found else {
+        tracing::debug!(dir = %call_dir.display(), "the spec of a call that made a protected path does not read");
+        return;
+    };
+    for (change, does) in changes.iter_mut().filter(|change| unmarked(change)).zip(found) {
+        change.does = does;
+    }
 }
 
 /// Moves `from`, in the quarantine, to `to`, which must not exist.

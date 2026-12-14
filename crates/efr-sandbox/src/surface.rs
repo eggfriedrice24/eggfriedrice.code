@@ -526,20 +526,25 @@ pub fn check_surface(before: &SurfaceManifest, after: &SurfaceManifest) -> Vec<S
 /// in a place where it could write them ([`crate::MountPlan::missing_floors`]); no
 /// contained call may write a floor, so each one that now exists goes to quarantine. A
 /// floor at or below a change of `flagged`, or below another floor of this list, moves
-/// with that one and gets no change of its own.
+/// with that one and gets no change of its own. A change marks a floor that is a
+/// directory (`SurfaceChange::dir`), from the same `lstat`; efrd adds what the floor does.
 pub fn check_floors(
     floors: &[PathBuf],
     flagged: &[SurfaceChange],
     fs: &dyn FsView,
 ) -> Vec<SurfaceChange> {
-    let created: Vec<&PathBuf> = floors.iter().filter(|floor| fs.lstat(floor).is_ok()).collect();
+    let created: Vec<(&PathBuf, FileKind)> =
+        floors.iter().filter_map(|floor| Some((floor, fs.lstat(floor).ok()?))).collect();
     created
         .iter()
-        .filter(|floor| {
+        .filter(|(floor, _)| {
             !flagged.iter().any(|change| is_within(floor, &change.path))
-                && !created.iter().any(|other| other != *floor && is_within(floor, other))
+                && !created.iter().any(|(other, _)| other != floor && is_within(floor, other))
         })
-        .map(|floor| SurfaceRule::FloorCreated.change(floor.to_path_buf(), None))
+        .map(|(floor, kind)| SurfaceChange {
+            dir: *kind == FileKind::Dir,
+            ..SurfaceRule::FloorCreated.change(floor.to_path_buf(), None)
+        })
         .collect()
 }
 

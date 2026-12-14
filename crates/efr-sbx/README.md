@@ -93,7 +93,7 @@ where `efr-sbx guard-check` reads it while the job runs.
 | `src/landlock.rs`, `src/seccomp.rs` | the policy of `efr-sandbox` applied with the `landlock` and `seccompiler` crates |
 | `src/exit_child.rs` | the exit child as a subreaper |
 | `src/finish.rs` | the records filtered for the trusted shell and the sandbox state |
-| `src/guard.rs` | the surface guard: manifests, git as the config lister, the floors of the plan that were missing at the start and that a call made (`floor_created`, r017 A10), quarantine |
+| `src/guard.rs` | the surface guard: manifests, git as the config lister, the floors of the plan that were missing at the start and that a call made (`floor_created`, r017 A10; the change says whether the floor is a directory, and efrd adds what it does), quarantine. The job's record (`Saved`) keeps only the paths of the floors, so a record of an older launcher still loads |
 | `src/probe.rs`, `src/probe/fixture.rs`, `src/self_test.rs` | the probe and its self-test |
 | `src/fds.rs` | the only `unsafe` code: descriptor numbers the process does not own yet (ADR 0007) |
 | `src/real_fs.rs` | `FsView` over `openat2(RESOLVE_NO_SYMLINKS)` |

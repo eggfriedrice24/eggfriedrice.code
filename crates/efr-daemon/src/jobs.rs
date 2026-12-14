@@ -62,6 +62,7 @@ use crate::full::FullTurns;
 use crate::sandbox::bus::{BusCall, BusReport};
 use crate::sandbox::plan::{SANDBOX_DIR, SHELL_DIR};
 use crate::sandbox::proxy::ProxyCall;
+use crate::sandbox::quarantine::mark_floors;
 use crate::sandbox::seams::HostPorts;
 
 pub(crate) mod cgroup;
@@ -1313,6 +1314,7 @@ impl JobTable {
             };
             let mut summary = result.map(|result| result.summary).unwrap_or_default();
             summary.surface_changes = with_guarded(summary.surface_changes, lost_guard);
+            mark_floors(&call_dir, &mut summary.surface_changes).await;
             let mut survivors = summary.survivors;
             survivors.extend(swept);
             survivors.sort();
@@ -1826,7 +1828,10 @@ impl JobTask {
         let tail = self.output.tail();
         // NOTE: the changes that a guard check moved while the job ran are gone from
         // the surface, so the launcher's end guard no longer sees them.
-        let surface_changes = with_guarded(summary.surface_changes, guarded);
+        let mut surface_changes = with_guarded(summary.surface_changes, guarded);
+        if let Some(dir) = &self.result_dir {
+            mark_floors(dir, &mut surface_changes).await;
+        }
         let event = Event::JobEnded {
             job_id: info.id.clone(),
             state: ended.state,

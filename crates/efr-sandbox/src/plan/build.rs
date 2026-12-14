@@ -4,7 +4,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{BusKind, CacheMode, DesktopKind, Grant};
+use efr_protocol::{BusKind, CacheMode, DesktopKind, Grant, PathDoes};
 
 use crate::SandboxError;
 use crate::desktop::{desktop_socket_path, is_desktop_socket};
@@ -135,6 +135,35 @@ impl SandboxSpec {
     /// belong to the call alone.
     pub fn own_network(&self) -> bool {
         network_namespace(self).0
+    }
+
+    /// What the new protected path `path` does, from the floor of this spec that it is:
+    /// a dir of the hidden shell's `PATH` first, then the floors in their order, as the
+    /// plan adds them. Only a floor whose kind has words counts ([`FloorKind::does`]).
+    /// `path` is a floor as the plan resolved it ([`MountPlan::missing_floors`]), so a
+    /// floor with a link in its parent dirs matches by the path that `fs` resolves it
+    /// to; only a floor with the same last name is resolved. `None` when no such floor
+    /// is at `path`.
+    pub fn floor_does(&self, path: &Path, fs: &dyn FsView) -> Option<PathDoes> {
+        let path_dirs = path_entries(&self.shell_path).unwrap_or_default();
+        let floors = path_dirs
+            .iter()
+            .map(|dir| (dir.as_path(), FloorKind::PathDir))
+            .chain(self.floors.iter().map(|floor| (floor.path.as_path(), floor.kind)))
+            .filter_map(|(floor, kind)| Some((floor, kind.does()?)));
+        let mut named = Vec::new();
+        for (floor, does) in floors {
+            if floor == path {
+                return Some(does);
+            }
+            if floor.file_name() == path.file_name() {
+                named.push((floor, does));
+            }
+        }
+        named
+            .into_iter()
+            .find(|(floor, _)| resolve(fs, floor).is_ok_and(|resolved| resolved.path == path))
+            .map(|(_, does)| does)
     }
 }
 

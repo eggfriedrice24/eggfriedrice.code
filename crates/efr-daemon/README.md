@@ -1069,6 +1069,14 @@ spec; `docs/sandbox.md` for the user's view):
   `ControlPath` patterns of `~/.ssh/config`, `/etc/ssh/ssh_config` and their `Include`
   files into `HostFacts::ssh_control_paths`, which the engine gets through
   `Locations::with_ssh_control_path`.
+- Before a change of the surface guard reaches the record, efrd says what a new
+  protected path does (`SurfaceChange.does`, `quarantine::mark_floors`): the launcher
+  knows only the paths of the floors, so efrd reads the spec that it wrote to the call
+  dir and takes the kind of the floor at that path (`SandboxSpec::floor_does`). It
+  does this after a call, at a job's end (with the changes of its guard checks) and for
+  a job of the last efrd. Only a `floor_created` change with no `does` reads the spec,
+  so a call that made no protected path reads nothing; a spec that does not read leaves
+  `does` absent (r017 slice 2, D25).
 - After a call, the quarantine question's "keep" moves the changes back
   (`sandbox/quarantine.rs`), and at the end of the turn the report lists the files
   that run code later outside the sandbox (`sandbox/report.rs`, from the hardened

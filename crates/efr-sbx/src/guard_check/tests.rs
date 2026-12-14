@@ -207,12 +207,12 @@ fn a_check_quarantines_a_floor_that_the_job_made() {
     fs::create_dir(&autostart).unwrap();
     fs::write(autostart.join("a.desktop"), "x").unwrap();
     let report = check();
-    let found: Vec<(&Path, &str, bool)> = report
+    let found: Vec<(&Path, &str, bool, bool)> = report
         .changes
         .iter()
-        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined))
+        .map(|change| (change.path.as_path(), change.rule.as_str(), change.quarantined, change.dir))
         .collect();
-    assert_eq!(found, [(autostart.as_path(), "floor_created", true)]);
+    assert_eq!(found, [(autostart.as_path(), "floor_created", true, true)]);
     assert!(report.quarantined);
     assert!(!autostart.exists());
     let index = fs::read_to_string(quarantine.join("entries.json")).unwrap();
