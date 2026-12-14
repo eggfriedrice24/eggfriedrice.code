@@ -135,6 +135,12 @@ into the GitHub release notes, and it stops when the section is missing.
 - In full mode the row of a refused delete names the variable whose empty value makes
   the delete, such as `deletes / if $BUILD is empty`. `"$HOME/$SUB"` reads as your
   home directory: `deletes ~ if $SUB is empty`.
+- A held job notice says which hourly limit held it and its number, such as `the
+  hourly limit of all conversations (12) is reached` or `this conversation reached its
+  6 notice turns this hour`. The desktop notice names the limit too.
+- A watch whose batch repeats the last reading spends no notice. efr reads two batches
+  as the same when only their clock times and dates differ. The next notice tells the
+  model how many batches repeated.
 
 ### Fixed
 
