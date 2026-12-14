@@ -1180,7 +1180,7 @@ async fn an_interrupt_while_a_tool_runs_stops_it_through_the_toolbox() {
             left_running: false,
             attachments: Vec::new(),
             refusal_kind: None,
-            interrupted: false,
+            interrupted: true,
         }
     );
     h.finish();
