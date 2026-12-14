@@ -107,6 +107,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history` shows the row of what `efr undo` does not cover, such as `not covered:
   tools (job j1 runs)`, below the changes row too. Before, only the live view showed it
   there.
+- A long dim line of `efr history -v` and `,last`, such as a reason of the reviewer,
+  and the sandbox line of the full view no longer fill the last column of the window
+  when they wrap.
 
 ## [0.0.16] - 2026-12-09
 
