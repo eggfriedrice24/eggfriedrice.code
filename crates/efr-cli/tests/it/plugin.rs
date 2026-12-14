@@ -1547,9 +1547,9 @@ fn e2e_a_bare_setting_shows_its_line_in_the_terminals_words() {
 }
 
 /// A4 (D13): a prompt with no mode that ran in the mode of its conversation hands that
-/// mode over. The terminal takes it, says so in the muted line of `,mode`, and names it
-/// from then on; the corner shows it. Only the 4 mode words count, and a pick-up never
-/// makes a terminal full.
+/// mode over. The terminal takes it, says so in the muted line of `,mode` on stderr,
+/// and names it from then on; the corner shows it. Only the 4 mode words count, and a
+/// pick-up never makes a terminal full.
 #[test]
 fn e2e_a_pick_up_gives_the_terminal_the_mode_that_its_turn_ran_in() {
     if !zsh_tests_enabled() {
@@ -1560,7 +1560,9 @@ fn e2e_a_pick_up_gives_the_terminal_the_mode_that_its_turn_ran_in() {
     for (word, taken) in cases {
         let home = Home::new();
         std::fs::write(format!("{}.mode", home.records().display()), word).unwrap();
-        let script = ", go on\n_efr_mode_now\nprint -r -- \"corner $REPLY\"\n, and then\n";
+        // Only what the prompt writes on stderr reaches the output.
+        let script =
+            ", go on 2>&1 >/dev/null\n_efr_mode_now\nprint -r -- \"corner $REPLY\"\n, and then\n";
         let stdout = run_in(&home, script);
         let calls = home.calls();
         let file = calls[0].mode_file.clone().unwrap();
@@ -1575,6 +1577,27 @@ fn e2e_a_pick_up_gives_the_terminal_the_mode_that_its_turn_ran_in() {
         };
         assert_eq!(stdout.lines().collect::<Vec<_>>(), expected, "{word}");
         assert_eq!(calls[1].mode.as_deref(), Some(taken.unwrap_or("")), "{word}");
+    }
+}
+
+/// A prompt in a pipeline or in `$(...)` runs in a subshell: a mode that it took would
+/// stay there. The plugin only removes the file, and no mode line goes into the output.
+#[test]
+fn e2e_a_prompt_in_a_subshell_takes_no_mode() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    for prompt in [", go on | cat", "print -r -- \"[$(, go on)]\""] {
+        let home = Home::new();
+        std::fs::write(format!("{}.mode", home.records().display()), "auto").unwrap();
+        let script = format!("{prompt}\n_efr_mode_now\nprint -r -- \"corner $REPLY\"\n, next\n");
+        let stdout = run_in(&home, &script);
+        let calls = home.calls();
+        let file = calls[0].mode_file.clone().unwrap();
+        assert!(!Path::new(&file).exists(), "the plugin removes the file: {prompt}");
+        assert!(!stdout.contains(",mode:"), "{prompt}: {stdout}");
+        assert!(stdout.contains("corner cautious\n"), "{prompt}: {stdout}");
+        assert_eq!(calls[1].mode.as_deref(), Some(""), "{prompt}");
     }
 }
 

@@ -554,21 +554,25 @@ _efr_call() {
 # Gives this terminal the mode of its conversation, which efr wrote to the file $1,
 # then removes the file. zsh reads it with $(<file), without a fork, and takes only the
 # 4 mode words. After a prompt that named no mode and ran in the conversation's mode,
-# the terminal takes that mode, never `full`, and prints the muted line of `,mode`.
-# With $2 `resume` the word goes through `,mode <word>`, so `full` too: that path
-# checks the gate of full mode and prints its lines, and a refusal keeps the mode.
+# the terminal takes that mode, never `full`, and prints the muted line of `,mode` on
+# stderr, so that the line never goes into the output of the prompt. With $2 `resume`
+# the word goes through `,mode <word>`, so `full` too: that path checks the gate of
+# full mode and prints its lines, and a refusal keeps the mode. A run in a subshell,
+# such as in a pipeline or in $(...), only removes the file: a mode that it took would
+# stay in the subshell.
 _efr_take_mode() {
   emulate -L zsh
   local file=$1 word
   [[ -f $file ]] || return 0
   word=$(<$file)
   zf_rm -f -- $file 2>/dev/null
+  [[ -n ${sysparams[pid]-} && ${sysparams[pid]} != $$ ]] && return 0
   [[ $word == (manual|cautious|auto|full) && $word != $_efr_turn_mode ]] || return 0
   if [[ $2 == resume ]]; then
     _efr_turn_setting mode $word
   elif [[ $word != full ]]; then
     typeset -g _efr_turn_mode=$word
-    _efr_print_painted muted ",mode: $word for this terminal from the next prompt"
+    _efr_print_painted muted ",mode: $word for this terminal from the next prompt" >&2
   fi
   return 0
 }
