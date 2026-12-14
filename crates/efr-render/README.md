@@ -13,6 +13,12 @@ renders: the event log keeps raw markdown and the phone app renders natively.
   text pushed in any pieces.
 - `render_trace`: one muted line, cut to the width, for a tool call trace or
   reasoning.
+- `plain_text`: a document as plain text, for `efr copy`. It parses with the same
+  dialect. Blocks are separated by one blank line; a list item keeps `- ` or `1. ` and
+  a task item its box; the marks of emphasis and code go; a heading has no `#`; a code
+  block is its text; a link is its text; a table row is its cells with a tab between;
+  control characters but a line break and a tab go. A citation mark
+  `[[n]](<url>)` is a link whose text is `[n]`, so it reads ` [n]` as in the view.
 - `Preload`: loads the syntax data of code blocks ahead, for a caller that runs it
   on a thread of its own (the CLI does, from the start of the follow), so a frame
   does not wait for it. `load` loads the grammars and the theme with its highlighter

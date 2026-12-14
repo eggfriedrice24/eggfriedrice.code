@@ -7,6 +7,8 @@
 //! - [`render`]: a whole document at once, identical to what a [`Renderer`] commits
 //!   for the same text in any pieces.
 //! - [`render_trace`]: one muted line for a tool call trace or reasoning.
+//! - [`plain_text`]: a document as plain text with no Markdown marks, for the
+//!   clipboard.
 //! - [`Preload`]: loads the syntax data of code blocks ahead, for a caller that runs
 //!   it on a thread of its own so that the first code block does not wait in a frame.
 //! - [`RenderOptions`]: width, [`ColourMode`], [`Palette`], [`Theme`] or
@@ -56,6 +58,7 @@ mod link;
 mod options;
 mod outline;
 mod palette;
+mod plain;
 mod renderer;
 mod style;
 mod table;
@@ -70,6 +73,7 @@ pub use glyph::Glyphs;
 pub use link::file_url_exact;
 pub use options::{ColourMode, RenderOptions, Theme};
 pub use palette::{Palette, Role};
+pub use plain::plain_text;
 pub use renderer::{Renderer, Update, render};
 pub use style::{Attrs, Colour};
 pub use trace::render_trace;
