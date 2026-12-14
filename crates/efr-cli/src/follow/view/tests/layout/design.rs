@@ -210,6 +210,8 @@ fn ended(n: u8, exit_code: Option<i32>, output: &str) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -229,6 +231,8 @@ fn refused(n: u8, reason: &str) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -284,6 +288,8 @@ fn wrote(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -541,6 +547,8 @@ fn refused_by_you(n: u8) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 

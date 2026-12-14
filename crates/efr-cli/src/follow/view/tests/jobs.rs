@@ -219,6 +219,8 @@ fn a_background_call_says_so_and_its_block_names_the_job() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     let (_, err, _) = feed(&mut view, &[started, job_started, completed], true);
     assert_eq!(
@@ -301,6 +303,8 @@ fn completed_without_code() -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 

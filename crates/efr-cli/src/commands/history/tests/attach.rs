@@ -83,6 +83,8 @@ fn events() -> Vec<Event> {
             quiet: false,
             left_running: false,
             attachments: vec![read],
+            refusal_kind: None,
+            interrupted: false,
         },
     ]
 }

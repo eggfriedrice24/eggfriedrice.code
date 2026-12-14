@@ -743,6 +743,8 @@ fn shell_completed(exit_code: i32) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -1140,6 +1142,7 @@ async fn a_turn_that_ends_while_a_password_is_asked_throws_away_what_was_typed()
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         };
         conn.item(sub, &item(13, interrupted)).await;
         presser.stopped().await;
@@ -1199,6 +1202,8 @@ async fn a_queued_prompt_asks_for_the_password_the_running_turn_waits_for() {
                         quiet: false,
                         left_running: false,
                         attachments: Vec::new(),
+                        refusal_kind: None,
+                        interrupted: false,
                     },
                 ),
                 envelope(6, output(sudo, "[sudo] password for egg: ")),
@@ -1230,6 +1235,8 @@ async fn a_queued_prompt_asks_for_the_password_the_running_turn_waits_for() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         };
         conn.item(sub, &item(12, completed)).await;
         presser.stopped().await;

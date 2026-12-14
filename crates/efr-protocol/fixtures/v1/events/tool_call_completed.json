@@ -119,6 +119,21 @@
   "diff": "--- a/src/main.rs\n+++ b/src/main.rs\n@@ -1,2 +1,2 @@\n fn main() {\n-    run();\n+    run_all();\n... 12 more lines\n",
   "proof": "too_large",
   "quiet": true,
+  "refusal_kind": {
+    "kind": "delete",
+    "tree": "/",
+    "why": "the root directory",
+    "if_empty": [
+      [
+        "$A",
+        "$B"
+      ],
+      [
+        "$C"
+      ]
+    ]
+  },
+  "interrupted": true,
   "left_running": true,
   "attachments": [
     {

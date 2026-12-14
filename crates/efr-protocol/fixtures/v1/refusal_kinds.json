@@ -1,0 +1,24 @@
+[
+  {
+    "kind": "one_command"
+  },
+  {
+    "kind": "delete",
+    "tree": "/",
+    "why": "the root directory",
+    "if_empty": [
+      [
+        "$A",
+        "$B"
+      ],
+      [
+        "$C"
+      ]
+    ]
+  },
+  {
+    "kind": "delete",
+    "tree": "~",
+    "why": "your home directory"
+  }
+]

@@ -252,7 +252,8 @@ fn other_events_get_no_line() {
                 usage: None,
                 context: None,
                 changes: None,
-                undo: None
+                undo: None,
+                stopped_call: None,
             },
             Some("x"),
             None

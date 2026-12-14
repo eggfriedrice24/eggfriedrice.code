@@ -57,19 +57,20 @@ use crate::{
     ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize,
     PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult, PushTestRow, QuestionId,
     QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult, RecentCommand,
-    RecentConversation, RefChange, RepoHint, ReportedFile, RequestId, ResentSteers, Risk, RootDir,
-    RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck, SandboxExplain,
-    SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus, SandboxSummary,
-    SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScratchDirUsage,
-    ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind, SearchLine,
-    SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq, ServerFrame,
-    ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
-    ShellStatusResult, Size, SnapshotPhase, StopReason, StoredCopyReason, SurfaceChange, Switch,
-    SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt, TurnInterruptResult,
-    TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult,
-    UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo,
-    Usage, UserAnswer, UserAuthorization, Verdict, Watch, WebAction, WebError, WebResult,
-    WebSource, WithdrawTarget, WithdrawnPrompt, WithdrawnSteer, WithheldReason,
+    RecentConversation, RefChange, RefusalKind, RepoHint, ReportedFile, RequestId, ResentSteers,
+    Risk, RootDir, RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck,
+    SandboxExplain, SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus,
+    SandboxSummary, SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName,
+    ScratchDirUsage, ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind,
+    SearchLine, SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq,
+    ServerFrame, ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
+    ShellStatusResult, Size, SnapshotPhase, StopReason, StoppedCall, StoredCopyReason,
+    SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt,
+    TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo,
+    TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused,
+    UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer, UserAuthorization, Verdict, Watch,
+    WebAction, WebError, WebResult, WebSource, WithdrawTarget, WithdrawnPrompt, WithdrawnSteer,
+    WithheldReason,
 };
 
 /// The directory of the frozen fixtures.
@@ -161,6 +162,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.push(fixture("forward_outcomes.json", &ForwardOutcome::ALL.to_vec()));
     fixtures.push(fixture("block_reasons.json", &BlockReason::ALL.to_vec()));
     fixtures.push(fixture("approval_decisions.json", &approval_decision_samples()));
+    fixtures.push(fixture("refusal_kinds.json", &refusal_kind_samples()));
     fixtures.push(fixture("always_saved.json", &always_saved_samples()));
     fixtures.push(fixture("not_saved_reasons.json", &NotSavedReason::ALL.to_vec()));
     fixtures.push(fixture("bus_proxy_off_reasons.json", &BusProxyOff::ALL.to_vec()));
@@ -479,6 +481,8 @@ pub(crate) fn unchanged_call_sample() -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -501,6 +505,8 @@ pub(crate) fn quiet_call_sample() -> Event {
         quiet: true,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -1258,6 +1264,8 @@ pub(crate) fn no_route_samples() -> Vec<(&'static str, Event)> {
                 quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
+                refusal_kind: None,
+                interrupted: false,
             },
         ),
         (
@@ -1720,6 +1728,29 @@ pub(crate) fn attention_samples() -> Vec<ConversationSummary> {
 }
 
 /// A list with every kind of change and every member set.
+/// The refusal of `rm -rf "$A/$B"/* "$C"/*` by the delete guard of full mode.
+fn delete_refusal() -> RefusalKind {
+    RefusalKind::Delete {
+        tree: "/".into(),
+        why: "the root directory".into(),
+        if_empty: vec![vec!["$A".into(), "$B".into()], vec!["$C".into()]],
+    }
+}
+
+/// Each kind of refusal: the one-command rule, a delete of the empty reading and a
+/// delete of a tree as the line writes it.
+fn refusal_kind_samples() -> Vec<RefusalKind> {
+    vec![
+        RefusalKind::OneCommand,
+        delete_refusal(),
+        RefusalKind::Delete {
+            tree: "~".into(),
+            why: "your home directory".into(),
+            if_empty: Vec::new(),
+        },
+    ]
+}
+
 fn file_changes() -> FileChanges {
     FileChanges {
         files: vec![
@@ -3117,6 +3148,8 @@ pub(crate) fn event_samples() -> Vec<Event> {
             quiet: true,
             left_running: true,
             attachments: vec![tool_attachment()],
+            refusal_kind: Some(delete_refusal()),
+            interrupted: true,
         },
         Event::ApprovalRequested {
             turn_id: turn_id(),
@@ -3161,6 +3194,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             context: Some(context_use()),
             changes: Some(file_changes()),
             undo: Some(turn_undo_info()),
+            stopped_call: Some(StoppedCall { call_id: call_id(), changes: Some(file_changes()) }),
         },
         Event::TurnCompleted {
             turn_id: turn_id(),

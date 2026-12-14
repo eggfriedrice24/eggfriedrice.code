@@ -188,6 +188,8 @@ fn notes_sit_between_messages_and_dim() {
                 quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
+                refusal_kind: None,
+                interrupted: false,
             },
             completed(1, "It exited with 3."),
         ],
@@ -236,6 +238,8 @@ fn refused_call_completed() -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -300,6 +304,8 @@ fn a_call_that_efr_refused_says_why() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     let contained = Event::ToolCallStarted {
         turn_id: turn(),
@@ -525,6 +531,7 @@ fn an_interrupted_turn_says_so() {
                 context: None,
                 changes: None,
                 undo: None,
+                stopped_call: None,
             },
             SIZE,
             false,
@@ -672,6 +679,8 @@ fn call_completed(exit_code: i32) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -1007,6 +1016,7 @@ fn the_end_of_the_turn_settles_an_input() {
                 context: None,
                 changes: None,
                 undo: None,
+                stopped_call: None,
             },
             SIZE,
             true,
@@ -1492,6 +1502,8 @@ fn contained_completed(exit_code: i32, sandbox: Option<SandboxSummary>) -> Event
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -1562,6 +1574,8 @@ fn a_write_in_the_scratch_dir_names_it_as_scratch() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     let other: CallId = "019a9b1c-3d00-7a10-8b20-0000000000f2".parse().unwrap();
     let (_, err, _) = feed(
@@ -1784,6 +1798,8 @@ fn job_only_turn(summary: Option<SandboxSummary>) -> Vec<Event> {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     vec![started_in(Scope::Machine, None), started, job_started, completed, turn_completed()]
 }
@@ -2551,6 +2567,8 @@ fn drafts_show_thinking_and_preparing_until_the_call_starts_and_completes() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     view.envelope(&sent(13, 50, done), SIZE, false);
     assert!(view.frame(SIZE, at(50)).contains("waiting for the model"));
@@ -2642,6 +2660,7 @@ fn an_interrupted_turn_ends_with_its_time() {
         context: None,
         changes: None,
         undo: None,
+        stopped_call: None,
     };
     let frame = ended(ALL, end, 12_400);
     assert!(frame.contains("\u{25a0}\\e[0m interrupted  \\e[2m12s\\e[0m"), "{frame}");
@@ -2703,6 +2722,7 @@ fn without_the_summary_a_turn_ends_as_before() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
         5_000,
     );
@@ -2868,6 +2888,7 @@ fn a_short_turn_an_interrupt_and_the_setting_off_send_no_desktop_notice() {
         context: None,
         changes: None,
         undo: None,
+        stopped_call: None,
     };
     assert!(!ended_noticed(0, interrupted, 90_000).contains("\x1b]777;"));
     let mut view = started_view(ALL);

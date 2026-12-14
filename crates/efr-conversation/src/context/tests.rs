@@ -108,6 +108,7 @@ fn the_base_is_the_context_at_the_end_of_the_newest_turn() {
         context: None,
         changes: None,
         undo: None,
+        stopped_call: None,
     };
     let estimated = Event::TurnFailed {
         turn_id: turn,

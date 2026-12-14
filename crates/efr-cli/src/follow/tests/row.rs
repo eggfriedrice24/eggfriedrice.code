@@ -410,6 +410,7 @@ async fn esc_interrupts_resends_unread_steers_and_pulls_back_queued_prompts() {
                     context: None,
                     changes: None,
                     undo: None,
+                    stopped_call: None,
                 },
             ),
         )
@@ -468,6 +469,7 @@ async fn esc_with_nothing_unread_ends_as_ctrl_c_does_and_the_text_shows_without_
                     context: None,
                     changes: None,
                     undo: None,
+                    stopped_call: None,
                 },
             ),
         )
@@ -654,6 +656,7 @@ async fn esc_on_a_waiting_prompt_takes_back_the_newest_first_and_interrupts_one_
                     context: None,
                     changes: None,
                     undo: None,
+                    stopped_call: None,
                 },
             ),
         )
@@ -1723,6 +1726,8 @@ fn moved_call_completed() -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -2213,6 +2218,8 @@ fn read(n: u8, path: &str) -> [Event; 2] {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     [started, ended]
 }

@@ -1075,9 +1075,14 @@ impl Turn {
                 undo,
                 account_out: self.account_out.take(),
             },
-            Ending::Interrupted => {
-                Event::TurnInterrupted { turn_id, usage, context, changes, undo }
-            }
+            Ending::Interrupted => Event::TurnInterrupted {
+                turn_id,
+                usage,
+                context,
+                changes,
+                undo,
+                stopped_call: None,
+            },
         };
         let key = self.model_key();
         let mut batch = Batch::new();
@@ -1529,6 +1534,8 @@ impl Turn {
                 quiet: outcome.quiet,
                 left_running: outcome.left_running,
                 attachments: kept.clone(),
+                refusal_kind: None,
+                interrupted: false,
             }];
             // NOTE: names only: the copy stays in efr's store, and the line at the end of
             // the turn names the file.

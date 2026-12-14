@@ -440,6 +440,8 @@ impl PerfCorpus {
                 quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
+                refusal_kind: None,
+                interrupted: false,
             });
             let raw = vec![
                 self.reasoning_item(),

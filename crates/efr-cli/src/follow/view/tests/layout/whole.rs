@@ -347,6 +347,8 @@ fn ended(n: u8, exit_code: Option<i32>, output: &str) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -389,6 +391,8 @@ fn wrote(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -787,6 +791,8 @@ fn long_turn(depth: Depth, titled: bool) -> String {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
     );
     play.steer_read(340_300, "skip the update, the lock is fine");

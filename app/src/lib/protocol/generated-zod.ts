@@ -259,6 +259,7 @@ import type {
   RecentCommand,
   RecentConversation,
   RefChange,
+  RefusalKind,
   RepoHint,
   ReportedFile,
   RequestId,
@@ -308,6 +309,7 @@ import type {
   Size,
   SnapshotPhase,
   StopReason,
+  StoppedCall,
   StoredCopyReason,
   StreamMethodName,
   SurfaceChange,
@@ -1917,6 +1919,19 @@ export const refChangeSchema = z.object({
   to: z.string().nullable().exactOptional(),
 }) satisfies z.ZodType<RefChange>;
 
+export const refusalKindSchema = z
+  .discriminatedUnion("kind", [
+    z.object({ kind: z.literal("one_command") }),
+    z.object({
+      if_empty: z.array(z.array(z.string())).exactOptional(),
+      kind: z.literal("delete"),
+      tree: z.string(),
+      why: z.string(),
+    }),
+    z.object({ kind: z.literal("unknown") }),
+  ])
+  .catch({ kind: "unknown" }) satisfies z.ZodType<RefusalKind>;
+
 export const reportedFileSchema = z.object({
   detail: z.string().nullable().exactOptional(),
   path: z.string(),
@@ -1963,6 +1978,11 @@ export const shellCommandEndSchema = z
   .catch("unknown") satisfies z.ZodType<ShellCommandEnd>;
 
 export const snapshotPhaseSchema = z.enum(["pre", "post"]) satisfies z.ZodType<SnapshotPhase>;
+
+export const stoppedCallSchema = z.object({
+  call_id: callIdSchema,
+  changes: fileChangesSchema.nullable().exactOptional(),
+}) satisfies z.ZodType<StoppedCall>;
 
 export const storedCopyReasonSchema = z
   .enum(["mode", "setting", "unknown"])
@@ -2149,6 +2169,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     changes: fileChangesSchema.nullable().exactOptional(),
     diff: z.string().nullable().exactOptional(),
     exit_code: z.int32().nullable().exactOptional(),
+    interrupted: z.boolean().exactOptional(),
     is_error: z.boolean(),
     kind: z.literal("tool_call_completed"),
     left_running: z.boolean().exactOptional(),
@@ -2156,6 +2177,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     proof: callProofSchema.nullable().exactOptional(),
     quiet: z.boolean().exactOptional(),
     refusal: z.string().nullable().exactOptional(),
+    refusal_kind: refusalKindSchema.nullable().exactOptional(),
     sandbox: sandboxSummarySchema.nullable().exactOptional(),
     truncated: z.boolean(),
     turn_id: turnIdSchema,
@@ -2226,6 +2248,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     changes: fileChangesSchema.nullable().exactOptional(),
     context: contextUseSchema.nullable().exactOptional(),
     kind: z.literal("turn_interrupted"),
+    stopped_call: stoppedCallSchema.nullable().exactOptional(),
     turn_id: turnIdSchema,
     undo: turnUndoInfoSchema.nullable().exactOptional(),
     usage: usageSchema.nullable().exactOptional(),

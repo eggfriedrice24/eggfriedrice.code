@@ -15,10 +15,11 @@ use crate::{
     ChainStep, CommandId, Compaction, ContextUse, ConversationId, EffectiveSettings, ErrorBody,
     ExitInfo, ExitKind, ExitRecord, ExitSource, FileChanges, ForwardOutcome, Grant, HeldReason,
     JobId, JobInfo, JobState, JobStopBy, JudgeKind, Launch, NoticeKind, Origin, PauseReason,
-    Presence, PresenceSource, PtyId, QuestionId, QuestionOption, RefChange, ReportedFile, Risk,
-    RouteScope, SandboxSummary, Scope, Seq, ShellContext, SnapshotPhase, StoredCopyReason,
-    SurfaceChange, SwitchedModel, TurnId, TurnSettings, TurnUndoInfo, UndoId, UserAnswer,
-    UserAuthorization, Verdict, WebAction, WebError, WebResult, WebSource, WithheldReason,
+    Presence, PresenceSource, PtyId, QuestionId, QuestionOption, RefChange, RefusalKind,
+    ReportedFile, Risk, RouteScope, SandboxSummary, Scope, Seq, ShellContext, SnapshotPhase,
+    StoppedCall, StoredCopyReason, SurfaceChange, SwitchedModel, TurnId, TurnSettings,
+    TurnUndoInfo, UndoId, UserAnswer, UserAuthorization, Verdict, WebAction, WebError, WebResult,
+    WebSource, WithheldReason,
 };
 
 /// Something that happened, as the event log records it and subscribers receive it.
@@ -343,6 +344,15 @@ pub enum Event {
         /// absent.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         quiet: bool,
+        /// The parts of `refusal`, so a client can fit the row of a refused call to its
+        /// width. From v0.0.17; absent for a call that efr did not refuse, for a refusal
+        /// of another kind and from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refusal_kind: Option<RefusalKind>,
+        /// True for a call that an interrupt stopped. What it changed comes with the
+        /// `stopped_call` of `turn_interrupted`. From v0.0.17; false when absent.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        interrupted: bool,
         /// True when a `shell` call answered the model while its command still runs in
         /// the conversation's hidden shell, such as after its timeout. The shell takes
         /// no other call until that command ends; `shell_command_detached` and
@@ -540,6 +550,10 @@ pub enum Event {
         /// snapshot, and in turns recorded before undo.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         undo: Option<TurnUndoInfo>,
+        /// The call that the interrupt stopped, with what it changed before it stopped.
+        /// From v0.0.17; absent when no call ran, and from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        stopped_call: Option<StoppedCall>,
     },
 
     /// A turn finished normally.

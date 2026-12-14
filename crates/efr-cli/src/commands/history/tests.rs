@@ -153,6 +153,7 @@ fn events() -> Vec<EventEnvelope> {
                 context: None,
                 changes: None,
                 undo: None,
+                stopped_call: None,
             },
         ),
     ]
@@ -562,6 +563,8 @@ fn sandbox_events() -> Vec<EventEnvelope> {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
         Event::ExitRequested {
             turn_id: turn(),
@@ -742,6 +745,8 @@ fn each_turn_shows_together_in_the_order_the_turns_started() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
         Event::TurnInterrupted {
             turn_id: first,
@@ -749,6 +754,7 @@ fn each_turn_shows_together_in_the_order_the_turns_started() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
         started(resent),
         answer(resent, "The logs show a timeout."),
@@ -809,6 +815,7 @@ fn a_turn_that_started_before_the_page_comes_first() {
                 context: None,
                 changes: None,
                 undo: None,
+                stopped_call: None,
             },
         ),
         envelope(
@@ -933,6 +940,8 @@ fn a_patch_shows_its_files_and_never_its_text() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     let events = vec![
         // The freeform form: the input is the text.
@@ -1360,6 +1369,8 @@ fn history_shows_a_floor_refusal_in_one_row() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
     ];
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
@@ -1676,6 +1687,8 @@ fn history_names_a_floor_file_that_the_changes_row_lists_once() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
         Event::HomeFileChanged {
             turn_id: turn(),
@@ -1797,6 +1810,8 @@ fn lib_changed_page(undo: efr_protocol::TurnUndoInfo) -> ConversationHistoryResu
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
         Event::TurnCompleted {
             turn_id: turn(),
@@ -1882,6 +1897,8 @@ fn history_names_a_write_in_the_scratch_dir_as_scratch() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
     ]);
     let options = RenderOptions::new(80).with_terminal(false);
@@ -2151,6 +2168,7 @@ fn interrupted_partial_prints_once() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ]);
 
@@ -2238,6 +2256,7 @@ fn history_verbose_shows_usage_per_turn() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ]);
 
@@ -2440,6 +2459,8 @@ fn first_turn_with_calls() -> ConversationHistoryResult {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         }
     };
     let turn_rs = efr_protocol::FileChange {
@@ -2616,6 +2637,8 @@ fn commands_4() -> ConversationHistoryResult {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     let side = |provider: &str, model: &str, effort: Option<&str>, default: Option<&str>| {
         efr_protocol::SwitchedModel {
@@ -2786,6 +2809,8 @@ fn the_question_of_the_model_shows_its_answer_under_it() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
     ];
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();
@@ -2836,6 +2861,8 @@ fn history_verbose_names_the_declared_needs_and_the_refusal_of_invalid_ones() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
     ];
     let events = events.into_iter().zip(1..).map(|(event, seq)| envelope(seq, event)).collect();

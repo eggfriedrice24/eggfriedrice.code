@@ -843,6 +843,11 @@ export type Event =
        */
       exit_code?: number | null;
       /**
+       * True for a call that an interrupt stopped. What it changed comes with the
+       * `stopped_call` of `turn_interrupted`. From v0.0.17; false when absent.
+       */
+      interrupted?: boolean;
+      /**
        * True when the tool failed or the call was denied.
        */
       is_error: boolean;
@@ -880,6 +885,12 @@ export type Event =
        * denied or that no answer reached.
        */
       refusal?: string | null;
+      /**
+       * The parts of `refusal`, so a client can fit the row of a refused call to its
+       * width. From v0.0.17; absent for a call that efr did not refuse, for a refusal
+       * of another kind and from an older efrd.
+       */
+      refusal_kind?: RefusalKind | null;
       /**
        * What a call through the sandbox's launcher did to the state around it: names
        * only, never values. Absent for a call that did not use the launcher.
@@ -1109,6 +1120,11 @@ export type Event =
        */
       context?: ContextUse | null;
       kind: "turn_interrupted";
+      /**
+       * The call that the interrupt stopped, with what it changed before it stopped.
+       * From v0.0.17; absent when no call ran, and from an older efrd.
+       */
+      stopped_call?: StoppedCall | null;
       /**
        * The turn.
        */
@@ -2323,6 +2339,42 @@ export type CallProof =
   | "uncovered"
   | "git_changed"
   | "unknown";
+/**
+ * What kind of refusal stopped a call before it ran.
+ *
+ * On the wire an object with a `kind` member: `{"kind": "one_command"}` or
+ * `{"kind": "delete", "tree": "/", "why": "the root directory", "if_empty":
+ * [["$BUILD"]]}`. A kind that this build does not know reads as `unknown`; a client
+ * then shows `refusal` as it is.
+ */
+export type RefusalKind =
+  | {
+      kind: "one_command";
+    }
+  | {
+      /**
+       * The names whose empty value makes the line delete `tree`, as groups: the
+       * delete needs all names of one group empty (`and`), and one group is enough
+       * (`or`). So `rm -rf "$A/$B"/* "$C"/*` is `[["$A", "$B"], ["$C"]]`. A name is
+       * a variable (`$BUILD`) or the start of a substitution (`$(git rev-parse …)`).
+       * Empty when the line deletes `tree` as it is.
+       */
+      if_empty?: string[][];
+      kind: "delete";
+      /**
+       * The tree that the line deletes, with the home directory as `~`: `/`, `~`, or
+       * the word of a target that efr cannot read.
+       */
+      tree: string;
+      /**
+       * Why a delete of the tree is critical, in a few words: `the root directory`,
+       * `your home directory`. A row with names in `if_empty` does not show it.
+       */
+      why: string;
+    }
+  | {
+      kind: "unknown";
+    };
 /**
  * Why the proxy refused a connection (phase D).
  */
@@ -5486,6 +5538,23 @@ export interface ContextUse {
    * does not know, the default that efrd counts with.
    */
   window: number;
+}
+/**
+ * The call that an interrupt stopped, and what it changed before it stopped
+ * (`turn_interrupted.stopped_call`, v0.0.17). efr knows what the call changed only at
+ * the end of its turn, so it comes with the end event and not with the call's own
+ * `tool_call_completed`.
+ */
+export interface StoppedCall {
+  /**
+   * The call.
+   */
+  call_id: CallId;
+  /**
+   * The files that the call changed before it stopped, as efr's snapshots show them.
+   * Absent when it changed nothing, and when efr took no snapshot.
+   */
+  changes?: FileChanges | null;
 }
 /**
  * What `efr undo` can take back of a turn, at the turn's end: the roots with the

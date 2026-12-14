@@ -77,6 +77,8 @@ fn finished(turn_id: TurnId, call_id: CallId, output: &str) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -340,6 +342,7 @@ fn a_steer_that_no_model_call_read_is_left_out() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ];
     let withdrawn = [
@@ -352,6 +355,7 @@ fn a_steer_that_no_model_call_read_is_left_out() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ];
     for events in [&failed[..], &interrupted[..], &withdrawn[..]] {
@@ -424,6 +428,7 @@ fn an_interrupted_prompt_is_marked_so_the_next_turn_does_not_answer_it() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ];
     assert_eq!(
@@ -500,6 +505,7 @@ fn the_marker_follows_the_results_of_calls_the_interrupt_closed() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     ];
     assert_eq!(
@@ -735,6 +741,7 @@ async fn a_steer_sent_again_as_a_prompt_is_in_the_history_once() {
                 context: None,
                 changes: None,
                 undo: None,
+                stopped_call: None,
             },
         ),
         resent,

@@ -145,7 +145,14 @@ pub(crate) fn turn_ends(turn: u64) -> [Event; 4] {
             undo: None,
             account_out: None,
         },
-        Event::TurnInterrupted { turn_id, usage: None, context: None, changes: None, undo: None },
+        Event::TurnInterrupted {
+            turn_id,
+            usage: None,
+            context: None,
+            changes: None,
+            undo: None,
+            stopped_call: None,
+        },
         Event::TurnCancelled { turn_id },
     ]
 }

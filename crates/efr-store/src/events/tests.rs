@@ -279,6 +279,8 @@ fn turn_event(turn: u64, pick: u64) -> Event {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         },
         4 => Event::ToolCallOutputUpdated {
             turn_id,

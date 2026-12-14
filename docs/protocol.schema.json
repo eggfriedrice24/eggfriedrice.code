@@ -5412,6 +5412,10 @@
                 "null"
               ]
             },
+            "interrupted": {
+              "description": "True for a call that an interrupt stopped. What it changed comes with the\n`stopped_call` of `turn_interrupted`. From v0.0.17; false when absent.",
+              "type": "boolean"
+            },
             "is_error": {
               "description": "True when the tool failed or the call was denied.",
               "type": "boolean"
@@ -5449,6 +5453,17 @@
                 "string",
                 "null"
               ]
+            },
+            "refusal_kind": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RefusalKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The parts of `refusal`, so a client can fit the row of a refused call to its\nwidth. From v0.0.17; absent for a call that efr did not refuse, for a refusal\nof another kind and from an older efrd."
             },
             "sandbox": {
               "anyOf": [
@@ -5860,6 +5875,17 @@
             "kind": {
               "const": "turn_interrupted",
               "type": "string"
+            },
+            "stopped_call": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/StoppedCall"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The call that the interrupt stopped, with what it changed before it stopped.\nFrom v0.0.17; absent when no call ran, and from an older efrd."
             },
             "turn_id": {
               "$ref": "#/$defs/TurnId",
@@ -12483,6 +12509,70 @@
       ],
       "type": "object"
     },
+    "RefusalKind": {
+      "description": "What kind of refusal stopped a call before it ran.\n\nOn the wire an object with a `kind` member: `{\"kind\": \"one_command\"}` or\n`{\"kind\": \"delete\", \"tree\": \"/\", \"why\": \"the root directory\", \"if_empty\":\n[[\"$BUILD\"]]}`. A kind that this build does not know reads as `unknown`; a client\nthen shows `refusal` as it is.",
+      "oneOf": [
+        {
+          "description": "The rule that a line outside the sandbox, or a line with a login, is one command\nalone. A row with no room for the reason says [`ONE_COMMAND_SHORT`].",
+          "properties": {
+            "kind": {
+              "const": "one_command",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The delete guard refused a delete of a whole tree.",
+          "properties": {
+            "if_empty": {
+              "description": "The names whose empty value makes the line delete `tree`, as groups: the\ndelete needs all names of one group empty (`and`), and one group is enough\n(`or`). So `rm -rf \"$A/$B\"/* \"$C\"/*` is `[[\"$A\", \"$B\"], [\"$C\"]]`. A name is\na variable (`$BUILD`) or the start of a substitution (`$(git rev-parse …)`).\nEmpty when the line deletes `tree` as it is.",
+              "items": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "type": "array"
+            },
+            "kind": {
+              "const": "delete",
+              "type": "string"
+            },
+            "tree": {
+              "description": "The tree that the line deletes, with the home directory as `~`: `/`, `~`, or\nthe word of a target that efr cannot read.",
+              "type": "string"
+            },
+            "why": {
+              "description": "Why a delete of the tree is critical, in a few words: `the root directory`,\n`your home directory`. A row with names in `if_empty` does not show it.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "tree",
+            "why"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A kind that this build does not know.",
+          "properties": {
+            "kind": {
+              "const": "unknown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "RepoHint": {
       "description": "A git repository that is not a registered project, so writes there ask the user.",
       "properties": {
@@ -13973,6 +14063,30 @@
           "type": "string"
         }
       ]
+    },
+    "StoppedCall": {
+      "description": "The call that an interrupt stopped, and what it changed before it stopped\n(`turn_interrupted.stopped_call`, v0.0.17). efr knows what the call changed only at\nthe end of its turn, so it comes with the end event and not with the call's own\n`tool_call_completed`.",
+      "properties": {
+        "call_id": {
+          "$ref": "#/$defs/CallId",
+          "description": "The call."
+        },
+        "changes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileChanges"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The files that the call changed before it stopped, as efr's snapshots show them.\nAbsent when it changed nothing, and when efr took no snapshot."
+        }
+      },
+      "required": [
+        "call_id"
+      ],
+      "type": "object"
     },
     "StoredCopyReason": {
       "description": "Why the searches of a turn read the provider's stored copy of the web, so a client\ncan name the setting that gives the live web.",

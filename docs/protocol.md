@@ -1473,3 +1473,19 @@ No protocol version has shipped yet.
   `AttachmentReason::words` gives the words of a chip (`broken image`, `over 5 MiB`).
   New fixtures `attachment_reasons.json` and `attachment_put_result_as_path.json`;
   `attachments.json` now sets both members.
+- Version 1, additive (unreleased, v0.0.17): `tool_call_completed` gains an optional
+  `refusal_kind`, the parts of `refusal` that a client fits to its row: `{kind:
+  "one_command"}` for the rule that a line outside the sandbox or with a login is one
+  command alone (a narrow row says `one command only`), or `{kind: "delete", tree, why,
+  if_empty}` for a delete of a whole tree: `tree` is the tree with the home directory
+  as `~`, `why` the words of the parenthesis, and `if_empty` (empty when absent) the
+  names whose empty value makes the delete, as groups: all names of one group must be
+  empty, and one group is enough (`rm -rf "$A/$B"/* "$C"/*` is `[["$A", "$B"],
+  ["$C"]]`). A kind that a reader does not know reads as `unknown`; the reader then
+  shows `refusal`. `RefusalKind::delete_words` gives the words of each form, from the
+  whole text to `deletes ~ if empty`. `tool_call_completed` also gains `interrupted`
+  (false when absent): true for the call that an interrupt stopped. `turn_interrupted`
+  gains an optional `stopped_call` (`call_id`, optional `changes`): what that call
+  changed before it stopped, which efr knows only at the end of the turn. All are
+  absent from an older efrd. New fixture `refusal_kinds.json`; the fixtures
+  `events/tool_call_completed.json` and `events/turn_interrupted.json` now set them.

@@ -86,6 +86,8 @@ fn ended(n: u8, exit_code: Option<i32>, refusal: Option<&str>) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -737,6 +739,8 @@ fn changed(n: u8, changes: FileChanges, diff: Option<&str>) -> Event {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 
@@ -1832,6 +1836,7 @@ fn interrupted_turn_shows_its_undo_line() {
         context: None,
         changes: Some(three_files()),
         undo: Some(undo),
+        stopped_call: None,
     };
     insta::assert_snapshot!(every_way(&[
         Sent(0, turn_started()),

@@ -367,6 +367,8 @@ fn tool_call_completed(turn_id: TurnId, call_id: CallId, output: String) -> Even
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 

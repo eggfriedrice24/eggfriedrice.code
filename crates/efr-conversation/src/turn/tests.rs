@@ -590,6 +590,8 @@ async fn an_allowed_tool_call_runs_and_its_result_goes_back_to_the_model() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         }
     );
     h.finish();
@@ -1055,7 +1057,8 @@ async fn an_interrupt_mid_stream_completes_the_partial_text_and_ends_the_turn() 
             usage: None,
             context,
             changes: None,
-            undo: None
+            undo: None,
+            stopped_call: None,
         }
     );
     assert_eq!(
@@ -1126,6 +1129,8 @@ async fn an_interrupt_while_a_tool_runs_stops_it_through_the_toolbox() {
             quiet: false,
             left_running: false,
             attachments: Vec::new(),
+            refusal_kind: None,
+            interrupted: false,
         }
     );
     h.finish();
@@ -1901,6 +1906,8 @@ async fn input_waits_are_recorded_in_order_with_the_output_before_the_completion
                 quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
+                refusal_kind: None,
+                interrupted: false,
             },
         ]
     );

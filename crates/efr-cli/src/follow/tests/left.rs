@@ -38,6 +38,8 @@ fn left_completed() -> Event {
         quiet: false,
         left_running: true,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 

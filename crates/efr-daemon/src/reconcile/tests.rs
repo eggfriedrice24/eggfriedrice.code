@@ -104,6 +104,8 @@ async fn scene() -> Scene {
                 quiet: false,
                 left_running: false,
                 attachments: Vec::new(),
+                refusal_kind: None,
+                interrupted: false,
             },
         )
         .event(busy, call_started(t1, call))
@@ -191,6 +193,8 @@ async fn a_restart_settles_every_kind_of_work_in_flight() {
                     quiet: false,
                     left_running: false,
                     attachments: Vec::new(),
+                    refusal_kind: None,
+                    interrupted: false,
                 }
             ),
             (Some(busy), Event::TurnCancelled { turn_id: t1 }),

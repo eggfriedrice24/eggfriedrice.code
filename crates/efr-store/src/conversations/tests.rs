@@ -152,6 +152,7 @@ async fn a_pending_approval_of_an_ended_turn_does_not_keep_the_conversation_wait
                         context: None,
                         changes: None,
                         undo: None,
+                        stopped_call: None,
                     },
                 ),
         )

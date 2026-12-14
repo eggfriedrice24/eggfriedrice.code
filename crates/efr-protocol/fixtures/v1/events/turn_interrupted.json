@@ -82,5 +82,54 @@
       "files": 2,
       "first": "docs/shot.png"
     }
+  },
+  "stopped_call": {
+    "call_id": "019a9b1c-3d00-7a10-8b20-000000000004",
+    "changes": {
+      "files": [
+        {
+          "path": "src/a.rs",
+          "kind": "modified",
+          "added": 3,
+          "removed": 1
+        },
+        {
+          "path": "notes.md",
+          "kind": "added",
+          "added": 12,
+          "removed": 0
+        },
+        {
+          "path": "old.rs",
+          "kind": "deleted",
+          "added": 0,
+          "removed": 40
+        },
+        {
+          "path": "src/new_name.rs",
+          "kind": "renamed",
+          "from": "src/old_name.rs",
+          "added": 0,
+          "removed": 0
+        },
+        {
+          "path": "$SCRATCH/plot.png",
+          "kind": "added",
+          "added": 0,
+          "removed": 0,
+          "binary": true
+        },
+        {
+          "path": "~/.config/app/settings.ini",
+          "kind": "modified",
+          "added": 0,
+          "removed": 0,
+          "uncounted": true
+        }
+      ],
+      "more": 2,
+      "added": 24,
+      "removed": 47
+    }
   }
 }

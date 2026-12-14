@@ -42,6 +42,7 @@ mod method;
 mod methods;
 mod presence;
 mod question;
+mod refusal;
 mod route;
 mod sandbox;
 #[cfg(feature = "schema")]
@@ -185,6 +186,7 @@ pub use question::{
     ASK_USER, MAX_QUESTION_CHARS, MAX_QUESTION_OPTIONS, MIN_QUESTION_OPTIONS, QuestionOption,
     QuestionReply, UserAnswer,
 };
+pub use refusal::{DeleteForm, ONE_COMMAND_SHORT, RefusalKind, StoppedCall};
 pub use route::{AttachHow, NewReason, RepoHint, RouteLabel, RouteScope, Routed, Switch};
 pub use sandbox::exit::{ExitInfo, ExitKind, ExitSource, NeedView, Needs};
 pub use sandbox::record::{

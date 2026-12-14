@@ -203,6 +203,7 @@ fn an_interrupted_turn_shows_the_gauge_and_one_without_a_count_keeps_its_line() 
             context,
             changes: None,
             undo: None,
+            stopped_call: None,
         };
         view.envelope(&sent(12, 12_400, event), SIZE, false);
         bare(&view.frame(SIZE, at(12_400)))
@@ -418,6 +419,7 @@ fn an_interrupted_turn_ends_as_the_endings_board_draws_it() {
         context: Some(ContextUse { tokens: 43_000, limit: 100_000, window: 272_000 }),
         changes: None,
         undo: None,
+        stopped_call: None,
     };
     board(
         "TM-Endings",

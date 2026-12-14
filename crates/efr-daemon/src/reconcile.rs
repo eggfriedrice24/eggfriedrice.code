@@ -109,6 +109,8 @@ pub(crate) fn plan(
                     quiet: false,
                     left_running: false,
                     attachments: Vec::new(),
+                    refusal_kind: None,
+                    interrupted: false,
                 },
                 OpenCall::Web { call_id, action, query, url, pattern } => Event::WebCallCompleted {
                     turn_id: turn.id,

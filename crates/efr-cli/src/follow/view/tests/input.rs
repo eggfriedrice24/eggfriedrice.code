@@ -213,6 +213,8 @@ fn the_note_of_a_resend_comes_after_the_call_that_esc_stopped() {
         quiet: false,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     };
     event(&mut view, 15, 300, stopped);
     let envelope = EventEnvelope {
@@ -225,6 +227,7 @@ fn the_note_of_a_resend_comes_after_the_call_that_esc_stopped() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     };
     let step = view.envelope(&envelope, SIZE, true);
@@ -271,6 +274,7 @@ fn the_note_of_a_resend_comes_at_once_when_the_turn_already_ended() {
             context: None,
             changes: None,
             undo: None,
+            stopped_call: None,
         },
     );
     assert_eq!(view.turn(), turn_2());

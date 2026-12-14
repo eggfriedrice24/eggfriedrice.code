@@ -878,6 +878,8 @@ fn ended(n: u8, end: End) -> Event {
         quiet: end.quiet,
         left_running: false,
         attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
     }
 }
 

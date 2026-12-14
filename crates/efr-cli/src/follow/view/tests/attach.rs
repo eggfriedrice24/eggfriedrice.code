@@ -190,6 +190,8 @@ fn read(n: u8, path: &str, image: bool) -> [Event; 2] {
         quiet: false,
         left_running: false,
         attachments: if image { vec![attachment] } else { Vec::new() },
+        refusal_kind: None,
+        interrupted: false,
     };
     [started, completed]
 }
