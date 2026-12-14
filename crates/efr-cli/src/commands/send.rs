@@ -27,6 +27,7 @@ use efr_render::{RenderOptions, render_trace};
 use efr_stdx::env::Var;
 use efr_transport::client::{Client, ClientError};
 
+use super::history;
 use crate::attach::{self, Failure, Places, Words};
 use crate::cli::{LastCommand, SendArgs};
 use crate::context::Context;
@@ -48,10 +49,31 @@ const PAGE: u32 = 100;
 /// Pages read at most while looking for it; the active one is recently updated.
 const MAX_PAGES: usize = 10;
 
+/// The conversation that a prompt names.
+#[derive(Debug)]
+pub(crate) enum Named {
+    /// A whole id, such as the conversation of the prompt before.
+    Id(ConversationId),
+    /// What `--conversation` took: an id or the start of one, which
+    /// [`history::resolve`] finds on the connection that sends the prompt. A whole id
+    /// costs no read of the list.
+    Start(String),
+}
+
+impl Named {
+    /// The id of the conversation, from `client`.
+    async fn id(&self, client: &Client) -> Result<ConversationId, CliError> {
+        match self {
+            Named::Id(id) => Ok(*id),
+            Named::Start(query) => history::resolve(client, query).await,
+        }
+    }
+}
+
 /// A prompt ready to send.
 #[derive(Debug)]
 pub(crate) struct Prompt {
-    pub(crate) conversation: Option<ConversationId>,
+    pub(crate) conversation: Option<Named>,
     pub(crate) new_conversation: bool,
     pub(crate) text: String,
     pub(crate) context: ShellContext,
@@ -122,10 +144,10 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &SendArgs) -> Res
     if args.steer {
         // A steer joins a turn whose context is set, so a last command, the recent
         // commands and prompts to queue have no place.
-        return steer(ctx, out, args.conversation, &context, origin, text).await;
+        return steer(ctx, out, args.conversation.as_deref(), &context, origin, text).await;
     }
     let prompt = Prompt {
-        conversation: args.conversation,
+        conversation: args.conversation.clone().map(Named::Start),
         new_conversation: false,
         text,
         context,
@@ -164,7 +186,7 @@ pub(crate) async fn send(
     while let Ok(conversation) = result {
         let Some(text) = queued.pop_front() else { break };
         let next = Prompt {
-            conversation: Some(conversation),
+            conversation: Some(Named::Id(conversation)),
             new_conversation: false,
             text,
             context: compose.context.clone(),
@@ -366,7 +388,9 @@ async fn queue_behind(
 }
 
 /// Sends `prompt` with the files that its `words` name, without following the turn. A
-/// file that cannot attach sends nothing, and its note goes to stderr.
+/// file that cannot attach sends nothing, and its note goes to stderr. A conversation
+/// that the prompt names by the start of its id is found first: a start that matches
+/// none or more than one sends nothing.
 pub(crate) async fn send_prompt(
     ctx: &Context,
     out: &mut Output,
@@ -374,9 +398,13 @@ pub(crate) async fn send_prompt(
     prompt: Prompt,
     words: &Words,
 ) -> Result<PromptSendResult, CliError> {
+    let conversation_id = match &prompt.conversation {
+        Some(named) => Some(named.id(client).await?),
+        None => None,
+    };
     let params = PromptSend {
         command_id: ctx.command_id(),
-        conversation_id: prompt.conversation,
+        conversation_id,
         new_conversation: prompt.new_conversation,
         text: words.sent_text(&prompt.text),
         context: Some(prompt.context),
@@ -436,12 +464,12 @@ fn shown_mode(ctx: &Context) -> Option<Mode> {
     ctx.env.var(Var::ShownMode).ok().flatten()?.parse().ok()
 }
 
-/// Adds `text` to the running turn of the conversation, or of the terminal's active
-/// one.
+/// Adds `text` to the running turn of the conversation that `conversation` names (its
+/// id or the start of it), or of the terminal's active one.
 async fn steer(
     ctx: &Context,
     out: &mut Output,
-    conversation: Option<ConversationId>,
+    conversation: Option<&str>,
     context: &ShellContext,
     origin: Origin,
     text: String,
@@ -453,7 +481,7 @@ async fn steer(
     let attaches = attach::names_file(ctx, &context.pwd, &text);
     let client = ctx.connect(origin, tty).await?;
     let conversation_id = match (conversation, tty) {
-        (Some(id), _) => id,
+        (Some(query), _) => history::resolve(&client, query).await?,
         (None, Some(tty)) => active_conversation(&client, tty).await?,
         (None, None) => return Err(CliError::SteerNeedsConversation),
     };

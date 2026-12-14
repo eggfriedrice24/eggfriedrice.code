@@ -8,7 +8,7 @@ use super::{
     Cli, Command, ConfigCommand, KeyArgs, LastCommand, LoginCommand, PathsArgs, ProjectCommand,
     ProviderName,
 };
-use crate::testing::{CONVERSATION, command, conversation};
+use crate::testing::{CONVERSATION, command};
 use crate::turn_settings::ModeWord;
 
 fn parse_error(args: &[&str]) -> ErrorKind {
@@ -87,20 +87,16 @@ fn steer_and_a_last_command_do_not_go_together() {
     );
 }
 
+/// `--conversation` takes a whole id or the start of one; `efr send` finds it on its
+/// connection (`history::resolve`).
 #[test]
-fn send_takes_a_conversation_id() {
-    let Command::Send(args) = command(&["send", "--conversation", CONVERSATION, "--", "hi"]) else {
-        panic!("not send");
-    };
-    assert_eq!(args.conversation, Some(conversation()));
-}
-
-#[test]
-fn a_conversation_that_is_not_an_id_is_a_usage_error() {
-    assert_eq!(
-        parse_error(&["send", "--conversation", "yesterday", "--", "hi"]),
-        ErrorKind::ValueValidation
-    );
+fn send_takes_a_conversation_id_or_the_start_of_one() {
+    for given in [CONVERSATION, "019a9b1c"] {
+        let Command::Send(args) = command(&["send", "--conversation", given, "--", "hi"]) else {
+            panic!("not send");
+        };
+        assert_eq!(args.conversation.as_deref(), Some(given));
+    }
 }
 
 #[test]

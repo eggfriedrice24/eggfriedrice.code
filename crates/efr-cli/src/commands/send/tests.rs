@@ -671,6 +671,105 @@ async fn steer_with_a_conversation_needs_no_lookup() {
     assert_eq!(exit, Exit::Success);
 }
 
+/// Two listed conversations whose ids start the same way: [`CONVERSATION`] and
+/// another.
+fn two_listed() -> ConversationsListResult {
+    ConversationsListResult {
+        conversations: vec![
+            summary(CONVERSATION, None),
+            summary("019a9b1c-3d00-7a10-8b20-0000000000aa", None),
+        ],
+        next_cursor: None,
+    }
+}
+
+/// M6: `--conversation` takes the start of an id. `efr send` finds it on the connection
+/// that sends the prompt, with one read of the list.
+#[tokio::test]
+async fn a_start_of_an_id_sends_to_that_conversation() {
+    let env = TestEnv::new();
+    let daemon = env.listen();
+    let ctx = env.context();
+    let (mut out, captured) = capture();
+    let line = command(&["send", "--conversation", "019a9b1c", "--", "hi"]);
+    let script = async {
+        let mut conn = daemon.accept().await;
+        let (id, method) = conn.request().await;
+        assert!(matches!(method, Method::ConversationsList(ref p) if p.tty.is_none()));
+        let list = ConversationsListResult {
+            conversations: vec![
+                summary("0192f0c1-7a00-7000-8000-0000000a4401", None),
+                summary(CONVERSATION, None),
+            ],
+            next_cursor: None,
+        };
+        conn.reply(id, &list).await;
+        answer(&mut conn, sent(false), "Done.").await
+    };
+    let (exit, params) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+    assert_eq!(exit, Exit::Success, "{}", captured.stderr());
+    assert_eq!(params.conversation_id, Some(conversation()));
+}
+
+/// M6: a start that matches two conversations, and one shorter than 4 characters, fail
+/// with the errors of the other commands, and nothing is sent.
+#[tokio::test]
+async fn an_ambiguous_or_short_start_of_an_id_sends_nothing() {
+    let cases = [
+        ("019a9b1c", true, "efr: \"019a9b1c\" matches 2 conversations; type more of the id\n"),
+        ("019", false, "efr: no conversation matches \"019\"\n"),
+    ];
+    for (start, listed, message) in cases {
+        let env = TestEnv::new();
+        let daemon = env.listen();
+        let ctx = env.context();
+        let (mut out, captured) = capture();
+        let line = command(&["send", "--conversation", start, "--", "hi"]);
+        let script = async {
+            let mut conn = daemon.accept().await;
+            if listed {
+                let (id, method) = conn.request().await;
+                assert!(matches!(method, Method::ConversationsList(_)), "{}", method.name());
+                conn.reply(id, &two_listed()).await;
+            }
+            // NOTE: the client leaves with no other request, so no prompt.send came.
+            conn.until_closed().await;
+        };
+        let (exit, ()) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+        assert_ne!(exit, Exit::Success, "{start}");
+        assert_eq!(captured.stderr(), message, "{start}");
+    }
+}
+
+/// M6: `--steer` takes the start of an id too.
+#[tokio::test]
+async fn steer_takes_the_start_of_an_id() {
+    let env = TestEnv::new();
+    let daemon = env.listen();
+    let ctx = env.context();
+    let (mut out, _captured) = capture();
+    let line = command(&["send", "--steer", "--conversation", "019a9b1c", "--", "x"]);
+    let script = async {
+        let mut conn = daemon.accept().await;
+        let (id, method) = conn.request().await;
+        assert!(matches!(method, Method::ConversationsList(_)), "{}", method.name());
+        let list = ConversationsListResult {
+            conversations: vec![summary(CONVERSATION, None)],
+            next_cursor: None,
+        };
+        conn.reply(id, &list).await;
+        let (id, method) = conn.request().await;
+        let Method::TurnSteer(params) = method else { panic!("expected turn.steer") };
+        conn.reply(id, &TurnSteerResult { turn_id: turn(), seq: Seq::new(30), queued: false })
+            .await;
+        conn.until_closed().await;
+        params
+    };
+    let (exit, params) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+    assert_eq!(exit, Exit::Success);
+    assert_eq!(params.conversation_id, conversation());
+}
+
 #[tokio::test]
 async fn steer_without_a_tty_or_a_conversation_is_a_usage_error() {
     let env = TestEnv::new();

@@ -28,7 +28,7 @@ use std::str::FromStr;
 
 use clap::builder::{PossibleValuesParser, TypedValueParser as _};
 use clap::{ArgGroup, Args, Parser, Subcommand};
-use efr_protocol::{ConversationId, JobId, TurnId};
+use efr_protocol::{JobId, TurnId};
 
 use crate::turn_settings::ModeWord;
 
@@ -341,9 +341,10 @@ pub(crate) struct SendArgs {
     #[arg(long, value_name = "TEXT", conflicts_with = "steer")]
     pub(crate) last_command: Option<LastCommand>,
 
-    /// Send to this conversation instead of the terminal's active one.
+    /// Send to this conversation instead of the terminal's active one: its id, or the
+    /// start of it.
     #[arg(long, value_name = "ID")]
-    pub(crate) conversation: Option<ConversationId>,
+    pub(crate) conversation: Option<String>,
 
     #[command(flatten)]
     pub(crate) settings: TurnSettingsArgs,
