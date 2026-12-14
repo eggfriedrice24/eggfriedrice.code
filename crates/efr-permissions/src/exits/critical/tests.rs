@@ -1,5 +1,5 @@
-//! The guard of full mode, on `critical_deletes` alone. No line here runs: each one is
-//! text that the guard reads.
+//! The delete guard, on `critical_deletes` and `hard_refusals` alone. No line here
+//! runs: each one is text that the guard reads.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};

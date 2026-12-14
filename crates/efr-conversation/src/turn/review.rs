@@ -7,10 +7,10 @@
 //! ([`Turn::reviews`]). From there no question follows: the call runs or the model
 //! reads why it does not, and the user's next message is the way to ask for it. Without
 //! a judge, or with `classifier.enabled = false`, the user answers each exit, as in
-//! `cautious`. A write or a delete of a tree that the delete guard of full mode covers
-//! too, such as the home directory ([`exit::guarded_tree`]), and a change of efr's
-//! settings by the model get no review and no question: efr refuses them, and the model
-//! gives the user the command ([`Turn::refused_in_auto`]).
+//! `cautious`. A write or a delete of a tree that the delete guard covers, such as the
+//! home directory ([`exit::guarded_tree`]), and a change of efr's settings by the model
+//! get no review and no question: efr refuses them, and the model gives the user the
+//! command ([`Turn::refused_in_auto`]).
 //!
 //! The steps, each of which ends the review:
 //!
@@ -75,8 +75,8 @@ impl Turn {
     ///
     /// - a write or a delete of a tree that only the user gives up
     ///   ([`exit::guarded_tree`]), such as `~`: the model reads the line, to give it to
-    ///   the user, who runs it in their own shell. Full mode refuses it with no
-    ///   question.
+    ///   the user, who runs it in their own shell. Full mode refuses with no question
+    ///   only a delete of `/`, `~` or a dir above `~`.
     /// - a change of efr's settings by the model: the model tells the user the change.
     ///
     /// A rule of the user with the effect `ask` keeps its question, because the user

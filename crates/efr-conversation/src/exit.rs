@@ -561,9 +561,10 @@ pub(crate) fn approver(need: &ExitNeed, messages: &[String]) -> Approver {
 /// home directory, a directory above or outside it, or one that holds efr's files, a
 /// secret, a file that runs code later, or two or more projects. The engine gives such
 /// an `above_root` exit to the user whatever the messages say, by the test that the
-/// delete guard of full mode reads. Full mode refuses such a delete with no question;
-/// `auto` keeps this one question about an exit while its reviewer decides alone, so a
-/// mode with a sandbox does not delete a home directory with less care than the mode
+/// delete guard reads. While the reviewer of `auto` decides alone, efr refuses such an
+/// exit and the model gives the user the line (`turn/review.rs`); full mode
+/// refuses a delete of `/`, the home directory or a dir above it with no question. So
+/// a mode with a sandbox does not delete a home directory with less care than the mode
 /// without one.
 pub(crate) fn guarded_tree(decision: &Decision) -> bool {
     decision.exits().any(|need| need.kind == ExitKind::AboveRoot && need.approver == Approver::User)

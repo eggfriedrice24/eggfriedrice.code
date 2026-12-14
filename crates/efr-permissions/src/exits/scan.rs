@@ -2,15 +2,15 @@
 //!
 //! [`analyze`](crate::command::analyze) fails closed: a line with a substitution, a
 //! group or a redirection to a file is one opaque construct. Some readers must still
-//! see the commands of such a line: the user's rules that ask or deny and the rows of
-//! full mode (through [`lenient_commands`](super::lenient_commands)), the names of the
-//! declared writes of full mode, and the delete guard of full mode. So this split reads
-//! every line: it takes quotes and escapes
-//! as zsh does, splits on `;`, `&`, `|`, newlines, parentheses and braces that stand
-//! alone, scans the text of every substitution as commands of its own, records the
-//! targets of output redirections, and skips the body of a here-document. A `<` or `>`
-//! in an arithmetic `(( ... ))` or `$(( ... ))`, or in a `[[ ... ]]` condition, compares
-//! two values and writes no file.
+//! see the commands of such a line: the user's rules that ask or deny (through
+//! [`rule_commands`](super::rule_commands)), the rows of a background job (through
+//! [`lenient_commands`](super::lenient_commands)), the names of the declared writes of
+//! full mode, and the delete guard. So this split reads every line: it takes quotes and
+//! escapes as zsh does, splits on `;`, `&`, `|`, newlines, parentheses and braces that
+//! stand alone, scans the text of every substitution as commands of its own, records
+//! the targets of output redirections, and skips the body of a here-document. A `<` or
+//! `>` in an arithmetic `(( ... ))` or `$(( ... ))`, or in a `[[ ... ]]` condition,
+//! compares two values and writes no file.
 //!
 //! It may find a program too many, never one too few where it can see one: text
 //! analysis can only add a question, and the sandbox holds what it misses.
@@ -50,8 +50,8 @@ pub(super) struct Segment {
     /// The targets of the `cd` and `pushd` commands before it in the line, in order,
     /// when each one names one literal directory (`cd` alone names `~`); `None` when
     /// one of them goes where efr cannot read, such as `popd`, `cd -` or `cd "$X"`.
-    /// Empty when no such command comes before it. Only the guard of full mode reads
-    /// it (`critical.rs`); [`after_cd`](Self::after_cd) stays what the exits read.
+    /// Empty when no such command comes before it. Only the delete guard reads it
+    /// (`critical.rs`); [`after_cd`](Self::after_cd) stays what the exits read.
     pub(super) cds: Option<Cds>,
     /// True for the segment that stands for a substitution below [`MAX_DEPTH`], whose
     /// text the split did not read: its words are `sh -c` and an [`OPAQUE`] script, so

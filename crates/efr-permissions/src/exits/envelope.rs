@@ -200,8 +200,8 @@ impl<'a> Envelope<'a> {
     /// built-in or added floor, or two or more registered projects or real write roots.
     /// `None` when it holds none of them. [`above_root_approver`](Self::above_root_approver)
     /// gives [`Approver::User`] exactly when this is `Some`, or when the path is at or
-    /// above the home directory or outside it; the guard of full mode reads the same
-    /// test (`exits::critical`), so the two never drift.
+    /// above the home directory or outside it; the delete guard reads the same test
+    /// (`exits::critical`), so the two never drift.
     pub(crate) fn holds(&self, path: &Path) -> Option<CriticalWhy> {
         let locations = self.locations;
         let below = |root: &PathBuf| root.starts_with(path);

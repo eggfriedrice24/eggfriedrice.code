@@ -10,7 +10,7 @@
 //! `needs.outside` leaves the sandbox.
 //!
 //! `declared_writes` gives the write exits of full mode from the paths that the tool
-//! declares (efr's r014 plan, 4.3); the built-in rows of full mode are `rows.rs`.
+//! declares (efr's r014 plan, 4.3); the built-in rows of a background job are `rows.rs`.
 //!
 //! [`unsandboxed_line_problem`] is the one-command rule: a line that runs outside the
 //! sandbox must be one command plus read-only helpers, or a `sudo -k` that only forgets

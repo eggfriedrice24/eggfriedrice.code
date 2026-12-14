@@ -1129,7 +1129,7 @@ impl Judge<'_> {
     /// For the line `line` that [`command::analyze`] cannot split, or any line in full
     /// mode, judged `effect` for `cause` by the rules: a stricter effect when a command
     /// rule that asks or denies matches a command that the lenient split of the exits
-    /// finds in it ([`exits::lenient_commands`]: past the reserved words and the
+    /// finds in it ([`exits::rule_commands`]: past the reserved words and the
     /// wrappers, and one level into `eval` and a shell's `-c` string), or the network
     /// access of one when `network` is true (OQL9). Where such a command runs is
     /// unknown, so a rule with `under` matches too. Such a match never makes the effect

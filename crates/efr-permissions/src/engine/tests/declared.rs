@@ -545,7 +545,7 @@ fn only_needs_outside_leaves_the_sandbox() {
     assert!(decision.exits().all(ExitNeed::runs_unsandboxed));
 }
 
-/// The delete guard of full mode reads each shell line of `auto` (efr's r014 plan, 3.9).
+/// The delete guard reads each shell line of `auto` (efr's r014 plan, 3.9).
 #[rstest]
 #[case::home("rm -rf ~", true, true)]
 #[case::root("rm -rf /", true, true)]
