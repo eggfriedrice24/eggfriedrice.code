@@ -180,6 +180,25 @@ fn an_error_status_says_what_failed() {
 }
 
 #[test]
+fn a_deny_at_once_is_the_policy_and_a_later_one_or_one_in_the_wait_is_a_person() {
+    let fast = POLICY_DENY - Duration::from_millis(1);
+    assert_eq!(denied_by(End::Denied, false, fast), End::Denied);
+    assert_eq!(denied_by(End::Denied, false, POLICY_DENY), End::DeniedInDialog);
+    assert_eq!(denied_by(End::Denied, true, Duration::ZERO), End::DeniedInDialog);
+    assert_eq!(denied_by(End::Nothing, true, POLICY_DENY), End::Nothing);
+
+    let state = tempfile::tempdir().unwrap();
+    let person = answered(got_end(End::DeniedInDialog), state.path(), 1);
+    assert_eq!(person.kind, Kind::Error, "the paste stays on");
+    assert_eq!(
+        String::from_utf8(person.text).unwrap(),
+        "efr: Ghostty denied the clipboard read. Nothing was added. To allow it for good: \
+         clipboard-read = allow in the Ghostty config."
+    );
+    assert_eq!(answered(got_end(End::Denied), state.path(), 1).kind, Kind::Off);
+}
+
+#[test]
 fn ctrl_c_drops_the_rest_and_a_second_one_ends_the_drain() {
     let stream = [data("image/png", b"png"), "\x03".to_owned(), data("image/png", b"x")].concat();
     assert_eq!(reply(true, 100, stream.as_bytes(), 64).0, None, "the drain goes on");

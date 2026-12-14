@@ -237,6 +237,26 @@ fn e2e_a_terminal_that_refuses_the_read_turns_the_paste_off_at_once() {
 }
 
 #[test]
+fn e2e_a_deny_in_the_dialog_keeps_the_paste_on_and_the_next_paste_asks_again() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let message = "efr: Ghostty denied the clipboard read. Nothing was added. To allow it \
+                   for good: clipboard-read = allow in the Ghostty config.";
+    let answer = format!("error\0{message}\0");
+    let event = event();
+
+    let screens = Terminal::new(&home, answer.as_bytes())
+        .run(&[", ", &event, "\x15", ", ", &event, "\x15", ", ", &event]);
+
+    for screen in [&screens[1], &screens[4], &screens[7]] {
+        assert!(screen.contains(message) && !screen.contains(MODE_OFF), "{screens:?}");
+    }
+    assert_eq!(clip_calls(&home).0.len(), 3, "a deny counts as no failed read");
+}
+
+#[test]
 fn e2e_a_late_reply_is_drained_and_never_typed_into_the_line() {
     if !zsh_tests_enabled() {
         return;

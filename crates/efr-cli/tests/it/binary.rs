@@ -884,6 +884,41 @@ fn esc_gives_up_the_wait_and_a_packet_that_a_slow_link_split_after_its_esc_does_
     assert!(stdout_of(&output).starts_with("file\0"), "{}", stderr_of(&output));
 }
 
+/// The text of a click on Deny in the dialog of Ghostty (LN7-Attach).
+const DENIED_IN_DIALOG: &str = "efr: Ghostty denied the clipboard read. Nothing was added. \
+                                To allow it for good: clipboard-read = allow in the Ghostty \
+                                config.";
+
+#[test]
+fn a_deny_in_the_dialog_after_a_wait_says_how_to_allow_it_and_keeps_the_paste_on() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("dialog_deny.bin");
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let first = roots.clip(&pty, &exchange.event, &[]);
+    assert!(stdout_of(&first).starts_with("wait\0"), "{}", stderr_of(&first));
+    let second = roots.clip(&pty, &exchange.event, &["--wait"]);
+
+    ghostty.join().unwrap();
+    assert_eq!(stdout_of(&second), format!("error\0{DENIED_IN_DIALOG}\0"));
+    assert_eq!(pty.unread(), b"");
+}
+
+#[test]
+fn a_deny_that_comes_later_than_the_policy_is_a_click_in_the_dialog() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let mut exchange = Exchange::load("denied.bin");
+    exchange.reply[0].0 = Duration::from_millis(600);
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    ghostty.join().unwrap();
+    assert_eq!(stdout_of(&output), format!("error\0{DENIED_IN_DIALOG}\0"));
+}
+
 #[test]
 fn ctrl_c_gives_up_the_wait() {
     let roots = Roots::new();

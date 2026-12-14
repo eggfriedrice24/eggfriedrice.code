@@ -94,6 +94,7 @@ absolute path of a clip file, and a blank. The prompt then names the image
 | `efr: the clipboard read took more than 30 s. Nothing was added.` | The reply took too long. |
 | `efr: the clipboard read failed again. Pastes on , lines are text again in this shell.` | The second failed read in this shell. |
 | `efr: the terminal does not allow clipboard reads (clipboard-read). Pastes on , lines are text again in this shell.` | Ghostty has `clipboard-read = deny`. |
+| `efr: Ghostty denied the clipboard read. Nothing was added. To allow it for good: clipboard-read = allow in the Ghostty config.` | You clicked Deny in the dialog of Ghostty. The next paste asks again. |
 | `efr: the clipboard has no image and no text.` | Nothing to paste. |
 
 `attachments.paste` sets when a paste attaches:

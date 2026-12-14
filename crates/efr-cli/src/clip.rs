@@ -15,7 +15,9 @@
 //! the read. `efr clip` then answers `wait`; the plugin shows the text and runs `efr
 //! clip --wait` with the same event. The wait sends no second read, because the
 //! password of a paste works once. It reads to the reply, to a lone Esc, to Ctrl+C or
-//! to [`DIALOG`].
+//! to [`DIALOG`]. An `EPERM` sooner than [`POLICY_DENY`] after the read is the policy
+//! `clipboard-read = deny`, which turns the paste off in the shell; a later one is a
+//! click on Deny, and the next paste asks again.
 //!
 //! It prints `<kind> NUL <text> NUL`, then the keys that came during the read, which the
 //! plugin gives back to the line: `file` and a path, `text` and the text, `error`,
@@ -80,6 +82,10 @@ const DIALOG: Duration = Duration::from_secs(120);
 /// with a byte sooner, it can be the start of a packet that a slow link split.
 const LONE_ESC: Duration = Duration::from_millis(200);
 
+/// An `EPERM` sooner than this after the read is the policy `clipboard-read = deny`,
+/// which Ghostty answers at once; a later one is a person who clicked Deny.
+const POLICY_DENY: Duration = Duration::from_millis(250);
+
 /// The longest gap between two bytes of a reply: Ghostty writes a reply in one go, so
 /// a longer gap means that it stopped.
 const GAP: Duration = Duration::from_secs(1);
@@ -116,6 +122,9 @@ const ESC: u8 = 0x1b;
 const STOPPED: &str = "efr: the clipboard read stopped. Nothing was added.";
 const DENIED: &str = "efr: the terminal does not allow clipboard reads (clipboard-read). \
                       Pastes on , lines are text again in this shell.";
+const DENIED_IN_DIALOG: &str = "efr: Ghostty denied the clipboard read. Nothing was added. \
+                                To allow it for good: clipboard-read = allow in the Ghostty \
+                                config.";
 const NO_PRIMARY: &str = "efr: this clipboard is not available (primary selection).";
 const NOTHING: &str = "efr: the clipboard has no image and no text.";
 
@@ -295,6 +304,7 @@ fn answer(got: Got, clips: &Path, shell: u32, now: SystemTime, glyphs: &Glyphs) 
             Answer::message(Kind::Error, &message)
         }
         End::Denied => Answer::message(Kind::Off, DENIED),
+        End::DeniedInDialog => Answer::message(Kind::Error, DENIED_IN_DIALOG),
         End::NoPrimary => Answer::message(Kind::Error, NO_PRIMARY),
         End::Waiting => Answer::message(Kind::Wait, &waiting(glyphs)),
         End::GaveUp => Answer::message(Kind::GaveUp, ""),
@@ -316,6 +326,9 @@ enum End {
     TooLarge { bytes: u64, limit: u64 },
     /// The terminal does not allow the read (`EPERM`).
     Denied,
+    /// A person clicked Deny in the dialog of the terminal (`EPERM` after a while). The
+    /// next paste asks again.
+    DeniedInDialog,
     /// The clipboard is not there (`ENOSYS`), such as a primary selection.
     NoPrimary,
     /// No byte came within [`FIRST_BYTE`]: the terminal can be asking the user.
@@ -677,6 +690,16 @@ impl Reply {
     }
 }
 
+/// Who denied a read whose reply ended with `end`, `after` the read: sooner than
+/// [`POLICY_DENY`] the policy `clipboard-read = deny` (the paste goes off); later, or
+/// in the wait (`waits`), a person in the dialog (the paste stays on).
+fn denied_by(end: End, waits: bool, after: Duration) -> End {
+    match end {
+        End::Denied if waits || after >= POLICY_DENY => End::DeniedInDialog,
+        end => end,
+    }
+}
+
 /// The time that passed on `clock` since `start`.
 fn since(clock: &dyn Clock, start: Timestamp) -> Duration {
     Duration::try_from(clock.now().duration_since(start)).unwrap_or_default()
@@ -718,7 +741,8 @@ fn read(
     }
     let mut reply = Reply::new(image, limit, waits);
     let mut packets = Packets::default();
-    let mut start = clock.now();
+    let asked = clock.now();
+    let mut start = asked;
     let mut started = false;
     let mut chunk = vec![0_u8; READ_BYTES];
     loop {
@@ -751,6 +775,7 @@ fn read(
                 // NOTE: the bytes around the last packet are keys typed during the read.
                 reply.typed_after(&other);
                 reply.typed_after(&packets.rest());
+                let end = denied_by(end, waits, since(clock, asked));
                 return Ok(Got { end, typed: reply.typed });
             }
         }

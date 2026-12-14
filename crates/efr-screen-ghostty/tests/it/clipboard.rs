@@ -30,6 +30,10 @@ const CASES: &[(&str, &str, Clipboard)] = &[
     ("image.bin", "image/png", Clipboard::Serves("image.png")),
     ("text.bin", "text/plain", Clipboard::Serves("text.txt")),
     ("denied.bin", "image/png", Clipboard::Denied),
+    // NOTE: libghostty-vt has no dialog; the reply after a click has the bytes of a
+    // read with no dialog, and only the gap of the fixture differs.
+    ("dialog_allow.bin", "image/png", Clipboard::Serves("image.png")),
+    ("dialog_deny.bin", "image/png", Clipboard::Denied),
 ];
 
 fn fixtures() -> PathBuf {

@@ -1,7 +1,7 @@
 # 0027: A terminal read for a paste
 
 Status: accepted, 2026-11-19. Amended in 0.0.17: decision 3 adds the wait for the
-dialog of Ghostty.
+dialog of Ghostty, and decision 6 tells a Deny in the dialog from the policy.
 
 ## Context
 
@@ -61,10 +61,16 @@ shell. The keys that the user types during a query are lost or mixed with the re
 5. **The password stays out of argv.** The event goes to `efr clip` in the environment
    (`EFR_CLIP_EVENT`), never in its arguments, as each other text of the user.
 
-6. **A broken read cannot break each paste.** After `EPERM` (the terminal does not
-   allow clipboard reads) and after two failed reads in one shell, the plugin turns the
-   mode off for the rest of that shell, with one message. Pastes on prompt lines are
-   text again.
+6. **A broken read cannot break each paste.** After `EPERM` of the policy (the
+   terminal does not allow clipboard reads) and after two failed reads in one shell,
+   the plugin turns the mode off for the rest of that shell, with one message. Pastes
+   on prompt lines are text again. Two kinds of `EPERM` look the same on the wire, so
+   the time tells them apart. With `clipboard-read = deny`, Ghostty answers at once:
+   an `EPERM` in under 250 ms after the read is the policy. A later `EPERM`, and each
+   one in the wait, is a person who clicked Deny in the dialog. Then nothing is added,
+   the line says `efr: Ghostty denied the clipboard read. Nothing was added. To allow
+   it for good: clipboard-read = allow in the Ghostty config.`, and the paste stays
+   on: the next paste asks again. A click on Deny is no failed read.
 
 7. **The gate.** `attachments.paste`: `auto` means Ghostty 1.4.0 or later, outside
    tmux, GNU screen and zellij, with stdout a terminal; `on` means every terminal;
