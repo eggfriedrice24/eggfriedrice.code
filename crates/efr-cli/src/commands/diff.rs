@@ -1,5 +1,6 @@
-//! `efr diff`: what a turn changed in the files of its roots (its project and
-//! `$SCRATCH`), from the daemon's snapshots (`conversation.diff`).
+//! `efr diff`: what a turn changed in the files of its project, from the daemon's
+//! snapshots (`conversation.diff`). efr takes no snapshot of `$SCRATCH`, so its files
+//! are not in the diff.
 //!
 //! Without `--turn` it shows the last turn of this terminal's conversation (the newest
 //! whose `tty` is the terminal on stdin), else of the newest conversation, and a muted

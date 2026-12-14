@@ -1403,9 +1403,9 @@ impl DaemonToolbox {
             .collect();
         let masks = self.copy_masks(&target_paths).await;
         // NOTE: the home store never copies a masked path. For one strictly inside the
-        // turn's project or `$SCRATCH`, such as a project `.env`, the snapshot of that
-        // root holds it (plan PB12), so a home copy would only say "efr undo cannot
-        // revert it" while undo does.
+        // turn's project, such as a project `.env`, the snapshot of the project holds it
+        // (plan PB12), so a home copy would only say "efr undo cannot revert it" while
+        // undo does.
         let roots = snapshots.base_roots(call);
         targets.retain(|target| !home::root_holds(&target.ask, &roots, &masks));
         if targets.is_empty() {
