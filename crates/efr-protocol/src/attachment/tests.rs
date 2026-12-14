@@ -3,8 +3,8 @@ use rstest::rstest;
 use serde_json::json;
 
 use super::{
-    AttachmentId, AttachmentKind, AttachmentOrigin, KEPT_EXTENSION_BYTES, NAME_MAX_BYTES,
-    WithheldReason, fit_name,
+    AttachmentId, AttachmentKind, AttachmentOrigin, AttachmentReason, KEPT_EXTENSION_BYTES,
+    NAME_MAX_BYTES, UploadInfo, WithheldReason, fit_name, unread_words,
 };
 
 #[rstest]
@@ -63,6 +63,56 @@ fn a_kind_and_an_origin_that_this_build_does_not_know_read_as_unknown() {
     assert_eq!(origin, AttachmentOrigin::Unknown);
     let reason: WithheldReason = serde_json::from_value(json!("lost")).unwrap();
     assert_eq!(reason, WithheldReason::Unknown);
+    let reason: AttachmentReason = serde_json::from_value(json!("too_blue")).unwrap();
+    assert_eq!(reason, AttachmentReason::Unknown);
+}
+
+#[rstest]
+#[case(AttachmentReason::BrokenImage, None, Some("broken image"))]
+#[case(AttachmentReason::TooManyPixels, None, Some("too many pixels"))]
+#[case(AttachmentReason::ImageTooLarge, None, Some("too large"))]
+#[case(AttachmentReason::Animated, None, Some("animated"))]
+#[case(AttachmentReason::PdfLocked, None, Some("locked PDF"))]
+#[case(AttachmentReason::PdfTooLarge, Some(5 * 1024 * 1024), Some("over 5 MiB"))]
+#[case(AttachmentReason::PdfTooLarge, Some(512 * 1024), Some("over 512 KiB"))]
+#[case(AttachmentReason::PdfTooLarge, Some(1_000), Some("over 1000 bytes"))]
+#[case(AttachmentReason::PdfTooLarge, None, Some("too large"))]
+#[case(AttachmentReason::PdfTooManyPages, Some(100), Some("over 100 pages"))]
+#[case(AttachmentReason::PdfTooManyPages, None, Some("too many pages"))]
+#[case(AttachmentReason::PdfPagesUnknown, None, Some("pages not counted"))]
+#[case(AttachmentReason::Unknown, Some(3), None)]
+fn each_reason_has_the_words_of_its_chip(
+    #[case] reason: AttachmentReason,
+    #[case] limit: Option<u64>,
+    #[case] want: Option<&str>,
+) {
+    assert_eq!(reason.words(limit).as_deref(), want);
+}
+
+#[test]
+fn a_model_that_reads_no_such_file_has_words_for_an_image_and_a_pdf() {
+    assert_eq!(
+        unread_words(AttachmentKind::Image { width: 1, height: 1 }),
+        Some("the model reads no images")
+    );
+    assert_eq!(unread_words(AttachmentKind::Pdf { pages: None }), Some("the model reads no PDF"));
+    assert_eq!(unread_words(AttachmentKind::Text), None);
+}
+
+#[test]
+fn an_attachment_with_no_reason_leaves_both_members_out() {
+    let upload = UploadInfo {
+        name: "notes.txt".into(),
+        media_type: "text/plain".into(),
+        kind: AttachmentKind::Text,
+        bytes: 12,
+        sent: None,
+        reason: None,
+        reason_limit: None,
+    };
+    let value = serde_json::to_value(&upload).unwrap();
+    assert_eq!(value.get("reason"), None);
+    assert_eq!(value.get("reason_limit"), None);
 }
 
 #[test]

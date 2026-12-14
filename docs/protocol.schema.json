@@ -966,6 +966,26 @@
           "$ref": "#/$defs/AttachmentOrigin",
           "description": "Where it came from."
         },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AttachmentReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why an image or a PDF goes to every model as a label with its path. From\nv0.0.17; absent for a file that goes as content, for a file of another kind and\nfrom an older efrd."
+        },
+        "reason_limit": {
+          "description": "The limit that the file passed, for `reason`: the bytes of `pdf_too_large` and\nthe pages of `pdf_too_many_pages`, as the intake of efrd counted them that day.\nFrom v0.0.17; absent for each other reason.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
         "sent": {
           "anyOf": [
             {
@@ -1297,6 +1317,56 @@
         "received"
       ],
       "type": "object"
+    },
+    "AttachmentReason": {
+      "description": "Why an image or a PDF goes to every model as a label with its path, not as content.\n\nOn the wire a snake_case string. A reason that this build does not know reads as\n`unknown`.",
+      "oneOf": [
+        {
+          "const": "broken_image",
+          "description": "The image is cut or broken: efrd cannot read it.",
+          "type": "string"
+        },
+        {
+          "const": "too_many_pixels",
+          "description": "The image has more pixels than efrd decodes.",
+          "type": "string"
+        },
+        {
+          "const": "image_too_large",
+          "description": "The image has more bytes or a longer edge than a model takes, and efrd cannot\nmake it smaller.",
+          "type": "string"
+        },
+        {
+          "const": "animated",
+          "description": "The image is an animated WebP.",
+          "type": "string"
+        },
+        {
+          "const": "pdf_locked",
+          "description": "The PDF has a password.",
+          "type": "string"
+        },
+        {
+          "const": "pdf_too_large",
+          "description": "The PDF has more bytes than a model takes as content.",
+          "type": "string"
+        },
+        {
+          "const": "pdf_too_many_pages",
+          "description": "The PDF has more pages than a model takes as content.",
+          "type": "string"
+        },
+        {
+          "const": "pdf_pages_unknown",
+          "description": "efrd cannot count the pages of the PDF.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A reason that this build does not know.",
+          "type": "string"
+        }
+      ]
     },
     "Attention": {
       "description": "Who can act on a conversation, next to its [`ConversationStatus`].\n\nIt is a member of its own, not a value of `status`: a released client reads\n`status` with a closed set of values, so a new value there would fail its whole\nlist. A value that this build does not know reads as `unknown`, which a client\nreads as no attention.",
@@ -14867,6 +14937,26 @@
         "name": {
           "description": "The name of the file.",
           "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/AttachmentReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why an image or a PDF goes as a label with its path, as in [`Attachment`]. From\nv0.0.17."
+        },
+        "reason_limit": {
+          "description": "The limit that the file passed, for `reason`, as in [`Attachment`]. From v0.0.17.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
         },
         "sent": {
           "anyOf": [

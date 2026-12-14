@@ -1461,3 +1461,15 @@ No protocol version has shipped yet.
   the first pass of the collector after efrd starts, and from an earlier daemon. A
   client warns when `total_bytes` is more than `SCRATCH_WARNING_BYTES` (5 GiB,
   `ScratchUsage::over_limit`). The fixture `admin_status_result.json` now sets it.
+- Version 1, additive (unreleased, v0.0.17): an `attachment` and the `upload_info` of
+  `attachment.put` gain an optional `reason` and an optional `reason_limit`. `reason`
+  says why an image or a PDF goes to every model as a label with its path:
+  `broken_image`, `too_many_pixels`, `image_too_large`, `animated`, `pdf_locked`,
+  `pdf_too_large`, `pdf_too_many_pages` or `pdf_pages_unknown`; a reason that a reader
+  does not know reads as `unknown`. `reason_limit` is the limit that the file passed,
+  as efrd counted it that day: the bytes of `pdf_too_large` and the pages of
+  `pdf_too_many_pages`. Both are absent for a file that goes as content, for a file of
+  another kind and from an older efrd; a client then shows `as a path` with no reason.
+  `AttachmentReason::words` gives the words of a chip (`broken image`, `over 5 MiB`).
+  New fixtures `attachment_reasons.json` and `attachment_put_result_as_path.json`;
+  `attachments.json` now sets both members.

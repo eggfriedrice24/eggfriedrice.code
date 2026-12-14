@@ -61,9 +61,9 @@ pub use accounts::{
     OthersFull,
 };
 pub use attachment::{
-    Attachment, AttachmentId, AttachmentKind, AttachmentLimits, AttachmentOrigin, CHUNK_BYTES,
-    KEPT_EXTENSION_BYTES, MAX_OPEN_UPLOADS, NAME_MAX_BYTES, SentForm, UPLOAD_TTL, UploadId,
-    UploadInfo, WithheldReason, fit_name,
+    Attachment, AttachmentId, AttachmentKind, AttachmentLimits, AttachmentOrigin, AttachmentReason,
+    CHUNK_BYTES, KEPT_EXTENSION_BYTES, MAX_OPEN_UPLOADS, NAME_MAX_BYTES, SentForm, UPLOAD_TTL,
+    UploadId, UploadInfo, WithheldReason, fit_name, unread_words,
 };
 pub use capabilities::Capabilities;
 pub use changes::{

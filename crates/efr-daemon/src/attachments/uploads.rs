@@ -135,6 +135,8 @@ impl Finished {
             kind: self.kind,
             bytes: self.bytes,
             sent: self.sent.clone(),
+            reason: None,
+            reason_limit: None,
         }
     }
 }

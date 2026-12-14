@@ -80,6 +80,117 @@ pub struct Attachment {
     /// with its path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<SentForm>,
+    /// Why an image or a PDF goes to every model as a label with its path. From
+    /// v0.0.17; absent for a file that goes as content, for a file of another kind and
+    /// from an older efrd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<AttachmentReason>,
+    /// The limit that the file passed, for `reason`: the bytes of `pdf_too_large` and
+    /// the pages of `pdf_too_many_pages`, as the intake of efrd counted them that day.
+    /// From v0.0.17; absent for each other reason.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_limit: Option<u64>,
+}
+
+/// Why an image or a PDF goes to every model as a label with its path, not as content.
+///
+/// On the wire a snake_case string. A reason that this build does not know reads as
+/// `unknown`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum AttachmentReason {
+    /// The image is cut or broken: efrd cannot read it.
+    BrokenImage,
+    /// The image has more pixels than efrd decodes.
+    TooManyPixels,
+    /// The image has more bytes or a longer edge than a model takes, and efrd cannot
+    /// make it smaller.
+    ImageTooLarge,
+    /// The image is an animated WebP.
+    Animated,
+    /// The PDF has a password.
+    PdfLocked,
+    /// The PDF has more bytes than a model takes as content.
+    PdfTooLarge,
+    /// The PDF has more pages than a model takes as content.
+    PdfTooManyPages,
+    /// efrd cannot count the pages of the PDF.
+    PdfPagesUnknown,
+    /// A reason that this build does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl AttachmentReason {
+    /// Every reason, in the order of the enum.
+    pub const ALL: [AttachmentReason; 9] = [
+        AttachmentReason::BrokenImage,
+        AttachmentReason::TooManyPixels,
+        AttachmentReason::ImageTooLarge,
+        AttachmentReason::Animated,
+        AttachmentReason::PdfLocked,
+        AttachmentReason::PdfTooLarge,
+        AttachmentReason::PdfTooManyPages,
+        AttachmentReason::PdfPagesUnknown,
+        AttachmentReason::Unknown,
+    ];
+
+    /// The words of the reason after `as a path` on the chip of the file, with `limit`,
+    /// the `reason_limit` of its event: `broken image`, `over 5 MiB`, `over 100 pages`.
+    /// With no limit, `too large` and `too many pages`. `None` for a reason that this
+    /// build does not know: the chip then says only `as a path`.
+    ///
+    /// ```
+    /// use efr_protocol::AttachmentReason;
+    ///
+    /// let limit = Some(5 * 1024 * 1024);
+    /// assert_eq!(AttachmentReason::PdfTooLarge.words(limit).as_deref(), Some("over 5 MiB"));
+    /// assert_eq!(AttachmentReason::PdfTooLarge.words(None).as_deref(), Some("too large"));
+    /// ```
+    pub fn words(self, limit: Option<u64>) -> Option<String> {
+        let words = match (self, limit) {
+            (AttachmentReason::BrokenImage, _) => "broken image",
+            (AttachmentReason::TooManyPixels, _) => "too many pixels",
+            (AttachmentReason::ImageTooLarge | AttachmentReason::PdfTooLarge, None) => "too large",
+            (AttachmentReason::PdfTooLarge, Some(bytes)) => {
+                return Some(format!("over {}", binary_size(bytes)));
+            }
+            (AttachmentReason::Animated, _) => "animated",
+            (AttachmentReason::PdfLocked, _) => "locked PDF",
+            (AttachmentReason::PdfTooManyPages, Some(pages)) => {
+                return Some(format!("over {pages} pages"));
+            }
+            (AttachmentReason::PdfTooManyPages, None) => "too many pages",
+            (AttachmentReason::PdfPagesUnknown, _) => "pages not counted",
+            _ => return None,
+        };
+        Some(words.to_owned())
+    }
+}
+
+/// The words for an image or a PDF that the model of the turn does not read as content
+/// (`unread_attachments` of `turn_started`): `the model reads no images`, `the model
+/// reads no PDF`. `None` for each other kind.
+pub fn unread_words(kind: AttachmentKind) -> Option<&'static str> {
+    match kind {
+        AttachmentKind::Image { .. } => Some("the model reads no images"),
+        AttachmentKind::Pdf { .. } => Some("the model reads no PDF"),
+        _ => None,
+    }
+}
+
+/// A limit in bytes in its largest whole binary unit: `5 MiB`, `512 KiB`, `1000 bytes`.
+fn binary_size(bytes: u64) -> String {
+    const KIB: u64 = 1024;
+    const MIB: u64 = KIB * KIB;
+    if bytes >= MIB && bytes.is_multiple_of(MIB) {
+        format!("{} MiB", bytes / MIB)
+    } else if bytes >= KIB && bytes.is_multiple_of(KIB) {
+        format!("{} KiB", bytes / KIB)
+    } else {
+        format!("{bytes} bytes")
+    }
 }
 
 /// What kind of file an attachment is.
@@ -171,6 +282,13 @@ pub struct UploadInfo {
     /// What a model gets as content. Absent when the file goes as a label with its path.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sent: Option<SentForm>,
+    /// Why an image or a PDF goes as a label with its path, as in [`Attachment`]. From
+    /// v0.0.17.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<AttachmentReason>,
+    /// The limit that the file passed, for `reason`, as in [`Attachment`]. From v0.0.17.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason_limit: Option<u64>,
 }
 
 /// The limits of the attachments of this efrd, which the capability `attachments`

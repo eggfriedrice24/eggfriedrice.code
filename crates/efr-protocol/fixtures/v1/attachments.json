@@ -89,7 +89,9 @@
     "origin": {
       "kind": "phone"
     },
-    "copy": "/home/me/.local/share/efr/scratch/2026-10-20-disk/attachments/a5-scan.pdf"
+    "copy": "/home/me/.local/share/efr/scratch/2026-10-20-disk/attachments/a5-scan.pdf",
+    "reason": "pdf_too_large",
+    "reason_limit": 5242880
   },
   {
     "id": "a6",

@@ -25,6 +25,8 @@ fn image(n: u32, width: u32, height: u32) -> Attachment {
             width: Some(width),
             height: Some(height),
         }),
+        reason: None,
+        reason_limit: None,
     }
 }
 
@@ -44,6 +46,8 @@ fn pdf(n: u32, pages: Option<u32>, bytes: u64) -> Attachment {
             width: None,
             height: None,
         }),
+        reason: None,
+        reason_limit: None,
     }
 }
 

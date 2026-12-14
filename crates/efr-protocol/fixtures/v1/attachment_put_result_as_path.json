@@ -1,0 +1,14 @@
+{
+  "received": 18000000,
+  "upload": {
+    "name": "manual.pdf",
+    "media_type": "application/pdf",
+    "kind": {
+      "kind": "pdf",
+      "pages": 140
+    },
+    "bytes": 18000000,
+    "reason": "pdf_too_large",
+    "reason_limit": 5242880
+  }
+}

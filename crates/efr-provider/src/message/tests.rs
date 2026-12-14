@@ -196,6 +196,8 @@ fn attachment() -> Attachment {
         origin: AttachmentOrigin::Clipboard,
         copy: Some("/s/attachments/a1-paste-1.txt".into()),
         sent: None,
+        reason: None,
+        reason_limit: None,
     }
 }
 

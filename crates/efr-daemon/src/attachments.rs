@@ -183,6 +183,8 @@ impl Attachments for DaemonAttachments {
             origin: finished.origin.clone(),
             copy: Some(copy),
             sent: known.map_or_else(|| finished.sent.clone(), |known| known.sent),
+            reason: None,
+            reason_limit: None,
         })
     }
 
@@ -287,6 +289,8 @@ impl Attachments for DaemonAttachments {
             origin,
             copy: None,
             sent: checked.sent.map(|(form, _)| form),
+            reason: None,
+            reason_limit: None,
         })
     }
 

@@ -2149,6 +2149,22 @@ export type AttachmentKind =
       kind: "unknown";
     };
 /**
+ * Why an image or a PDF goes to every model as a label with its path, not as content.
+ *
+ * On the wire a snake_case string. A reason that this build does not know reads as
+ * `unknown`.
+ */
+export type AttachmentReason =
+  | "broken_image"
+  | "too_many_pixels"
+  | "image_too_large"
+  | "animated"
+  | "pdf_locked"
+  | "pdf_too_large"
+  | "pdf_too_many_pages"
+  | "pdf_pages_unknown"
+  | "unknown";
+/**
  * What a turn is about, derived again from the shell's working directory on every turn.
  *
  * On the wire: `{"kind": "machine"}`, `{"kind": "path", "value": "/etc/nixos"}` or
@@ -4967,6 +4983,18 @@ export interface Attachment {
    */
   origin: AttachmentOrigin;
   /**
+   * Why an image or a PDF goes to every model as a label with its path. From
+   * v0.0.17; absent for a file that goes as content, for a file of another kind and
+   * from an older efrd.
+   */
+  reason?: AttachmentReason | null;
+  /**
+   * The limit that the file passed, for `reason`: the bytes of `pdf_too_large` and
+   * the pages of `pdf_too_many_pages`, as the intake of efrd counted them that day.
+   * From v0.0.17; absent for each other reason.
+   */
+  reason_limit?: number | null;
+  /**
    * What a model gets as content. Absent when the file goes to a model only as a label
    * with its path.
    */
@@ -7256,6 +7284,15 @@ export interface UploadInfo {
    * The name of the file.
    */
   name: string;
+  /**
+   * Why an image or a PDF goes as a label with its path, as in [`Attachment`]. From
+   * v0.0.17.
+   */
+  reason?: AttachmentReason | null;
+  /**
+   * The limit that the file passed, for `reason`, as in [`Attachment`]. From v0.0.17.
+   */
+  reason_limit?: number | null;
   /**
    * What a model gets as content. Absent when the file goes as a label with its path.
    */

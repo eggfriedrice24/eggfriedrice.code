@@ -57,6 +57,7 @@ import type {
   AttachmentOrigin,
   AttachmentPut,
   AttachmentPutResult,
+  AttachmentReason,
   Attention,
   Base64Bytes,
   BlockReason,
@@ -846,6 +847,20 @@ export const attachmentOriginSchema = z
   ])
   .catch({ kind: "unknown" }) satisfies z.ZodType<AttachmentOrigin>;
 
+export const attachmentReasonSchema = z
+  .enum([
+    "broken_image",
+    "too_many_pixels",
+    "image_too_large",
+    "animated",
+    "pdf_locked",
+    "pdf_too_large",
+    "pdf_too_many_pages",
+    "pdf_pages_unknown",
+    "unknown",
+  ])
+  .catch("unknown") satisfies z.ZodType<AttachmentReason>;
+
 export const sentFormSchema = z.object({
   bytes: z.int().nonnegative(),
   height: z.uint32().nullable().exactOptional(),
@@ -861,6 +876,8 @@ export const attachmentSchema = z.object({
   media_type: z.string(),
   name: z.string(),
   origin: attachmentOriginSchema,
+  reason: attachmentReasonSchema.nullable().exactOptional(),
+  reason_limit: z.int().nonnegative().nullable().exactOptional(),
   sent: sentFormSchema.nullable().exactOptional(),
   sha256: z.string(),
 }) satisfies z.ZodType<Attachment>;
@@ -898,6 +915,8 @@ export const uploadInfoSchema = z.object({
   kind: attachmentKindSchema,
   media_type: z.string(),
   name: z.string(),
+  reason: attachmentReasonSchema.nullable().exactOptional(),
+  reason_limit: z.int().nonnegative().nullable().exactOptional(),
   sent: sentFormSchema.nullable().exactOptional(),
 }) satisfies z.ZodType<UploadInfo>;
 

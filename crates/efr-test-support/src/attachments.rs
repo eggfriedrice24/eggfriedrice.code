@@ -29,5 +29,7 @@ pub fn image(n: u32, width: u32, height: u32) -> Attachment {
             width: Some(width),
             height: Some(height),
         }),
+        reason: None,
+        reason_limit: None,
     }
 }

@@ -24,11 +24,11 @@ use crate::{
     AdminSandboxCheck, AdminSandboxCheckResult, AdminStatus, AdminStatusResult, AlwaysSaved,
     ApprovalDecision, ApprovalRespond, ApprovalRespondResult, ApprovedBy, AttachHow, Attachment,
     AttachmentDiscard, AttachmentDiscardResult, AttachmentId, AttachmentKind, AttachmentLimits,
-    AttachmentOrigin, AttachmentPut, AttachmentPutResult, Attention, Base64Bytes, BlockReason,
-    Blocked, BusKind, BusProxyOff, BusRefusal, BusyShell, CHUNK_BYTES, CacheMode, CacheSummary,
-    CallBackground, CallBackgroundResult, CallId, CallProof, Capabilities, CatalogOrigin,
-    CatalogStatus, Cell, ChainStep, ChangeKind, CheckOutcome, ClientFrame, Color, CommandId,
-    Compaction, CompactionBrief, CompactionId, CompactionSummary, CompactionTrigger,
+    AttachmentOrigin, AttachmentPut, AttachmentPutResult, AttachmentReason, Attention, Base64Bytes,
+    BlockReason, Blocked, BusKind, BusProxyOff, BusRefusal, BusyShell, CHUNK_BYTES, CacheMode,
+    CacheSummary, CallBackground, CallBackgroundResult, CallId, CallProof, Capabilities,
+    CatalogOrigin, CatalogStatus, Cell, ChainStep, ChangeKind, CheckOutcome, ClientFrame, Color,
+    CommandId, Compaction, CompactionBrief, CompactionId, CompactionSummary, CompactionTrigger,
     ConfigFileError, ConfigStatus, ContextItem, ContextPart, ContextPartKind, ContextUse,
     ConversationCompact, ConversationCompactResult, ConversationContext, ConversationContextResult,
     ConversationDelete, ConversationDeleteResult, ConversationDiff, ConversationDiffResult,
@@ -745,6 +745,10 @@ fn attachment_limits() -> AttachmentLimits {
     }
 }
 
+/// The most bytes of a PDF that a model takes as content, as the intake of efrd counts
+/// it (`efr_provider::PDF_MAX_BYTES`), for the `reason_limit` of the samples.
+const PDF_LIMIT_BYTES: u64 = 5 * 1024 * 1024;
+
 /// A screenshot that the user attached with `@path`, made smaller for the model.
 fn image_attachment() -> Attachment {
     Attachment {
@@ -764,6 +768,8 @@ fn image_attachment() -> Attachment {
             width: Some(2000),
             height: Some(1125),
         }),
+        reason: None,
+        reason_limit: None,
     }
 }
 
@@ -784,6 +790,8 @@ fn tool_attachment() -> Attachment {
             width: Some(800),
             height: Some(600),
         }),
+        reason: None,
+        reason_limit: None,
     }
 }
 
@@ -807,6 +815,8 @@ fn attachment_samples() -> Vec<Attachment> {
                 width: None,
                 height: None,
             }),
+            reason: None,
+            reason_limit: None,
         },
         Attachment {
             id: AttachmentId::nth(3),
@@ -818,6 +828,8 @@ fn attachment_samples() -> Vec<Attachment> {
             origin: AttachmentOrigin::Clipboard,
             copy: Some(format!("{scratch}/a3-paste-1.txt").into()),
             sent: None,
+            reason: None,
+            reason_limit: None,
         },
         tool_attachment(),
         Attachment {
@@ -830,6 +842,8 @@ fn attachment_samples() -> Vec<Attachment> {
             origin: AttachmentOrigin::Phone,
             copy: Some(format!("{scratch}/a5-scan.pdf").into()),
             sent: None,
+            reason: Some(AttachmentReason::PdfTooLarge),
+            reason_limit: Some(PDF_LIMIT_BYTES),
         },
         Attachment {
             id: AttachmentId::nth(6),
@@ -841,6 +855,8 @@ fn attachment_samples() -> Vec<Attachment> {
             origin: AttachmentOrigin::Unknown,
             copy: Some(format!("{scratch}/a6-data.bin").into()),
             sent: None,
+            reason: None,
+            reason_limit: None,
         },
         Attachment { kind: AttachmentKind::Unknown, ..image_attachment() },
     ]
@@ -2145,6 +2161,23 @@ fn answer_fixtures() -> Vec<Fixture> {
                     kind: AttachmentKind::Image { width: 3840, height: 2160 },
                     bytes: 2_180_000,
                     sent: image_attachment().sent,
+                    reason: None,
+                    reason_limit: None,
+                }),
+            },
+        ),
+        fixture(
+            "attachment_put_result_as_path.json",
+            &AttachmentPutResult {
+                received: 18_000_000,
+                upload: Some(UploadInfo {
+                    name: "manual.pdf".into(),
+                    media_type: "application/pdf".into(),
+                    kind: AttachmentKind::Pdf { pages: Some(140) },
+                    bytes: 18_000_000,
+                    sent: None,
+                    reason: Some(AttachmentReason::PdfTooLarge),
+                    reason_limit: Some(PDF_LIMIT_BYTES),
                 }),
             },
         ),
@@ -2195,6 +2228,7 @@ fn answer_fixtures() -> Vec<Fixture> {
         ),
         fixture("attachments.json", &attachment_samples()),
         fixture("withheld_reasons.json", &WithheldReason::ALL.to_vec()),
+        fixture("attachment_reasons.json", &AttachmentReason::ALL.to_vec()),
         fixture("push_test_results.json", &PushTestResult::ALL.to_vec()),
         fixture(
             "errors/missing_uploads.json",

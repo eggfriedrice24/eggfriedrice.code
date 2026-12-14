@@ -1386,6 +1386,8 @@ async fn a_file_goes_as_an_upload_of_the_prompt() {
             kind: efr_protocol::AttachmentKind::Other,
             bytes: 4,
             sent: None,
+            reason: None,
+            reason_limit: None,
         };
         conn.reply(id, &efr_protocol::AttachmentPutResult { received: 4, upload: Some(upload) })
             .await;

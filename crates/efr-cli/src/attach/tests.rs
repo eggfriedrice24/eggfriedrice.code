@@ -205,6 +205,8 @@ fn finished(name: &str, bytes: u64) -> UploadInfo {
         kind: efr_protocol::AttachmentKind::Other,
         bytes,
         sent: None,
+        reason: None,
+        reason_limit: None,
     }
 }
 
