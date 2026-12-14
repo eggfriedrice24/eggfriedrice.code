@@ -1229,9 +1229,11 @@ Replies:
   else `LANG`, as the zsh plugin reads it), else ASCII (`terminal.rs`). `theme = "auto"` takes `theme_dark` or `theme_light` as
   `EFR_TERMINAL_BG` says `dark` or `light`; the zsh plugin asks the terminal for its
   background once when it loads and sets the variable. Without it, `auto` takes the
-  dark theme. `efr` itself sends no query. In Ghostty outside a terminal multiplexer
-  (`TERM_PROGRAM` is `ghostty`) widths count by grapheme cluster, as Ghostty counts
-  them with mode 2027; everywhere else by code point. A multiplexer counts widths
+  dark theme. `efr` itself sends no query. In Ghostty or Rex outside a terminal
+  multiplexer (`TERM_PROGRAM` is `ghostty` or `rex`, in any letter case) widths count
+  by grapheme cluster, as these terminals count them with no request (Ghostty has mode
+  2027 on; efr sends no `CSI ? 2027 h`); everywhere else by code point. Rex is no
+  Ghostty for the progress bar, the desktop notice and the paste. A multiplexer counts widths
   itself and keeps the outer `TERM_PROGRAM`: efr sees one when `TMUX` (tmux), `STY`
   (GNU screen) or `ZELLIJ` (zellij) is set, or `TERM` starts with `screen` or `tmux`. The live zone's rows, the cut of
   a line to the width and the status row use that count.

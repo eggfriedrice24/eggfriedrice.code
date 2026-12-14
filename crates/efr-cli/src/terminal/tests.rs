@@ -1,3 +1,4 @@
+use efr_config::AutoOnOff;
 use efr_render::{Colour, ColourMode, Glyphs, Palette, Role, Theme, WidthMethod};
 use pretty_assertions::assert_eq;
 
@@ -67,7 +68,7 @@ fn render_options_carry_every_fact() {
 }
 
 #[test]
-fn ghostty_outside_a_multiplexer_counts_widths_by_grapheme_cluster() {
+fn ghostty_and_rex_outside_a_multiplexer_count_widths_by_grapheme_cluster() {
     let facts = |program: Option<&str>, multiplexer: bool| TermFacts {
         term_program: program.map(str::to_owned),
         multiplexer,
@@ -77,6 +78,9 @@ fn ghostty_outside_a_multiplexer_counts_widths_by_grapheme_cluster() {
         (Some("ghostty"), false, WidthMethod::Grapheme),
         (Some("Ghostty"), false, WidthMethod::Grapheme),
         (Some("ghostty"), true, WidthMethod::CodePoint),
+        (Some("rex"), false, WidthMethod::Grapheme),
+        (Some("REX"), false, WidthMethod::Grapheme),
+        (Some("rex"), true, WidthMethod::CodePoint),
         (Some("tmux"), true, WidthMethod::CodePoint),
         (Some("kitty"), false, WidthMethod::CodePoint),
         (None, false, WidthMethod::CodePoint),
@@ -87,6 +91,19 @@ fn ghostty_outside_a_multiplexer_counts_widths_by_grapheme_cluster() {
         let options = facts.render_options(80, &Settings::default());
         assert_eq!(options.width_method(), method);
     }
+}
+
+#[test]
+fn rex_is_no_ghostty_for_the_progress_bar_and_the_desktop_notice() {
+    let rex = TermFacts {
+        term_program: Some("rex".to_owned()),
+        term_program_version: Some("1.3.1".to_owned()),
+        ..terminal_facts()
+    };
+    assert!(rex.grapheme_terminal());
+    assert!(!rex.ghostty());
+    assert!(!crate::progress::wanted(AutoOnOff::Auto, &rex));
+    assert!(!crate::notify::wanted(AutoOnOff::Auto, &rex));
 }
 
 #[test]

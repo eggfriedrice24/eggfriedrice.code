@@ -118,13 +118,23 @@ impl TermFacts {
         }
     }
 
-    /// How the terminal counts the width of text: by grapheme cluster in Ghostty
-    /// (mode 2027 is on by default there), by code point everywhere else, also in
-    /// Ghostty behind a multiplexer, which counts widths itself and keeps the outer
-    /// `TERM_PROGRAM`. No query decides it: a query
-    /// needs a reply on stdin, which would take the keys typed ahead for the shell.
+    /// True when the terminal counts widths by grapheme cluster without being asked:
+    /// Ghostty (mode 2027 is on by default there) or Rex (`TERM_PROGRAM` is `rex` in
+    /// any letter case). Only [`width_method`](Self::width_method) asks it; the progress
+    /// bar, the desktop notice and the paste ask [`ghostty`](Self::ghostty).
+    pub(crate) fn grapheme_terminal(&self) -> bool {
+        self.ghostty()
+            || self.term_program.as_deref().is_some_and(|name| name.eq_ignore_ascii_case("rex"))
+    }
+
+    /// How the terminal counts the width of text: by grapheme cluster in a
+    /// [`grapheme_terminal`](Self::grapheme_terminal), by code point everywhere else,
+    /// also in such a terminal behind a multiplexer, which counts widths itself and
+    /// keeps the outer `TERM_PROGRAM`. efr sends no `CSI ? 2027 h`, and no query decides
+    /// it: a query needs a reply on stdin, which would take the keys typed ahead for the
+    /// shell.
     pub(crate) fn width_method(&self) -> WidthMethod {
-        if self.ghostty() && !self.multiplexer {
+        if self.grapheme_terminal() && !self.multiplexer {
             WidthMethod::Grapheme
         } else {
             WidthMethod::CodePoint
