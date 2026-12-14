@@ -654,9 +654,11 @@ async fn efr_jobs_stop_works() {
     let stopped = run(jobs(&["stop", "j1"])).await;
     assert!(stopped.status.success(), "{}", text(&stopped.stderr));
     let report = text(&stopped.stdout);
-    // NOTE: the mark of the row follows the locale of the test (`■` or `#`).
+    // NOTE: the mark of the row and its dot follow the locale of the test (`■` or `#`,
+    // `·` or `-`); the row ends with the command of the job's end.
     let first = report.lines().next().unwrap_or_default();
-    assert!(first.ends_with(" job j1 stopped by you"), "{report}");
+    assert!(first.contains(" job j1 stopped by you "), "{report}");
+    assert!(first.ends_with(" echo job-out; sleep 20"), "{report}");
     assert!(report.contains("\n  \u{2502} job-out\n"), "the tail shows: {report}");
 
     let listed = run(jobs(&["list"])).await;
