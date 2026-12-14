@@ -84,10 +84,16 @@ fn guard(input: &ExitInput<'_>, empty: bool) -> Vec<CriticalDelete> {
         project_root: input.project_root.and_then(in_home_form),
         empty,
         word_names: Vec::new(),
+        dir_names: DirNames::new(),
         found: Vec::new(),
         seen: HashMap::new(),
     };
     let start = input.command_dir.and_then(in_home_form);
+    // NOTE: the start is no dir of a `cd`, so it has no names, also when a `cd` of the
+    // line goes there too.
+    if let Some(start) = start.as_ref().filter(|_| empty) {
+        guard.dir_names.insert(start.clone(), Vec::new());
+    }
     guard.line(input.line, &[start], 0);
     guard.found
 }
@@ -155,6 +161,8 @@ struct Guard<'a> {
     /// The names of the expansions of the target word that the empty reading reads as
     /// empty right now ([`Self::target`]); empty at any other time.
     word_names: Vec<String>,
+    /// The names of the dirs of the walk of the empty reading ([`note_names`]).
+    dir_names: DirNames,
     found: Vec<CriticalDelete>,
     /// The deletes of `found` with no names, each with its place in `found`, to add
     /// each once without a scan of the list: a pattern of the dir itself after many
@@ -175,8 +183,10 @@ impl Guard<'_> {
         let mut walk = DirWalk::new(starts);
         let mut known: Vec<Option<usize>> = Vec::with_capacity(segments.len());
         for (at, segment) in segments.iter().enumerate() {
-            let count =
-                segment.cds.as_deref().map(|cds| walk.after(cds, self.locations, self.empty));
+            let count = segment
+                .cds
+                .as_deref()
+                .map(|cds| walk.after(cds, self.locations, self.empty, &mut self.dir_names));
             known.push(count);
             let dirs = walk.first(count);
             let part = shown(&segment.raw.join(" ")).into_owned();
@@ -199,7 +209,8 @@ impl Guard<'_> {
                     && let Some(cd) = wrapper_dir(segment, outer)
                 {
                     let from = moved.as_deref().unwrap_or(dirs);
-                    moved = Some(wrapper_dirs(&cd, from, self.locations, self.empty));
+                    let names = &mut self.dir_names;
+                    moved = Some(wrapper_dirs(&cd, from, self.locations, self.empty, names));
                 }
                 let dirs = moved.as_deref().unwrap_or(dirs);
                 let cx = Command { words: &words, dirs, part: &part, depth, whole: true };
@@ -367,7 +378,9 @@ impl Guard<'_> {
             let marks = Marks { whole: cx.whole, resolved: false };
             for dir in &dirs {
                 match dir {
-                    Some(path) => self.path(cx.part, path, Reach::TreeButProject, marks),
+                    Some(path) => {
+                        self.path(cx.part, path, Reach::TreeButProject, marks, Some(path));
+                    }
                     None => self.unreadable(cx.part, cx.part.to_owned()),
                 }
             }
@@ -413,8 +426,9 @@ impl Guard<'_> {
                 self.pattern(cx, &text, unreadable, reach, marks);
             } else {
                 for dir in cx.dirs {
+                    let from = dir.as_deref().filter(|_| is_relative(&text));
                     match resolve(&operand(&text), dir.as_deref(), self.locations) {
-                        Some(path) => self.path(cx.part, &path, reach, marks),
+                        Some(path) => self.path(cx.part, &path, reach, marks, from),
                         None => self.unreadable(cx.part, unreadable.to_owned()),
                     }
                 }
@@ -441,13 +455,14 @@ impl Guard<'_> {
         let here = Path::new(&prefix).components().all(|part| part == std::path::Component::CurDir);
         let marks = Marks { resolved: marks.resolved || (here && reach != Reach::Files), ..marks };
         for dir in cx.dirs {
+            let from = dir.as_deref().filter(|_| here || is_relative(&prefix));
             let path = if here {
                 dir.clone()
             } else {
                 resolve(&operand(&prefix), dir.as_deref(), self.locations)
             };
             match path {
-                Some(path) => self.path(cx.part, &path, reach, marks),
+                Some(path) => self.path(cx.part, &path, reach, marks, from),
                 None => self.unreadable(cx.part, unreadable.to_owned()),
             }
         }
@@ -455,13 +470,28 @@ impl Guard<'_> {
 
     /// Adds `path`, a target in normal form under the home directory, when a delete
     /// of `reach` there is critical. A pattern of a plain `rm` never removes the whole
-    /// tree.
-    fn path(&mut self, part: &str, path: &Path, reach: Reach, marks: Marks) {
+    /// tree. `from` is the dir of the walk that a relative target starts from, whose
+    /// names join the names of the word in the empty reading.
+    fn path(&mut self, part: &str, path: &Path, reach: Reach, marks: Marks, from: Option<&Path>) {
         if let Some(why) = self.why(path, reach) {
             let marks = Marks { whole: marks.whole && reach != Reach::Files, ..marks };
-            let group = self.word_names.clone();
+            let group = self.group(from);
             self.push(part, CriticalTarget::Path { path: path.to_path_buf(), why }, marks, group);
         }
+    }
+
+    /// The names of the dir `from` of the walk, then the names of the word that the
+    /// empty reading reads now, each once, in the order of the line
+    /// ([`CriticalDelete::if_empty`]).
+    fn group(&self, from: Option<&Path>) -> Vec<String> {
+        let dir = from.filter(|_| self.empty).and_then(|from| self.dir_names.get(from));
+        let mut group: Vec<String> = dir.cloned().unwrap_or_default();
+        for name in &self.word_names {
+            if !group.contains(name) {
+                group.push(name.clone());
+            }
+        }
+        group
     }
 
     /// Why a delete of `reach` at `path` is critical, or `None`.
@@ -615,13 +645,44 @@ fn after_cd(
     }
 }
 
+/// The names of the dirs of the walk of the empty reading, from the first `cd` that
+/// reaches each dir ([`note_names`]); the start of the line has none.
+type DirNames = HashMap<PathBuf, Vec<String>>;
+
+/// Notes in `names` the names of `to`, the dir where a `cd` to `cd` goes from `from` in
+/// the empty reading, once for each dir, as the walk adds each dir once: the names of a
+/// word that efr cannot read, which goes to `~`; for a relative word the names of
+/// `from`; none for an absolute word. So `cd $BUILD && rm -rf *` deletes `~` if
+/// `$BUILD` is empty, and a target below a dir of the walk takes its names into its
+/// group (efr's r017 slice 2 plan, D23).
+fn note_names(names: &mut DirNames, cd: &CdTarget, from: Option<&Path>, to: Option<&Path>) {
+    let Some(to) = to.filter(|to| !names.contains_key(*to)) else { return };
+    let word = Word { text: &cd.word, raw: &cd.raw };
+    let (text, _) = known_read(word);
+    let group = if text.contains(OPAQUE) {
+        empty_names(word, &text)
+    } else if is_relative(&text) {
+        from.and_then(|from| names.get(from)).cloned().unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    names.insert(to.to_path_buf(), group);
+}
+
+/// True when `text`, a path word as efr reads it, starts from the dir of the command.
+fn is_relative(text: &str) -> bool {
+    !text.starts_with(['/', '~'])
+}
+
 /// The dirs where the command of a wrapper with the dir `cd` runs, from the dirs `from`
-/// of its segment, each once and in their order.
+/// of its segment, each once and in their order. With the `empty` reading it notes the
+/// names of each dir in `names`.
 fn wrapper_dirs(
     cd: &CdTarget,
     from: &[Option<PathBuf>],
     locations: &Locations,
     empty: bool,
+    names: &mut DirNames,
 ) -> Vec<Option<PathBuf>> {
     // NOTE: a dir that efr reads with no start (absolute, `~`, or the empty reading)
     // is the same from each dir. The segments of a line see longer and longer lists of
@@ -629,11 +690,20 @@ fn wrapper_dirs(
     // quadratic.
     let anchored = after_cd(cd, None, locations, empty);
     if anchored.is_some() && !from.is_empty() {
+        if empty {
+            note_names(names, cd, None, anchored.as_deref());
+        }
         return vec![anchored];
     }
     let mut seen = HashSet::new();
     from.iter()
-        .map(|dir| after_cd(cd, dir.as_deref(), locations, empty))
+        .map(|dir| {
+            let to = after_cd(cd, dir.as_deref(), locations, empty);
+            if empty {
+                note_names(names, cd, dir.as_deref(), to.as_deref());
+            }
+            to
+        })
         .filter(|dir| seen.insert(dir.clone()))
         .collect()
 }
@@ -666,12 +736,23 @@ impl DirWalk {
     }
 
     /// Reads the `cd`s `cds` of a segment, which start with the `cd`s that the walk
-    /// read, and returns how many dirs of the walk the segment may run in.
-    fn after(&mut self, cds: &[CdTarget], locations: &Locations, empty: bool) -> usize {
+    /// read, and returns how many dirs of the walk the segment may run in. With the
+    /// `empty` reading it notes the names of each dir in `names`.
+    fn after(
+        &mut self,
+        cds: &[CdTarget],
+        locations: &Locations,
+        empty: bool,
+        names: &mut DirNames,
+    ) -> usize {
         debug_assert!(self.read <= cds.len(), "a later segment sees fewer cds");
         for cd in &cds[self.read..] {
             for dir in &mut self.dirs {
-                *dir = after_cd(cd, dir.as_deref(), locations, empty);
+                let to = after_cd(cd, dir.as_deref(), locations, empty);
+                if empty {
+                    note_names(names, cd, dir.as_deref(), to.as_deref());
+                }
+                *dir = to;
                 if self.seen.insert(dir.clone()) {
                     self.found.push(dir.clone());
                 }

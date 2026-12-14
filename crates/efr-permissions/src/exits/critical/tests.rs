@@ -9,7 +9,7 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::{DirWalk, after_cd, critical_deletes, hard_refusals};
+use super::{DirNames, DirWalk, after_cd, critical_deletes, hard_refusals};
 use crate::exits::scan::CdTarget;
 use crate::exits::{Approver, Envelope, ExitInput};
 use crate::network::HostList;
@@ -473,6 +473,57 @@ fn a_refusal_of_the_empty_reading_names_its_expansions(
     assert_eq!(names_in(line), [(path(tree, why), groups(names))], "{line:?}");
 }
 
+/// The names of a `cd` that efr cannot read, and of a dir option of a wrapper, go with
+/// the dir where the empty reading takes it, and a target that resolves below that dir
+/// takes them into its group (efr's r017 slice 2 plan, D23). A start of the line and an
+/// absolute target have no such names.
+#[rstest]
+#[case::cd_star("cd $BUILD && rm -rf *", HOME, "$BUILD")]
+#[case::cd_dot("cd $BUILD && rm -rf .", HOME, "$BUILD")]
+#[case::cd_braced("cd \"${BUILD}\" && rm -rf ./*", HOME, "$BUILD")]
+#[case::cd_two_names("cd \"$A/$B\" && rm -rf *", HOME, "$A, $B")]
+#[case::cd_and_the_word("cd $BUILD && rm -rf ./$SUB", HOME, "$BUILD, $SUB")]
+#[case::cd_then_absolute("cd $BUILD && rm -rf \"$X\"/", "/", "$X")]
+#[case::env("env -C $X rm -rf .", HOME, "$X")]
+#[case::env_long("env --chdir=\"$X\" rm -rf ./*", HOME, "$X")]
+#[case::sudo("sudo -D $X rm -rf .", HOME, "$X")]
+#[case::run0("run0 --chdir $X rm -rf .", HOME, "$X")]
+#[case::sudo_sh("sudo -u root -D $X sh -c 'rm -rf *'", HOME, "$X")]
+#[case::git_clean("cd $X && git clean -fdx", HOME, "$X")]
+fn the_names_of_a_cd_go_with_the_dirs_of_the_walk(
+    #[case] line: &str,
+    #[case] tree: &str,
+    #[case] names: &str,
+) {
+    let why = if tree == HOME { CriticalWhy::Home } else { CriticalWhy::Root };
+    assert_eq!(names_in(line), [(path(tree, why), groups(names))], "{line:?}");
+}
+
+/// A dir below a dir of the walk keeps its names: after `cd sub` from `~`, `..` is `~`
+/// again, and from `~` it is `/home`.
+#[test]
+fn a_relative_cd_keeps_the_names_of_its_dir() {
+    let names = groups("$BUILD");
+    assert_eq!(
+        names_in("cd $BUILD && cd sub && rm -rf .."),
+        [
+            (path("/home", CriticalWhy::AboveHome), names.clone()),
+            (path(HOME, CriticalWhy::Home), names)
+        ]
+    );
+}
+
+/// A start of the line is no dir of a `cd`, so it has no names, also when a `cd` that
+/// efr cannot read goes there too: the line deletes `~` if `$SUB` is empty, whatever
+/// `$BUILD` is, because the `cd` can fail.
+#[test]
+fn a_start_of_the_line_has_no_names() {
+    let refused = read_in("cd $BUILD; rm -rf ./$SUB", Some(HOME), hard_refusals);
+    let found: Vec<(CriticalTarget, Vec<Vec<String>>)> =
+        refused.into_iter().map(|delete| (delete.target, delete.if_empty)).collect();
+    assert_eq!(found, [(path(HOME, CriticalWhy::Home), groups("$SUB"))]);
+}
+
 /// The names change the words of a refusal, never what the guard refuses: each line
 /// gives the same targets as the plain targets of its empty reading.
 #[rstest]
@@ -891,9 +942,10 @@ proptest! {
         ends.iter_mut().for_each(|end| *end = (*end).min(cds.len()));
         ends.sort_unstable();
         let mut walk = DirWalk::new(&starts);
+        let mut names = DirNames::new();
         let mut before: Vec<Option<PathBuf>> = Vec::new();
         for end in ends {
-            let count = walk.after(&cds[..end], &locations, empty);
+            let count = walk.after(&cds[..end], &locations, empty, &mut names);
             let walked = walk.first(Some(count)).to_vec();
             let mut expected = HashSet::new();
             for start in &starts {

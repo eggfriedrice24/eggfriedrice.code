@@ -303,7 +303,12 @@ Modules:
   `rm -rf "$A/$B"/* "$C"/*` is `[[$A, $B], [$C]]`. A variable is `$BUILD`, a
   substitution its opening with its first two words, such as `$(git rev-parse …)`
   (`scan::expansion_names`), and `$HOME` reads as `~` there too, so `"$HOME/$SUB"`
-  names `$SUB`. The names change the words, never the targets.
+  names `$SUB`. The names of a `cd` that efr cannot read, and of the dir option of a
+  wrapper (`env -C`, `sudo -D`, `run0 -D`), go with the dir where the empty reading
+  takes it (`DirNames`, from the first `cd` that reaches each dir; the start of the
+  line has none), and a target below that dir takes them into its group: `cd $BUILD
+  && rm -rf *` deletes `~` if `$BUILD` is empty. The names change the words, never the
+  targets. The map costs one entry for each dir of the walk, in full mode only.
   `CriticalDelete::refusal_kind` gives the parts of the refusal for
   `tool_call_completed.refusal_kind`, and its whole words are the text that the user
   reads. It is pure and reads only the line, the locations and the turn's roots. It reads the line
