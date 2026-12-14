@@ -92,6 +92,10 @@ const NESTED: u8 = 1;
 /// The shells whose `-c` string the guard reads as a line.
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh"];
 
+/// The programs that change the modes or the owners of a tree
+/// ([`recursive_operands`]).
+const MODE_CHANGERS: &[&str] = &["chmod", "chown", "chgrp", "setfacl"];
+
 /// The programs that delete what `find -exec` gives them.
 const FIND_DELETERS: &[&str] = &["rm", "shred", "srm", "wipe"];
 
@@ -203,7 +207,7 @@ impl Guard<'_> {
         let Some((first, args)) = cx.words.split_first() else { return };
         let program = base_name(first.text);
         // NOTE: a change of modes or owners removes nothing.
-        let changes_modes = matches!(program, "chmod" | "chown" | "chgrp" | "setfacl");
+        let changes_modes = MODE_CHANGERS.contains(&program);
         let cx = &Command { whole: cx.whole && !changes_modes, ..*cx };
         let tree_form = match program {
             "rm" => {
@@ -237,7 +241,7 @@ impl Guard<'_> {
                 }
                 false
             }
-            "chmod" | "chown" | "chgrp" | "setfacl" => match recursive_operands(program, args) {
+            _ if changes_modes => match recursive_operands(program, args) {
                 Some(operands) => {
                     for word in operands {
                         self.target(cx, word, Reach::Tree);
