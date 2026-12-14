@@ -183,7 +183,7 @@ Modules:
   in every dir for `Place::Unknown` (OQL9), as a read form, so such a match only
   makes the effect stricter. For a line that `analyze` cannot split, and for every
   line in full mode, the engine also reads each command that the lenient split of
-  `exits/scan.rs` finds in it (`exits::lenient_commands`: past the reserved words and
+  `exits/scan.rs` finds in it (`exits::rule_commands`: past the reserved words and
   the wrappers such as `sudo`, and one level into `eval` and a shell's `-c` string)
   against the command rules that ask or deny, with an unknown place (`Engine`
   `tightened`): the strictest one that matches decides when it is at least as strict
@@ -296,16 +296,18 @@ Modules:
   refuses: those that `CriticalDelete::is_hard_refusal` keeps, found with the empty
   reading too (efr's r017 plan, 3.3 read 4, full mode only): a word with an expansion
   that efr cannot read is read again with the expansion empty, so `rm -rf "$X"/*`
-  reads as `rm -rf /*`, and a `cd` to a word that efr cannot read goes to `~`. It is pure and reads only the line, the locations and the turn's roots.
-  It reads the line through the lenient split of `exits`, behind the
-  wrappers (`sudo`, `env`, `nice`, `timeout`, `setsid`, `nohup`, `xargs`), in each
-  substitution and in each branch that may not run (`false && rm -rf ~`; a
-  substitution below the 64 levels that the split reads is an unreadable target), and one
-  level into the literal string of `sh -c`, `bash -c`, `zsh -c` and `eval`. The
-  delete forms are: `rm -r`, a pattern operand of a plain `rm`, `find` with `-delete`
-  or an `-exec` of `rm`, `shred`, `srm` or `wipe` (its roots), the sources of `mv`,
-  the destination of `rsync --del*`, `chmod -R`, `chown -R`, `chgrp -R`, `setfacl -R`,
-  `shred -u`, `srm`, `wipe`, and `git clean -fd` (the work tree of its dir, `-C` and
+  reads as `rm -rf /*`, and a `cd` to a word that efr cannot read goes to `~`. It is
+  pure and reads only the line, the locations and the turn's roots. It reads the line
+  through the lenient split of `exits`, behind the wrappers (`sudo`, `env`, `nice`,
+  `timeout`, `setsid`, `nohup`, `xargs`), in each substitution and in each branch
+  that may not run (`false && rm -rf ~`; a substitution below the 64 levels that the
+  split reads is an unreadable target), and one level into the literal string of
+  `sh -c`, `bash -c`, `zsh -c` and `eval`. The delete forms are: `rm -r`, a pattern
+  operand of a plain `rm`, `find` with `-delete` or an `-exec` of `rm`, `shred`, `srm`
+  or `wipe` (its roots; the program of the `-exec` is also read behind a wrapper, as
+  in `find ~ -exec sudo rm -rf {} +`), the sources of `mv`, the destination of
+  `rsync --del*`, `chmod -R`, `chown -R`, `chgrp -R`, `setfacl -R`, `shred -u`,
+  `srm`, `wipe`, and `git clean -fd` (the work tree of its dir, `-C` and
   `--work-tree`, or its paths). A target is critical when it is `/`, `~` or a dir above
   `~`; a system dir outside `~` (a dir directly below `/`, a dir of `SYSTEM_DIRS` or
   one directly in it, and the disks below `/run/media` and `/media`, `tables.rs`); the
@@ -314,7 +316,9 @@ Modules:
   projects or real write roots). `Envelope::above_root_approver` reads the same
   `holds`, so the two cannot drift. A target that efr cannot read is critical too: a
   word with an expansion (`$HOME` and `${HOME}` at its start read as `~`, and `$PWD`,
-  `${PWD}` and `$(pwd)` as `.`), a pattern of a tree form whose literal dir is
+  `${PWD}`, `$(pwd)` and `` `pwd` `` as `.`; `known_read` reads `${HOME:?}`,
+  `${HOME:-x}`, `${HOME:=x}`, `${HOME%/}` and the other forms that keep the value as
+  the variable, but not `${HOME:+x}`), a pattern of a tree form whose literal dir is
   critical or unreadable (`~/*`, `"$X"/*`), a relative word where the dir is not
   known, and the input of `xargs` unless a `find` gives it. Three reads give a target
   that the line does not show, from the dir where the command runs, and mark it
@@ -322,19 +326,26 @@ Modules:
   a tree form (`rm -rf *` is the dir itself; only an unknown dir makes it unreadable),
   `$PWD`, and the input of `xargs` from a `find` whose root is `/`, `~` or a dir above
   `~` (any other critical root keeps the input unreadable, and plain roots give no
-  target). Each delete also says whether it removes the whole tree
-  (`CriticalDelete::whole`): not for `chmod -R` and the other changes of modes or
-  owners, a pattern of a plain `rm`, or a `find` that a name test narrows
-  (`find_narrows`: `-name`, `-iname`, `-path`, `-ipath`, `-regex` or `-iregex` before
-  the action, outside parentheses, not negated, with a pattern that is not only
-  wildcards, and no `-o`, `-or` or `,` in the line). Two forms are
-  narrower: a pattern of a plain `rm` is critical only in `/`, `~`, a dir above `~` or
-  a system dir (`rm *.o` runs), and `git clean` in the turn's own project root is not
-  critical, because the project snapshot covers it. A literal `cd` before a command
-  moves its dir (`Segment::cds`, a part of one list that all the segments of a line
-  share); because a `cd` can fail or run in a subshell, the dir before each `cd`
-  counts too. From one start the guard reads each `cd` of the line once (`DirWalk`). A brace word such as `~/{p,x}` is expanded. A
-  delete inside a script or a program is not seen. `auto` reads the guard too (ADR
+  target). A plain `rm` behind `xargs` counts too when such a `find` gives it the
+  names: `find ~ -type f | xargs rm` removes each file of `~`. Each delete also says
+  whether it removes the whole tree (`CriticalDelete::whole`): not for `chmod -R` and
+  the other changes of modes or owners, a pattern of a plain `rm`, or a `find` that a
+  name test narrows (`find_narrows`: `-name`, `-iname`, `-path`, `-ipath`,
+  `-wholename`, `-iwholename`, `-regex` or `-iregex` before the action, outside
+  parentheses, not negated, with a pattern that is not only wildcards, and no `-o`,
+  `-or` or `,` in the line). A pattern of a test of the whole path (`-path`,
+  `-wholename`, `-regex` and their `-i` forms) must name a dir or a file below the
+  root: `*/*`, `'/home/*'`, `"$HOME/*"` and `./*` match each path, so they do not
+  narrow. Two forms are narrower: a pattern of a plain `rm` is critical only in `/`,
+  `~`, a dir above `~` or a system dir (`rm *.o` runs), and `git clean` in the turn's
+  own project root is not critical, because the project snapshot covers it. A literal
+  `cd` before a command moves its dir (`Segment::cds`, a part of one list that all the
+  segments of a line share); a `cd` is also `builtin cd`, `command cd` and `chdir`,
+  and the dir of `env -C`, `sudo -D` and `run0 -D` (also `--chdir`) for the command
+  that they run. Because a `cd` can fail or run in a subshell, the dir before each
+  `cd` counts too. From one start the guard reads each `cd` of the line once
+  (`DirWalk`). A brace word such as `~/{p,x}` is expanded. A delete inside a script or
+  a program is not seen. `auto` reads the guard too (ADR
   0029): a hit is refused with no review, in a contained call and in an `outside`
   line, except one project root (it runs in a contained call, and an `outside` line
   goes to the reviewer with the note `the line deletes the project {path}`), and a
