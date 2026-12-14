@@ -674,7 +674,7 @@ fn parse(text: &str) -> Result<Judgement, Failure> {
     let answer: Answer = serde_json::from_str(text.trim()).map_err(|error| {
         let class = error.classify();
         let (line, column) = (error.line(), error.column());
-        tracing::debug!(?class, line, column, "the answer of the reviewer is no verdict (class {class:?} at line {line}, column {column})");
+        tracing::debug!(?class, line, column, "the answer of the reviewer is no verdict");
         match class {
             Category::Data => Failure::WrongMembers,
             Category::Io | Category::Syntax | Category::Eof => Failure::NotJson,
