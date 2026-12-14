@@ -9,7 +9,9 @@ use super::call::{Call, LastLines, Outcome, Refusal};
 use super::input;
 use super::left::Left;
 use super::status::State;
-use super::{About, Ask, Changed, MOVE_ENDED, Running, Step, TurnView, call, last_line, open_line};
+use super::{
+    About, Ask, Changed, MOVE_ENDED, Running, Step, TurnView, call, joined, last_line, open_line,
+};
 use crate::format::Painted;
 use crate::format::fold::Verdict;
 use crate::format::{self, Block, full, sandbox};
@@ -135,7 +137,7 @@ impl TurnView {
         // The job that the call started, first: it runs on after the call.
         let options = self.options_of(Block::Row, size);
         let mut notes: Vec<Vec<Painted>> =
-            self.jobs.lines.remove(call_id).into_iter().map(call::note).collect();
+            self.jobs.lines.remove(call_id).into_iter().map(|(_, line)| call::note(line)).collect();
         if let Some(summary) = summary {
             notes.extend(call::blocked_rows(&summary.blocked, summary.blocked_more, &options));
             let lines = sandbox::bus_refused_lines(&summary.bus_refused, summary.bus_refused_more)
@@ -187,6 +189,9 @@ impl TurnView {
                 self.notes(&all, size)
             }
         };
+        // NOTE: the rows of the job that the call started and that came before its end.
+        let held = self.jobs.held.remove(call_id).unwrap_or_default();
+        let step = held.iter().fold(step, |step, rows| joined(step, self.job_rows(rows)));
         // The live tail goes either way.
         let err = format!("{}{}", ended_question.err, step.err);
         Step { settled, err, ..step }

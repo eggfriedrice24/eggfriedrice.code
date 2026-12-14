@@ -682,9 +682,13 @@ struct Wait<'a> {
 /// What a view keeps of background jobs.
 #[derive(Debug, Default)]
 struct Jobs {
-    /// The line of each job that a call of this turn started (`job_started`), for the
-    /// call's block when it ends.
-    lines: HashMap<CallId, String>,
+    /// The line of each job that a call of this turn started (`job_started`), with the
+    /// job, for the call's block when it ends.
+    lines: HashMap<CallId, (JobId, String)>,
+    /// The rows of the job events (`format::jobs::event_rows`) of a job whose start call
+    /// has not ended, by that call: they follow the call's block, so the end of a quick
+    /// job never stands above the row of the call that started it.
+    held: HashMap<CallId, Vec<String>>,
     /// The turns that a job notice started, whose head row showed.
     woken: HashSet<TurnId>,
     /// The turn that job notices start now, with the jobs of its notices so far: its
@@ -1850,6 +1854,12 @@ impl TurnView {
         let job_rows =
             jobs::event_rows(event, self.home.as_deref(), &self.options_of(Block::Row, size));
         if !job_rows.is_empty() {
+            let job = jobs::row_event_job(event);
+            let start = self.jobs.lines.iter().find(|(_, (id, _))| Some(id) == job);
+            if let Some((&call_id, _)) = start {
+                self.jobs.held.entry(call_id).or_default().push(job_rows);
+                return Step::default();
+            }
             return self.job_rows(&job_rows);
         }
         // NOTE: a command left running in the hidden shell belongs to the conversation
@@ -2136,7 +2146,7 @@ impl TurnView {
                 // NOTE: efrd records the start before the call ends, so the line goes in
                 // the call's block, under its result.
                 if self.call.as_ref().is_some_and(|call| call.call_id == *call_id) {
-                    self.jobs.lines.insert(*call_id, line);
+                    self.jobs.lines.insert(*call_id, (job.id.clone(), line));
                     return Step::default();
                 }
                 self.whole_note(&line, size)

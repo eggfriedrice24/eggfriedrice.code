@@ -1150,6 +1150,24 @@ pub fn background_job(answer: &str, split: usize) -> Vec<(i64, Event)> {
     script
 }
 
+/// The command of the call of [`quick_job`].
+pub const QUICK_JOB: &str = "echo x > job.txt";
+
+/// A turn in the project `~/p/app` whose shell call starts [`QUICK_JOB`] as job j1,
+/// which ends after 0 s, 2 s before the call answers (smoke F5 of r017 slice 2).
+pub fn quick_job() -> Vec<(i64, Event)> {
+    let input = json!({ "command": QUICK_JOB, "background": true });
+    vec![
+        (0, turn_started("p/app")),
+        (100, started(1, "shell", input, true)),
+        (150, job_started(1, 1, QUICK_JOB, None)),
+        (300, job_end(1, JobState::Exited, Some(0), None, 0, QUICK_JOB)),
+        (2_200, completed(1, 0, false)),
+        (3_000, answer(0, "Job j1 ended.")),
+        (3_500, turn_completed(10_000, None, None)),
+    ]
+}
+
 /// The title of the conversation of LN7-Wake.
 pub const WAKE_TITLE: &str = "CPU monitor";
 

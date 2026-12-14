@@ -984,7 +984,10 @@ Replies:
   at the turn, as it does for `presence_changed`, while it follows any turn of the
   conversation, each as rows in the lane (`Block::Row`, LN7-Notices) from one builder,
   `format::jobs::event_rows` and `notice_row`, which `efr history` and `efr jobs stop`
-  use too. A row is a mark and the muted words of `JobFacts::words`, with the running
+  use too. The rows of a job whose start call has not ended wait for the block of that
+  call, in the view and in `efr history`, so the end of a job that ends at once stands
+  under the row that started it (`jobs::row_event_job`). A row is a mark and the muted
+  words of `JobFacts::words`, with the running
   time as `4m 12s` (`efr_stdx::text::elapsed`) and a path below the home directory as
   `~/...`: `✓ job j3 ended after 4m 12s · npm run build` (`✓` in `success`), `✗ job j4
   ended after 42s  exit 101 · cargo test --workspace · efr jobs` (`✗` bold in `error`,

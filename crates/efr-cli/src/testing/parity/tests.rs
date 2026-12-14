@@ -491,6 +491,26 @@ fn the_rows_of_job_events() {
     );
 }
 
+/// Smoke F5 of r017 slice 2: a job that ends before the call that started it answers
+/// shows its end row after the row of the call and the line of its start, in both. At
+/// 60 columns the view cuts the line of the start and `efr history` wraps it, so there
+/// each side checks the order alone.
+#[test]
+fn the_end_of_a_quick_job_follows_the_row_of_its_call() {
+    let script = turns::quick_job();
+    let at_100 = Played { turn: turn(), home: HOME, cols: 100, full: false }.assert_same(&script);
+    let at_60 = Played { turn: turn(), home: HOME, cols: 60, full: false };
+    for rows in [at_100, at_60.view_rows(&script), at_60.history_rows(&script)] {
+        let at = |start: &str| {
+            rows.iter().position(|row| row.contains(start)).unwrap_or_else(|| panic!("{rows:#?}"))
+        };
+        let call = at(&format!("$ {}", turns::QUICK_JOB));
+        let started = at("job j1 started");
+        let ended = at("job j1 ended");
+        assert!(call < started && started < ended, "{rows:#?}");
+    }
+}
+
 /// D3 (LN7-Notices "At the next prompt"): the notices that ride in the turn of a prompt
 /// open it in both, each as the row of its facts, before the first call.
 #[test]

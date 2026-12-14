@@ -591,16 +591,22 @@ pub(crate) fn event_rows(event: &Event, home: Option<&Path>, options: &RenderOpt
     }
 }
 
+/// The job of an event that [`event_rows`] writes rows for. A view holds such rows of a
+/// job whose start call has not ended, so the row of the call stands first.
+pub(crate) fn row_event_job(event: &Event) -> Option<&JobId> {
+    match event {
+        Event::JobEnded { job_id, .. }
+        | Event::JobWatchMatched { job_id, .. }
+        | Event::JobNoticeHeld { job_id, .. }
+        | Event::JobRefused { job_id, .. }
+        | Event::JobPortForwarded { job_id, .. } => Some(job_id),
+        _ => None,
+    }
+}
+
 /// True for an event that [`event_rows`] writes rows for.
 pub(crate) fn is_row_event(event: &Event) -> bool {
-    matches!(
-        event,
-        Event::JobEnded { .. }
-            | Event::JobWatchMatched { .. }
-            | Event::JobNoticeHeld { .. }
-            | Event::JobRefused { .. }
-            | Event::JobPortForwarded { .. }
-    )
+    row_event_job(event).is_some()
 }
 
 /// The last `count` lines of a job's tail with text in them, each safe to print.

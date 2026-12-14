@@ -843,10 +843,12 @@ struct Transcript<'a> {
     /// The line of the needs that each shell call declared, for `--verbose`: it stands
     /// under the call's row (`sandbox::needs_line`).
     needs: HashMap<CallId, String>,
-    /// The lines of the job that a call started, which stand under the call's row (the
-    /// job's line and the exits that a move covered), and the job of a call that the
-    /// user moved to one.
-    jobs: HashMap<CallId, (Vec<String>, Option<efr_protocol::JobId>)>,
+    /// The job that each call started, while the call has not ended.
+    jobs: HashMap<CallId, StartedJob>,
+    /// The events with rows (`format::jobs::event_rows`) of a job whose start call has
+    /// not ended, by that call: they follow the call's row, as in the view, so the end
+    /// of a quick job never stands above the row that started it.
+    held_jobs: HashMap<CallId, Vec<EventEnvelope>>,
     /// What the question of each call asked about, such as `network (github.com)`, for
     /// the line of its answer, which takes the place of the question; and the lines of
     /// the question, which show when the page holds no answer.
@@ -920,6 +922,28 @@ struct WebSteps {
 /// searches read it.
 struct Noted(Option<StoredCopyReason>);
 
+/// The job that a call started, while the call has not ended.
+#[derive(Debug)]
+struct StartedJob {
+    /// The job.
+    job: efr_protocol::JobId,
+    /// The lines that stand under the call's row: the job's line and the exits that a
+    /// move covered.
+    lines: Vec<String>,
+    /// The user moved the call to the job.
+    moved: bool,
+}
+
+impl StartedJob {
+    /// The lines of `started` and the job of a call that the user moved to it.
+    fn split(started: Option<StartedJob>) -> (Option<Vec<String>>, Option<efr_protocol::JobId>) {
+        match started {
+            Some(StartedJob { job, lines, moved }) => (Some(lines), moved.then_some(job)),
+            None => (None, None),
+        }
+    }
+}
+
 impl<'a> Transcript<'a> {
     fn new(
         conversation_id: ConversationId,
@@ -969,6 +993,7 @@ impl<'a> Transcript<'a> {
             patches: HashMap::new(),
             needs: HashMap::new(),
             jobs: HashMap::new(),
+            held_jobs: HashMap::new(),
             asked: HashMap::new(),
             questions: HashMap::new(),
             surfaces: HashMap::new(),
@@ -1137,6 +1162,12 @@ impl<'a> Transcript<'a> {
             self.stopped = Some(Box::new(envelope.clone()));
             return;
         }
+        let job = jobs::row_event_job(&envelope.event);
+        let start = self.jobs.iter().find(|(_, started)| Some(&started.job) == job);
+        if let Some((&call_id, _)) = start {
+            self.held_jobs.entry(call_id).or_default().push(envelope.clone());
+            return;
+        }
         let mark = self.out.len();
         self.proof.event(&envelope.event);
         self.take_event(envelope, after);
@@ -1144,6 +1175,19 @@ impl<'a> Transcript<'a> {
             let run = self.fold_row();
             self.out.insert_str(mark, &run);
         }
+        if let Event::ToolCallCompleted { call_id, .. } = &envelope.event {
+            self.release_jobs(*call_id);
+        }
+    }
+
+    /// Takes the job events that waited for the end of the call `call_id`, at their own
+    /// times.
+    fn release_jobs(&mut self, call_id: CallId) {
+        let at = self.at;
+        for held in self.held_jobs.remove(&call_id).unwrap_or_default() {
+            self.event(&held, &[]);
+        }
+        self.at = at;
     }
 
     /// Takes the end of the stopped call that waits, with what it changed from `facts`
@@ -1159,6 +1203,9 @@ impl<'a> Transcript<'a> {
         self.proof.event(&held.event);
         self.take_event(&held, &[]);
         self.at = at;
+        if let Event::ToolCallCompleted { call_id, .. } = &held.event {
+            self.release_jobs(*call_id);
+        }
     }
 
     fn take_event(&mut self, envelope: &EventEnvelope, after: &[&EventEnvelope]) {
@@ -1343,10 +1390,10 @@ impl<'a> Transcript<'a> {
             }
             Event::JobStarted { call_id, job, .. } if self.calls.contains_key(call_id) => {
                 // NOTE: the line of the job stands under the row of its call.
-                let moved = job.moved_from.is_some().then(|| job.id.clone());
+                let moved = job.moved_from.is_some();
                 let mut lines = vec![jobs::started(job, self.options.glyphs())];
                 lines.extend(jobs::moved_exits(job, self.home));
-                self.jobs.insert(*call_id, (lines, moved));
+                self.jobs.insert(*call_id, StartedJob { job: job.id.clone(), lines, moved });
             }
             Event::JobStarted { job, .. } => {
                 self.note(&jobs::started(job, self.options.glyphs()));
@@ -1418,8 +1465,7 @@ impl<'a> Transcript<'a> {
                 let proxied = summary.as_ref().is_some_and(|summary| summary.proxied);
                 let trace = launched
                     .and_then(|launched| sandbox::call_trace(self.in_project, launched, proxied));
-                let (job, moved) = self.jobs.remove(call_id).unzip();
-                let moved = moved.flatten();
+                let (job, moved) = StartedJob::split(self.jobs.remove(call_id));
                 self.order.retain(|started| started != call_id);
                 // NOTE: the lines of a job stand under the row of its call, as the view
                 // writes them.
@@ -1959,8 +2005,8 @@ impl<'a> Transcript<'a> {
         }
         for call_id in std::mem::take(&mut self.order) {
             let Some(call) = self.calls.remove(&call_id) else { continue };
-            let (job, moved) = self.jobs.remove(&call_id).unzip();
-            let row = match moved.flatten() {
+            let (job, moved) = StartedJob::split(self.jobs.remove(&call_id));
+            let row = match moved {
                 Some(job) => call.row(self.at, Outcome::Moved(&job), None, &self.inner),
                 None => call.header(&self.inner),
             };
@@ -1969,6 +2015,7 @@ impl<'a> Transcript<'a> {
             for line in job.into_iter().flatten() {
                 self.note(&line);
             }
+            self.release_jobs(call_id);
         }
     }
 
