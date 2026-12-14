@@ -821,10 +821,29 @@ pub fn delete_kind(tree: &str, if_empty: &[&[&str]]) -> RefusalKind {
 /// each line of [`REFUSED_DELETES`], with its kind and its whole words as its
 /// `refusal`.
 pub fn refused_deletes() -> Vec<(i64, Event)> {
+    refused_deletes_of(None)
+}
+
+/// The purpose of each call of [`refused_deletes_with_purpose`].
+pub const REFUSED_DELETE_PURPOSE: &str = "delete the build output";
+
+/// The calls of [`refused_deletes`], each with the purpose [`REFUSED_DELETE_PURPOSE`],
+/// as a real model gives it: the rows are the same, because the row of a refused delete
+/// shows its command.
+pub fn refused_deletes_with_purpose() -> Vec<(i64, Event)> {
+    refused_deletes_of(Some(REFUSED_DELETE_PURPOSE))
+}
+
+/// The calls of [`refused_deletes`], with `purpose` on each call when it is set.
+fn refused_deletes_of(purpose: Option<&str>) -> Vec<(i64, Event)> {
     let mut script = vec![(0, full_turn_started())];
     for (n, &(command, tree, if_empty)) in (1..).zip(REFUSED_DELETES.iter()) {
         let at = i64::from(n) * 1_000;
-        script.push((at, started(n, "shell", json!({ "command": command }), false)));
+        let arguments = match purpose {
+            Some(purpose) => json!({ "purpose": purpose, "command": command }),
+            None => json!({ "command": command }),
+        };
+        script.push((at, started(n, "shell", arguments, false)));
         script.push((at + 10, refused_delete(n, delete_kind(tree, if_empty))));
     }
     script

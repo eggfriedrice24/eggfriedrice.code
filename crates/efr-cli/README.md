@@ -511,8 +511,8 @@ Replies:
   label keeps them, and the label is cut to its room (LN7-Calls 3: `! enable rex and
   check that…  refused · one command only` at 60 columns); with less room the rule
   above holds. A refused delete (the kind `delete`, D23, LN8-Refusals) shows `$ ` and
-  its command, or its purpose when the purpose is its label, then `refused` and the
-  words of the kind (`RefusalKind::delete_words`): `! $ rm -rf "$BUILD"/*  refused ·
+  its command, also when the call has a purpose, because the words name parts of the
+  command, then `refused` and the words of the kind (`RefusalKind::delete_words`): `! $ rm -rf "$BUILD"/*  refused ·
   deletes / if $BUILD is empty`. When the row does not fit (`call::delete_row`), the
   command is cut in its middle down to `LABEL_FLOOR` columns, with 3/5 of what stays
   from its start (`format::cut_command`); then the words drop their parenthesis

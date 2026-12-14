@@ -68,13 +68,16 @@ fn delete_frames() -> impl Iterator<Item = (u32, usize)> {
 
 /// LN8-Refusals 1 A and 2 (D23 of r017 slice 2), cell by cell: the row of a refused
 /// delete cuts its command in its middle first, then drops the parenthesis, then keeps
-/// only the program or `$ …`, and says `if empty` last.
+/// only the program or `$ …`, and says `if empty` last. A call with a purpose shows the
+/// same row, because the words name parts of its command.
 #[test]
 fn a_refused_delete_cuts_its_command_first() {
-    for (number, first) in delete_frames() {
+    for ((number, first), script) in delete_frames().flat_map(|frame| {
+        [(frame, turns::refused_deletes()), (frame, turns::refused_deletes_with_purpose())]
+    }) {
         let frame = Frame::load("LN8-Refusals", number).unwrap();
         let (depth, cols) = (frame.depth, frame.cols);
-        let rows = screen(turns::refused_deletes(), design_options(depth, cols), cols);
+        let rows = screen(script, design_options(depth, cols), cols);
         let refused: Vec<String> = rows
             .iter()
             .filter(|row| bare(row).trim_start().starts_with("! "))

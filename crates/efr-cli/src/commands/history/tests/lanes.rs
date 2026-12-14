@@ -247,12 +247,15 @@ fn history_shows_the_short_words_of_a_one_command_refusal() {
 
 /// `efr history` of the refused deletes of LN8-Refusals 1 A and 2, cell by cell (D23 of
 /// r017 slice 2): the rows of the view at 100, 60 and 40 columns. `-v` keeps the whole
-/// words.
+/// words. A call with a purpose shows the same rows.
 #[test]
 fn history_cuts_the_command_of_a_refused_delete_first() {
     let page = page_of(turns::refused_deletes(), None);
+    let with_purpose = page_of(turns::refused_deletes_with_purpose(), None);
     for (numbers, first) in turns::REFUSED_DELETE_FRAMES {
-        for &number in numbers {
+        for (&number, page) in
+            numbers.iter().flat_map(|number| [(number, &page), (number, &with_purpose)])
+        {
             let board = Frame::load("LN8-Refusals", number).unwrap();
             let (depth, cols) = (board.depth, board.cols);
             let real = history(&page, depth, cols, false, false);

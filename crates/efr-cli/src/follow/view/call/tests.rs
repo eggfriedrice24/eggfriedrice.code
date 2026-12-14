@@ -356,8 +356,8 @@ fn a_refused_delete_row_in_ascii_with_mixed_groups_and_with_a_purpose() {
     let piped = RenderOptions::new(100).with_terminal(false);
     let row = bare(&call.row(None, refused_mixed, None, &piped));
     assert!(row.ends_with(&format!("refused \u{b7} {whole}\n")), "{row}");
-    // A purpose stays the label and is cut after a whole word; it never becomes `$ …`,
-    // so with less than 10 columns for it the names give way to `if empty`.
+    // A call with a purpose shows its command too, so the words name what the row shows,
+    // and the command gives way before the names.
     let home = delete_kind("~", &[&["$OLD_CHECKOUT"]]);
     let home_words = home.delete_words(DeleteForm::Whole).unwrap();
     let input = json!({
@@ -368,7 +368,7 @@ fn a_refused_delete_row_in_ascii_with_mixed_groups_and_with_a_purpose() {
     let refused_home = Outcome::Refused(Refusal { text: &home_words, kind: Some(&home) });
     assert_eq!(
         lane_row(&call, refused_home, 60),
-        "! remove the old checkout\u{2026}  refused \u{b7} deletes ~ if empty\n"
+        "! $ sudo\u{2026}  refused \u{b7} deletes ~ if $OLD_CHECKOUT is empty\n"
     );
 }
 

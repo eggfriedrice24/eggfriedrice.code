@@ -1164,8 +1164,9 @@ impl Call {
     }
 
     /// The row of a shell call that efr refused as a delete of a whole tree, on a
-    /// terminal (D23 of plan r017 slice 2, LN8-Refusals): `!`, `$ ` and the command (or
-    /// the purpose that is its label), `refused` and the words of `kind`. In the order of
+    /// terminal (D23 of plan r017 slice 2, LN8-Refusals): `!`, `$ ` and the command, also
+    /// for a call with a purpose, because the words name parts of the command, then
+    /// `refused` and the words of `kind`. In the order of
     /// the board, the row gives way so: the command is cut in its middle down to
     /// [`LABEL_FLOOR`] columns, keeping more of its start (`format::cut_command`); the
     /// words drop their parenthesis; the command is cut down to [`COMMAND_FLOOR`]
@@ -1183,7 +1184,7 @@ impl Call {
         let RefusalKind::Delete { if_empty, .. } = kind else { return None };
         let glyphs = options.glyphs();
         let method = options.width_method();
-        let label = self.text.label(glyphs, method)?;
+        self.text.label(glyphs, method)?;
         let command = self.text.lines.first().map_or("", String::as_str);
         let groups = if_empty.iter().filter(|group| !group.is_empty()).count();
         let (main, end): (&[DeleteForm], &[DeleteForm]) = if groups == 0 {
@@ -1194,18 +1195,10 @@ impl Call {
             (&[DeleteForm::Whole], &[DeleteForm::Whole, DeleteForm::IfEmpty])
         };
         let tone = outcome.text_tone();
-        // NOTE: a purpose stays the label, and the layout cuts it after a whole word.
-        let row = |text: String, suffix: Vec<Painted>| match &label {
-            format::Label::Purpose(purpose) => {
-                let body = Body::Spans(vec![(purpose.clone(), outcome.purpose_tone())]);
-                layout(mark.clone(), "", body, suffix, options)
-            }
-            _ => layout(mark.clone(), "$", Body::Spans(vec![(text, tone)]), suffix, options),
+        let row = |text: String, suffix: Vec<Painted>| {
+            layout(mark.clone(), "$", Body::Spans(vec![(text, tone)]), suffix, options)
         };
-        let whole = match &label {
-            format::Label::Purpose(purpose) => text_width(purpose, method),
-            _ => "$ ".len() + text_width(command, method),
-        };
+        let whole = "$ ".len() + text_width(command, method);
         // The suffix of `form` and the room that it leaves the label, the `$ ` with it.
         let fit = |form: DeleteForm| {
             let suffix = refused_suffix(kind.delete_words(form).as_deref(), options);
@@ -1235,7 +1228,7 @@ impl Call {
                 return Some(row(cut(left), suffix));
             }
             let start = short.iter().find(|text| "$ ".len() + text_width(text, method) <= left);
-            if let Some(start) = start.filter(|_| !matches!(label, format::Label::Purpose(_))) {
+            if let Some(start) = start {
                 return Some(row(start.clone(), suffix));
             }
         }
