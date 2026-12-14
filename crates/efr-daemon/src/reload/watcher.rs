@@ -9,7 +9,8 @@
 //! [`DEBOUNCE`] of quiet, timed by the injected clock; a read of the file is no event.
 //! A burst with an event that came while full work ran reloads as
 //! [`FILE_DURING_FULL`], so the config hold keeps a change that loosens also when the
-//! work ended during the quiet time.
+//! work ended during the quiet time. So does a burst whose first event the watcher reads
+//! up to [`FULL_END_GRACE`] after the end of the last full work.
 //! Before each reload the link is resolved again and the watched directories follow it,
 //! so a link pointed elsewhere is followed too. A removed file reloads as no file, as
 //! at start, and a file created again reloads as itself. When the kernel lost events
@@ -30,6 +31,7 @@ use std::time::Duration;
 
 use efr_config::{CONFIG_FILE, FileState};
 use efr_scope::REGISTRY_FILE;
+use jiff::SignedDuration;
 use rustix::fs::inotify::ReadFlags;
 use tokio_util::sync::CancellationToken;
 
@@ -43,6 +45,12 @@ mod inotify;
 
 /// The quiet after the last event before the reload starts.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(200);
+
+/// How long after the end of the last full work the first event of a burst still marks
+/// it as [`FILE_DURING_FULL`]: the watcher reads an event a moment after the write, and
+/// later on a busy machine. Longer than [`DEBOUNCE`], so a slow read is still marked; a
+/// change of the user's own in this time is held too, and `efr config reload` loads it.
+pub(crate) const FULL_END_GRACE: SignedDuration = SignedDuration::from_secs(2);
 
 /// The events that say the watcher lost track of a directory: it was removed, moved or
 /// unmounted, or its watch ended.
@@ -235,8 +243,10 @@ pub(crate) async fn follow(state: Arc<State>, watching: Watching, stop: Cancella
             Err(source) => return lost(source),
         }
         // NOTE: a change that full work may have made is held, also when the work ends
-        // before the quiet time does (efr's r017 plan, 10.3 answer 2).
-        let mut during_full = state.full.running();
+        // before the quiet time does, and when the watcher reads the event of a write
+        // in the last moment of the work only after its end (efr's r017 plan, 10.3
+        // answer 2).
+        let mut during_full = state.full.ran_within(FULL_END_GRACE, state.clock.now());
         let mut quiet = state.clock.sleep(DEBOUNCE);
         loop {
             tokio::select! {

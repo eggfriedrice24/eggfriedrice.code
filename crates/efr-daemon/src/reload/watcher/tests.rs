@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use efr_config::{FileState, Settings};
 use efr_protocol::ProjectId;
+use efr_stdx::time::Clock;
 use efr_test_support::{TestClock, TestDirs, Wait};
 use pretty_assertions::assert_eq;
 use rustix::fs::inotify::ReadFlags;
@@ -470,7 +471,7 @@ async fn a_change_seen_during_full_work_stays_held_when_the_work_ends_first() {
     .unwrap();
     // The watcher saw the event while the turn ran; the turn ends in its quiet time.
     Wait::new("the watcher's quiet time").until(|| quiet_times(&clock) >= 1).await.unwrap();
-    full.end_turn(turn);
+    full.end_turn(turn, clock.now());
     clock.advance(DEBOUNCE);
     Wait::new("the watcher's reload").until(|| reloads.last().held.is_some()).await.unwrap();
 
@@ -479,4 +480,54 @@ async fn a_change_seen_during_full_work_stays_held_when_the_work_ends_first() {
     assert_eq!(held, ["permissions.rules"]);
     shutdown.cancel();
     served.await.unwrap().unwrap();
+}
+
+/// Whether the watcher holds a change that loosens, written when the last full work
+/// ended `ago` before on efrd's clock.
+async fn held_after_full_end(ago: std::time::Duration) -> bool {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let config = dirs.dirs().config();
+    std::fs::create_dir_all(config).unwrap();
+    std::fs::write(config.join("config.toml"), "[shell]\nidle_minutes = 7\n").unwrap();
+    let daemon =
+        crate::start(Settings::default(), deps(&dirs, &clock).with_config_watch()).await.unwrap();
+    let (reloads, full) = (daemon.reloads(), daemon.full_turns());
+    let mut settings = daemon.settings().subscribe();
+    let shutdown = tokio_util::sync::CancellationToken::new();
+    let served = tokio::spawn(daemon.serve(shutdown.clone()));
+    until(&mut settings, |settings| settings.shell.idle_minutes == 7).await;
+
+    let turn = efr_protocol::TurnId::from_uuid(uuid::Uuid::from_u128(2));
+    full.begin_turn(turn);
+    full.end_turn(turn, clock.now());
+    clock.advance(ago);
+    let quiet = quiet_times(&clock);
+    std::fs::write(
+        config.join("config.toml"),
+        "[shell]\nidle_minutes = 8\n\n[[permissions.rules]]\naction = \"execute\"\n\
+         resource = { command = { program = \"cargo\" } }\neffect = \"allow\"\n",
+    )
+    .unwrap();
+    Wait::new("the watcher's quiet time").until(|| quiet_times(&clock) > quiet).await.unwrap();
+    clock.advance(DEBOUNCE);
+    Wait::new("the watcher's reload")
+        .until(|| reloads.last().held.is_some() || settings.borrow().shell.idle_minutes == 8)
+        .await
+        .unwrap();
+    let held = reloads.last().held.is_some();
+    shutdown.cancel();
+    served.await.unwrap().unwrap();
+    held
+}
+
+#[tokio::test]
+async fn a_change_read_just_after_the_full_work_ended_is_held() {
+    // The event of a write in the last moment of the full work can come after its end.
+    assert!(held_after_full_end(std::time::Duration::from_millis(500)).await);
+}
+
+#[tokio::test]
+async fn a_change_long_after_the_full_work_ended_applies() {
+    assert!(!held_after_full_end(std::time::Duration::from_secs(3)).await);
 }

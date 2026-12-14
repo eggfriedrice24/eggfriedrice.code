@@ -1946,7 +1946,7 @@ impl Toolbox for DaemonToolbox {
     async fn turn_changes(&self, conversation_id: ConversationId, turn_id: TurnId) -> TurnChanges {
         // NOTE: the turn asks for its changes at every ending, also a failed or an
         // interrupted one, so a full turn never stays counted.
-        self.full.end_turn(turn_id);
+        self.full.end_turn(turn_id, self.clock.now());
         self.covered
             .lock()
             .unwrap_or_else(PoisonError::into_inner)

@@ -1012,9 +1012,10 @@ efr config reload.`
 - The hold makes a script's change visible and stops its silent apply. It does not
   stop a process that runs as you: such a process can run `efr config reload` after
   the turn ends.
-- A limit: the watcher marks a change by the time when it reads the event of the
-  file. A write in the last moment of the full work, whose event the watcher reads
-  only after the work ended, is not marked. The time between is short.
+- The watcher marks a change by the time when it reads the event of the file. It
+  reads an event a moment after the write, so it also holds a change whose first
+  event it reads up to 2 seconds after the last full work ended. A change that you
+  make in your editor in those 2 seconds is held too: run `efr config reload`.
 - A limit: the hold reads only `config.toml`. A change of the project registry
   `projects.toml` that a full turn makes applies at once, also when it adds a
   project, which a later `auto` turn can write. Check `projects.toml` after a full

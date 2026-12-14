@@ -1838,7 +1838,7 @@ impl JobTask {
             join_start_turn(snapshot, limits, info.started_at).await;
         }
         table.lock().running.remove(&self.key);
-        table.inner.full.end_job(self.key);
+        table.inner.full.end_job(self.key, table.inner.clock.now());
         remove_dirs(std::mem::take(&mut self.dirs)).await;
         match committed {
             Ok(committed) => {

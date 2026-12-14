@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use efr_config::Settings;
 use efr_protocol::{FullModeStatus, FullRefusal, Mode, TurnId};
+use jiff::{SignedDuration, Timestamp};
 
 use crate::jobs::JobKey;
 
@@ -37,6 +38,24 @@ struct Work {
     /// True after a reload installed settings that refuse full mode, until one allows it
     /// again.
     off: bool,
+    /// When the last full work ended, on efrd's clock: the end that left no turn and no
+    /// job. `None` before the first end.
+    ended: Option<Timestamp>,
+}
+
+impl Work {
+    /// True while a full turn or a job of one runs.
+    fn runs(&self) -> bool {
+        !self.turns.is_empty() || !self.jobs.is_empty()
+    }
+
+    /// Marks the end of the last full work at `now` when `removed` took the last turn or
+    /// job.
+    fn ended(&mut self, removed: bool, now: Timestamp) {
+        if removed && !self.runs() {
+            self.ended = Some(now);
+        }
+    }
 }
 
 impl FullTurns {
@@ -45,9 +64,11 @@ impl FullTurns {
         self.lock().turns.insert(turn);
     }
 
-    /// The turn `turn` ended, whatever its ending.
-    pub(crate) fn end_turn(&self, turn: TurnId) {
-        self.lock().turns.remove(&turn);
+    /// The turn `turn` ended at `now`, whatever its ending.
+    pub(crate) fn end_turn(&self, turn: TurnId, now: Timestamp) {
+        let mut work = self.lock();
+        let removed = work.turns.remove(&turn);
+        work.ended(removed, now);
     }
 
     /// A full call started the job `job`; it counts until [`end_job`](Self::end_job).
@@ -55,9 +76,11 @@ impl FullTurns {
         self.lock().jobs.insert(job);
     }
 
-    /// The job `job` ended.
-    pub(crate) fn end_job(&self, job: JobKey) {
-        self.lock().jobs.remove(&job);
+    /// The job `job` ended at `now`.
+    pub(crate) fn end_job(&self, job: JobKey, now: Timestamp) {
+        let mut work = self.lock();
+        let removed = work.jobs.remove(&job);
+        work.ended(removed, now);
     }
 
     /// Marks full mode as turned off by a reload (`off`), or as allowed again.
@@ -72,8 +95,15 @@ impl FullTurns {
 
     /// True while a full turn or a job of one runs.
     pub(crate) fn running(&self) -> bool {
+        self.lock().runs()
+    }
+
+    /// True while full work runs, and for `window` after the last full work ended, at
+    /// `now`. The config watcher reads an event of the file a moment after the write, so
+    /// a write in the last moment of the full work is still marked.
+    pub(crate) fn ran_within(&self, window: SignedDuration, now: Timestamp) -> bool {
         let work = self.lock();
-        !work.turns.is_empty() || !work.jobs.is_empty()
+        work.runs() || work.ended.is_some_and(|ended| now.duration_since(ended) <= window)
     }
 
     fn lock(&self) -> MutexGuard<'_, Work> {

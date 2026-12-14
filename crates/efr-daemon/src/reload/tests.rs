@@ -11,6 +11,7 @@ use efr_protocol::{
     PromptSendResult, RootSource, SandboxStatus, Scope, ShellContext, TurnId, TurnSettings,
 };
 use efr_scope::Registry;
+use efr_stdx::time::Clock;
 use efr_test_support::{TestClock, TestDirs};
 use pretty_assertions::assert_eq;
 use tokio::sync::watch;
@@ -979,7 +980,7 @@ async fn reload_held_while_a_full_job_runs() {
 
     std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
     let held_result = reloads.request("SIGHUP").await.unwrap();
-    full.end_job(job);
+    full.end_job(job, clock.now());
     let user = reload(&daemon.socket).await;
 
     assert!(!held_result.applied, "the job of a full turn counts as full work");
@@ -998,7 +999,7 @@ async fn held_reload_stays_held_after_the_turn_ends() {
     std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
     assert!(!reloads.request("file").await.unwrap().applied);
 
-    full.end_turn(turn(2));
+    full.end_turn(turn(2), clock.now());
     let file = reloads.request("file").await.unwrap();
     let hangup = reloads.request("SIGHUP").await.unwrap();
     let tool = reloads.request("settings tool").await.unwrap();
@@ -1017,7 +1018,7 @@ async fn project_add_does_not_apply_a_held_change() {
     full.begin_turn(turn(2));
     std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
     assert!(!reloads.request("file").await.unwrap().applied);
-    full.end_turn(turn(2));
+    full.end_turn(turn(2), clock.now());
     let project = dirs.home().join("code/app");
     std::fs::create_dir_all(&project).unwrap();
 
@@ -1063,7 +1064,7 @@ async fn admin_config_reload_applies_a_held_change_after_full_work() {
     full.begin_turn(turn(2));
     std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
     assert!(!reloads.request("file").await.unwrap().applied);
-    full.end_turn(turn(2));
+    full.end_turn(turn(2), clock.now());
 
     let result = reload(&daemon.socket).await;
 
