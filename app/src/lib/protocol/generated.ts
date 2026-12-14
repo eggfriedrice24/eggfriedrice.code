@@ -5521,6 +5521,12 @@ export interface RootFiles {
    */
   files: number;
   /**
+   * The full names of the first 3 refs that `refs` counts, such as `refs/heads/main`
+   * and `refs/tags/v0.0.17`, in sorted order, with `HEAD` last, for the row of a turn
+   * that only moved refs. From v0.0.17; empty when absent, as from an older efrd.
+   */
+  ref_names?: string[];
+  /**
    * The refs of the root's project that the turn moved (branches, tags, the stash and
    * `HEAD`) and that undo can move back. 0 when absent.
    */

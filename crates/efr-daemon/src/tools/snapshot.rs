@@ -666,14 +666,16 @@ pub(crate) fn undo_info(
     let roots: Vec<RootFiles> = ended
         .roots
         .iter()
-        .map(|(name, prefix, path)| RootFiles {
-            shown: name.clone(),
-            files: changed_in(end.changes.as_ref(), prefix, &ended.roots),
-            refs: end
-                .refs_moved
-                .iter()
-                .find(|(root, _)| root == path)
-                .map_or(0, |(_, moved)| *moved),
+        .map(|(name, prefix, path)| {
+            let moved = end.refs_moved.iter().find(|(root, _)| root == path);
+            RootFiles {
+                refs: moved.map_or(0, |(_, moved)| moved.count),
+                ref_names: moved.map(|(_, moved)| moved.names.clone()).unwrap_or_default(),
+                ..RootFiles::new(
+                    name.clone(),
+                    changed_in(end.changes.as_ref(), prefix, &ended.roots),
+                )
+            }
         })
         .filter(|root| root.files > 0 || root.refs > 0)
         .collect();

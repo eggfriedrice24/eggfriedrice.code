@@ -1831,8 +1831,7 @@ fn contained_trace_full_network() {
 #[test]
 fn contained_trace_names_each_written_project() {
     let project = Scope::Project("019a9b1c-3d00-7a10-8b20-0000000000e1".parse().unwrap());
-    let root =
-        |shown: &str, files| efr_protocol::RootFiles { shown: shown.to_owned(), files, refs: 0 };
+    let root = |shown: &str, files| efr_protocol::RootFiles::new(shown, files);
     let ended = |roots| Event::TurnCompleted {
         turn_id: turn(),
         usage: None,

@@ -901,5 +901,9 @@ async fn turn_end_counts_the_refs_that_the_turn_moved() {
     git(&dir, &home, &[], &["tag", "kept"]).await;
     world.snapshots.after_call(call, limits()).await;
     let end = world.snapshots.turn_end(turn(1), limits()).await;
-    assert_eq!(end.refs_moved, [(dir.clone(), 2)], "main moved and the tag is new: {end:?}");
+    let moved = efr_snapshot::MovedRefs {
+        count: 2,
+        names: vec!["refs/heads/main".to_owned(), "refs/tags/kept".to_owned()],
+    };
+    assert_eq!(end.refs_moved, [(dir.clone(), moved)], "main moved and the tag is new: {end:?}");
 }

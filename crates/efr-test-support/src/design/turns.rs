@@ -262,7 +262,7 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
                 Some(FileChanges::from_files(vec![mimeapps, desktop, home])),
                 Some(TurnUndoInfo {
                     undoable: true,
-                    roots: vec![RootFiles { shown: "dots".to_owned(), files: 2, refs: 0 }],
+                    roots: vec![RootFiles::new("dots", 2)],
                     home_files: 1,
                     not_covered: Vec::new(),
                     not_covered_more: 0,

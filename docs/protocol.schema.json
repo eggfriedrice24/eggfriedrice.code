@@ -12530,6 +12530,13 @@
           "minimum": 0,
           "type": "integer"
         },
+        "ref_names": {
+          "description": "The full names of the first 3 refs that `refs` counts, such as `refs/heads/main`\nand `refs/tags/v0.0.17`, in sorted order, with `HEAD` last, for the row of a turn\nthat only moved refs. From v0.0.17; empty when absent, as from an older efrd.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "refs": {
           "description": "The refs of the root's project that the turn moved (branches, tags, the stash and\n`HEAD`) and that undo can move back. 0 when absent.",
           "format": "uint32",

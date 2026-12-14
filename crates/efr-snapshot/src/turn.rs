@@ -62,9 +62,9 @@ pub struct TurnEnd {
     pub not_covered: Vec<(PathBuf, String)>,
     /// True when at least one root kept a complete record of the turn.
     pub kept: bool,
-    /// The roots whose project's refs the turn moved, and how many, when the turn's
-    /// mirror holds them, so undo can move them back.
-    pub refs_moved: Vec<(PathBuf, u32)>,
+    /// The roots whose project's refs the turn moved, and which, when the turn's mirror
+    /// holds them, so undo can move them back.
+    pub refs_moved: Vec<(PathBuf, MovedRefs)>,
     /// The files that changed in a root with no call of the turn, such as a file that
     /// another program saved between two calls, and that git does not ignore: per root,
     /// their count and the first path in sorted order, in the form of the changes row.
@@ -635,7 +635,7 @@ impl Snapshots {
                     let mirrored =
                         kept.mirror.as_ref().is_some_and(|mirror| mirror.missing.is_none());
                     let moved = moved_refs(&kept.meta, &meta);
-                    if mirrored && moved > 0 {
+                    if mirrored && moved.count > 0 {
                         end.refs_moved.push((path.clone(), moved));
                     }
                 }
@@ -839,20 +839,41 @@ struct RootEnd {
     left_seen: HashSet<(PathBuf, LeftOutReason)>,
     not_covered: Vec<(PathBuf, String)>,
     kept: bool,
-    refs_moved: Vec<(PathBuf, u32)>,
+    refs_moved: Vec<(PathBuf, MovedRefs)>,
     others: Option<Others>,
+}
+
+/// The most ref names that [`MovedRefs`] keeps: the end row of a turn names a few.
+const MAX_MOVED_NAMES: usize = 3;
+
+/// The refs of a root's project that a turn moved.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MovedRefs {
+    /// How many refs moved: a branch, tag or stash that moved, is new or is gone, and
+    /// `HEAD` when it names another branch or another detached commit.
+    pub count: u32,
+    /// The full names of the first 3 of them, such as `refs/heads/main`, in sorted
+    /// order; `HEAD` comes last.
+    pub names: Vec<String>,
 }
 
 /// How many refs differ between the `pre` line `pre` and the `post` line `post`: a
 /// branch, tag or stash that moved, is new or is gone, and `HEAD` when it names another
 /// branch or another detached commit. `HEAD` that follows its branch is no move of its
 /// own.
-fn moved_refs(pre: &Meta, post: &Meta) -> u32 {
+fn moved_refs(pre: &Meta, post: &Meta) -> MovedRefs {
     let names: BTreeSet<&String> =
         pre.refs.keys().chain(post.refs.keys()).filter(|name| *name != "HEAD").collect();
-    let moved = names.into_iter().filter(|name| pre.refs.get(*name) != post.refs.get(*name));
-    let head = u32::from(pre.head != post.head);
-    u32::try_from(moved.count()).unwrap_or(u32::MAX).saturating_add(head)
+    let mut moved: Vec<&String> =
+        names.into_iter().filter(|name| pre.refs.get(*name) != post.refs.get(*name)).collect();
+    let head = "HEAD".to_owned();
+    if pre.head != post.head {
+        moved.push(&head);
+    }
+    MovedRefs {
+        count: u32::try_from(moved.len()).unwrap_or(u32::MAX),
+        names: moved.iter().take(MAX_MOVED_NAMES).map(|name| (*name).clone()).collect(),
+    }
 }
 
 impl RootEnd {

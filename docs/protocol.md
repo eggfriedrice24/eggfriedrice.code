@@ -1447,6 +1447,12 @@ No protocol version has shipped yet.
   for each such skip of a root path, also for an `outside_turn_calls` path that a call
   and another program, or only a job, changed in the turn; `force` reverts that path,
   and the undo trash keeps its bytes. From an older efrd a client reads the reason.
+- Version 1, additive (unreleased, v0.0.17): each entry of `undo.roots` of
+  `turn_completed`, `turn_failed` and `turn_interrupted` gains `ref_names` (empty when
+  absent): the full names of the first 3 refs that `refs` counts, such as
+  `refs/heads/main` and `refs/tags/v0.0.17`, in sorted order, with `HEAD` last. A
+  client names them in the row of a turn that only moved refs; from an older efrd it
+  names the root. The fixtures of these 3 events set it.
 - Version 1, additive (unreleased, v0.0.17): the `admin.status` result gains an
   optional `scratch`, the disk use of the scratch dirs as efrd's scratch collector last
   measured it: `total_bytes` (from the block counts), `dirs` (how many) and an optional

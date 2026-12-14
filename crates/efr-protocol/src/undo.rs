@@ -48,6 +48,18 @@ pub struct RootFiles {
     /// `HEAD`) and that undo can move back. 0 when absent.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub refs: u32,
+    /// The full names of the first 3 refs that `refs` counts, such as `refs/heads/main`
+    /// and `refs/tags/v0.0.17`, in sorted order, with `HEAD` last, for the row of a turn
+    /// that only moved refs. From v0.0.17; empty when absent, as from an older efrd.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ref_names: Vec<String>,
+}
+
+impl RootFiles {
+    /// The root `shown` with `files` files and no moved ref.
+    pub fn new(shown: impl Into<String>, files: u32) -> Self {
+        RootFiles { shown: shown.into(), files, refs: 0, ref_names: Vec::new() }
+    }
 }
 
 /// What `efr undo` can take back of a turn, at the turn's end: the roots with the

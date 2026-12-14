@@ -1915,10 +1915,7 @@ async fn turn_end_not_undoable_while_a_call_runs() {
     let busy = turn(3).await.undo.unwrap();
 
     assert!(idle.undoable, "{idle:?}");
-    assert_eq!(
-        idle.roots,
-        [efr_protocol::RootFiles { shown: "app".to_owned(), files: 1, refs: 0 }]
-    );
+    assert_eq!(idle.roots, [efr_protocol::RootFiles::new("app", 1)]);
     assert!(!busy.undoable, "{busy:?}");
     assert_eq!(busy.not_covered, ["app (a call still runs)"]);
     assert!(kept.toolbox.call_runs(ConversationId::from_uuid(id(1))));
