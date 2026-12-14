@@ -1259,6 +1259,19 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   it, so the batch of the last second still goes into `job_ended`. No path loses a
   batch. Memory: at most 20 lines of 4 KiB per job with a watch (80 KiB), one follower
   task, one store write per batch; a burst wakes the follower once.
+- A watch that repeats its reading (v0.0.17, E2). `Matched::reading` is a hash of the
+  lines of a batch with their clock times and dates masked (`output::masked`: `HH:MM`,
+  `H:MM:SS`, a fraction, ISO dates and date-times; a field out of range or next to a
+  digit stays, so `96%` and `8080:80` are no times) and of the count of dropped lines.
+  The follower keeps the reading of the last batch that woke the model and a count of
+  repeats, never the lines. It takes each batch with `MatchWindow::take_with`, whose
+  close decision runs under the lock of the window: the window closes only for a batch
+  that spends the last wake, so a repeat at the last wake leaves the watch open and no
+  line comes in between the take and the close. A batch with the same reading spends
+  no wake, records no `job_watch_matched` and hands no notice. The next notice, or the
+  end notice (`WatchEnd::repeats`), gets the row `[efr: the same matched lines came N
+  more times; they did not wake you]`. No terminal row and no wire member. Cost: one
+  pass over at most 20 lines of 4 KiB under the lock of the window for each batch.
 - What the sandbox refused a running job (r015, plan 3.4; `jobs/refusals.rs`,
   `jobs/no_route.rs`). A contained job in a network namespace of its own
   (`Prepared::own_network`) has `Refusals` in its entry. The start answer

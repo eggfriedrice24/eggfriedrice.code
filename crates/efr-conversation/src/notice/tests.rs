@@ -48,12 +48,13 @@ fn ended(tail: &str) -> NoticeBody<'_> {
         tail,
         matched: &[],
         matched_dropped: 0,
+        repeats: 0,
     }
 }
 
 /// A watch notice of the batch `line` and `more`.
 fn watch<'a>(line: &'a str, more: &'a [String], dropped: u32, wakes_left: u8) -> NoticeBody<'a> {
-    NoticeBody::Watch { line, more, dropped, wakes_left }
+    NoticeBody::Watch { line, more, dropped, wakes_left, repeats: 0 }
 }
 
 /// The lines `match 1` to `match n`.
@@ -84,6 +85,7 @@ fn job_notice_marked_not_user_input() {
             tail: "",
             matched: &[],
             matched_dropped: 0,
+            repeats: 0,
         },
     );
     assert!(
@@ -94,6 +96,45 @@ fn job_notice_marked_not_user_input() {
     );
     assert!(stopped.contains("\n(no output)\n"));
     assert!(stopped.contains(NOT_USER_INPUT));
+}
+
+#[test]
+fn a_notice_after_repeated_batches_counts_them_in_one_row() {
+    let watch = NoticeBody::Watch {
+        line: "error: disk full",
+        more: &[],
+        dropped: 0,
+        wakes_left: 1,
+        repeats: 1,
+    };
+    let text = notice_text(&job("tail -f log"), OUTPUT, watch);
+    assert_eq!(
+        text,
+        format!(
+            "<job id=\"j3\" state=\"running\" watch=\"matched\" command=\"tail -f log\">\n\
+             {NOT_USER_INPUT}\n\
+             [efr: the same matched lines came 1 more time; it did not wake you]\n\
+             matched: error: disk full\nnotices left: 1\noutput: $SCRATCH/jobs/j3.out\n</job>"
+        )
+    );
+    let end = NoticeBody::Ended {
+        state: JobState::Exited,
+        exit_code: Some(0),
+        stopped_by: None,
+        tail: "done\n",
+        matched: &[],
+        matched_dropped: 0,
+        repeats: 3,
+    };
+    let text = notice_text(&job("tail -f log"), OUTPUT, end);
+    assert!(
+        text.contains(&format!(
+            "{NOT_USER_INPUT}\n[efr: the same matched lines came 3 more times; they did not \
+             wake you]\ndone\n"
+        )),
+        "{text}"
+    );
+    assert!(!notice_text(&job("x"), OUTPUT, ended("")).contains("the same matched lines"));
 }
 
 #[test]
@@ -239,6 +280,7 @@ fn end_notice_quotes_the_matches_before_the_end() {
         tail: "match 1\nmatch 2\nexit\n",
         matched: &matched,
         matched_dropped: 0,
+        repeats: 0,
     };
     let text = notice_text(&job("make"), OUTPUT, body);
 
@@ -259,6 +301,7 @@ fn end_notice_quotes_the_matches_before_the_end() {
         tail: "",
         matched: &burst,
         matched_dropped: 80,
+        repeats: 0,
     };
     let text = notice_text(&job("make"), OUTPUT, body);
     assert!(

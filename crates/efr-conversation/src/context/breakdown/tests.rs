@@ -201,6 +201,7 @@ fn largest_lists_five_items_with_labels() {
             tail: &"compiling\n".repeat(40),
             matched: &[],
             matched_dropped: 0,
+            repeats: 0,
         },
     );
     window.placed.extend([
@@ -253,6 +254,7 @@ fn a_notice_item_names_its_job() {
             tail: "",
             matched: &[],
             matched_dropped: 0,
+            repeats: 0,
         },
     );
     let window = Window {

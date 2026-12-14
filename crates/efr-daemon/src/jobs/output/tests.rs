@@ -10,8 +10,52 @@ use pretty_assertions::assert_eq;
 
 use super::{
     Limits, Lines, MAX_LINE_BYTES, MatchWindow, Matched, Matcher, OutputFile, last_lines,
-    line_text, make_dir, read, spawn_reader,
+    line_text, make_dir, masked, read, spawn_reader,
 };
+
+#[test]
+fn the_mask_hides_clock_times_and_dates_only() {
+    let cases = [
+        ("alert at 12:04", "alert at <time>"),
+        ("alert at 9:05:59 now", "alert at <time> now"),
+        ("[12:04:59.123] tick", "[<time>] tick"),
+        ("12:04:59,5 tick", "<time> tick"),
+        ("on 2026-12-14 at 23:59:60", "on <time> at <time>"),
+        ("2026-12-14T12:04:59Z boom", "<time>Z boom"),
+        ("2026-12-14T12:04:59.5+01:00 boom", "<time>+<time> boom"),
+        ("2026-12-14 12:04:59 boom", "<time> boom"),
+        ("Dec 14 12:04:59 host kernel: oops", "Dec 14 <time> host kernel: oops"),
+        // Not a time or a date: these stay.
+        ("cpu 96%", "cpu 96%"),
+        ("listening on 8080:80", "listening on 8080:80"),
+        ("ratio 99:99", "ratio 99:99"),
+        ("24:00 is no hour", "24:00 is no hour"),
+        ("build 123:45", "build 123:45"),
+        ("v2026-13-01", "v2026-13-01"),
+        ("id 12026-12-14", "id 12026-12-14"),
+        ("x 12:345", "x 12:345"),
+        ("é 10:30 ü", "é <time> ü"),
+        ("", ""),
+    ];
+    for (line, want) in cases {
+        assert_eq!(masked(line), want, "{line}");
+    }
+    assert!(matches!(masked("no time here"), Cow::Borrowed(_)), "a line with none is not copied");
+}
+
+#[test]
+fn a_reading_is_the_same_only_for_the_same_lines_with_other_times() {
+    let batch = |lines: &[&str], dropped| {
+        Matched::of(lines.iter().map(|line| (*line).to_owned()).collect(), dropped).unwrap()
+    };
+    let first = batch(&["error at 12:00:01", "retry at 12:00:02"], 0);
+    assert_eq!(first.reading(), batch(&["error at 13:10:00", "retry at 13:10:09"], 0).reading());
+    assert_ne!(first.reading(), batch(&["error at 12:00:01"], 0).reading(), "fewer lines");
+    assert_ne!(first.reading(), batch(&["error at 12:00:01", "retry at 12:00:02"], 1).reading());
+    assert_ne!(first.reading(), batch(&["retry at 12:00:02", "error at 12:00:01"], 0).reading());
+    // NOTE: the lines are hashed one by one: a line break cannot move between them.
+    assert_ne!(batch(&["ab", "c"], 0).reading(), batch(&["a", "bc"], 0).reading());
+}
 
 /// A `$SCRATCH` with the dir of the job outputs that efrd makes.
 fn scratch() -> tempfile::TempDir {

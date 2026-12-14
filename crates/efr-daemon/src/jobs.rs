@@ -933,6 +933,11 @@ impl JobTable {
     /// `job_watch_matched` and hands one notice to the actor, while the watch has `wakes`
     /// left. Its last batch closes the window. When the job's output ended or `end` is
     /// cancelled, it returns the lines that wait, for the job's end, so no batch is lost.
+    ///
+    /// A batch whose reading ([`output::Matched::reading`]) is the reading of the last
+    /// batch that woke the model repeats it (E2): it spends no wake, records nothing and
+    /// leaves the window open, also at the last wake. The next notice, or the end, says
+    /// how many batches repeated.
     async fn follow_matches(
         self,
         started: JobInfo,
@@ -940,7 +945,7 @@ impl JobTable {
         output: output::Output,
         end: CancellationToken,
         mut wakes: u8,
-    ) -> Option<output::Matched> {
+    ) -> output::WatchEnd {
         let key = JobKey {
             conversation: started.conversation_id,
             number: started.id.number().unwrap_or(0),
@@ -949,22 +954,39 @@ impl JobTable {
         let shown = info.output.display().to_string();
         let clock = Arc::clone(&self.inner.clock);
         let stop = self.inner.cancel.clone();
+        let mut woke: Option<u64> = None;
+        let mut repeats: u32 = 0;
         while wakes > 0 {
             tokio::select! {
-                () = stop.cancelled() => return None,
-                () = output.ended() => return window.take(false),
-                () = end.cancelled() => return window.take(false),
+                () = stop.cancelled() => return output::WatchEnd::default(),
+                () = output.ended() => break,
+                () = end.cancelled() => break,
                 () = window.added() => {}
             }
             let last = tokio::select! {
-                () = stop.cancelled() => return None,
+                () = stop.cancelled() => return output::WatchEnd::default(),
                 () = output.ended() => true,
                 () = end.cancelled() => true,
                 () = clock.sleep(BATCH_WINDOW) => false,
             };
-            let Some(matched) = window.take(!last && wakes == 1) else { continue };
+            // NOTE: the compare runs under the lock of the window, so the window closes
+            // only for a batch that spends the last wake, and no line comes in between.
+            let mut reading = None;
+            let taken = window.take_with(|batch| {
+                if last {
+                    return false;
+                }
+                let read = batch.reading();
+                reading = Some(read);
+                woke != Some(read) && wakes == 1
+            });
+            let Some(matched) = taken else { continue };
             if last {
-                return Some(matched);
+                return output::WatchEnd { waiting: Some(matched), repeats };
+            }
+            if reading == woke {
+                repeats = repeats.saturating_add(1);
+                continue;
             }
             let output::Matched { first: line, more, dropped } = matched;
             wakes -= 1;
@@ -972,9 +994,10 @@ impl JobTable {
             self.update(key, |live| live.wakes = live.wakes.saturating_add(1));
             // NOTE: an alert of a watch and its cause reach the model together: what the
             // proxy refused so far and the sends that found no route (r015, plan 3.4).
-            let (no_route, facts) = self.watch_facts(key).await;
-            let body = NoticeBody::Watch { line: &line, more: &more, dropped, wakes_left: wakes };
-            let text = notice_text_refused(&info, &shown, body, facts.as_deref());
+            let (no_route, refused) = self.watch_facts(key).await;
+            let body =
+                NoticeBody::Watch { line: &line, more: &more, dropped, wakes_left: wakes, repeats };
+            let text = notice_text_refused(&info, &shown, body, refused.as_deref());
             let event = Event::JobWatchMatched {
                 job_id: info.id.clone(),
                 line,
@@ -983,7 +1006,7 @@ impl JobTable {
                 wakes_left: wakes,
                 no_route,
             };
-            let facts = JobFacts::of(&event);
+            let row = JobFacts::of(&event);
             let committed =
                 self.inner.writer.append(Batch::new().event(key.conversation, event)).await;
             let seq = match committed {
@@ -993,10 +1016,14 @@ impl JobTable {
                     continue;
                 }
             };
+            woke = reading;
+            repeats = 0;
             let input = JobNoticeInput::new(info.clone(), NoticeKind::Watch, seq, text, true);
-            self.notify(key.conversation, input.with_facts(facts));
+            self.notify(key.conversation, input.with_facts(row));
         }
-        None
+        // NOTE: the watch is over (no wake left, no line waits: the last batch closed the
+        // window), or the output ended or `end` was cancelled with no batch open.
+        output::WatchEnd { waiting: window.take(false), repeats }
     }
 
     /// Changes the running job `key` with `change` and returns it; `None` when it
@@ -1366,6 +1393,8 @@ impl JobTable {
                             tail,
                             matched,
                             matched_dropped: *matched_dropped,
+                            // NOTE: the repeats of a watch lived in the earlier efrd.
+                            repeats: 0,
                         };
                         // NOTE: the limit of a job of an earlier efrd is not known here;
                         // the note names the key without the number.
@@ -1387,6 +1416,7 @@ impl JobTable {
                             more,
                             dropped: *dropped,
                             wakes_left: *wakes_left,
+                            repeats: 0,
                         };
                         let facts = efr_tools::job_no_route_note(*no_route, UNDELIVERED_PROXIED);
                         (
@@ -1473,8 +1503,9 @@ struct JobTask {
 
 /// The batch follower of a job's watch ([`JobTable::follow_matches`]).
 struct Watching {
-    /// The follower; it returns the batch that waited at the job's end.
-    task: tokio::task::JoinHandle<Option<output::Matched>>,
+    /// The follower; it returns the batch that waited at the job's end, and the batches
+    /// that repeated the last notice's reading since it went out.
+    task: tokio::task::JoinHandle<output::WatchEnd>,
     /// Cancelled when the job's output did not end in time: the follower then returns
     /// the batch that waits at once.
     end: CancellationToken,
@@ -1671,19 +1702,20 @@ impl JobTask {
         // NOTE: every batch of the output that the reader read comes before the end; the
         // batch that still waits goes into the end. Output that a process still writes
         // has no end to wait for, so the cancel takes the batch at once.
-        let matched = match self.watching.take() {
+        let watched = match self.watching.take() {
             Some(watching) => {
                 if !output_ended {
                     watching.end.cancel();
                 }
                 watching.task.await.unwrap_or_else(|error| {
                     tracing::warn!(%error, job = %info.id, "the watch of a job failed; its last batch is lost");
-                    None
+                    output::WatchEnd::default()
                 })
             }
-            None => None,
+            None => output::WatchEnd::default(),
         };
-        let (matched, matched_dropped) = match matched {
+        let repeats = watched.repeats;
+        let (matched, matched_dropped) = match watched.waiting {
             Some(matched) => {
                 let dropped = matched.dropped;
                 (matched.into_lines(), dropped)
@@ -1853,6 +1885,7 @@ impl JobTask {
                     tail: &tail,
                     matched: &matched,
                     matched_dropped,
+                    repeats,
                 };
                 let shown = self.output_path.display().to_string();
                 let text = notice_text_refused(&final_info, &shown, body, refused.as_deref());

@@ -4,6 +4,7 @@
 use std::io::Write as _;
 use std::sync::Arc;
 
+use efr_conversation::NOT_USER_INPUT;
 use efr_protocol::{Event, JobId, NoticeKind};
 use efr_store::Batch;
 use efr_test_support::Wait;
@@ -11,7 +12,7 @@ use pretty_assertions::assert_eq;
 use tokio_util::sync::CancellationToken;
 
 use super::{Scene, record_start};
-use crate::jobs::output::{MatchWindow, Matched, Matcher, Output, spawn_reader};
+use crate::jobs::output::{MatchWindow, Matched, Matcher, Output, WatchEnd, spawn_reader};
 use crate::jobs::{BATCH_WINDOW, OUTPUT_GRACE};
 
 /// A batch of a `job_watch_matched` event: its first line, the other lines, the count
@@ -25,7 +26,7 @@ struct Followed {
     window: Arc<MatchWindow>,
     output: Output,
     end: CancellationToken,
-    task: tokio::task::JoinHandle<Option<Matched>>,
+    task: tokio::task::JoinHandle<WatchEnd>,
 }
 
 impl Followed {
@@ -115,7 +116,7 @@ async fn lines_within_one_window_are_one_notice() {
     assert!(notice.input.text.contains("\nmatched: match 4\nnotices left: 1\n"));
     assert_eq!(recorded(&scene).await.len(), 2);
     drop(followed.writer.take());
-    assert_eq!(followed.task.await.unwrap(), None, "no batch waited at the end");
+    assert_eq!(followed.task.await.unwrap().waiting, None, "no batch waited at the end");
 }
 
 #[tokio::test]
@@ -135,7 +136,7 @@ async fn a_burst_is_one_notice_of_its_first_and_last_ten_lines() {
     assert!(text.contains("[efr: 4980 more matched lines between these are not shown"), "{text}");
     assert_eq!(window_count(&scene), 1, "a burst opens one window");
     drop(followed.writer.take());
-    assert_eq!(followed.task.await.unwrap(), None);
+    assert_eq!(followed.task.await.unwrap().waiting, None);
 }
 
 #[tokio::test]
@@ -152,7 +153,7 @@ async fn max_wakes_counts_batches_and_the_last_closes_the_window() {
     let wakes: Vec<u8> = recorded(&scene).await.into_iter().map(|batch| batch.3).collect();
     assert_eq!(wakes, [1, 0], "two batches of two lines use the two notices");
     let ended = (&mut followed.task).await.unwrap();
-    assert_eq!(ended, None, "the follower ends with the last notice");
+    assert_eq!(ended.waiting, None, "the follower ends with the last notice");
     assert!(followed.window.is_closed());
     followed.write("match 3\n").await;
     assert_eq!(followed.window.take(false), None, "the reader puts no line in after the last");
@@ -167,13 +168,13 @@ async fn the_end_of_the_output_takes_the_waiting_batch() {
     followed.write("match 1\nmatch 2\n").await;
     window_open(&scene, 1).await;
     drop(followed.writer.take());
-    let matched = followed.task.await.unwrap();
+    let matched = followed.task.await.unwrap().waiting;
     assert_eq!(matched, Matched::of(numbered(1, 2), 0));
     // NOTE: the output ends before the follower woke for its first line.
     let mut followed = Followed::new(&scene, 2, 3).await;
     followed.write("match 3\n").await;
     drop(followed.writer.take());
-    let matched = followed.task.await.unwrap();
+    let matched = followed.task.await.unwrap().waiting;
     assert_eq!(matched, Matched::of(numbered(3, 3), 0));
     assert!(recorded(&scene).await.is_empty(), "no batch became a notice of its own");
 }
@@ -185,9 +186,89 @@ async fn a_cancel_takes_the_waiting_batch_at_once() {
     followed.write("match 1\n").await;
     window_open(&scene, 1).await;
     followed.end.cancel();
-    let matched = followed.task.await.unwrap();
+    let matched = followed.task.await.unwrap().waiting;
     assert_eq!(matched, Matched::of(numbered(1, 1), 0));
     assert!(recorded(&scene).await.is_empty());
+}
+
+impl Followed {
+    /// Writes `line` as one batch: waits for its batch window, ends it, and waits until
+    /// the follower took the batch. `n` is the count of batch windows with this one.
+    async fn batch(&mut self, scene: &Scene, n: usize, line: &str) {
+        self.write(&format!("{line}\n")).await;
+        window_open(scene, n).await;
+        scene.clock.advance(BATCH_WINDOW);
+        Wait::new("the take of the batch").until(|| self.window.is_empty()).await.unwrap();
+    }
+}
+
+/// The row of a notice after batches that repeated the last notice's reading.
+fn repeats_row(count: u32) -> String {
+    match count {
+        1 => "[efr: the same matched lines came 1 more time; it did not wake you]".to_owned(),
+        _ => {
+            format!("[efr: the same matched lines came {count} more times; they did not wake you]")
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_batch_that_repeats_the_last_reading_with_a_new_time_spends_no_wake() {
+    let scene = Scene::new().await;
+    let mut followed = Followed::new(&scene, 1, 3).await;
+    followed.batch(&scene, 1, "match alert at 2026-12-14T12:00:01Z").await;
+    let notice = scene.notice().await;
+    assert!(!notice.input.text.contains("the same matched lines"), "{}", notice.input.text);
+    for (n, time) in [(2, "2026-12-14T12:00:05Z"), (3, "2026-12-14T12:01:09Z")] {
+        followed.batch(&scene, n, &format!("match alert at {time}")).await;
+    }
+    followed.batch(&scene, 4, "match alert at 2026-12-15T09:30:00Z").await;
+
+    assert_eq!(recorded(&scene).await.len(), 1, "a repeat records no batch");
+    assert!(!followed.window.is_closed());
+    drop(followed.writer.take());
+    let end = followed.task.await.unwrap();
+    assert_eq!((end.waiting, end.repeats), (None, 3), "the end gets the count");
+}
+
+#[tokio::test]
+async fn a_new_reading_wakes_at_each_change_and_names_the_repeats() {
+    let scene = Scene::new().await;
+    let mut followed = Followed::new(&scene, 1, 3).await;
+    followed.batch(&scene, 1, "match cpu 96%").await;
+    scene.notice().await;
+    followed.batch(&scene, 2, "match cpu 96%").await;
+    // NOTE: only clock times are masked: 97% is a new reading.
+    followed.batch(&scene, 3, "match cpu 97%").await;
+    let text = scene.notice().await.input.text;
+    let row = repeats_row(1);
+    assert!(text.contains(&format!("{NOT_USER_INPUT}\n{row}\nmatched: match cpu 97%\n")), "{text}");
+    followed.batch(&scene, 4, "match cpu 96%").await;
+    let text = scene.notice().await.input.text;
+    assert!(!text.contains("the same matched lines"), "the count starts again: {text}");
+
+    let lines: Vec<String> = recorded(&scene).await.into_iter().map(|batch| batch.0).collect();
+    assert_eq!(lines, ["match cpu 96%", "match cpu 97%", "match cpu 96%"]);
+    assert!(followed.window.is_closed(), "the third wake was the last");
+}
+
+#[tokio::test]
+async fn a_repeat_at_the_last_wake_leaves_the_window_open() {
+    let scene = Scene::new().await;
+    let mut followed = Followed::new(&scene, 1, 2).await;
+    followed.batch(&scene, 1, "match error at 10:00").await;
+    scene.notice().await;
+    followed.batch(&scene, 2, "match error at 10:05").await;
+    assert!(!followed.window.is_closed(), "a repeat spends no wake, also the last one");
+    followed.batch(&scene, 3, "match panic at 10:06").await;
+    let text = scene.notice().await.input.text;
+    assert!(text.contains(&repeats_row(1)), "{text}");
+    assert!(text.contains("notices left: 0\n"), "{text}");
+
+    assert!(followed.window.is_closed(), "the new reading spent the last wake");
+    let end = (&mut followed.task).await.unwrap();
+    assert_eq!((end.waiting, end.repeats), (None, 0));
+    assert_eq!(recorded(&scene).await.len(), 2);
 }
 
 /// A launcher that prints 30 matching lines and ends at once.
@@ -217,16 +298,63 @@ printf '{"started":true,"exit_code":0}' > "$dir/result.tmp"
 mv "$dir/result.tmp" "$dir/result.json"
 "#;
 
+/// A launcher that prints the same alert with a new time 4 times, each once
+/// `$dir/go<n>` exists, and ends once `$dir/end` exists. Each wait of it ends within
+/// 30 s, so a failed test leaves no process for long.
+const ALERTS: &str = r#"#!/bin/sh
+dir=$3
+byte=$(dd bs=1 count=1 2> /dev/null)
+if [ -z "$byte" ]; then exit 125; fi
+: > "$dir/started"
+for step in go1 go2 go3 go4 end; do
+  i=0
+  while [ ! -e "$dir/$step" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+  case $step in go*) echo "match disk full at 12:0${step#go}:00";; esac
+done
+printf '{"started":true,"exit_code":0}' > "$dir/result.tmp"
+mv "$dir/result.tmp" "$dir/result.json"
+"#;
+
 /// Starts job 1 of `scene` with a watch of lines that start with `match`.
 async fn start_watched(scene: &Scene) -> std::path::PathBuf {
+    start_watched_window(scene).await.0
+}
+
+/// [`start_watched`], with the window of the watch.
+async fn start_watched_window(scene: &Scene) -> (std::path::PathBuf, Arc<MatchWindow>) {
     let mut job = scene.new_job(1);
     job.matcher = Some(Matcher::new("^match").unwrap());
     job.wakes = 3;
     let call_dir = job.call_dir.clone();
     let mut spawned = scene.table.spawn(&job).unwrap();
+    let window = spawned.matches.clone().expect("a watch has a window");
     scene.table.start(&mut spawned, &job).await.unwrap();
     scene.table.begin(spawned, job, None).await.unwrap();
-    call_dir
+    (call_dir, window)
+}
+
+#[tokio::test]
+async fn the_end_notice_counts_the_batches_that_repeated() {
+    let scene = Scene::with_launcher(ALERTS).await;
+    let (call_dir, window) = start_watched_window(&scene).await;
+    for n in 1..=4 {
+        std::fs::write(call_dir.join(format!("go{n}")), "").unwrap();
+        window_open(&scene, n).await;
+        scene.clock.advance(BATCH_WINDOW);
+        Wait::new("the take of the batch").until(|| window.is_empty()).await.unwrap();
+        if n == 1 {
+            assert_eq!(scene.notice().await.input.kind, NoticeKind::Watch, "the first wakes");
+        }
+    }
+    std::fs::write(call_dir.join("end"), "").unwrap();
+
+    let Event::JobEnded { matched, .. } = scene.ended(1).await else { unreachable!() };
+    assert!(matched.is_empty(), "no batch waited at the end");
+    assert_eq!(recorded(&scene).await.len(), 1, "one wake for 4 alerts");
+    let notice = scene.notice().await;
+    assert_eq!(notice.input.kind, NoticeKind::Exited);
+    let text = &notice.input.text;
+    assert!(text.contains(&format!("{NOT_USER_INPUT}\n{}\n", repeats_row(3))), "{text}");
 }
 
 #[tokio::test]

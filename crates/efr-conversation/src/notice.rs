@@ -70,6 +70,9 @@ pub enum NoticeBody<'a> {
         /// The lines of that batch that `matched` leaves out after its first
         /// [`BATCH_HEAD`] lines.
         matched_dropped: u32,
+        /// The batches of the watch since its last notice that repeated the lines of
+        /// that notice and woke nobody.
+        repeats: u32,
     },
     /// Lines of the job's output matched its watch pattern: one batch.
     Watch {
@@ -82,6 +85,8 @@ pub enum NoticeBody<'a> {
         dropped: u32,
         /// How many more notices of the watch may wake the model.
         wakes_left: u8,
+        /// The batches since the last notice that repeated its lines and woke nobody.
+        repeats: u32,
     },
     /// The sandbox refused the running job a send to the network for the first time
     /// after its start answer (r015, plan 3.4): the kernel found no route for it.
@@ -138,6 +143,17 @@ impl JobNoticeInput {
     }
 }
 
+/// The row of a notice for the `repeats` batches of a watch that repeated the lines of
+/// its last notice and so woke nobody (E2): `[efr: the same matched lines came 3 more
+/// times; they did not wake you]`.
+fn repeats_row(repeats: u32) -> String {
+    if repeats == 1 {
+        "[efr: the same matched lines came 1 more time; it did not wake you]".to_owned()
+    } else {
+        format!("[efr: the same matched lines came {repeats} more times; they did not wake you]")
+    }
+}
+
 /// The text of a notice about `job`, with its output file as the model reads it
 /// (`shown_output`, such as `$SCRATCH/jobs/j3.out`):
 ///
@@ -151,7 +167,9 @@ impl JobNoticeInput {
 ///
 /// A watch notice has `state="running" watch="matched"`, quotes the lines of its batch
 /// with one `matched:` row each, and counts the notices that the watch has left. An end
-/// notice quotes the lines of the batch that waited at the end before the tail.
+/// notice quotes the lines of the batch that waited at the end before the tail. When
+/// batches of the watch repeated the lines of its last notice since it went out, the
+/// next notice says how many, in one row after the line that no person wrote it.
 /// The command, the output and the line are escaped (`<`, `>`, `&`, `"`), and their
 /// control and format characters are dropped; a tab becomes a space.
 pub fn notice_text(job: &JobInfo, shown_output: &str, body: NoticeBody<'_>) -> String {
@@ -193,6 +211,12 @@ pub fn notice_text_refused(
     }
     let _ = writeln!(text, " command=\"{}\">", escape(&one_line(&job.command, COMMAND_CHARS)));
     let _ = writeln!(text, "{NOT_USER_INPUT}");
+    if let NoticeBody::Ended { repeats, .. } | NoticeBody::Watch { repeats, .. } = body
+        && repeats > 0
+    {
+        text.push_str(&repeats_row(repeats));
+        text.push('\n');
+    }
     match body {
         NoticeBody::Ended { tail, matched, matched_dropped, .. } => {
             if !matched.is_empty() {
@@ -208,7 +232,7 @@ pub fn notice_text_refused(
                 let _ = writeln!(text, "{}", escape(&clean(line)));
             }
         }
-        NoticeBody::Watch { line, more, dropped, wakes_left } => {
+        NoticeBody::Watch { line, more, dropped, wakes_left, .. } => {
             let lines = std::iter::once(line).chain(more.iter().map(String::as_str));
             batch_rows(&mut text, lines, more.len() + 1, dropped);
             let _ = writeln!(text, "notices left: {wakes_left}");

@@ -14,7 +14,9 @@
 //! line that matches into the job's [`MatchWindow`], which keeps the first
 //! [`BATCH_HEAD`] and the last [`BATCH_TAIL`] lines of a batch and counts the lines
 //! between them, so a burst of lines holds a fixed amount of memory. Once the watch is
-//! over, the window is closed and the reader does no more pattern work. A write that
+//! over, the window is closed and the reader does no more pattern work. The reading of a
+//! batch ([`Matched::reading`], with [`masked`]) tells the follower whether it repeats
+//! the last batch that woke the model. A write that
 //! fails (a full disk, a refused open) stops the file, never the reader: it drains the
 //! pipe to its end, so the job never blocks on a full pipe, and the end says
 //! `output_truncated`.
@@ -23,6 +25,7 @@ use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
+use std::hash::{DefaultHasher, Hash as _, Hasher as _};
 use std::io::{self, Read as _, Write as _};
 use std::os::fd::OwnedFd;
 use std::os::unix::ffi::OsStrExt as _;
@@ -246,6 +249,119 @@ impl Matched {
         let first = lines.next()?;
         Some(Self { first, more: lines.collect(), dropped })
     }
+
+    /// The reading of the batch, which tells whether it repeats an earlier batch of the
+    /// watch (E2): a hash of its lines with their clock times and dates masked
+    /// ([`masked`]), and of the count of the lines that it leaves out. The follower
+    /// keeps this number, never the lines: a batch can be 20 long lines, for the life of
+    /// the job.
+    pub(crate) fn reading(&self) -> u64 {
+        let mut hasher = DefaultHasher::new();
+        for line in std::iter::once(&self.first).chain(&self.more) {
+            masked(line).hash(&mut hasher);
+        }
+        self.dropped.hash(&mut hasher);
+        hasher.finish()
+    }
+}
+
+/// What the follower of a watch hands the job's end.
+#[derive(Debug, Default)]
+pub(crate) struct WatchEnd {
+    /// The batch that waited at the end, for the end notice.
+    pub(crate) waiting: Option<Matched>,
+    /// The batches since the last notice that repeated its reading and woke nobody.
+    pub(crate) repeats: u32,
+}
+
+/// What a clock time or a date of a line reads as in [`masked`].
+const TIME_MARK: &str = "<time>";
+
+/// `line` with each clock time and date replaced by one mark, so that a line that a job
+/// prints again with a new time reads the same: `12:04`, `9:05:59`, `12:04:59.123`,
+/// `2026-12-14`, `2026-12-14T12:04:59Z` and `2026-12-14 12:04:59` each become
+/// `<time>`. A time or a date never starts or ends next to a digit, and its fields must
+/// be in range, so `8080:80`, `99:99` and a number such as `96%` stay as they are.
+pub(crate) fn masked(line: &str) -> Cow<'_, str> {
+    let bytes = line.as_bytes();
+    let mut out: Option<String> = None;
+    let (mut copied, mut at) = (0, 0);
+    while at < bytes.len() {
+        let starts = bytes[at].is_ascii_digit() && (at == 0 || !bytes[at - 1].is_ascii_digit());
+        let found =
+            if starts { date_at(&bytes[at..]).or_else(|| time_at(&bytes[at..])) } else { None };
+        if let Some(len) = found {
+            let out = out.get_or_insert_with(|| String::with_capacity(line.len()));
+            out.push_str(&line[copied..at]);
+            out.push_str(TIME_MARK);
+            at += len;
+            copied = at;
+        } else {
+            at += 1;
+        }
+    }
+    match out {
+        Some(mut out) => {
+            out.push_str(&line[copied..]);
+            Cow::Owned(out)
+        }
+        None => Cow::Borrowed(line),
+    }
+}
+
+/// The length of the ISO date at the start of `bytes` (`2026-12-14`), with a clock time
+/// after a `T` or a space; `None` when it starts with none.
+fn date_at(bytes: &[u8]) -> Option<usize> {
+    let year = digits(bytes, 4)?;
+    let month = field(bytes, year, b'-', 1..=12)?;
+    let day = field(bytes, month, b'-', 1..=31)?;
+    let time = match bytes.get(day) {
+        Some(b'T' | b' ') => time_at(&bytes[day + 1..]).map(|len| day + 1 + len),
+        _ => None,
+    };
+    let end = time.unwrap_or(day);
+    (!bytes.get(end).is_some_and(u8::is_ascii_digit)).then_some(end)
+}
+
+/// The length of the clock time at the start of `bytes`: `H:MM` or `HH:MM`, then
+/// `:SS` and a fraction (`.123` or `,123`) when there are; `None` when it starts with
+/// none.
+fn time_at(bytes: &[u8]) -> Option<usize> {
+    let hour = digits(bytes, 2).or_else(|| digits(bytes, 1))?;
+    if !(0..=23).contains(&number(&bytes[..hour])) {
+        return None;
+    }
+    let minute = field(bytes, hour, b':', 0..=59)?;
+    let second = field(bytes, minute, b':', 0..=60).unwrap_or(minute);
+    let mut end = second;
+    if second > minute && matches!(bytes.get(end), Some(b'.' | b',')) {
+        let fraction = bytes[end + 1..].iter().take_while(|byte| byte.is_ascii_digit()).count();
+        if fraction > 0 {
+            end += 1 + fraction;
+        }
+    }
+    (!bytes.get(end).is_some_and(u8::is_ascii_digit)).then_some(end)
+}
+
+/// The end of the two digits after `sep` at `at` in `bytes`, when they are a number in
+/// `range`.
+fn field(bytes: &[u8], at: usize, sep: u8, range: std::ops::RangeInclusive<u32>) -> Option<usize> {
+    if bytes.get(at) != Some(&sep) {
+        return None;
+    }
+    let len = digits(&bytes[at + 1..], 2)?;
+    range.contains(&number(&bytes[at + 1..at + 1 + len])).then_some(at + 1 + len)
+}
+
+/// `count` when `bytes` starts with `count` ASCII digits and no more.
+fn digits(bytes: &[u8], count: usize) -> Option<usize> {
+    let run = bytes.iter().take_while(|byte| byte.is_ascii_digit()).count();
+    (run == count).then_some(count)
+}
+
+/// The number that the ASCII digits `bytes` write.
+fn number(bytes: &[u8]) -> u32 {
+    bytes.iter().fold(0, |sum, byte| sum * 10 + u32::from(byte - b'0'))
 }
 
 /// The matched lines of a job that no notice told yet. The reader thread puts lines in;
@@ -309,23 +425,37 @@ impl MatchWindow {
     /// Takes the lines out; `None` when no line waits. When `close` and lines wait, the
     /// window closes in the same step, so no line comes in after the last batch.
     pub(crate) fn take(&self, close: bool) -> Option<Matched> {
+        self.take_with(|_| close)
+    }
+
+    /// [`take`](Self::take), where `close` decides from the batch whether the window
+    /// closes. It runs under the lock of the window, so no line comes in between the
+    /// take and the close: a batch that spends no wake leaves the window open.
+    pub(crate) fn take_with(&self, close: impl FnOnce(&Matched) -> bool) -> Option<Matched> {
         let mut window = self.lock();
         let mut head = std::mem::take(&mut window.head).into_iter();
         let first = head.next()?;
-        if close {
-            self.closed.store(true, Ordering::Relaxed);
-        }
         // NOTE: the collect keeps the buffer of the head.
         let mut more: Vec<String> = head.collect();
         more.extend(window.tail.drain(..));
         let dropped = std::mem::take(&mut window.dropped);
-        Some(Matched { first, more, dropped })
+        let batch = Matched { first, more, dropped };
+        if close(&batch) {
+            self.closed.store(true, Ordering::Relaxed);
+        }
+        Some(batch)
     }
 
     /// Waits until a line came into the empty window; at once when one came since the
     /// last wait.
     pub(crate) async fn added(&self) {
         self.added.notified().await;
+    }
+
+    /// True when no line waits for a take: a test seam.
+    #[cfg(test)]
+    pub(crate) fn is_empty(&self) -> bool {
+        self.lock().head.is_empty()
     }
 
     /// True once the window is closed: the watch is over.
