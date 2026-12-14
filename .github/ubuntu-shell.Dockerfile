@@ -26,8 +26,9 @@ RUN apt-get update \
 # installed, and compinit in Ubuntu's /etc/zsh/zshrc finds it insecure.
 RUN chmod -R 777 /usr/share
 
-# The shell job's own step.
-RUN apt-get update && apt-get install -y zsh && rm -rf /var/lib/apt/lists/*
+# The shell job's own step: zsh, and tmux for the test that tmux keeps the paste mode
+# of the plugin from the terminal.
+RUN apt-get update && apt-get install -y zsh tmux && rm -rf /var/lib/apt/lists/*
 
 # Ubuntu's own bubblewrap for `just test-sandbox-ubuntu`, owned by root and not setuid,
 # as the sandbox probe requires. Upstream bwrap has --bind-fd and --ro-bind-fd from

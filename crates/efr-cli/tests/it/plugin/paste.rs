@@ -4,14 +4,17 @@
 //! a file or text into the line, shows a message or turns the paste off. A `wait`
 //! answer shows the row of `LN7-Attach` and runs `efr clip --wait` with the same event.
 
+use std::path::PathBuf;
+
 use pretty_assertions::assert_eq;
 
 use super::{Call, Home, plugin, zsh_tests_enabled};
 
-/// Drives `zsh -f -i` on a pseudo-terminal from zsh's zpty module, one step of
-/// `$EFR_STEPS` (split at `\x1e`) after the other: it types the step and waits until
-/// the terminal shows nothing more for `$EFR_QUIET` seconds, then prints [`STEP_MARK`].
-/// `<C-Space>` in a step stands for the NUL byte that Ctrl+Space sends.
+/// Drives `zsh -f -i`, or the command `$EFR_SHELL`, on a pseudo-terminal from zsh's
+/// zpty module, one step of `$EFR_STEPS` (split at `\x1e`) after the other: it types
+/// the step and waits until the terminal shows nothing more for `$EFR_QUIET` seconds,
+/// then prints [`STEP_MARK`]. `<C-Space>` in a step stands for the NUL byte that
+/// Ctrl+Space sends.
 const DRIVER: &str = r#"
 zmodload zsh/zpty || exit 90
 zmodload zsh/datetime || exit 90
@@ -29,7 +32,7 @@ quiet() {
   done
   exit 95
 }
-zpty user "TERM=xterm zsh -f -i" || exit 91
+zpty user "TERM=xterm ${EFR_SHELL:-zsh -f -i}" || exit 91
 quiet
 nul=$'\0'
 for step in "${(@ps:\x1e:)EFR_STEPS}"; do
@@ -73,12 +76,14 @@ struct Terminal<'a> {
     env: Env<'a>,
     /// The seconds with no output that end a step.
     quiet: &'a str,
+    /// The command on the terminal, when it is not `zsh -f -i`.
+    shell: Option<String>,
 }
 
 impl<'a> Terminal<'a> {
     fn new(home: &'a Home, answer: &[u8]) -> Terminal<'a> {
         std::fs::write(format!("{}.out.clip", home.records().display()), answer).unwrap();
-        Terminal { home, env: GHOSTTY, quiet: "0.3" }
+        Terminal { home, env: GHOSTTY, quiet: "0.3", shell: None }
     }
 
     /// The terminal where `efr clip --wait` answers `answer`.
@@ -93,9 +98,11 @@ impl<'a> Terminal<'a> {
     fn run(&self, steps: &[&str]) -> Vec<String> {
         let source = format!("source {}\r", plugin().display());
         let steps: Vec<&str> = [source.as_str()].into_iter().chain(steps.iter().copied()).collect();
-        let output = self
-            .home
-            .zsh()
+        let mut zsh = self.home.zsh();
+        if let Some(shell) = &self.shell {
+            zsh.env("EFR_SHELL", shell);
+        }
+        let output = zsh
             // NOTE: set, so the plugin asks the terminal nothing at load.
             .env("EFR_TERMINAL_BG", "dark")
             .env("EFR_QUIET", self.quiet)
@@ -330,6 +337,15 @@ fn e2e_an_event_that_does_not_end_is_drained_and_counts_as_a_failed_read() {
     assert_eq!(clips.iter().map(|call| call.args[1].as_str()).collect::<Vec<_>>(), ["--drain"]);
 }
 
+/// Writes the prompt file of efrd for `home`, with `attachments.paste = <paste>` when
+/// it is given.
+fn set_paste(home: &Home, paste: Option<&str>) {
+    let runtime = home.path().join("efr");
+    std::fs::create_dir_all(&runtime).unwrap();
+    let file = paste.map_or_else(String::new, |paste| format!("paste\t{paste}\n"));
+    std::fs::write(runtime.join("prompt.tsv"), format!("mode\tauto\n{file}")).unwrap();
+}
+
 #[test]
 fn e2e_the_mode_is_on_only_at_a_prompt_line_that_the_gate_allows() {
     if !zsh_tests_enabled() {
@@ -354,10 +370,7 @@ fn e2e_the_mode_is_on_only_at_a_prompt_line_that_the_gate_allows() {
     ];
     for (case, env, paste, on) in cases {
         let home = Home::new();
-        let runtime = home.path().join("efr");
-        std::fs::create_dir_all(&runtime).unwrap();
-        let file = paste.map_or_else(String::new, |paste| format!("paste\t{paste}\n"));
-        std::fs::write(runtime.join("prompt.tsv"), format!("mode\tauto\n{file}")).unwrap();
+        set_paste(&home, paste);
         let mut terminal = Terminal::new(&home, b"");
         terminal.env = env;
 
@@ -382,4 +395,71 @@ fn e2e_the_mode_is_on_only_at_a_prompt_line_that_the_gate_allows() {
     assert!(screens[0].contains(MODE_ON), "{screens:?}");
     assert!(screens[1].contains(MODE_OFF), "Ctrl+C: {screens:?}");
     assert!(screens[2].contains(MODE_ON), "the next prompt line: {screens:?}");
+}
+
+/// The tmux of the test zsh's `PATH` (`/usr/bin:/bin`), or `None`, and then the test
+/// says on stderr that it skips. The image of `just test-shell-ubuntu` and the shell
+/// job of CI install tmux.
+#[expect(clippy::print_stderr, reason = "a skipped test says why")]
+fn tmux() -> Option<PathBuf> {
+    let found =
+        ["/usr/bin/tmux", "/bin/tmux"].map(PathBuf::from).into_iter().find(|path| path.is_file());
+    if found.is_none() {
+        eprintln!("skipped: tmux is not installed; the image of just test-shell-ubuntu has it");
+    }
+    found
+}
+
+/// Stops the tmux server of a socket at the end of a test, also when the test fails.
+struct TmuxServer {
+    tmux: PathBuf,
+    socket: PathBuf,
+}
+
+impl Drop for TmuxServer {
+    fn drop(&mut self) {
+        let mut stop = efr_stdx::process::command(&self.tmux, "/").into_std();
+        let _ = stop.arg("-S").arg(&self.socket).arg("kill-server").output();
+    }
+}
+
+#[test]
+fn e2e_tmux_keeps_the_paste_mode_from_the_terminal() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let Some(tmux) = tmux() else { return };
+    // With attachments.paste = "on" the plugin in tmux turns mode 5522 on. tmux does
+    // not send it on to the terminal, so Ghostty sends no paste event: a paste is text.
+    let home = Home::new();
+    set_paste(&home, Some("on"));
+    let socket = home.path().join("tmux.sock");
+    let config = home.path().join("tmux.conf");
+    std::fs::write(&config, "set -g default-terminal screen\nset -g status off\n").unwrap();
+    let server = TmuxServer { tmux, socket };
+    let modes = home.path().join("modes");
+    let mut terminal = Terminal::new(&home, b"");
+    terminal.env = &[];
+    // NOTE: tmux waits for the answers of the terminal to its questions first.
+    terminal.quiet = "1";
+    // NOTE: the driver's TERM=xterm sets only the first command.
+    terminal.shell = Some(format!(
+        "stty rows 24 cols 80; TERM=xterm {} -S {} -f {} new-session 'zsh -f -i'",
+        server.tmux.display(),
+        server.socket.display(),
+        config.display()
+    ));
+    // Each mode that the plugin in tmux sets goes to the file `modes` too.
+    let record = format!(
+        "functions[_efr_real_paste_mode]=$functions[_efr_paste_mode]; \
+         _efr_paste_mode() {{ print -r -- $1 >> {}; _efr_real_paste_mode \"$@\" }}\r",
+        modes.display()
+    );
+
+    let screens = terminal.run(&[&record, ", ", "\x15exit\r"]);
+
+    let modes = std::fs::read_to_string(&modes).unwrap_or_default();
+    assert!(modes.starts_with("1\n"), "the plugin in tmux turns the mode on: {screens:?}");
+    assert!(screens[1].contains(", "), "tmux shows the line: {screens:?}");
+    assert!(!screens.concat().contains(MODE_ON), "{screens:?}");
 }

@@ -2248,8 +2248,11 @@ pseudo-terminal: the event, the exact read that `efr clip` must send, and the re
 of Ghostty with its gaps, whole, in small writes, or in the pieces of a slow link
 with gaps under 1 s. `tests/it/notice.rs` runs the built `efr notice` on a
 pseudo-terminal (the turn of LN7-Wake rendered: bold, no `**`, cut to the room of 24
-rows) and in a pipe (no byte on stdout or stderr, exit 1). `tests/it/plugin.rs`
-sources `shell/zsh/efr.plugin.zsh` in
+rows) and in a pipe (no byte on stdout or stderr, exit 1). `tests/it/plugin/paste.rs`
+drives the paste of the plugin on a pseudo-terminal; one of its tests runs the plugin
+inside tmux and checks that mode 5522 does not reach the terminal. That test skips
+where tmux is not installed; the image of `just test-shell-ubuntu` and the shell job
+of CI install it. `tests/it/plugin.rs` sources `shell/zsh/efr.plugin.zsh` in
 `zsh -f` with a fake `efr` that records its command line from `/proc` and the
 variables it was handed, so a test can prove that no typed text reaches a command
 line; three tests run the built `efr` behind the plugin against a `TestDaemon`: a
