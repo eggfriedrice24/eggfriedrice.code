@@ -917,8 +917,7 @@ These forms run in full mode, because the guard cannot see the delete:
   `ls ~ | xargs rm -rf` and `echo 'rm -rf ~' | sh`;
 - a script, `python3 -c`, `perl -e`, `busybox rm`, or a program that the model wrote;
 - a `sh -c` string inside another `sh -c` string, and `xargs` with input that efr
-  cannot read;
-- `env -C ~ rm -rf .`: efr does not read the dir that `env -C` gives.
+  cannot read.
 
 Some safe deletes are refused in full mode, because efr cannot know a value or the
 dir after a `cd`:

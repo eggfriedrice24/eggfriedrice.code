@@ -52,7 +52,9 @@ home dir or of `/`. A model writes it by accident in a few known forms.
 4. **The reads of the guard.** Three reads give a target that the line does not show,
    from the dir where the command runs: a pattern of a tree form with no dir
    (`rm -rf *`), `$PWD`, `${PWD}` and `$(pwd)`, and the root of a `find` whose names
-   go to `xargs`. In full mode a fourth read, the empty reading, reads each word with
+   go to `xargs`. That dir follows a `cd` of the line, also `builtin cd`, `command cd`
+   and `chdir`, and the dir that `env -C`, `sudo -D` and `run0 -D` give to the command
+   that they run. In full mode a fourth read, the empty reading, reads each word with
    an expansion that efr cannot read a second time, with each expansion as the empty
    string, and a `cd` to such a word as a `cd` to `~`. When that reading is a delete of
    the whole tree of `/`, `~` or a dir above `~`, it is the hard refusal. No value is
@@ -129,15 +131,15 @@ The guard refuses, among others: `rm -rf ~`, `~/*`, `"$HOME"`, `rm -rf /`, `/*`,
 `find / -delete`, `find ~ -type f -delete`, `find ~ -exec sudo rm -rf {} +`,
 `find / | xargs rm -rf`, `find ~ -type f | xargs rm`, `mv ~ /tmp/x`,
 `rsync -a --delete empty/ ~/`, `rm -rf *` and `rm -rf $PWD` in `~` or `/`,
-`rm -rf "${HOME:?}"`, `cd / && rm -rf *`, `builtin cd ~ && rm -rf *`, and by the
-empty reading `rm -rf "$X"/*`, `rm -rf ~/$X`,
+`rm -rf "${HOME:?}"`, `cd / && rm -rf *`, `builtin cd ~ && rm -rf *`,
+`env -C ~ rm -rf .`, and by the empty reading `rm -rf "$X"/*`, `rm -rf ~/$X`,
 `rm -rf ~/../$USER` and `cd $BUILD && rm -rf *`.
 
 It cannot see: `rm -rf "$X"`, `$(echo ~)`, `~root`, a loop or a pipe that hands the
 names over (`for f in ~/*; do rm -rf "$f"; done`, `ls ~ | xargs rm -rf`,
 `echo 'rm -rf ~' | sh`), a script, `python3 -c`, `perl -e`, `busybox rm`, a program
-that the model wrote, a second level of `sh -c`, `env -C ~ rm -rf .`, and `xargs`
-with input that efr cannot read.
+that the model wrote, a second level of `sh -c`, and `xargs` with input that efr
+cannot read.
 
 It does not refuse on purpose: `rm ~/*`, `chmod -R 000 ~`, `rm -rf /usr` and the other
 system dirs, `rm -rf ~/p`, a delete of a project root, of efr's own dirs or of a
