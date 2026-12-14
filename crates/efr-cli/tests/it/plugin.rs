@@ -3900,6 +3900,35 @@ fn e2e_last_runs_efr_history_last_verbose_with_its_words() {
     assert_eq!(calls[0].prompt.as_deref(), Some("salt or sugar in the dough?"));
 }
 
+#[test]
+fn e2e_copy_runs_efr_copy_with_its_words_and_hands_nothing_over() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let (_, status) =
+        run_with(&home, &[], "_efr_preexec 'make test'\nfalse; _efr_precmd\n,copy\n,copy 019a9b1c");
+    assert_eq!(status, Some(0));
+    let calls = home.calls();
+    assert_eq!(args(&calls), [vec!["copy"], vec!["copy", "019a9b1c"]]);
+    for call in &calls {
+        assert_eq!((call.prompt.as_deref(), call.context.as_deref()), (None, None));
+        assert_eq!(call.last_command(), None);
+    }
+    // `, copy` is the command word alone: it runs `,copy`.
+    let home = Home::new();
+    type_lines(&home, &[", copy"]);
+    assert_eq!(args(&home.calls()), [vec!["copy"]]);
+
+    // A typo of it stays on the line with a hint; one edit from it is a prompt.
+    let home = Home::new();
+    let screen = type_lines(&home, &[",ocpy", "\x15", ",cozy reading list for winter"]);
+    assert!(screen.contains("efr: ,ocpy is no command; did you mean ,copy?"), "{screen}");
+    let calls = home.calls();
+    assert_eq!(args(&calls), [vec!["send"]]);
+    assert_eq!(calls[0].prompt.as_deref(), Some("cozy reading list for winter"));
+}
+
 /// Ctrl+O on an empty line runs `,last`; with text on the line it runs the widget that
 /// the key had before, here `accept-line-and-down-history` of the emacs keymap, which
 /// runs the line.

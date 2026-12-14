@@ -92,9 +92,9 @@ pub(crate) async fn run(
         Some(Mode::Full) => {
             // NOTE: stdout goes to the plugin, which reads the settings from it; the lines
             // go to the terminal on stderr, painted when stderr is one.
-            let on_terminal = ctx.term.stderr_tty && ctx.term.term.as_deref() != Some("dumb");
-            let options =
-                ctx.render_options(effective_width(ctx.screen.size())).with_terminal(on_terminal);
+            let options = ctx
+                .render_options(effective_width(ctx.screen.size()))
+                .with_terminal(ctx.term.formats_stderr());
             out.err(&full_lines(&options));
         }
         _ => {}

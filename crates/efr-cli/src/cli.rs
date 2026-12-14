@@ -57,6 +57,15 @@ pub(crate) enum Command {
     Status,
     /// Show a conversation as the view showed it: this terminal's newest by default.
     History(HistoryArgs),
+    /// Copy the last answer to the clipboard as plain text: this terminal's newest by
+    /// default.
+    ///
+    /// The text has no Markdown marks and no rows of work; a list item keeps its `- `.
+    /// On a terminal efr writes it to the clipboard of the terminal (OSC 52) and says
+    /// what it copied. In tmux this needs `set -g set-clipboard on`; GNU screen and the
+    /// Linux console take no such write. When stdout is not a terminal, efr prints the
+    /// text.
+    Copy(CopyArgs),
     /// Find a recent conversation, or make one this terminal's conversation again.
     ///
     /// Without an argument it opens a live search picker in fzf, below the command line,
@@ -478,6 +487,15 @@ pub(crate) struct HistoryArgs {
     /// Print the daemon's answer as JSON, for scripts.
     #[arg(long, conflicts_with = "verbose")]
     pub(crate) json: bool,
+}
+
+/// The arguments of `efr copy`.
+#[derive(Debug, Args)]
+pub(crate) struct CopyArgs {
+    /// The conversation whose last answer to copy: its id, or the start of it. Without
+    /// one, the newest conversation of this terminal, else the newest of all.
+    #[arg(value_name = "CONVERSATION")]
+    pub(crate) conversation: Option<String>,
 }
 
 /// The arguments of `efr resume`.

@@ -7,7 +7,7 @@ use efr_render::{Glyphs, RenderOptions};
 
 use crate::cli::{Cli, Command};
 use crate::commands::{
-    away, compact, config, context, conversation, device, diff, history, jobs, login, logout,
+    away, compact, config, context, conversation, copy, device, diff, history, jobs, login, logout,
     models, new, paths, project, push, resume, sandbox, search, send, settings, shell, status,
     undo, warm,
 };
@@ -57,6 +57,7 @@ pub(crate) async fn run(command: &Command, ctx: &Context, out: &mut Output) -> E
         Command::New(args) => Box::pin(new::run(ctx, out, args)).await,
         Command::Status => status::run(ctx, out).await,
         Command::History(args) => history::run(ctx, out, args).await,
+        Command::Copy(args) => copy::run(ctx, out, args).await,
         Command::Resume(args) => resume::run(ctx, out, args).await,
         Command::Conversation(command) => conversation::run(ctx, out, command).await,
         Command::Search(args) => search::run(ctx, out, args).await,
@@ -101,7 +102,7 @@ fn stderr_options(term: &TermFacts, settings: Option<&crate::settings::Settings>
             .with_width_method(term.width_method())
             .with_glyphs(Glyphs::for_locale(term.utf8)),
     };
-    options.with_terminal(term.stderr_tty && term.term.as_deref() != Some("dumb"))
+    options.with_terminal(term.formats_stderr())
 }
 
 /// Writes the message for `error`, unless it needs none, and returns its exit code. A

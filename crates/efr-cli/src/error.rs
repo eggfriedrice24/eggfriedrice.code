@@ -143,8 +143,8 @@ pub(crate) enum Exit {
     DaemonError,
     /// 1: a config file has an error (`efr config check`, `edit`, `set`, `unset`), the
     /// daemon refused one on `efr config reload`, `efr sandbox check` found the
-    /// sandbox unavailable, or the rule that `efr sandbox allow remove` asked about
-    /// changed in the file.
+    /// sandbox unavailable, the rule that `efr sandbox allow remove` asked about
+    /// changed in the file, or `efr copy` copied nothing.
     Invalid,
     /// 2: the command line or its input is wrong.
     Usage,
@@ -272,6 +272,11 @@ pub(crate) enum CliError {
     /// its note said why (`attach`).
     #[error("a file of the prompt cannot attach")]
     NotAttached,
+
+    /// `efr copy` copied nothing: the last turn has no answer, or the terminal takes no
+    /// clipboard write. Its muted row said so.
+    #[error("nothing was copied")]
+    NothingCopied,
 
     /// efrd still missed uploads of the prompt after it was sent again.
     #[error("the upload did not arrive")]
@@ -620,6 +625,7 @@ impl CliError {
             CliError::Ended { signal } => Exit::Signal(*signal),
             CliError::ConfigInvalid
             | CliError::SandboxUnavailable
+            | CliError::NothingCopied
             | CliError::AllowRuleMoved { .. } => Exit::Invalid,
             _ => Exit::DaemonError,
         }
@@ -713,6 +719,7 @@ impl CliError {
             | CliError::Ended { .. }
             | CliError::ConfigInvalid
             | CliError::SandboxUnavailable
+            | CliError::NothingCopied
             | CliError::NotAttached => true,
             _ => false,
         }

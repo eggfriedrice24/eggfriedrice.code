@@ -280,6 +280,16 @@ async fn last_turn<E: Logged>(
     Ok((events, undone))
 }
 
+/// The events of the last turn of `conversation` that started, as [`last_turn`] finds
+/// them; empty when no turn started. `efr copy` reads the last answer from them.
+pub(crate) async fn last_turn_events(
+    client: &Client,
+    conversation: ConversationId,
+    limit: Option<u32>,
+) -> Result<Vec<EventEnvelope>, CliError> {
+    Ok(last_turn::<EventEnvelope>(client, conversation, limit).await?.0)
+}
+
 /// The turns of `events` that `efr undo` took back ([`undone`]).
 fn undone_turns(events: &[EventEnvelope]) -> HashSet<TurnId> {
     undone(events.iter().filter_map(|envelope| undo_of(&envelope.event)))

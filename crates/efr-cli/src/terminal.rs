@@ -35,6 +35,13 @@ pub(crate) struct TermFacts {
     /// The output goes through a terminal multiplexer ([`multiplexed`]), which counts
     /// widths itself and may pass a sequence on to any terminal.
     pub(crate) multiplexer: bool,
+    /// `TMUX` is set: the output goes through tmux, whose option `set-clipboard` decides
+    /// whether a clipboard write (OSC 52) goes on ([`clipboard_writes`]).
+    ///
+    /// [`clipboard_writes`]: Self::clipboard_writes
+    pub(crate) tmux: bool,
+    /// `STY` is set: the output goes through GNU screen, which takes no clipboard write.
+    pub(crate) gnu_screen: bool,
     /// `WT_SESSION` is set: the terminal is Windows Terminal.
     pub(crate) wt_session: bool,
     /// `SSH_CONNECTION` is set and not empty: `efr` runs over SSH, so a `file://` link
@@ -66,6 +73,8 @@ impl TermFacts {
             term_program: text("TERM_PROGRAM"),
             term_program_version: text("TERM_PROGRAM_VERSION"),
             multiplexer: multiplexed(|name| std::env::var_os(name).is_some(), text("TERM")),
+            tmux: std::env::var_os("TMUX").is_some(),
+            gnu_screen: std::env::var_os("STY").is_some(),
             wt_session: std::env::var_os("WT_SESSION").is_some(),
             ssh: text("SSH_CONNECTION").is_some(),
             utf8: utf8_locale(text("LC_ALL"), text("LC_CTYPE"), text("LANG")),
@@ -93,6 +102,26 @@ impl TermFacts {
     /// Otherwise the raw markdown is written.
     pub(crate) fn formats_stdout(&self) -> bool {
         self.stdout_tty && self.term.as_deref() != Some("dumb")
+    }
+
+    /// True when efr's own lines on stderr are painted: stderr is a terminal and `TERM`
+    /// is not `dumb`.
+    pub(crate) fn formats_stderr(&self) -> bool {
+        self.stderr_tty && self.term.as_deref() != Some("dumb")
+    }
+
+    /// Whether the terminal takes a clipboard write (OSC 52) of `efr copy`: GNU screen
+    /// and the Linux console (`TERM=linux`) take none, tmux decides by its option
+    /// `set-clipboard`, and any other terminal gets the write, because efr cannot ask
+    /// it.
+    pub(crate) fn clipboard_writes(&self) -> ClipboardWrites {
+        if self.gnu_screen || self.term.as_deref() == Some("linux") {
+            ClipboardWrites::Refused
+        } else if self.tmux {
+            ClipboardWrites::AskTmux
+        } else {
+            ClipboardWrites::Taken
+        }
     }
 
     /// True when `TERM_PROGRAM` names Ghostty. Behind a multiplexer it names the outer
@@ -154,6 +183,17 @@ impl TermFacts {
             .with_glyphs(Glyphs::for_locale(self.utf8))
             .with_terminal(self.formats_stdout())
     }
+}
+
+/// Whether the terminal takes a clipboard write ([`TermFacts::clipboard_writes`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ClipboardWrites {
+    /// The write goes out.
+    Taken,
+    /// tmux passes it on only when its option `set-clipboard` is `on`; efr asks it.
+    AskTmux,
+    /// The terminal takes no such write.
+    Refused,
 }
 
 /// True when the locale is UTF-8, by the rule of the zsh plugin: the first of

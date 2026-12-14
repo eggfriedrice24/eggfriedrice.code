@@ -47,6 +47,12 @@
 #                  its last output lines and its whole diff, and each answer as one
 #                  row. The words go to `efr history` as they are, such as a
 #                  conversation id. It starts no turn and hands nothing over
+#   ,copy [id]     copy the last answer of this terminal's conversation to the
+#                  clipboard as plain text (`efr copy`): no Markdown marks and no rows
+#                  of work. efr writes it to the terminal (OSC 52) and says
+#                  `copied the last answer (1.2 KB)`; in tmux with set-clipboard not
+#                  `on`, in GNU screen and on the Linux console it says how to allow
+#                  it instead. It starts no turn and hands nothing over
 #   ,away          tell efr that you are away from this terminal's conversation: a
 #                  question then waits only a short time (presence.away_wait_secs),
 #                  and its call does not run; your next input there ends it
@@ -81,13 +87,13 @@
 #                  sends `run make`; a `,word` command of the user's own still runs,
 #                  as does a line that defines one (`,mine() { ... }`),
 #                  `,!word` steers with `word`, and a typo of a plugin command such
-#                  as `,moed`, `,compcat`, `,contxet`, `,resmue`, `,aawy`, `,lsta`
-#                  or `,shlel` stays on the line with a hint instead of running
+#                  as `,moed`, `,compcat`, `,contxet`, `,resmue`, `,aawy`, `,lsta`,
+#                  `,shlel` or `,ocpy` stays on the line with a hint instead of running
 #   , <word>       a `,` prompt that is one command word alone runs that command:
 #                  `, resume` runs `,resume`, and so do `new`, `compact`, `context`,
-#                  `last`, `away` and `shell`; `mode`, `model` and `effort` may have
-#                  one value that efr accepts (`, mode auto`). A prompt with any other
-#                  word, such as `, resume the build`, stays a prompt
+#                  `last`, `away`, `shell` and `copy`; `mode`, `model` and `effort`
+#                  may have one value that efr accepts (`, mode auto`). A prompt with
+#                  any other word, such as `, resume the build`, stays a prompt
 #   Ctrl+O         on an empty line, run `,last`; with text on the line, Ctrl+O does
 #                  what it did before the plugin loaded
 #   Ctrl+Space     toggle sticky agent mode: every line goes to the agent, except
@@ -968,6 +974,17 @@ function ,last {
   efr history --last -v "$@"
 }
 
+# Copies the last answer of this terminal's conversation to the clipboard as plain
+# text, through `efr copy`: efr writes it to the terminal (OSC 52) and says what it
+# copied in one muted row, or says how to let the terminal take it. It starts no turn
+# and hands nothing over. The words are arguments of `efr copy`, such as a conversation
+# id.
+function ,copy {
+  emulate -L zsh
+  _efr_available || { _efr_missing; return 127 }
+  efr copy "$@"
+}
+
 # Tells efr that you are away from this terminal's conversation, through `efr away`:
 # the reviewer of auto still decides most actions, but a question for you then waits
 # only presence.away_wait_secs, and its call does not run. Your next input in the
@@ -1244,14 +1261,21 @@ _efr_setting_line() {
   REPLY=",$name${value:+ ${(q)value}}"
 }
 
+# The plugin commands that one word names with no value: `new` for `,new` and so on.
+# _efr_command_word_line, _efr_split_line and _efr_mistyped_command read this one list.
+# `mode`, `model` and `effort` take a value and have their own rule
+# (_efr_setting_line).
+typeset -ga _efr_command_words=(new compact context resume last away shell copy)
+
 # Sets REPLY to the line that runs for the prompt text $1 when the text is one plugin
-# command word alone: `new`, `compact`, `context`, `resume`, `last`, `away` or `shell`
-# becomes `,new` and so on, and `mode`, `model` or `effort` with at most one value
-# becomes the line of _efr_setting_line. This is the rule of a `, ` line and of a line
-# in sticky mode. Returns 1 for any other text, which stays a prompt.
+# command word alone (_efr_command_words): `new`, `compact`, `context`, `resume`,
+# `last`, `away`, `shell` or `copy` becomes `,new` and so on, and `mode`, `model` or
+# `effort` with at most one value becomes the line of _efr_setting_line. This is the
+# rule of a `, ` line and of a line in sticky mode. Returns 1 for any other text, which
+# stays a prompt.
 _efr_command_word_line() {
   emulate -L zsh -o extended_glob
-  if [[ $1 == (#b)[[:space:]]#(new|compact|context|resume|last|away|shell)[[:space:]]# ]]; then
+  if [[ $1 == (#b)[[:space:]]#(${(j:|:)~_efr_command_words})[[:space:]]# ]]; then
     REPLY=",$match[1]"
     return 0
   fi
@@ -1350,12 +1374,13 @@ _efr_one_edit() {
 
 # Sets REPLY to a hint when the first word of the line $1 is a typo of a plugin
 # command's `,` word, such as `,moed` for `,mode`: one edit away from `,mode`,
-# `,model`, `,effort`, `,compact`, `,context` or `,resume`, or the letters of `,new`,
-# `,away`, `,last` or `,shell` in another order. Only the order counts for the short
-# `,new`, `,away` and `,last`, because one edit from them is also the start of a
-# prompt such as `,now`, `,sway` or `,list`, and for `,shell`, which is one edit from
-# `,spell`. `,salt`, `,slat` and `,lats` are words, so they stay prompts.
-# A word that zsh could run is no typo. Returns 1 for any other line.
+# `,model`, `,effort` or a word of _efr_command_words with 6 letters or more
+# (`,compact`, `,context`, `,resume`), or the letters of a shorter word of that list
+# (`,new`, `,away`, `,last`, `,shell`, `,copy`) in another order. Only the order counts
+# for the short words, because one edit from them is also the start of a prompt such
+# as `,now`, `,sway`, `,list`, `,spell` or `,cozy`. `,salt`, `,slat` and `,lats` are
+# words, so they stay prompts. A word that zsh could run is no typo. Returns 1 for any
+# other line.
 _efr_mistyped_command() {
   emulate -L zsh -o extended_glob
   [[ $1 == (#b)[[:space:]]#,([[:alpha:]]##)([[:space:]]*|) ]] || return 1
@@ -1363,17 +1388,20 @@ _efr_mistyped_command() {
   whence -- ",$word" >/dev/null && return 1
   # `model` first: `,modl` is one edit from both, and more likely `,model` with a
   # letter lost.
-  for name in model mode effort compact context resume; do
+  for name in model mode effort ${(M)_efr_command_words:#??????*}; do
     if _efr_one_edit $word $name; then
       meant=$name
       break
     fi
   done
-  [[ -z $meant && ${(j::)${(os::)word}} == enw ]] && meant=new
-  [[ -z $meant && ${(j::)${(os::)word}} == aawy && $word != away ]] && meant=away
-  [[ -z $meant && ${(j::)${(os::)word}} == ${(j::)${(os::):-last}} &&
-    $word != (last|salt|slat|lats) ]] && meant=last
-  [[ -z $meant && ${(j::)${(os::)word}} == ehlls && $word != shell ]] && meant=shell
+  if [[ -z $meant && $word != (salt|slat|lats) ]]; then
+    for name in ${_efr_command_words:#??????*}; do
+      if [[ ${(j::)${(os::)word}} == ${(j::)${(os::)name}} ]]; then
+        meant=$name
+        break
+      fi
+    done
+  fi
   [[ -n $meant ]] || return 1
   REPLY="efr: ,$word is no command; did you mean ,$meant? \`, $word\` sends a prompt"
 }
@@ -1421,7 +1449,7 @@ _efr_split_line() {
     text=${match[2]%%[[:space:]]##}
     [[ -n $text ]] || return 1
     # The words of _efr_command_word_line, without its call of efr for a value.
-    [[ $text == (new|compact|context|resume|last|away|shell) ]] && return 1
+    [[ $text == (${(j:|:)~_efr_command_words}) ]] && return 1
     [[ $text == (mode|model|effort)([[:space:]]##[^[:space:]]##|) ]] && return 1
     texts+=("$text")
   done

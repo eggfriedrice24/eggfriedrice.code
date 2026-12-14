@@ -11,6 +11,7 @@ Commands:
   new           Start a new conversation for this terminal with its first prompt
   status        Show whether the daemon runs, and its health
   history       Show a conversation as the view showed it: this terminal's newest by default
+  copy          Copy the last answer to the clipboard as plain text: this terminal's newest by default
   resume        Find a recent conversation, or make one this terminal's conversation again
   conversation  Delete a conversation and everything that efr keeps of it
   search        Find the conversations whose titles or text match some words, best first

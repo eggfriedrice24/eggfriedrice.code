@@ -957,3 +957,91 @@ fn efr_clip_drain_drops_a_late_reply_and_gives_the_typed_keys_back() {
     assert_eq!(stdout_of(&output), "\0\0x", "{}", stderr_of(&output));
     assert!(output.status.success());
 }
+
+/// `efr copy` in tmux, with its stdout on the terminal `pty` and only a fake `tmux` on
+/// `PATH`, which names `set-clipboard` as `value` when efr asks for it as it must. A
+/// daemon answers with a last turn whose answer is `Use **sccache**.`.
+fn copy_in_tmux(roots: &Roots, pty: &Pty, value: &str) -> std::process::Output {
+    use std::os::unix::fs::PermissionsExt as _;
+    let bin = roots.path("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let tmux = bin.join("tmux");
+    let script = format!(
+        "#!/bin/sh\n[ \"$*\" = 'show-options -gqv set-clipboard' ] || exit 1\necho {value}\n"
+    );
+    std::fs::write(&tmux, script).unwrap();
+    std::fs::set_permissions(&tmux, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let daemon = roots.serve(|conn| {
+        let (id, method) = conn.request();
+        let Method::ConversationHistory(_) = method else { panic!("expected history") };
+        let turn_id = TURN.parse().unwrap();
+        let envelope = |seq, event| EventEnvelope {
+            seq: Seq::new(seq),
+            conversation_id: Some(CONVERSATION.parse().unwrap()),
+            at: "2026-10-04T12:00:00Z".parse().unwrap(),
+            event,
+        };
+        let events = vec![
+            envelope(
+                1,
+                Event::TurnStarted {
+                    turn_id,
+                    cwd: "/srv".into(),
+                    scope: efr_protocol::Scope::Machine,
+                    settings: None,
+                    unread_attachments: Vec::new(),
+                },
+            ),
+            envelope(
+                2,
+                Event::AssistantMessageCompleted {
+                    turn_id,
+                    index: 0,
+                    text: "Use **sccache**.".to_owned(),
+                },
+            ),
+        ];
+        conn.reply(id, &efr_protocol::ConversationHistoryResult { events, next_cursor: None });
+        conn.drain();
+    });
+    let terminal = std::fs::OpenOptions::new().write(true).open(pty.tty()).unwrap();
+    let output = roots
+        .std_efr()
+        .env("PATH", &bin)
+        .env("TMUX", "/tmp/tmux-1000/default,1,0")
+        .args(["copy", CONVERSATION])
+        .stdout(terminal)
+        .output()
+        .unwrap();
+    daemon.join().unwrap();
+    output
+}
+
+#[test]
+fn efr_copy_in_tmux_without_set_clipboard_on_says_how_to_allow_it_and_writes_nothing() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let output = copy_in_tmux(&roots, &pty, "external");
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr_of(&output),
+        "efr: this terminal does not take clipboard writes (OSC 52); in tmux: set -g \
+         set-clipboard on\n"
+    );
+    assert_eq!(pty.unread(), b"", "no OSC 52 reached the terminal");
+}
+
+#[test]
+fn efr_copy_in_tmux_with_set_clipboard_on_writes_the_plain_text() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let output = copy_in_tmux(&roots, &pty, "on");
+    assert_eq!(output.status.code(), Some(0), "{}", stderr_of(&output));
+    let written = String::from_utf8(pty.unread()).unwrap();
+    // `Use sccache.` in base64, then the row; NO_COLOR is not set, and TERM is not, so
+    // the row has the 16 colours of the terminal.
+    assert_eq!(
+        written,
+        "\x1b]52;c;VXNlIHNjY2FjaGUu\x07\x1b[2mcopied the last answer (12 B)\x1b[0m\n"
+    );
+}
