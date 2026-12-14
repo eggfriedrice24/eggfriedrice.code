@@ -460,4 +460,16 @@ fn another_terminal_is_the_last_note_and_has_a_short_form() {
     );
 }
 
+/// The corner and the row of the plugin use the same words as the status row, from one
+/// variable.
+#[test]
+fn the_plugin_says_the_same_words_while_another_terminal_runs_a_turn() {
+    let plugin =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell/zsh/efr.plugin.zsh");
+    let plugin = std::fs::read_to_string(plugin).unwrap();
+    let quoted = format!("'{}'", super::ANOTHER_TURN);
+    assert!(plugin.contains(&format!("typeset -g _efr_another_turn={quoted}")));
+    assert_eq!(plugin.matches(&quoted).count(), 1, "the plugin quotes the words once");
+}
+
 mod design;

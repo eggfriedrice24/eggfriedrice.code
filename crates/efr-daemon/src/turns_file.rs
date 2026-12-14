@@ -7,7 +7,8 @@
 //! program for its corner, so efrd writes the running turns in a form that zsh reads
 //! with no fork, in the form of `projects.tsv` (`projects_file.rs`): one line for each
 //! running turn, `<tty><TAB><conversation id><TAB><place>`, mode 0600, by an atomic
-//! rename, written only when its text changed.
+//! rename, written only when its text changed. The form of a line is the one contract
+//! `efr_protocol::TurnsLine`, which `efr` reads with.
 //!
 //! - `<tty>` is the terminal that sent the turn's prompt (`$TTY`, such as
 //!   `/dev/pts/4`), or the terminal of the conversation for a turn that job notices
@@ -39,7 +40,9 @@ use std::os::unix::ffi::OsStrExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use efr_protocol::{ConversationId, Event, EventEnvelope, ProjectId, Scope, TurnId};
+use efr_protocol::{
+    ConversationId, Event, EventEnvelope, ProjectId, Scope, TURNS_FILE, TurnId, TurnsLine,
+};
 use efr_store::conversations::TurnStatus;
 use efr_store::{Committed, Readers};
 use tokio::sync::broadcast;
@@ -49,15 +52,9 @@ use tokio_util::sync::CancellationToken;
 use crate::notices::{NOTICES_DIR, wake_fifo};
 use crate::state::State;
 
-/// The file's name in the runtime root.
-pub(crate) const FILE: &str = "turns.tsv";
-
-/// The field of a turn with no terminal.
-const NO_TTY: &str = "-";
-
 /// Where the file of the runtime root `runtime` is.
 pub(crate) fn path(runtime: &Path) -> PathBuf {
-    runtime.join(FILE)
+    runtime.join(TURNS_FILE)
 }
 
 /// One running turn, as a line of the file.
@@ -72,22 +69,17 @@ pub(crate) struct Line {
 }
 
 /// The file's text for `lines`, in their order. A line whose terminal or place holds a
-/// tab, a line break or a carriage return is left out.
+/// tab, a line break or a carriage return is left out ([`TurnsLine::write`]).
 pub(crate) fn text<'a>(lines: impl IntoIterator<Item = &'a Line>) -> Vec<u8> {
-    let breaks = |bytes: &[u8]| bytes.iter().any(|byte| b"\t\n\r".contains(byte));
     let mut text = Vec::new();
     for line in lines {
-        let tty = line.tty.as_deref().unwrap_or(NO_TTY).as_bytes();
-        let place = line.place.as_os_str().as_bytes();
-        if breaks(tty) || breaks(place) {
-            continue;
-        }
-        text.extend_from_slice(tty);
-        text.push(b'\t');
-        text.extend_from_slice(line.conversation.to_string().as_bytes());
-        text.push(b'\t');
-        text.extend_from_slice(place);
-        text.push(b'\n');
+        let conversation = line.conversation.to_string();
+        let written = TurnsLine {
+            tty: line.tty.as_deref().map(str::as_bytes),
+            conversation: conversation.as_bytes(),
+            place: line.place.as_os_str().as_bytes(),
+        };
+        written.write(&mut text);
     }
     text
 }

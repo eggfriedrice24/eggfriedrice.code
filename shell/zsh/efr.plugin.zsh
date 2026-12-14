@@ -391,6 +391,9 @@ typeset -g _efr_scope_root=
 # it, so the note does not come twice.
 typeset -g _efr_turns_seen _efr_busy=${_efr_busy-}
 typeset -ga _efr_turn_lines
+# The words of the corner and of the row while a turn of another terminal runs here,
+# the same words as the status row of efr (ANOTHER_TURN in efr-cli).
+typeset -g _efr_another_turn='another terminal runs a turn here'
 # The projects file's stamp that _efr_read_projects read last, and its projects: their
 # roots, names and icons (empty for none) in the order of the file, the deepest root
 # first.
@@ -1874,7 +1877,7 @@ _efr_update_corner() {
     if (( COLUMNS < 80 )); then
       _efr_prompt_paint warning busy
     else
-      _efr_prompt_paint warning 'another terminal runs a turn here'
+      _efr_prompt_paint warning $_efr_another_turn
     fi
     text=$REPLY
     _efr_prompt_paint muted " $_efr_separator "
@@ -2250,7 +2253,7 @@ _efr_update_busy() {
   (( !$#_efr_busy == !$#was )) && return 1
   if [[ -n $_efr_busy ]] && (( ! _efr_has_corner || _efr_corner_export )); then
     (( $1 )) && zle -I
-    local -a row=(muted "$_efr_busy_mark " warning 'another terminal runs a turn here')
+    local -a row=(muted "$_efr_busy_mark " warning $_efr_another_turn)
     (( COLUMNS >= 80 )) && row+=(muted " $_efr_separator $_efr_busy")
     # NOTE: the two blanks of the lane have no role, so the row prints them first.
     print -rn -- '  '

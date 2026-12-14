@@ -1,7 +1,8 @@
 //! The reader of `<runtime dir>/turns.tsv`, the turns that run now (D8 of r017 slice
 //! 2). efrd writes the file (`efr-daemon` `turns_file.rs`): one line for each running
 //! turn, `<tty or -><TAB><conversation id><TAB><place>`, where the place is the root of
-//! the turn's project, else the turn's working directory.
+//! the turn's project, else the turn's working directory. Both sides use the one
+//! contract [`TurnsLine`].
 //!
 //! The status row of a turn says `another terminal runs a turn here` while a turn of
 //! another terminal runs at the same place (LN7-Status). This reader reads no projects
@@ -22,19 +23,13 @@ use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use efr_protocol::ConversationId;
+use efr_protocol::{ConversationId, TURNS_FILE, TurnsLine};
 use jiff::Timestamp;
 
 use crate::follow::since_then;
 
-/// The file's name in the runtime dir.
-const FILE: &str = "turns.tsv";
-
 /// The least time between two looks at the file.
 pub(crate) const STAT_EVERY: Duration = Duration::from_secs(1);
-
-/// The terminal field of a turn with no terminal.
-const NO_TTY: &[u8] = b"-";
 
 /// What tells one version of the file from the next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -75,7 +70,7 @@ impl TurnsFile {
     /// A reader of the file in the runtime dir `runtime`.
     pub(crate) fn new(runtime: &Path) -> TurnsFile {
         TurnsFile {
-            path: runtime.join(FILE),
+            path: runtime.join(TURNS_FILE),
             looked: None,
             stamp: None,
             another: false,
@@ -115,36 +110,16 @@ impl TurnsFile {
     }
 }
 
-/// One line of the file.
-#[derive(Debug, Clone, Copy)]
-struct Line<'a> {
-    tty: &'a [u8],
-    conversation: &'a [u8],
-    place: &'a [u8],
-}
-
-impl<'a> Line<'a> {
-    /// The line `line` of the file, without its newline; `None` for a line that does
-    /// not have three fields that are not empty.
-    fn parse(line: &'a [u8]) -> Option<Line<'a>> {
-        let mut fields = line.splitn(3, |byte| *byte == b'\t');
-        let line =
-            Line { tty: fields.next()?, conversation: fields.next()?, place: fields.next()? };
-        let empty = line.tty.is_empty() || line.conversation.is_empty() || line.place.is_empty();
-        (!empty).then_some(line)
-    }
-}
-
 /// True when the file `text` has a line of the conversation `own`, and a line of
 /// another conversation with another terminal at the same place.
 fn another_turn(text: &[u8], own: &str) -> bool {
-    let lines = || text.split(|byte| *byte == b'\n').filter_map(Line::parse);
+    let lines = || text.split(|byte| *byte == b'\n').filter_map(TurnsLine::parse);
     let Some(mine) = lines().find(|line| line.conversation == own.as_bytes()) else {
         return false;
     };
     lines().any(|line| {
         line.conversation != mine.conversation
-            && line.tty != NO_TTY
+            && line.tty.is_some()
             && line.tty != mine.tty
             && line.place == mine.place
     })

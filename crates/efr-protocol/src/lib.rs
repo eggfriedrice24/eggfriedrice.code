@@ -53,6 +53,7 @@ mod secret_prompt;
 mod secret_text;
 mod settings;
 mod shell_context;
+mod turns_file;
 mod undo;
 mod version;
 mod web;
@@ -215,6 +216,7 @@ pub use settings::{
     EffectiveSettings, FullRefusal, Mode, OverriddenSettings, SwitchedModel, TurnSettings,
 };
 pub use shell_context::{DesktopEnv, ShellContext};
+pub use turns_file::{TURNS_FILE, TURNS_NO_TTY, TurnsLine};
 pub use undo::{
     ForcedFiles, MAX_NOT_COVERED, MAX_UNDO_ENTRIES, OtherFiles, RefChange, RootFiles,
     SnapshotPhase, TurnUndoInfo, UndoAction, UndoEntry, UndoReason, UndoRefused, UndoableTurn,
