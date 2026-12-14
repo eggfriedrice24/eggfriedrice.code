@@ -81,7 +81,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use efr_protocol::{
-    Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, FileChanges, JobId,
+    Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, Event, FileChanges, JobId,
+    JudgeKind, Verdict,
 };
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
@@ -462,6 +463,30 @@ impl Call {
     /// showed it, as its line counts.
     pub(crate) fn ran_for(&self, now: Timestamp) -> Duration {
         self.shown.map_or(Duration::ZERO, |shown| since_then(shown, now))
+    }
+
+    /// The one rule for the start of the call's time, for the view and `efr history`
+    /// (M7 of plan r017 slice 2): `event`, which came at `at`, lets the call run when it
+    /// is the reviewer's allow of an exit of the call, an always rule that covered the
+    /// call, or an allow of its approval. Its time then counts from `at`. True when
+    /// `event` is one of them.
+    pub(crate) fn started_by(&mut self, event: &Event, at: Option<Timestamp>) -> bool {
+        let runs = match event {
+            Event::ExitJudged {
+                call_id,
+                judge: JudgeKind::Classifier | JudgeKind::Always,
+                verdict: Verdict::Allow,
+                ..
+            } => *call_id == self.call_id,
+            Event::ApprovalResolved { call_id, decision, .. } => {
+                *call_id == self.call_id && format::allows(*decision)
+            }
+            _ => false,
+        };
+        if runs {
+            self.approved(at);
+        }
+        runs
     }
 
     /// Its approval was answered at `at`: the call runs from then.

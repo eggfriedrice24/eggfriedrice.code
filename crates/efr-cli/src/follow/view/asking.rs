@@ -413,10 +413,8 @@ impl TurnView {
             return Step::default();
         };
         match verdict {
+            // NOTE: the allow started the call's time (`Call::started_by`).
             Verdict::Allow if ours => {
-                if let Some(call) = self.call.as_mut() {
-                    call.approved(self.event_at);
-                }
                 let tool = self
                     .tools
                     .get(&call_id)
@@ -495,10 +493,8 @@ impl TurnView {
     /// and no review (phase E): one muted `row` before its rows, as a reviewer's allow.
     pub(super) fn covered(&mut self, call_id: CallId, row: &[(String, Tone)], size: Size) -> Step {
         let ours = self.call.as_ref().is_some_and(|call| call.call_id == call_id);
+        // NOTE: the rule started the call's time (`Call::started_by`).
         if ours {
-            if let Some(call) = self.call.as_mut() {
-                call.approved(self.event_at);
-            }
             let tool =
                 self.tools.get(&call_id).map_or_else(String::new, |tool| format::one_line(tool));
             self.state(State::Tool(tool));

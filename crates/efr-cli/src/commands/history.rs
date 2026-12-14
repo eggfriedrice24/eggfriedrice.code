@@ -969,6 +969,14 @@ impl<'a> Transcript<'a> {
             self.release_switch(None);
         }
         self.at = Some(envelope.at);
+        // NOTE: the call's time starts as in the view: at the reviewer's allow, an always
+        // rule or the allow of its approval (M7).
+        if let Event::ExitJudged { call_id, .. } | Event::ApprovalResolved { call_id, .. } =
+            &envelope.event
+            && let Some(call) = self.calls.get_mut(call_id)
+        {
+            call.started_by(&envelope.event, self.at);
+        }
         match &envelope.event {
             Event::AssistantMessageUpdated { turn_id, index, offset, delta } => {
                 if self.partial.as_ref().is_some_and(|(t, i, _)| (t, i) != (turn_id, index)) {
@@ -1530,12 +1538,6 @@ impl<'a> Transcript<'a> {
             Event::ApprovalResolved { call_id, decision, origin, .. } => {
                 if *decision == efr_protocol::ApprovalDecision::Deny {
                     self.denied.insert(*call_id);
-                }
-                // NOTE: as in the view, an allowed call runs from the answer on.
-                if format::allows(*decision)
-                    && let Some(call) = self.calls.get_mut(call_id)
-                {
-                    call.approved(self.at);
                 }
                 // NOTE: as the view says it: what the question asked about, and the phone
                 // when the answer came from there.

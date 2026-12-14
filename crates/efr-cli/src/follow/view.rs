@@ -1822,6 +1822,10 @@ impl TurnView {
             status.stir();
         }
         self.decide_held(event);
+        let at = self.event_at;
+        if let Some(call) = self.call.as_mut() {
+            call.started_by(event, at);
+        }
         // NOTE: the question of the call and its answer come before its first rows, as
         // on a terminal; anything else of the turn shows the call first.
         let question = match event {
@@ -2052,8 +2056,10 @@ impl TurnView {
                 self.dim_block(&sandbox::surface_report(files), size)
             }
             Event::ApprovalResolved { call_id, decision, origin, .. } => {
+                // NOTE: an allow started the call's time (`Call::started_by`); any answer
+                // ends the wait.
                 if let Some(call) = self.call.as_mut().filter(|call| call.call_id == *call_id) {
-                    call.approved(self.event_at);
+                    call.awaiting = false;
                 }
                 self.answer_came(*call_id);
                 self.resolved(*call_id, *decision, *origin, size)

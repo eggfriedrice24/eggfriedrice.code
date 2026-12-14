@@ -648,7 +648,10 @@ Replies:
   at their start kept and `~` for the home directory (`call::tail`). A running edit,
   patch or file tool is its row only, with no diff. The status row hides meanwhile,
   because the call's row carries the spinner. A call whose approval waits shows
-  nothing until the answer, and its time counts from the answer.
+  nothing until the answer, and its time counts from the answer. One rule,
+  `Call::started_by`, starts the time of a call at the reviewer's allow of its exit,
+  at an always rule that covered it, or at the allow of its approval, in the view and
+  in `efr history`.
 - What a call changed comes with its `tool_call_completed`, from the daemon's own
   snapshots, so it works in every project, git or not. No snapshot takes `$SCRATCH`:
   only the row of a file tool names a file there, from the tool's own diff. A file

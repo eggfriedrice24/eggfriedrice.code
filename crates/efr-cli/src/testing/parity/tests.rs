@@ -233,3 +233,38 @@ fn a_turn_with_both_muted_rows() {
     let others = rows[0].iter().position(|row| row.starts_with("  2 files changed by another"));
     assert!(forced.is_some_and(|forced| others == Some(forced + 1)), "{rows:#?}");
 }
+
+/// M7: the reviewer allows the exit of a call 2.6 s after its start, and the call fails
+/// 0.2 s later. Both show `0.2s`, the time from the allow.
+#[test]
+fn the_time_of_a_call_starts_at_the_reviewers_allow() {
+    let allowed = Event::ExitJudged {
+        turn_id: turn(),
+        call_id: call(1),
+        judge: efr_protocol::JudgeKind::Classifier,
+        verdict: efr_protocol::Verdict::Allow,
+        model: Some("gpt-6-luna".to_owned()),
+        latency_ms: Some(2_500),
+        risk: Some(efr_protocol::Risk::Low),
+        user_authorization: None,
+        category: None,
+        rationale: Some("it writes the build output of the project".to_owned()),
+        record_sha256: None,
+        cached: false,
+        chain_step: Some(efr_protocol::ChainStep::ClassifierModel),
+        skipped: Vec::new(),
+        reasked: false,
+        refused: Vec::new(),
+    };
+    let script = vec![
+        (0, turn_started()),
+        (100, started(1, "shell", json!({ "command": "make deploy" }))),
+        (2_700, allowed),
+        (2_900, ended(1, Some(2), None)),
+        completed(None, undoable(0)),
+    ];
+    for rows in same_rows(&script) {
+        let call = row(&rows, "\u{2717} $ make deploy");
+        assert!(call.contains("0.2s") && !call.contains("2.8s"), "{rows:#?}");
+    }
+}
