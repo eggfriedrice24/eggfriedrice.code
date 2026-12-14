@@ -1559,7 +1559,19 @@ other call until the command ends. The view shows it so:
 - Every text that holds the command or its prompt row goes through `format::one_line`.
 
 Ctrl+C sends `turn.interrupt` for the followed turn and then ends the command (exit
-130); the daemon stops the model and any running command. With the input row, it
+130); the daemon stops the model and any running command. When the daemon stopped
+the turn, the view follows it to its end before it ends the command (D7 and D27 of
+plan r017 slice 2, `Follower::interrupt`): the row of the call that the interrupt
+stopped stays (`Outcome::Interrupted`: `■ $ rm -rf dist node_modules/.cache
+interrupted · 2s · deleted 212 files`, ASCII `#`), the changes row and the end row
+`■ interrupted  9s · ctx 4%` follow, and no note. The end of that call
+(`tool_call_completed` with `interrupted`) waits for the end of the turn, whose
+`stopped_call` says what the call changed; the time goes first when the row does not
+fit, then the command is cut in its middle (`format::cut_command`). `efr history`
+writes the same row. The answer and the end share one wait of 3 s from the key
+(`INTERRUPT_TIMEOUT`). Without the end in time, or at a second Ctrl+C, the view
+closes with the row of the stopped call without its fact, then the note
+(`interrupted after 9s`), as before. With the input row, it
 first clears the row's text, and it takes back the prompts that the row queued and a
 followed prompt that still waits (see above). Without the row, a followed prompt that
 still waits behind another turn is not interrupted, and the CLI says so. During a login, Ctrl+C

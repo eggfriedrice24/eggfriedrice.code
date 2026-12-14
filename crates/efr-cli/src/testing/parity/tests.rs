@@ -449,3 +449,12 @@ fn a_refused_delete() {
     let sudo = "  ! $ sudo rm -rf --no-p\u{2026}stem \"$HOME\"/  refused \u{b7} deletes ~";
     assert_eq!(row(&rows[1], "! $ sudo rm -rf --no-p"), sudo);
 }
+
+/// D27 (LN8-Refusals 3): both keep the row of the stopped call, with what it deleted
+/// from the end of the turn.
+#[test]
+fn an_interrupted_call() {
+    let rows = same_rows(&turns::stopped_clean());
+    let stopped = "  \u{25a0} $ rm -rf dist\u{2026}s/.cache  interrupted \u{b7} deleted 212 files";
+    assert_eq!(row(&rows[1], "\u{25a0} $ rm -rf"), stopped);
+}

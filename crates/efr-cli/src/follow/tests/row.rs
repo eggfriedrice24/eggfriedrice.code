@@ -21,9 +21,9 @@ use tokio::sync::{mpsc, oneshot};
 
 use super::super::{Compose, Row, TurnView, follow};
 use super::{
-    Stream, completed, input_changed, input_respond, readable, request_after_cancels,
-    shell_completed, shell_output, shell_started, shows_on, started_view, subscribed, target,
-    turn_completed,
+    Stream, completed, input_changed, input_respond, interrupted_end, readable,
+    request_after_cancels, shell_completed, shell_output, shell_started, shows_on, started_view,
+    subscribed, target, turn_completed, turn_interrupted,
 };
 use crate::cli::LastCommand;
 use crate::context::Context;
@@ -556,6 +556,7 @@ async fn ctrl_c_clears_the_row_first_then_interrupts_and_takes_back_the_queue() 
             withdrawn_steers: vec![steer],
         };
         conn.reply(id, &result).await;
+        interrupted_end(&mut conn, 15, turn_interrupted()).await;
         conn.until_closed().await;
     })
     .await;
@@ -589,6 +590,7 @@ async fn ctrl_c_hands_back_only_the_steers_that_the_daemon_took_back() {
             withdrawn_steers: vec![steer],
         };
         conn.reply(id, &result).await;
+        interrupted_end(&mut conn, 15, turn_interrupted()).await;
         conn.until_closed().await;
     })
     .await;

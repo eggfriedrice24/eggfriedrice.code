@@ -843,6 +843,10 @@ pub(crate) struct TurnView {
     /// The daemon's time of the event that is being taken, and of the turn's start.
     event_at: Option<Timestamp>,
     started_at: Option<Timestamp>,
+    /// The end of the call that an interrupt stopped (`interrupted`), with its time: its
+    /// row waits for the end of the turn, whose `stopped_call` says what the call
+    /// changed (D27 of plan r017 slice 2).
+    stopped: Option<Box<(Event, Option<Timestamp>)>>,
     /// The sequence number of the newest event of this turn that ends what a draft
     /// shows ([`ends_drafts`]); a draft made before it is old. Other events, such as a
     /// steer that the conversation records and not the turn, move nothing: the drafts
@@ -931,6 +935,7 @@ impl TurnView {
             cursor_hidden: false,
             event_at: None,
             started_at: None,
+            stopped: None,
             draft_boundary: None,
             event_seq: None,
             input: None,
@@ -1160,11 +1165,22 @@ impl TurnView {
     /// steer that it does not name stays unread: a model call read it, or it stays
     /// part of the turn, so it does not come back.
     pub(crate) fn taken_back(&mut self, result: &TurnInterruptResult) {
+        // NOTE: the interrupt is this view's own: its request needs no note while the
+        // view follows the turn to its end.
+        let following = result.turn_id == self.turn && !self.ended;
+        if following {
+            self.interrupting = true;
+        }
         if let Some(input) = &mut self.input {
             let seqs: Vec<Seq> = result.withdrawn_steers.iter().map(|steer| steer.seq).collect();
             input.delivered(&seqs);
             for steer in &result.withdrawn_steers {
                 input.line.append(&steer.text);
+            }
+            // NOTE: the end of the turn gives back the steers that are still unread;
+            // those that the daemon did not name were read, so they leave the list.
+            if following {
+                input.take_unread();
             }
             self.dirty = true;
         }
@@ -1915,6 +1931,10 @@ impl TurnView {
             Event::ToolCallInputChanged { call_id, input, looks_secret, .. } => {
                 self.input_changed(*call_id, *input, *looks_secret, size, can_ask)
             }
+            Event::ToolCallCompleted { interrupted: true, .. } => {
+                self.stopped = Some(Box::new((event.clone(), self.event_at)));
+                Step::default()
+            }
             Event::ToolCallCompleted { .. } => self.tool_call_completed(event, size, can_ask),
             Event::WebCallStarted { .. } => self.web_call_started(event),
             Event::WebCallCompleted { .. } => self.web_call_completed(event, size),
@@ -2148,9 +2168,10 @@ impl TurnView {
             }
             // NOTE: an interrupt sends the steers that the model did not read again as the
             // next prompt, or the user takes them back.
-            Event::TurnInterrupted { .. } => {
+            Event::TurnInterrupted { stopped_call, .. } => {
                 self.others_steers.clear();
-                self.turn_interrupted(event, size)
+                let step = self.stopped_row(stopped_call.as_deref(), size, can_ask);
+                joined(step, self.turn_interrupted(event, size))
             }
             Event::TurnCancelled { .. } => {
                 let step = self.others_unread(size);
@@ -2736,6 +2757,13 @@ impl TurnView {
     /// a question that nobody answered and the sandbox's line, and drops the running
     /// call and the questions.
     fn wrap_up(&mut self) -> Step {
+        // NOTE: with no end of the turn, the row of a stopped call has no fact.
+        let stopped = self.stopped_row(None, self.size, false);
+        joined(stopped, self.wrap_up_rest())
+    }
+
+    /// [`wrap_up`](Self::wrap_up) after the row of a stopped call.
+    fn wrap_up_rest(&mut self) -> Step {
         // The rows of a call that still wait show what ran.
         let header = self.due_header(self.size);
         self.asking = None;

@@ -44,9 +44,11 @@
 //!   [`REFUSED_DELETES`] that the delete guard refuses.
 //! - [`rebuild`]: the turn of LN8-Refusals 1 B in `full`: a read, a refused delete, a
 //!   delete of 318 files, a build, then the answer. 49 s, `ctx 5%`.
+//! - [`stopped_clean`]: the turn of LN8-Refusals 3 A in `full`: a read, an edit, then a
+//!   delete that an interrupt stops after it deleted 212 files. 9 s, `ctx 4%`.
 //!
-//! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`] and [`rebuild`]
-//! runs in `auto`, in a project. The scripts hold the events that the build
+//! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`] and
+//! [`stopped_clean`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
 
@@ -58,8 +60,8 @@ use efr_protocol::{
     DeleteForm, EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
     FileChange, FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode,
     MovedCall, Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption,
-    QuestionReply, RefusalKind, Risk, RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage,
-    UserAnswer, Verdict,
+    QuestionReply, RefusalKind, Risk, RootFiles, Scope, StoppedCall, TargetFact, TurnId,
+    TurnUndoInfo, Usage, UserAnswer, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -843,6 +845,58 @@ pub fn rebuild() -> Vec<(i64, Event)> {
     ]
 }
 
+/// The command of the call that an interrupt stops in the turn of LN8-Refusals 3.
+pub const STOPPED_DELETE: &str = "rm -rf dist node_modules/.cache";
+
+/// The files that [`STOPPED_DELETE`] deleted before the interrupt stopped it.
+pub const STOPPED_FILES: u32 = 212;
+
+/// The turn of LN8-Refusals 3 A (frames 24 to 29) in `full`, in the project `~/p/app`,
+/// up to its end: a read of the sizes, an edit of `package.json` (+2 -1), then
+/// [`STOPPED_DELETE`], which the user stops with Ctrl+C after 2 s, when it deleted
+/// [`STOPPED_FILES`] files. Its end comes first with `interrupted` and no changes; the
+/// end of the turn names them in `stopped_call` and changes 213 files. 9 s, `ctx 4%`.
+pub fn stopped_clean() -> Vec<(i64, Event)> {
+    let package = file("package.json", ChangeKind::Modified, 2, 1);
+    let deleted: Vec<FileChange> = (1..=STOPPED_FILES)
+        .map(|n| file(&format!("dist/{n:03}.js"), ChangeKind::Deleted, 0, 0))
+        .collect();
+    let stopped = FileChanges::from_files(deleted.clone());
+    let mut all = vec![package.clone()];
+    all.extend(deleted);
+    let changes = FileChanges::from_files(all);
+    let shell = |n: u8, command: &str| started(n, "shell", json!({ "command": command }), false);
+    let interrupted = End { output: "[stopped by the user]", interrupted: true, ..End::default() };
+    let tokens = 8_000;
+    vec![
+        (0, full_turn_started()),
+        (1_000, shell(1, "du -sh dist node_modules/.cache")),
+        (1_300, completed(1, 0, false)),
+        (2_000, started(2, "edit", edit_input("package.json"), false)),
+        (2_010, ended(2, End { changes: Some(changes_of(&[&package])), ..End::default() })),
+        (5_000, shell(3, STOPPED_DELETE)),
+        (7_000, ended(3, interrupted)),
+        (
+            9_000,
+            Event::TurnInterrupted {
+                turn_id: turn(),
+                usage: Some(Usage::new(tokens, 1_100)),
+                context: Some(ContextUse { tokens, limit: 200_000, window: 200_000 }),
+                changes: Some(changes),
+                undo: Some(TurnUndoInfo {
+                    undoable: true,
+                    roots: vec![RootFiles::new("app", STOPPED_FILES + 1)],
+                    ..TurnUndoInfo::default()
+                }),
+                stopped_call: Some(Box::new(StoppedCall {
+                    call_id: call(3),
+                    changes: Some(stopped),
+                })),
+            },
+        ),
+    ]
+}
+
 /// The end of call `n`, a delete that efr refused as `kind`, with its whole words.
 fn refused_delete(n: u8, kind: RefusalKind) -> Event {
     let refusal = kind.delete_words(DeleteForm::Whole).map(Cow::Owned);
@@ -1182,6 +1236,8 @@ struct End {
     proof: Option<CallProof>,
     quiet: bool,
     output: &'static str,
+    /// An interrupt stopped the call.
+    interrupted: bool,
 }
 
 fn ended(n: u8, end: End) -> Event {
@@ -1190,7 +1246,9 @@ fn ended(n: u8, end: End) -> Event {
         call_id: call(n),
         output: end.output.to_owned(),
         truncated: false,
-        is_error: end.refusal.is_some() || end.exit_code.is_some_and(|code| code != 0),
+        is_error: end.refusal.is_some()
+            || end.interrupted
+            || end.exit_code.is_some_and(|code| code != 0),
         exit_code: end.exit_code,
         sandbox: None,
         refusal: end.refusal.map(Cow::into_owned),
@@ -1201,7 +1259,7 @@ fn ended(n: u8, end: End) -> Event {
         left_running: false,
         attachments: Vec::new(),
         refusal_kind: end.kind.map(Box::new),
-        interrupted: false,
+        interrupted: end.interrupted,
     }
 }
 

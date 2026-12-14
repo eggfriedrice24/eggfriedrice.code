@@ -801,6 +801,11 @@ impl GateClock {
         self.gate.send_modify(|opened| *opened += 1);
     }
 
+    /// How many sleeps of `duration` were asked for.
+    pub(crate) fn slept(&self, duration: Duration) -> usize {
+        self.requested.lock().unwrap().iter().filter(|asked| **asked == duration).count()
+    }
+
     /// Waits until a sleep of `duration` was asked for.
     pub(crate) async fn until_slept(&self, duration: Duration) {
         Wait::new(&format!("a sleep of {duration:?}"))

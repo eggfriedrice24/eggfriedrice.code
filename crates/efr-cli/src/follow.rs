@@ -230,8 +230,8 @@ const RECONNECT_PAUSE: Duration = Duration::from_millis(250);
 /// subscription or the connection, before the command gives up.
 const MAX_RECONNECTS: u32 = 3;
 
-/// How long Ctrl+C waits for the daemon to take the interrupt before the command ends
-/// anyway.
+/// How long Ctrl+C waits for the daemon to take the interrupt and for the end of the
+/// interrupted turn, in all, before the command ends anyway.
 const INTERRUPT_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// How long the command waits at its end for the stop of a job that the user asked
@@ -421,40 +421,13 @@ pub(crate) async fn follow(
         }
     }
     if let Err(error) = &result {
-        // The last frame shows the cursor again and clears the progress bar before the
-        // interrupt waits for the daemon.
-        let step = view.close();
-        follower.show(out, view, &step)?;
         if matches!(error, CliError::Interrupted) {
-            // The time of the Ctrl+C, not of the daemon's answer.
-            let stopped = ctx.clock.now();
-            // Prompts that this view queued would run with nobody to follow them: they
-            // come back with the steers that no model call read, to the user's shell.
-            let (note, unsure) =
-                match ctx.clock.timeout(INTERRUPT_TIMEOUT, follower.ctrl_c(view, stopped)).await {
-                    Ok(Ok(note)) => (note, false),
-                    Ok(Err(error)) => (
-                        format!(
-                            "the interrupt failed: {}",
-                            crate::format::one_line(&error.to_string())
-                        ),
-                        true,
-                    ),
-                    Err(_) => (
-                        "the daemon did not confirm the interrupt; the turn may still run"
-                            .to_owned(),
-                        true,
-                    ),
-                };
-            let step = view.note(&note, ctx.screen.size());
+            // NOTE: the keys stopped above, so the follow of the end reads none.
+            follower.interrupt(out, view).await?;
+        } else {
+            // The last frame shows the cursor again and clears the progress bar.
+            let step = view.close();
             follower.show(out, view, &step)?;
-            // NOTE: without an answer, nothing says what the daemon took back; it may
-            // have taken back steers that no model call reads now. So what this view
-            // sent and did not see run comes back, and no text is lost.
-            if unsure && view.give_back_pending() {
-                let step = view.note(UNCONFIRMED, ctx.screen.size());
-                follower.show(out, view, &step)?;
-            }
         }
         // NOTE: a daemon that ended the subscription for good also leaves unknown what
         // runs.
@@ -1906,15 +1879,96 @@ impl Follower<'_> {
         Ok(taken)
     }
 
-    /// Ctrl+C with an empty row, after the view closed: interrupts the followed turn
-    /// and takes back what this view sent and the turn did not read, so it goes back to
-    /// the user's shell. Only what the daemon names comes back: a steer that it does
-    /// not name was read, or stays part of the turn. A followed prompt that did not
-    /// start yet is taken back, with the prompts behind it. The note says what
-    /// happened; `stopped` is the time of the Ctrl+C. An error, such as a lost
-    /// connection, leaves unknown what the daemon did, and the view as it was: a
-    /// result changes the view only when every answer came.
-    async fn ctrl_c(&self, view: &mut TurnView, stopped: Timestamp) -> Result<String, CliError> {
+    /// Ctrl+C with an empty row ([`ctrl_c`](Self::ctrl_c)), then the follow of the
+    /// interrupted turn to its end, so the row of the call that the interrupt stopped
+    /// and the end rows show (D7 and D27 of plan r017 slice 2). The answer and the end
+    /// share one budget of [`INTERRUPT_TIMEOUT`] from the key, so the prompt never
+    /// waits longer. Without the end in time, or at a second Ctrl+C, the view closes and
+    /// the note of the answer says what happened (the fallback): the row of the stopped
+    /// call then has no fact. A second Ctrl+C while the daemon answers does not cancel
+    /// the request: it ends the wait after the answer.
+    async fn interrupt(&mut self, out: &mut Output, view: &mut TurnView) -> Result<(), CliError> {
+        let ctx = self.ctx;
+        // The time of the Ctrl+C, not of the daemon's answer.
+        let stopped = ctx.clock.now();
+        let mut said: Option<Result<String, CliError>> = None;
+        let followed = ctx
+            .clock
+            .timeout(INTERRUPT_TIMEOUT, async {
+                let mut again = ctx.interrupt.wait();
+                let mut pressed = false;
+                let answer = {
+                    let answer = self.ctrl_c(view, stopped);
+                    tokio::pin!(answer);
+                    loop {
+                        tokio::select! {
+                            answer = &mut answer => break answer,
+                            () = &mut again, if !pressed => pressed = true,
+                        }
+                    }
+                };
+                let taken = matches!(answer, Ok((_, true)));
+                said = Some(answer.map(|(note, _)| note));
+                if !taken || pressed {
+                    return false;
+                }
+                // NOTE: a second Ctrl+C ends the follow with no end; `again` waits for
+                // it from before the answer.
+                tokio::select! {
+                    ended = self.run(out, view) => matches!(
+                        ended,
+                        Ok(())
+                            | Err(CliError::TurnInterrupted
+                                | CliError::TurnFailed { .. }
+                                | CliError::TurnCancelled)
+                    ),
+                    () = &mut again => false,
+                }
+            })
+            .await;
+        // The last frame shows the cursor again and clears the progress bar.
+        let step = view.close();
+        self.show(out, view, &step)?;
+        if matches!(followed, Ok(true)) {
+            return Ok(());
+        }
+        let (note, unsure) = match said {
+            Some(Ok(note)) => (note, false),
+            Some(Err(error)) => (
+                format!("the interrupt failed: {}", crate::format::one_line(&error.to_string())),
+                true,
+            ),
+            None => (
+                "the daemon did not confirm the interrupt; the turn may still run".to_owned(),
+                true,
+            ),
+        };
+        let step = view.note(&note, ctx.screen.size());
+        self.show(out, view, &step)?;
+        // NOTE: without an answer, nothing says what the daemon took back; it may have
+        // taken back steers that no model call reads now. So what this view sent and did
+        // not see run comes back, and no text is lost.
+        if unsure && view.give_back_pending() {
+            let step = view.note(UNCONFIRMED, ctx.screen.size());
+            self.show(out, view, &step)?;
+        }
+        Ok(())
+    }
+
+    /// Ctrl+C with an empty row: interrupts the followed turn and takes back what this
+    /// view sent and the turn did not read, so it goes back to the user's shell. Only
+    /// what the daemon names comes back: a steer that it does not name was read, or
+    /// stays part of the turn. A followed prompt that did not start yet is taken back,
+    /// with the prompts behind it. Gives the note that says what happened, and true
+    /// when the daemon stopped the followed turn, whose end then comes; `stopped` is the
+    /// time of the Ctrl+C. An error, such as a lost connection, leaves unknown what the
+    /// daemon did, and the view as it was: a result changes the view only when every
+    /// answer came.
+    async fn ctrl_c(
+        &self,
+        view: &mut TurnView,
+        stopped: Timestamp,
+    ) -> Result<(String, bool), CliError> {
         if view.is_queued() && self.compose.is_some() {
             return match self.take_back_queued(view, Unread::TakeBack).await {
                 Ok(taken) => {
@@ -1928,9 +1982,9 @@ impl Follower<'_> {
                         view.taken_back(result);
                     }
                     Ok(match (taken.notes.first(), &taken.interrupted) {
-                        (Some(note), _) => note.clone(),
-                        (None, Some(_)) => view.interrupted(stopped),
-                        (None, None) => TAKEN_BACK.to_owned(),
+                        (Some(note), _) => (note.clone(), false),
+                        (None, Some(_)) => (view.interrupted(stopped), true),
+                        (None, None) => (TAKEN_BACK.to_owned(), false),
                     })
                 }
                 Err(error) => Err(error),
@@ -1940,22 +1994,22 @@ impl Follower<'_> {
         match self.client().call::<TurnInterruptResult>(method).await {
             Ok(result) => {
                 view.taken_back(&result);
-                Ok(view.interrupted(stopped))
+                Ok((view.interrupted(stopped), true))
             }
             Err(error) => match server_error(error)? {
                 // The turn already ended, or it still waits behind another turn.
                 // Without the row, Ctrl+C leaves a queued prompt in the queue, as before
                 // the row.
-                body if body.code == ErrorCode::Conflict => Ok(
+                body if body.code == ErrorCode::Conflict => Ok((
                     "not interrupted: the turn is not running; a queued prompt still runs in its turn"
                         .to_owned(),
-                ),
+                    false,
+                )),
                 body => {
                     tracing::debug!(message = %body.message, "turn.interrupt failed");
-                    Ok(format!(
-                        "the interrupt failed: {}",
-                        crate::format::one_line(&body.message)
-                    ))
+                    let note =
+                        format!("the interrupt failed: {}", crate::format::one_line(&body.message));
+                    Ok((note, false))
                 }
             },
         }

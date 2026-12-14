@@ -272,6 +272,23 @@ fn history_cuts_the_command_of_a_refused_delete_first() {
     assert!(verbose.contains("refused \u{b7} deletes ~ (your home directory)"), "{verbose}");
 }
 
+/// `efr history` of the turn of LN8-Refusals 3 A (frames 24, 25, 27, 28; D27 of r017
+/// slice 2), cell by cell, the rows of its calls: the row of the stopped call names
+/// what it deleted, from the end of the turn, as the view does.
+#[test]
+fn history_keeps_the_row_of_an_interrupted_call_with_what_it_changed() {
+    let page = page_of(turns::stopped_clean(), None);
+    let first = "\u{2713} $ du";
+    for number in [24, 25, 27, 28] {
+        let board = Frame::load("LN8-Refusals", number).unwrap();
+        let (depth, cols) = (board.depth, board.cols);
+        let real = history(&page, depth, cols, false, false);
+        let at = board.row(first).unwrap();
+        check_rows_where(&board, at..at + 3, &rows_from(&real, first, 3), depth, |_, _| false)
+            .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
+}
+
 /// `efr history -v` of a call with the view of the session bus, cell by cell against
 /// LN7-Calls 4 (frames 16, 17, 18; D6 of r017 slice 2): its `sandbox:` row stands
 /// between its command and its output at the output column, names the view, and at 60

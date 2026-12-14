@@ -59,7 +59,7 @@ use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
     ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, ExitKind, FileChanges,
-    JudgeKind, Method, Origin, PageCursor, QuestionId, QuestionOption, Scope, Seq,
+    JudgeKind, Method, Origin, PageCursor, QuestionId, QuestionOption, Scope, Seq, StoppedCall,
     StoredCopyReason, SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
 use efr_render::{Glyphs, RenderOptions, render, render_trace, text_width};
@@ -659,6 +659,9 @@ struct Transcript<'a> {
     zone: &'a TimeZone,
     /// When the event that the transcript writes now was recorded.
     at: Option<Timestamp>,
+    /// The end of the call that an interrupt stopped, whose row waits for the end of its
+    /// turn (D27 of plan r017 slice 2).
+    stopped: Option<Box<EventEnvelope>>,
     /// The effort of the turn that started last, for its line of a switch of model.
     effort: Option<String>,
     /// The turns that started on the page.
@@ -800,6 +803,7 @@ impl<'a> Transcript<'a> {
             home_changes: Vec::new(),
             zone: shown.zone,
             at: None,
+            stopped: None,
             effort: None,
             turns: 0,
             prompt_at: None,
@@ -960,6 +964,12 @@ impl<'a> Transcript<'a> {
     /// `after` holds the events of the group that follow it, which decide what a text of
     /// the model is (D37).
     fn event(&mut self, envelope: &EventEnvelope, after: &[&EventEnvelope]) {
+        // NOTE: the row of a stopped call waits for the end of its turn, which says what
+        // it changed, as in the view (D27).
+        if let Event::ToolCallCompleted { interrupted: true, .. } = envelope.event {
+            self.stopped = Some(Box::new(envelope.clone()));
+            return;
+        }
         let mark = self.out.len();
         self.proof.event(&envelope.event);
         self.take_event(envelope, after);
@@ -967,6 +977,21 @@ impl<'a> Transcript<'a> {
             let run = self.fold_row();
             self.out.insert_str(mark, &run);
         }
+    }
+
+    /// Takes the end of the stopped call that waits, with what it changed from `facts`
+    /// (`stopped_call` of `turn_interrupted`), at its own time.
+    fn release_stopped(&mut self, facts: Option<&StoppedCall>) {
+        let Some(mut held) = self.stopped.take() else { return };
+        if let Event::ToolCallCompleted { call_id, changes, .. } = &mut held.event
+            && let Some(stopped) = facts.filter(|stopped| stopped.call_id == *call_id)
+        {
+            changes.clone_from(&stopped.changes);
+        }
+        let at = self.at;
+        self.proof.event(&held.event);
+        self.take_event(&held, &[]);
+        self.at = at;
     }
 
     fn take_event(&mut self, envelope: &EventEnvelope, after: &[&EventEnvelope]) {
@@ -1673,7 +1698,8 @@ impl<'a> Transcript<'a> {
                     ending::done_line(took, usage.as_ref(), context.as_ref(), verbose, glyphs);
                 self.outcome(line);
             }
-            Event::TurnInterrupted { turn_id, changes, undo, usage, context, .. } => {
+            Event::TurnInterrupted { turn_id, changes, undo, usage, context, stopped_call } => {
+                self.release_stopped(stopped_call.as_deref());
                 self.flush_calls();
                 // NOTE: an interrupt sends the steers that the model did not read again
                 // as the next prompt, or the user takes them back: that prompt or the
@@ -1728,6 +1754,8 @@ impl<'a> Transcript<'a> {
     /// a call of a turn that was interrupted: the rows that name them, or the row of a
     /// call that the user moved to a job, then the lines of their jobs.
     fn flush_calls(&mut self) {
+        // NOTE: with no end of the turn, the row of a stopped call has no fact.
+        self.release_stopped(None);
         // The rows of web steps that wait for a step whose end the page does not hold.
         let rest = self.web.order.rest();
         self.web_rows(rest);

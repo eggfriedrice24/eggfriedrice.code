@@ -3,7 +3,7 @@
 //! under it, and the run of folded calls that follow each other (`fold`). The calls slice of
 //! the terminal look owns this file: an `impl TurnView` block next to `view.rs`.
 
-use efr_protocol::{CallId, Event, FileChanges, looks_secret};
+use efr_protocol::{CallId, Event, FileChanges, StoppedCall, looks_secret};
 
 use super::call::{Call, LastLines, Outcome, Refusal};
 use super::input;
@@ -190,6 +190,29 @@ impl TurnView {
         // The live tail goes either way.
         let err = format!("{}{}", ended_question.err, step.err);
         Step { settled, err, ..step }
+    }
+
+    /// The rows of the call that an interrupt stopped, whose end waited (`stopped`), at
+    /// the time of that end: with what it changed from `facts` (`stopped_call` of
+    /// `turn_interrupted`), so its row says `interrupted · deleted 212 files`
+    /// (LN8-Refusals 3). Nothing when no end waits.
+    pub(super) fn stopped_row(
+        &mut self,
+        facts: Option<&StoppedCall>,
+        size: Size,
+        can_ask: bool,
+    ) -> Step {
+        let Some(held) = self.stopped.take() else { return Step::default() };
+        let (mut end, at) = *held;
+        if let Event::ToolCallCompleted { call_id, changes, .. } = &mut end
+            && let Some(stopped) = facts.filter(|stopped| stopped.call_id == *call_id)
+        {
+            changes.clone_from(&stopped.changes);
+        }
+        let now = std::mem::replace(&mut self.event_at, at);
+        let step = self.tool_call_completed(&end, size, can_ask);
+        self.event_at = now;
+        step
     }
 
     /// The rows of call `call`, which ended as `ended` says at the time of the event

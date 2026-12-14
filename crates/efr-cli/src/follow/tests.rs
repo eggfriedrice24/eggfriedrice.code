@@ -78,6 +78,29 @@ async fn request_after_cancels(conn: &mut Conn) -> (RequestId, Method) {
     }
 }
 
+/// The end of a turn that the view interrupted, after the answer of `turn.interrupt`:
+/// the daemon reads the subscribe that the view sends again to follow the turn to its
+/// end (D7 of plan r017 slice 2), and sends `end` as event `seq`.
+async fn interrupted_end(conn: &mut Conn, seq: u64, end: Event) {
+    let (sub, method) = request_after_cancels(conn).await;
+    let Method::ConversationSubscribe(_) = method else {
+        panic!("expected a subscribe, got {}", method.name());
+    };
+    conn.item(sub, &item(seq, end)).await;
+}
+
+/// The end of the followed turn by an interrupt that stopped no call.
+fn turn_interrupted() -> Event {
+    Event::TurnInterrupted {
+        turn_id: turn(),
+        usage: None,
+        context: None,
+        changes: None,
+        undo: None,
+        stopped_call: None,
+    }
+}
+
 /// Runs `follow` with `ctx` against the fake daemon, which runs `script`.
 async fn run<F>(
     env: &TestEnv,
@@ -669,12 +692,167 @@ async fn ctrl_c_interrupts_the_turn_and_keeps_what_arrived() {
             },
         )
         .await;
+        // The view follows the turn to its end.
+        interrupted_end(&mut conn, 12, turn_interrupted()).await;
         conn.until_closed().await;
     })
     .await;
     assert!(matches!(result, Err(CliError::Interrupted)), "{result:?}");
     assert_eq!(out, "Partial answer\n");
     assert!(err.ends_with("interrupted\n"), "{err:?}");
+}
+
+/// The answer of `turn.interrupt` for the followed turn, which took nothing back.
+async fn interrupt_answered(conn: &mut Conn) {
+    let (id, method) = request_after_cancels(conn).await;
+    assert!(matches!(method, Method::TurnInterrupt(_)), "{}", method.name());
+    let result = TurnInterruptResult {
+        turn_id: turn(),
+        seq: Seq::new(12),
+        resent: None,
+        withdrawn: Vec::new(),
+        withdrawn_steers: Vec::new(),
+    };
+    conn.reply(id, &result).await;
+}
+
+/// The subscribe that the view sends again after the answer of `turn.interrupt`, to
+/// follow the turn to its end: it goes on after the last event that the view took, so
+/// the daemon sends the start of the call again when the Ctrl+C came before it.
+async fn resubscribed(conn: &mut Conn) -> RequestId {
+    let (sub, method) = request_after_cancels(conn).await;
+    let Method::ConversationSubscribe(params) = method else {
+        panic!("expected a subscribe, got {}", method.name());
+    };
+    if params.after_seq == Some(Seq::new(10)) {
+        conn.item(sub, &item(11, shell_started("rm -rf dist"))).await;
+    } else {
+        assert_eq!(params.after_seq, Some(Seq::new(11)));
+    }
+    sub
+}
+
+/// The end of the shell call of [`shell_started`] that an interrupt stopped: no changes,
+/// as efrd sends it before the end of the turn.
+fn shell_stopped() -> Event {
+    let mut end = shell_completed(0);
+    if let Event::ToolCallCompleted { exit_code, is_error, interrupted, .. } = &mut end {
+        *exit_code = None;
+        *is_error = true;
+        *interrupted = true;
+    }
+    end
+}
+
+/// The end of the followed turn after an interrupt that stopped the shell call, which
+/// deleted 212 files.
+fn stopped_turn_end() -> Event {
+    let deleted: Vec<efr_protocol::FileChange> = (1..=212)
+        .map(|n| efr_protocol::FileChange {
+            path: format!("dist/{n:03}.js"),
+            kind: efr_protocol::ChangeKind::Deleted,
+            from: None,
+            added: 0,
+            removed: 0,
+            binary: false,
+            uncounted: false,
+        })
+        .collect();
+    let changes = efr_protocol::FileChanges::from_files(deleted);
+    let stopped = efr_protocol::StoppedCall { call_id: call(), changes: Some(changes.clone()) };
+    Event::TurnInterrupted {
+        turn_id: turn(),
+        usage: None,
+        context: None,
+        changes: Some(changes),
+        undo: None,
+        stopped_call: Some(Box::new(stopped)),
+    }
+}
+
+/// D7 and D27 of plan r017 slice 2: after Ctrl+C the view follows the turn to its end,
+/// so the row of the stopped call stays with what it deleted, the changes row follows,
+/// and the end row says `interrupted` in place of the note.
+#[tokio::test]
+async fn ctrl_c_follows_the_turn_to_its_end_and_keeps_the_row_of_the_stopped_call() {
+    let env = TestEnv::new();
+    let interrupt = Arc::new(TestInterrupt::default());
+    let ctx = Context { interrupt: interrupt.clone(), ..env.context() };
+    let (result, _, err) = run(&env, &ctx, |mut conn, _| async move {
+        let sub = subscribed(&mut conn, 10).await;
+        conn.item(sub, &item(11, shell_started("rm -rf dist"))).await;
+        interrupt.trigger();
+        interrupt_answered(&mut conn).await;
+        let sub = resubscribed(&mut conn).await;
+        conn.item(sub, &item(12, shell_stopped())).await;
+        conn.item(sub, &item(13, stopped_turn_end())).await;
+        conn.until_closed().await;
+    })
+    .await;
+    assert!(matches!(result, Err(CliError::Interrupted)), "{result:?}");
+    assert_eq!(
+        err,
+        "\u{25a0} $ rm -rf dist  interrupted \u{b7} deleted 212 files\n\n212 files changed\n\
+         \u{25a0} interrupted\n"
+    );
+}
+
+/// The fallback of D7: a daemon that answers the interrupt but sends no end within
+/// `INTERRUPT_TIMEOUT` of the key. The one budget ends the wait at 3 s, not 6 s, and
+/// the note says that the turn was interrupted. (The row of the stopped call with no
+/// fact: `follow::view::tests`.)
+#[tokio::test]
+async fn ctrl_c_waits_3_s_in_all_for_the_end_then_writes_the_row_and_the_note() {
+    let env = TestEnv::new();
+    let interrupt = Arc::new(TestInterrupt::default());
+    let clock = Arc::new(GateClock::default());
+    let ctx = Context { interrupt: interrupt.clone(), clock: clock.clone(), ..env.context() };
+    let gate = Arc::clone(&clock);
+    let (result, _, err) = run(&env, &ctx, |mut conn, seen| async move {
+        let sub = subscribed(&mut conn, 10).await;
+        conn.item(sub, &item(11, shell_started("rm -rf dist"))).await;
+        interrupt.trigger();
+        interrupt_answered(&mut conn).await;
+        stopped_with_no_end(&mut conn, &seen).await;
+        gate.until_slept(super::INTERRUPT_TIMEOUT).await;
+        gate.open();
+        conn.until_closed().await;
+    })
+    .await;
+    assert!(matches!(result, Err(CliError::Interrupted)), "{result:?}");
+    assert_eq!(clock.slept(super::INTERRUPT_TIMEOUT), 1, "one budget");
+    assert_eq!(err, "\u{25a0} $ rm -rf dist  interrupted\ninterrupted\n");
+}
+
+/// The daemon of a fallback: it sends the end of the stopped call on the subscribe that
+/// the view sends again, then a text that the view shows at once, so the test knows
+/// that the view took the end; the end of the turn never comes.
+async fn stopped_with_no_end(conn: &mut Conn, seen: &Captured) {
+    let sub = resubscribed(conn).await;
+    conn.item(sub, &item(12, shell_stopped())).await;
+    conn.item(sub, &item(13, completed("Stopping."))).await;
+    shows(seen, "Stopping.").await;
+}
+
+/// A second Ctrl+C while the view follows the interrupted turn ends the wait at once,
+/// with the fallback.
+#[tokio::test]
+async fn a_second_ctrl_c_ends_the_wait_for_the_end_at_once() {
+    let env = TestEnv::new();
+    let interrupt = Arc::new(TestInterrupt::default());
+    let ctx = Context { interrupt: interrupt.clone(), ..env.context() };
+    let (result, _, err) = run(&env, &ctx, |mut conn, seen| async move {
+        let sub = subscribed(&mut conn, 10).await;
+        conn.item(sub, &item(11, shell_started("rm -rf dist"))).await;
+        interrupt.trigger();
+        interrupt_answered(&mut conn).await;
+        stopped_with_no_end(&mut conn, &seen).await;
+        interrupt.trigger();
+        conn.until_closed().await;
+    })
+    .await;
+    assert!(matches!(result, Err(CliError::Interrupted)), "{result:?}");
+    assert_eq!(err, "\u{25a0} $ rm -rf dist  interrupted\ninterrupted\n");
 }
 
 #[tokio::test]
@@ -2100,6 +2278,7 @@ async fn every_way_out_shows_the_cursor_and_clears_the_progress_bar() {
                         },
                     )
                     .await;
+                    interrupted_end(&mut conn, 12, turn_interrupted()).await;
                 }
                 Out::Ended => conn.end(sub).await,
                 Out::Sigterm => terminate.trigger(),

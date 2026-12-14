@@ -3,8 +3,9 @@
 //! (LN8-Refusals 1 and 2, D23), cell by cell at 100, 60 and 40 columns and without
 //! colour.
 
+use efr_render::Glyphs;
 use efr_test_support::design::turns;
-use efr_test_support::design::{Depth, Frame, assert_rows, soft_wrap};
+use efr_test_support::design::{Depth, Frame, assert_rows, assert_text, soft_wrap};
 
 use super::{bare, row_of, screen};
 use crate::testing::design_options;
@@ -23,6 +24,39 @@ fn a_one_command_refusal_takes_its_short_words_when_its_reason_does_not_fit() {
         let real = format!("{}\n", rows[row_of(&rows, start)]);
         let at = frame.row(start).unwrap();
         assert_rows(&frame, at..=at, &real, depth);
+    }
+}
+
+/// LN8-Refusals 3 A (frames 24 to 29, D27 of r017 slice 2): the row of the call that an
+/// interrupt stopped stays, marked `■ … interrupted`, with its time and what it deleted
+/// from the end of the turn; the changes row and the end row follow. At 60 columns the
+/// time goes first, then the command is cut in its middle. Cell by cell from the first
+/// call to the end row; frame 29 by its text, because the board draws it without colour
+/// in a truecolor frame.
+#[test]
+fn an_interrupted_call_keeps_its_row_with_what_it_changed() {
+    for number in 24..=29 {
+        let frame = Frame::load("LN8-Refusals", number).unwrap();
+        let (depth, cols) = (frame.depth, frame.cols);
+        let ascii = frame.caption.as_deref().is_some_and(|caption| caption.contains("ASCII"));
+        let mut options = design_options(depth, cols);
+        if ascii {
+            options = options.with_glyphs(&Glyphs::ASCII);
+        }
+        let rows = screen(turns::stopped_clean(), options, cols);
+        let (first, end) = if ascii {
+            ("+ $ du", "# interrupted")
+        } else {
+            ("\u{2713} $ du", "\u{25a0} interrupted")
+        };
+        let (from, to) = (row_of(&rows, first), row_of(&rows, end));
+        let real: String = rows[from..=to].iter().map(|row| format!("{row}\n")).collect();
+        let range = frame.row(first).unwrap()..=frame.row(end).unwrap();
+        if number == 29 {
+            assert_text(&frame, range, &soft_wrap(&real, cols));
+        } else {
+            assert_rows(&frame, range, &soft_wrap(&real, cols), depth);
+        }
     }
 }
 

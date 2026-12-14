@@ -144,6 +144,9 @@ const FAILED: &str = "failed";
 /// The words of a call that efr refused before it ran.
 const REFUSED: &str = "refused";
 
+/// The words of a call that an interrupt stopped (D27 of plan r017 slice 2).
+const INTERRUPTED: &str = "interrupted";
+
 /// The fewest columns of a reason that the row of a refused call shows after `refused
 /// · `: with less room the row ends at `refused`.
 const MIN_REASON: usize = 8;
@@ -232,6 +235,9 @@ pub(crate) enum Outcome<'a> {
     Moved(&'a JobId),
     /// Its approval was denied or expired, so it never ran.
     Denied,
+    /// An interrupt stopped its command (`interrupted` of its end, D27 of plan r017
+    /// slice 2).
+    Interrupted,
 }
 
 /// Why efr refused a call: the whole text of its `refusal`, and the parts of that text
@@ -256,21 +262,25 @@ impl<'a> Refusal<'a> {
 
 impl<'a> Outcome<'a> {
     /// How a call that ran ended, from its `tool_call_completed` (`end`): a refusal
-    /// first, then a sandbox that could not start (`setup`), a command left running, a
-    /// move to a job, an exit code that is not 0 (of a quiet probe when efrd says
-    /// `quiet`, D8) and a failure without one.
+    /// first, then a sandbox that could not start (`setup`), a stop by an interrupt, a
+    /// command left running, a move to a job, an exit code that is not 0 (of a quiet
+    /// probe when efrd says `quiet`, D8) and a failure without one.
     pub(crate) fn of_end(
         refusal: Option<Refusal<'a>>,
         setup: Option<&'a str>,
         moved: Option<&'a JobId>,
         end: &Event,
     ) -> Outcome<'a> {
-        let Event::ToolCallCompleted { exit_code, left_running, is_error, quiet, .. } = *end else {
+        let Event::ToolCallCompleted {
+            exit_code, left_running, is_error, quiet, interrupted, ..
+        } = *end
+        else {
             return Outcome::Ran;
         };
         match (refusal, setup, exit_code, moved) {
             (Some(reason), ..) => Outcome::Refused(reason),
             (None, Some(reason), ..) => Outcome::NotStarted(reason),
+            (None, None, ..) if interrupted => Outcome::Interrupted,
             (None, None, ..) if left_running => Outcome::LeftRunning,
             (None, None, _, Some(job)) => Outcome::Moved(job),
             (None, None, Some(code), None) if code != 0 && quiet => Outcome::Quiet(code),
@@ -290,7 +300,14 @@ impl<'a> Outcome<'a> {
                 | Outcome::Quiet(_)
                 | Outcome::Failed
                 | Outcome::LeftRunning
+                | Outcome::Interrupted
         )
+    }
+
+    /// True when what the call changed stands right after its label: for each call that
+    /// ran but a stopped one, whose fact ends its row after its time.
+    fn fact_first(self) -> bool {
+        self.ran() && self != Outcome::Interrupted
     }
 
     /// True when the call failed, so its last output lines stay on the screen.
@@ -321,6 +338,7 @@ impl<'a> Outcome<'a> {
             // NOTE: no check mark: the command did not end. It runs on elsewhere, as a
             // job or in the hidden shell, whose end comes later as a line of its own.
             Outcome::Moved(_) | Outcome::LeftRunning => (glyphs.moved.to_owned(), Tone::Accent),
+            Outcome::Interrupted => (glyphs.interrupted.to_owned(), Tone::Attention),
         }
     }
 
@@ -646,7 +664,7 @@ impl Call {
                         head[0].push((text.clone(), tone));
                     }
                 }
-                if let Some(fact) = self.fact.as_ref().filter(|_| outcome.ran()) {
+                if let Some(fact) = self.fact.as_ref().filter(|_| outcome.fact_first()) {
                     head[0].push((GAP.to_owned(), Tone::Plain));
                     head[0].extend(format::changes::call_fact(fact, options));
                 }
@@ -922,6 +940,7 @@ impl Call {
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
                 self.fit_reason(&mark, outcome, options)
             }
+            Outcome::Interrupted => self.fit_stopped(&mark, end, options),
             _ => self.suffix(end, outcome, ROW_TIME, options),
         };
         if let Some(edit) = edit.filter(|_| outcome == Outcome::Ran) {
@@ -935,7 +954,7 @@ impl Call {
         }
         // NOTE: what a shell call changed stands right after its label, before how it
         // ended: `✓ write the imv config  new ~/.config/imv/config +3`.
-        let fact = match self.fact.as_ref().filter(|_| outcome.ran()) {
+        let fact = match self.fact.as_ref().filter(|_| outcome.fact_first()) {
             Some(fact) => format::changes::call_fact(fact, options),
             None => Vec::new(),
         };
@@ -1024,8 +1043,58 @@ impl Call {
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((LEFT_RUNNING.to_owned(), Tone::Dim));
             }
+            Outcome::Interrupted => {
+                let took = took.filter(|took| *took >= from && !self.file_tool());
+                suffix = self.stopped_suffix(took, options);
+            }
         }
         suffix
+    }
+
+    /// The suffix of a call that an interrupt stopped: `interrupted`, then its time
+    /// (`took`) and what it changed, muted, each after ` · `: `interrupted · 2s ·
+    /// deleted 212 files` (LN8-Refusals 3).
+    fn stopped_suffix(&self, took: Option<Duration>, options: &RenderOptions) -> Vec<Painted> {
+        let separator = options.glyphs().separator;
+        let mut suffix =
+            vec![(GAP.to_owned(), Tone::Plain), (INTERRUPTED.to_owned(), Tone::Attention)];
+        let fact = self.fact.as_ref().map(|fact| format::changes::call_fact(fact, options));
+        let parts = took
+            .map(|took| vec![(format::row_time(took), Tone::Dim)])
+            .into_iter()
+            .chain(fact.filter(|fact| !fact.is_empty()));
+        for (at, part) in parts.enumerate() {
+            if at == 0 {
+                suffix.push((" ".to_owned(), Tone::Plain));
+                suffix.push((format!("{separator} "), Tone::Dim));
+            } else {
+                suffix.push((format!(" {separator} "), Tone::Dim));
+            }
+            suffix.extend(part);
+        }
+        suffix
+    }
+
+    /// The suffix of a call that an interrupt stopped, in the row that `mark` starts: with
+    /// its time when the row fits the lane, else without it, and then the label gives
+    /// the room (LN8-Refusals 3 at 60 columns).
+    fn fit_stopped(
+        &self,
+        mark: &Painted,
+        end: Option<Timestamp>,
+        options: &RenderOptions,
+    ) -> Vec<Painted> {
+        let suffix = self.suffix(end, Outcome::Interrupted, ROW_TIME, options);
+        let method = options.width_method();
+        let label = self.text.label(options.glyphs(), method);
+        let width = text_width(&mark.0, method)
+            + 1
+            + format::pieces_width(&self.label_pieces(label.as_ref()), method)
+            + format::pieces_width(&suffix, method);
+        if width <= format::lane_fit(options) {
+            return suffix;
+        }
+        self.stopped_suffix(None, options)
     }
 
     /// The suffix of a call that ended as `outcome`, refused or with a sandbox that
@@ -1213,7 +1282,12 @@ impl Call {
         }
         let mut out = match &label {
             format::Label::Command(command) => {
-                let lines = [command.clone()];
+                // NOTE: a stopped call keeps the target of its command (LN8-Refusals 3).
+                let command = match outcome {
+                    Outcome::Interrupted => middle_cut(command, &mark, suffix, options),
+                    _ => command.clone(),
+                };
+                let lines = [command];
                 layout(mark, "$", Body::Command { lines: &lines, tone }, suffix.to_vec(), options)
             }
             format::Label::Purpose(text) => {
@@ -1240,6 +1314,24 @@ impl Call {
         }
         Some(out)
     }
+}
+
+/// `command` of the row that `mark` starts and `suffix` ends, whole when the row fits the
+/// lane (`format::lane_fit`), else cut in its middle to the room that the row leaves
+/// it (`format::cut_command`): `■ $ rm -rf dist…s/.cache  interrupted`.
+fn middle_cut(
+    command: &str,
+    mark: &Painted,
+    suffix: &[Painted],
+    options: &RenderOptions,
+) -> String {
+    let method = options.width_method();
+    let taken = text_width(&mark.0, method) + " $ ".len() + format::pieces_width(suffix, method);
+    if taken + text_width(command, method) <= format::lane_fit(options) {
+        return command.to_owned();
+    }
+    let room = format::lane_room(options).saturating_sub(taken);
+    format::cut_command(command, room, options.glyphs().more, method)
 }
 
 /// The pieces of a file write after its word, muted as the rest of a row of work: the
