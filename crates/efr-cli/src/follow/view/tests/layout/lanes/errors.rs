@@ -190,34 +190,41 @@ fn a_call_moved_to_a_job_is_its_row_and_the_row_of_its_job() {
 
 /// The allow of the reviewer in the imv turn (R2-N2): efrd opens `~/.config`, the
 /// nearest dir that exists, for `~/.config/imv/config`, and the row names the granted
-/// path and the asked path. At 60 columns the granted path is cut first and the asked
-/// path stays whole. No risk and no reason shows. The rows around it are those of
-/// `imv-100` and `imv-60`, by text, and of LN5-Imv 2 and 4, cell by cell.
-///
-/// NOTE: the frames draw the allow row that leads with the reviewer (G6 of the plan of
-/// r017 slice 2, the row of LN7-Calls 1 and 2 C). Its step (R4, D11) changes this
-/// test to compare the row itself with the frames.
+/// path and the asked path, led by who allowed (D11 of r017 slice 2): `✓ reviewer
+/// allowed · write ~/.config (for ~/.config/imv/config)`. At 60 columns the asked path
+/// is cut in its middle and keeps its file name, and the granted path stays whole. No
+/// risk and no reason shows. The row and the rows around it are those of `imv-100` and
+/// `imv-60`, by text, and of LN5-Imv 2 and 4 (with G6), cell by cell.
 #[test]
 fn an_allow_of_the_reviewer_is_one_row_with_what_it_opens() {
-    let start = "\u{2713} allowed";
-    let drawn = "\u{2713} reviewer allowed";
-    for (cols, number, what) in [(100, 2, "write ~/.config"), (60, 4, "write \u{2026}")] {
+    let start = "\u{2713} reviewer allowed";
+    for (cols, number) in [(100, 2), (60, 4)] {
         let rows = text_rows(turns::imv_follow_up(), cols);
         let at = row_of(&rows, start);
-        let want =
-            format!("  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer");
-        assert_eq!(rows[at], want, "{cols}");
-        assert!(!rows.join("\n").contains("low risk"), "{rows:#?}");
         let frame = plain(&format!("imv-{cols}"));
-        let drawn_at = frame.iter().position(|row| row.trim_start().starts_with(drawn)).unwrap();
-        assert_eq!(rows[at - 3..at], frame[drawn_at - 3..drawn_at], "{cols}");
-        assert_eq!(rows[at + 1..at + 4], frame[drawn_at + 1..drawn_at + 4], "{cols}");
+        let want = frame.iter().position(|row| row.trim_start().starts_with(start)).unwrap();
+        assert_eq!(rows[at - 3..at + 4], frame[want - 3..want + 4], "{cols}");
+        assert!(!rows.join("\n").contains("low risk"), "{rows:#?}");
         let board = Frame::load("LN5-Imv", number).unwrap();
-        let first = board.row(drawn).unwrap();
+        let first = board.row(start).unwrap();
         let real = screen(turns::imv_follow_up(), design_options(Depth::TrueColor, cols), cols);
-        let after = row_of(&real, start) + 1;
-        let block: String = real[after..after + 3].iter().map(|row| format!("{row}\n")).collect();
-        assert_rows(&board, first + 1..first + 4, &block, Depth::TrueColor);
+        assert_rows(&board, first..first + 4, &block(&real, start, 4), Depth::TrueColor);
+    }
+}
+
+/// D11 of r017 slice 2: the allow row of the imv write, cell by cell against the end row
+/// of LN7-Calls 1 (frames 6 and 7, 100 columns) and LN7-Calls 2 C (frames 11 and 12, 60
+/// columns), in truecolor and with `NO_COLOR`. `reviewer allowed` is in the text role,
+/// and at 60 the asked path keeps its file name while the granted path stays whole.
+#[test]
+fn the_allow_row_is_the_end_row_of_ln7_calls() {
+    let start = "\u{2713} reviewer allowed";
+    for number in [6, 7, 11, 12] {
+        let board = Frame::load("LN7-Calls", number).unwrap();
+        let (depth, cols) = (board.depth, board.cols);
+        let real = screen(turns::imv_follow_up(), design_options(depth, cols), cols);
+        let at = board.row(start).unwrap();
+        assert_rows(&board, at..=at, &block(&real, start, 1), depth);
     }
 }
 

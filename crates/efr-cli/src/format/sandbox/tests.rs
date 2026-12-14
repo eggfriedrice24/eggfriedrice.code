@@ -1347,10 +1347,11 @@ fn the_reviewer_and_sandbox_notices_are_the_endings_board() {
 }
 
 /// R2-N2: when efrd opens another path than the call asked for (the nearest dir that
-/// exists), the row of the reviewer's allow names both: `✓ allowed · write ~/.config
-/// (for ~/.config/imv/config) · reviewer`. At 60 columns the granted path is cut first
-/// and the asked path stays whole; an asked path that does not fit alone is cut in its
-/// middle. Through a pipe nothing is cut. The same paths show the row as before.
+/// exists), the row of the reviewer's allow names both: `✓ reviewer allowed · write
+/// ~/.config (for ~/.config/imv/config)` (LN7-Calls 1). At 60 columns the asked path is
+/// cut first and keeps its file name, and the granted path stays whole (LN7-Calls 2 C);
+/// only when that does not fit is the granted path cut in its middle too. Through a
+/// pipe nothing is cut. The same paths show the row as before.
 #[test]
 fn an_allow_names_the_granted_and_the_asked_path() {
     use super::{Judged, judged_row};
@@ -1376,33 +1377,39 @@ fn an_allow_names_the_granted_and_the_asked_path() {
     let config = exit("/home/u/.config", "/home/u/.config/imv/config");
     assert_eq!(
         row(&config, &lane(100)),
-        "\u{2713} allowed \u{b7} write ~/.config (for ~/.config/imv/config) \u{b7} reviewer"
+        "\u{2713} reviewer allowed \u{b7} write ~/.config (for ~/.config/imv/config)"
     );
     assert_eq!(
         row(&config, &lane(60)),
-        "\u{2713} allowed \u{b7} write \u{2026} (for ~/.config/imv/config) \u{b7} reviewer"
+        "\u{2713} reviewer allowed \u{b7} write ~/.config (for ~/\u{2026}/config)"
     );
     let pipe = RenderOptions::new(60).with_terminal(false);
     assert_eq!(
         row(&config, &pipe),
-        "\u{2713} allowed \u{b7} write ~/.config (for ~/.config/imv/config) \u{b7} reviewer"
+        "\u{2713} reviewer allowed \u{b7} write ~/.config (for ~/.config/imv/config)"
     );
+    // NOTE: the granted path is cut only when the asked path with its file name alone
+    // leaves no room for it.
     let deep = exit("/home/u/.local/share", "/home/u/.local/share/applications/imv.desktop");
     assert_eq!(
-        row(&deep, &lane(60)),
-        "\u{2713} allowed \u{b7} write \u{2026} (for ~/\u{2026}/imv.desktop) \u{b7} reviewer"
+        row(&deep, &lane(70)),
+        "\u{2713} reviewer allowed \u{b7} write ~/.local/share (for ~/\u{2026}/imv.desktop)"
+    );
+    assert_eq!(
+        row(&deep, &lane(61)),
+        "\u{2713} reviewer allowed \u{b7} write ~/\u{2026}/share (for ~/\u{2026}/imv.desktop)"
     );
     // NOTE: a destructive exit names its targets itself, so they are not asked twice.
     let mut both = exit("/home/u/.config", "/home/u/.config/imv/config");
     both.kinds = vec![ExitKind::Destructive, ExitKind::Write];
     assert_eq!(
         row(&both, &lane(100)),
-        "\u{2713} allowed \u{b7} destroy or overwrite ~/.config/imv/config; write ~/.config \
-         \u{b7} reviewer"
+        "\u{2713} reviewer allowed \u{b7} destroy or overwrite ~/.config/imv/config; write \
+         ~/.config"
     );
     let same = exit("/home/u/.config/imv/config", "/home/u/.config/imv/config");
     assert_eq!(
         row(&same, &lane(100)),
-        "\u{2713} allowed \u{b7} write ~/.config/imv/config \u{b7} reviewer"
+        "\u{2713} reviewer allowed \u{b7} write ~/.config/imv/config"
     );
 }

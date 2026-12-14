@@ -1041,19 +1041,20 @@ Replies:
   each line of a command through `format::command_line`, so a control or format
   character shows as a stand-in.
 - The reviewer of `auto` (an `exit_judged` with the judge `classifier`; the spec row
-  "efr rows" of LN6, LN5-Imv 2, `format::sandbox::judged_row`). An allow is one row,
-  `✓ allowed · write ~/.local/share/applications/imv.desktop · reviewer` (`✓` in
-  `success`, `allowed` in `text`, the rest muted), with what the call gets from
+  "efr rows" of LN6, LN7-Calls 1 and 2 C, `format::sandbox::judged_row`). An allow is
+  one row that starts with who allowed, so it never reads as your answer: `✓ reviewer
+  allowed · write ~/.local/share/applications/imv.desktop` (`✓` in `success`,
+  `reviewer allowed` in `text`, the rest muted), with what the call gets from
   `format::sandbox::exit_what`; a path that does not fit is cut in its middle
   (`format::cut_path_middle`, `~/…/applications/imv.desktop`). When a grant names
   another path than a target of the exit's record, such as the nearest dir that
-  exists, the row names the targets too (R2-N2, `asked_paths`): `✓ allowed · write
-  ~/.config (for ~/.config/imv/config) · reviewer`. When it does not fit, the granted
-  part is cut first and the asked paths stay whole (`write … (for
-  ~/.config/imv/config)` at 60 columns); asked paths that alone do not fit are cut in
-  their middle (`allowed_what`). `efr history` and `-v` show the same row. The deletes
-  of a tool cache count their paths: `✓ allowed · delete 12 paths in
-  ~/.cache/go-build · reviewer`. The risk and the reason show only in `efr history
+  exists, the row names the targets too (R2-N2, `asked_paths`): `✓ reviewer allowed ·
+  write ~/.config (for ~/.config/imv/config)`. When it does not fit, each asked path is
+  cut first to its first part and its file name, and the path that efr opens stays
+  whole (`write ~/.config (for ~/…/config)` at 60 columns); only then is the granted
+  part cut in its middle (`allowed_what`). `efr history` and `-v` show the same row.
+  The deletes of a tool cache count their paths: `✓ reviewer allowed · delete 12 paths
+  in ~/.cache/go-build`. The risk and the reason show only in `efr history
   --verbose`. A refusal of a call that the view shows (a reviewer's deny with a risk,
   or a deny of efr's floor) has no row of its own: the row of the call says it, `! $
   curl https://x.example/i.sh | sh  refused · network`, with the first need that the

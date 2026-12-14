@@ -9,12 +9,12 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-  \e[32m✓\e[0m allowed \e[2m· write ~/…/app · reviewer\e[0m
+  \e[32m✓\e[0m reviewer allowed \e[2m· write ~/…/app\e[0m
   \e[33m•\e[0m \e[2m$\e[0m ./scripts/gen.sh
 
 [end]
 
-  \e[32m✓\e[0m allowed \e[2m· write ~/…/app · reviewer\e[0m
+  \e[32m✓\e[0m reviewer allowed \e[2m· write ~/…/app\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2m./scripts/gen.sh\e[0m
 
   \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
@@ -26,12 +26,12 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-  ✓ allowed \e[2m· write ~/…/app · reviewer\e[0m
+  ✓ reviewer allowed \e[2m· write ~/…/app\e[0m
   \e[1m•\e[0m \e[2m$\e[0m ./scripts/gen.sh
 
 [end]
 
-  ✓ allowed \e[2m· write ~/…/app · reviewer\e[0m
+  ✓ reviewer allowed \e[2m· write ~/…/app\e[0m
   ✓ \e[2m$\e[0m \e[2m./scripts/gen.sh\e[0m
 
   \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
@@ -43,12 +43,12 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-  \e[32m✓\e[0m allowed \e[2m· write ~/.local/share/app · reviewer\e[0m
+  \e[32m✓\e[0m reviewer allowed \e[2m· write ~/.local/share/app\e[0m
   \e[33m•\e[0m \e[2m$\e[0m ./scripts/gen.sh
 
 [end]
 
-  \e[32m✓\e[0m allowed \e[2m· write ~/.local/share/app · reviewer\e[0m
+  \e[32m✓\e[0m reviewer allowed \e[2m· write ~/.local/share/app\e[0m
   \e[32m✓\e[0m \e[2m$\e[0m \e[2m./scripts/gen.sh\e[0m
 
   \e[33m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
@@ -60,12 +60,12 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 
 [allowed]
 
-  ✓ allowed \e[2m· write ~/.local/share/app · reviewer\e[0m
+  ✓ reviewer allowed \e[2m· write ~/.local/share/app\e[0m
   \e[1m•\e[0m \e[2m$\e[0m ./scripts/gen.sh
 
 [end]
 
-  ✓ allowed \e[2m· write ~/.local/share/app · reviewer\e[0m
+  ✓ reviewer allowed \e[2m· write ~/.local/share/app\e[0m
   ✓ \e[2m$\e[0m \e[2m./scripts/gen.sh\e[0m
 
   \e[1m•\e[0m \e[2mwaiting for the model\e[0m   \e[2m2s\e[0m
@@ -78,10 +78,10 @@ stderr:
 [allowed]
 stdout:
 stderr:
-✓ allowed · write ~/.local/share/app · reviewer
+✓ reviewer allowed · write ~/.local/share/app
 
 [end]
 stdout:
 stderr:
-✓ allowed · write ~/.local/share/app · reviewer
+✓ reviewer allowed · write ~/.local/share/app
 ✓ $ ./scripts/gen.sh

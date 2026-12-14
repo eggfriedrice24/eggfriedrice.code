@@ -397,22 +397,8 @@ fn every_row_of_the_lanes_frames_is_the_design() {
             let frame = Frame::plain(&name).unwrap();
             let ranges = turns_of(&frame);
             assert_eq!(ranges.len(), played.len(), "{name}: {ranges:?}");
-            for (range, mut rows) in ranges.into_iter().zip(played) {
-                // NOTE: `imv-*` draws the allow row that leads with the reviewer (G6 of
-                // the plan of r017 slice 2); its step (R4, D11) builds it. Until then
-                // the rows around it compare, and its own test holds today's row.
-                let drawn = frame.rows[range.clone()]
-                    .iter()
-                    .position(|row| row.text.trim_start().starts_with("\u{2713} reviewer allowed"));
-                let Some(at) = drawn else {
-                    assert_part(&frame, range, rows);
-                    continue;
-                };
-                let after = rows.split_off(at + 1);
-                assert!(rows[at].trim_start().starts_with("\u{2713} allowed"), "{name}: {rows:#?}");
-                rows.pop();
-                assert_part(&frame, range.start..range.start + at, rows);
-                assert_part(&frame, range.start + at + 1..range.end, after);
+            for (range, rows) in ranges.into_iter().zip(played) {
+                assert_part(&frame, range, rows);
             }
         }
     }

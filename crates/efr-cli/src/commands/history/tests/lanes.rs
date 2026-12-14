@@ -315,7 +315,7 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     let verbose = shown(turns::imv_follow_up(), true);
     // NOTE: at 100 columns the reason wraps at its words, each next row 2 columns in.
     assert!(verbose.contains("\n    imv)\n"), "{verbose}");
-    let allowed = verbose.find("\u{2713} allowed \u{b7} write").expect(&verbose);
+    let allowed = verbose.find("\u{2713} reviewer allowed \u{b7} write").expect(&verbose);
     let reasoned = verbose.find(reason).expect(&verbose);
     assert!(allowed < reasoned, "{verbose}");
     assert!(
@@ -336,16 +336,14 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
 }
 
 /// R2-N2: `efr history` and `-v` show the allow row of a nearer dir as the follow view
-/// does, the granted path and the asked path, the granted path cut first at 60 columns.
-/// The file at home that the call wrote shows its `~` path on the fact of its call, as
-/// `imv-100` and `imv-60` draw it.
+/// does, the granted path and the asked path, the asked path cut first at 60 columns
+/// (D11 of r017 slice 2). The file at home that the call wrote shows its `~` path on the
+/// fact of its call, as `imv-100` and `imv-60` draw it.
 #[test]
 fn history_names_the_granted_and_the_asked_path_of_an_allow() {
     let fact = "  \u{2713} write the imv config  new ~/.config/imv/config +3";
-    for (cols, what) in [(100, "write ~/.config"), (60, "write \u{2026}")] {
-        let row = format!(
-            "  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer\n"
-        );
+    for (cols, asked) in [(100, "~/.config/imv/config"), (60, "~/\u{2026}/config")] {
+        let row = format!("  \u{2713} reviewer allowed \u{b7} write ~/.config (for {asked})\n");
         for shown in [false, true] {
             let page = page_of(turns::imv_follow_up(), None);
             let text = bare(&history(&page, Depth::NoColor, cols, false, shown));

@@ -369,8 +369,8 @@ impl TurnView {
         Step { settled, ..self.answer_rows(About::Approval(call_id), answer, rest, size) }
     }
 
-    /// The reviewer judged the exit of call `call_id`. An allow is one row, `✓ allowed ·
-    /// <what> · reviewer` (the spec row "efr rows"), which the call's rows follow at once,
+    /// The reviewer judged the exit of call `call_id`. An allow is one row, `✓ reviewer
+    /// allowed · <what>` (LN7-Calls 1), which the call's rows follow at once,
     /// as they follow an answer. A refusal of a running call is the row of the call,
     /// `! <label>  refused · <what>` ([`refused_call`](Self::refused_call)); one of no
     /// running call is one `!` row. An unsure verdict shows on the card of the question
