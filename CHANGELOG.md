@@ -96,6 +96,15 @@ into the GitHub release notes, and it stops when the section is missing.
   allowed`. At 60 columns it keeps the path that efr opened.
 - The `sandbox:` row of a call with a bus view or a network view stands under the
   call, names the view, and shows in `efr history -v` too.
+- A refused line of several commands shows the short reason `one command only` when
+  the long one does not fit.
+- At a narrow width the row of a refused delete cuts its command in its middle first.
+  Then it drops the parenthesis (`deletes ~`), then it keeps only the program of the
+  command (`$ sudo…`), and last it says `if empty` for the names.
+- After Ctrl+C the row of the stopped call stays, marked `interrupted`, with what it
+  changed, such as `interrupted · 2s · deleted 212 files`. The changes row and the
+  end row follow. When the end of the turn does not come within 3 s, or at a second
+  Ctrl+C, efr shows the row without what it changed and ends as before.
 
 ### Fixed
 
