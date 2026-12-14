@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use efr_permissions::{AllowRule, Cause, Decision, Effect, Reason, Subject};
-use efr_protocol::{ApprovalDecision, CallId, ExitKind, TurnId};
+use efr_protocol::{ApprovalDecision, CallId, ExitKind, RefusalKind, TurnId};
 use tokio::sync::oneshot;
 
 /// The calls of one conversation that wait for an answer. Cheap to clone; clones share
@@ -211,6 +211,31 @@ fn part_name(words: &[String]) -> String {
 /// A character that a named part shows: a letter, a digit or one of `._/:@%+,-`.
 fn plain(c: char) -> bool {
     c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '/' | ':' | '@' | '%' | '+' | ',' | '-')
+}
+
+/// Why a call was refused, for the person who follows the turn: the whole text
+/// (`tool_call_completed.refusal`) and, when a row can fit it from parts, its kind
+/// (`refusal_kind`, efr's r017 slice 2 plan, D5).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Refusal {
+    pub(crate) text: String,
+    pub(crate) kind: Option<Box<RefusalKind>>,
+}
+
+impl Refusal {
+    /// The refusal of a line that breaks the one-command rule of a line outside the
+    /// sandbox or of a line with a login: the first part of `problem`, the text for the
+    /// model.
+    pub(crate) fn one_command(problem: &str) -> Self {
+        Refusal { text: brief(problem), kind: Some(Box::new(RefusalKind::OneCommand)) }
+    }
+}
+
+impl From<String> for Refusal {
+    /// A refusal with no kind: a row shows the text as it is.
+    fn from(text: String) -> Self {
+        Refusal { text, kind: None }
+    }
 }
 
 /// Why the engine refused a call, in a few words for the person who follows the turn,

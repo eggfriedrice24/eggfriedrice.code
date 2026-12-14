@@ -11,7 +11,8 @@ use efr_permissions::{
 };
 use efr_protocol::{
     ApprovalDecision, ErrorCode, Event, ExitKind, ExitSource, Grant, JudgeKind, Launch, Mode,
-    ModeFallback, Origin, ProjectId, SandboxStatus, SandboxSurfaceRespond, Scope, Verdict,
+    ModeFallback, Origin, ProjectId, RefusalKind, SandboxStatus, SandboxSurfaceRespond, Scope,
+    Verdict,
 };
 use efr_scope::{Basis, Derivation};
 use pretty_assertions::assert_eq;
@@ -77,6 +78,16 @@ fn one_call(
 async fn started_launch(h: &Harness) -> Option<Launch> {
     match find(&h.events().await, |e| matches!(e, Event::ToolCallStarted { .. })) {
         Event::ToolCallStarted { launch, .. } => launch,
+        _ => unreachable!("find returns an event it accepted"),
+    }
+}
+
+/// The `refusal` and the `refusal_kind` of the first `tool_call_completed` of the log.
+async fn refused_call(h: &Harness) -> (Option<String>, Option<RefusalKind>) {
+    match find(&h.events().await, |e| matches!(e, Event::ToolCallCompleted { .. })) {
+        Event::ToolCallCompleted { refusal, refusal_kind, .. } => {
+            (refusal, refusal_kind.map(|kind| *kind))
+        }
         _ => unreachable!("find returns an event it accepted"),
     }
 }
@@ -301,6 +312,10 @@ async fn multi_command_unsandboxed_exit_refused_without_question() {
     assert!(!events.iter().any(|e| matches!(e, Event::ApprovalRequested { .. })));
     assert!(judgements(&h).await.is_empty(), "it is not a refusal of an exit");
     assert_eq!(started_launch(&h).await, None);
+    // The row fits the reason from its kind: the short words when the long ones do not
+    // fit (efr's r017 slice 2 plan, D5).
+    let brief = approvals::brief(efr_permissions::exits::ONE_COMMAND);
+    assert_eq!(refused_call(&h).await, (Some(brief), Some(RefusalKind::OneCommand)));
     h.finish();
 }
 
@@ -324,6 +339,10 @@ async fn a_login_line_with_more_than_one_command_is_refused_without_question() {
     let events = h.events().await;
     assert!(!events.iter().any(|e| matches!(e, Event::ApprovalRequested { .. })));
     assert_eq!(started_launch(&h).await, None);
+    // One kind for both rules: the board has one short form (efr's r017 slice 2 plan,
+    // D5).
+    let brief = approvals::brief(efr_permissions::exits::ONE_LOGIN);
+    assert_eq!(refused_call(&h).await, (Some(brief), Some(RefusalKind::OneCommand)));
     h.finish();
 }
 

@@ -273,7 +273,12 @@ turns.
   is recorded as `exit_judged` (judge `user`). Before it asks about a launch in the
   exit child, the check point applies the one-command rule
   (`efr_permissions::exits::unsandboxed_line_problem`): a line that carries more than
-  one command gets that text as a tool error with no question, and it is no refusal.
+  one command gets that text as a tool error with no question, and it does not count
+  as a refusal in a row. The same holds for a line with a login
+  (`login_line_problem`). The `tool_call_completed` of such a call holds the first
+  part of the text as its `refusal` and the kind `one_command` as its `refusal_kind`
+  (`approvals::Refusal::one_command`), so a narrow row can show the short words `one
+  command only` (efr's r017 slice 2 plan, D5).
 - A call whose `needs` break a rule of `Needs::check` fails in the toolbox before the
   engine sees it. Its `tool_call_completed` holds the first sentence of the rule as
   its `refusal` (`approvals::invalid_needs`), so the row reads `refused · needs.reason

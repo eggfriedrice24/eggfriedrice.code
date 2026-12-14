@@ -119,7 +119,7 @@ impl Turn {
                  may give up. Do not try it another way. If the user wants it, they run the \
                  command in their own shell: {line}"
             );
-            return Ok(Some(Authorization::Refused { message, refusal: Some(rationale) }));
+            return Ok(Some(Authorization::Refused { message, refusal: Some(rationale.into()) }));
         }
         let settings =
             decision.deciding().find_map(|reason| match (&reason.cause, &reason.subject) {
@@ -132,7 +132,7 @@ impl Turn {
                  them. Tell the user the change; they make it with `efr config set` or in \
                  config.toml."
             );
-            let refusal = Some("only you change efr's settings".to_owned());
+            let refusal = Some("only you change efr's settings".to_owned().into());
             return Ok(Some(Authorization::Refused { message, refusal }));
         }
         Ok(None)
@@ -189,7 +189,7 @@ impl Turn {
             // the call says only why it did not run.
             return Ok(Reviewed::Decided(Authorization::Denied {
                 message,
-                refusal: Some(exit::PAUSED_REFUSAL.to_owned()),
+                refusal: Some(exit::PAUSED_REFUSAL.to_owned().into()),
             }));
         }
         let unreviewed = if ruling.approver == Some(Approver::Guarded) {
@@ -225,7 +225,7 @@ impl Turn {
             self.record(events).await?;
             return Ok(Reviewed::Decided(Authorization::Denied {
                 message,
-                refusal: Some(refusal.for_user()),
+                refusal: Some(refusal.for_user().into()),
             }));
         }
         let key = self.model_key();

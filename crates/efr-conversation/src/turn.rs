@@ -96,7 +96,7 @@ use self::review::Reviewed;
 use self::stream::Response;
 use self::thought::Thoughts;
 use self::wait::{Answerer, Ended, Wait, Waited};
-use crate::approvals::{self, Approvals};
+use crate::approvals::{self, Approvals, Refusal};
 use crate::ask::{self, Question};
 use crate::attachments::{self, AttachmentIds, TurnAttachments};
 use crate::compaction::{Placed, Window, with_window};
@@ -385,11 +385,11 @@ enum Authorization {
     Allowed { approved_by: Option<ApprovedBy>, launch: Launch },
     /// The engine refused the call, or the user denied it; the model reads `message`,
     /// and the user `refusal` when the engine refused it.
-    Denied { message: String, refusal: Option<String> },
+    Denied { message: String, refusal: Option<Refusal> },
     /// The call could not be judged, such as an unknown tool, or a rule refused it
     /// before any question; the model reads `message`, and the user `refusal` for a
     /// rule's refusal.
-    Refused { message: String, refusal: Option<String> },
+    Refused { message: String, refusal: Option<Refusal> },
     /// The user interrupted the turn while the call waited for approval.
     Interrupted,
     /// The approval request expired unanswered; `away` when nobody answered while the
@@ -1461,13 +1461,13 @@ impl Turn {
             }])
             .await?;
             tracing::debug!(phase = "record_started", elapsed_ms = %watch, "phase=record_started elapsed_ms={}", watch);
-            let mut refused = None;
+            let mut refused: Option<Refusal> = None;
             let (mut outcome, mut interrupted) = match judged {
                 None if capped => (ToolOutcome::error(wake::CALL_CAP), false),
                 None => match gate {
                     Some(message) => {
                         self.stop_for_full(&message);
-                        refused = Some(approvals::brief(&message));
+                        refused = Some(approvals::brief(&message).into());
                         (ToolOutcome::error(message), false)
                     }
                     None if asks => self.ask_user(call_id, &tool_call.input).await?,
@@ -1520,6 +1520,8 @@ impl Turn {
                 self.keep(media, &mut outcome.output).await
             };
             let watch = Stopwatch::start();
+            let (refusal, refusal_kind) =
+                refused.map_or((None, None), |refused| (Some(refused.text), refused.kind));
             let mut events = vec![Event::ToolCallCompleted {
                 turn_id,
                 call_id,
@@ -1528,14 +1530,14 @@ impl Turn {
                 is_error: outcome.is_error,
                 exit_code: outcome.exit_code,
                 sandbox: outcome.sandbox.clone(),
-                refusal: refused,
+                refusal,
                 changes: outcome.changes.take(),
                 diff: outcome.diff.take(),
                 proof: outcome.proof,
                 quiet: outcome.quiet,
                 left_running: outcome.left_running,
                 attachments: kept.clone(),
-                refusal_kind: None,
+                refusal_kind,
                 interrupted: false,
             }];
             // NOTE: names only: the copy stays in efr's store, and the line at the end of
@@ -1692,7 +1694,7 @@ impl Turn {
             Judged::Refused(message) => {
                 // NOTE: needs that break a rule read as refused, with the rule, so the
                 // row says more than that the call failed (efr's r015 fix plan, C7).
-                let refusal = approvals::invalid_needs(&message);
+                let refusal = approvals::invalid_needs(&message).map(Refusal::from);
                 return Ok((Authorization::Refused { message, refusal }, Vec::new()));
             }
             Judged::Ruled(ruling) => ruling,
@@ -1722,17 +1724,19 @@ impl Turn {
                 self.refuse_floor(call, &ruling).await?;
                 Authorization::Denied {
                     message: approvals::denial(&call.name, &ruling.decision),
-                    refusal: Some(approvals::refusal(
-                        &ruling.decision,
-                        ruling.engine.locations().home(),
-                    )),
+                    refusal: Some(
+                        approvals::refusal(&ruling.decision, ruling.engine.locations().home())
+                            .into(),
+                    ),
                 }
             }
             Effect::Contain | Effect::Ask => match &ruling.problem {
-                // NOTE: no question and no refusal: the model splits the line.
+                // NOTE: no question and no refusal of an exit: the model splits the
+                // line, and the row says the short words of the rule when the long ones
+                // do not fit (efr's r017 slice 2 plan, D5).
                 Some(problem) => Authorization::Refused {
                     message: problem.clone(),
-                    refusal: Some(approvals::brief(problem)),
+                    refusal: Some(Refusal::one_command(problem)),
                 },
                 None => self.ask(call, &ruling).await?,
             },
