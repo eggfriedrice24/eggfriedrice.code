@@ -38,7 +38,7 @@ pub(super) fn target_dirs() -> Arc<TestDirs> {
 }
 
 /// True when `tool` is a file in a dir of the hidden shell's `PATH`.
-fn on_path(tool: &str) -> bool {
+pub(super) fn on_path(tool: &str) -> bool {
     ["/usr/bin", "/bin"].iter().any(|dir| Path::new(dir).join(tool).is_file())
 }
 

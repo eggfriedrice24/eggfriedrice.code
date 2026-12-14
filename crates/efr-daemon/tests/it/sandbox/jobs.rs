@@ -419,6 +419,46 @@ async fn shell_job_cache_deletes_not_applied() {
     daemon.stop().await.unwrap();
 }
 
+/// E5: a job that declares `needs.view` `mounts` gets the snapshot of the host's mounts
+/// of its start, as a call does (`mount_view.rs`): its `df` names `/` and no mount of
+/// the sandbox's binds below the test's dirs, with no review and no question.
+#[tokio::test]
+async fn shell_job_df_shows_host_mounts() {
+    let test = "shell_job_df_shows_host_mounts";
+    if !super::netview::on_path("df") {
+        skip(test, "df is not on PATH");
+        return;
+    }
+    let dirs = target_dirs();
+    let call = json!({
+        "command": "df --output=target",
+        "background": true,
+        "needs": { "view": ["mounts"], "reason": "the user asks how full the disks are" },
+    });
+    let model = Recorder::new(vec![Some(("shell", call)), None]);
+    let Some(daemon) = real_daemon(test, &dirs, Arc::clone(&model), &[]).await else { return };
+    let (sent, events) =
+        auto_turn(&daemon, 1, "how full are my disks?", ApprovalDecision::Deny).await;
+    assert!(questions(&events).is_empty(), "nobody was asked");
+    let [(info, _)] = one_job(&events);
+    assert_eq!(info.launch, Launch::contained());
+    let end = ended(&daemon, sent.conversation_id, "j1").await;
+    assert_eq!((end.state, end.exit_code), (JobState::Exited, Some(0)), "{}", end.tail);
+    assert_eq!(model.reviews(), 0, "a view has no review");
+    let output = std::fs::read_to_string(&info.output).unwrap();
+    let targets: Vec<&str> = output.lines().map(str::trim_end).collect();
+    assert_eq!(targets.first(), Some(&"Mounted on"), "{output}");
+    assert!(targets.contains(&"/"), "{output}");
+    // NOTE: the sandbox binds the project, the scratch dir and the masks below the
+    // test's dirs; the host has no mount there.
+    let root = dirs.root();
+    assert!(
+        !targets.iter().any(|target| Path::new(target).starts_with(root)),
+        "a row of the sandbox's own mounts: {output}"
+    );
+    daemon.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn shell_job_surface_change_quarantined_at_end() {
     let test = "shell_job_surface_change_quarantined_at_end";
