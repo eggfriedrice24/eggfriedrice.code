@@ -50,15 +50,25 @@ the question expires, and no job starts.
 
 ### What cannot run as a job
 
-In every mode, efr refuses a job whose line needs one of these. A job has no terminal
-for a password (its stdin is `/dev/null`), and a process that such a grant starts can
-outlive the job:
+efr refuses a job whose line needs one of these. A job has no terminal for a password
+(its stdin is `/dev/null`), and a process that such a grant starts can outlive the
+job.
 
-- `sudo` or another way to get more rights,
+In every mode, also in full mode:
+
+- `sudo` or another program that runs commands as another user,
+- a program that outlives the job, such as `docker run`, `systemd-run` or `crontab`.
+
+In `auto`, also:
+
+- a line that must run outside the sandbox,
 - a read of a masked file, such as a project `.env`,
-- a change of a file that runs code later, such as `~/.zshrc` (full mode runs it),
 - a desktop command that types or starts programs,
 - the whole D-Bus bus, or the socket of a container engine or a service manager.
+
+In `manual` and `cautious`, also:
+
+- a change of a file that runs code later, such as `~/.zshrc`. Full mode runs it.
 
 The agent then reads `this cannot run as a job; run that part in the foreground, and
 the rest as a job`. Your yes does not change this.
