@@ -91,7 +91,9 @@ So the mode follows the conversation into another terminal:
   takes the mode that the turn ran in, and prints a muted line, such as `,mode: auto
   for this terminal from the next prompt`. A turn that fell back for another reason,
   such as `auto` with no sandbox, gives the terminal no mode. Until then the prompt
-  corner and `efr settings` show the mode of `config.toml`.
+  corner and `efr settings` show the mode of `config.toml`. From its next prompt the
+  terminal names the mode that it took, so a conversation in `full` mode then has the
+  mode `auto`.
 
 No turn runs in full mode unless its own prompt names `full` (from `,mode full`, from
 `,resume`, or from `efr send --mode full`) or `config.toml` makes `full` the default.
@@ -295,7 +297,9 @@ a secret, send an API key to a host, or write `config.toml`.
 - A turn that a job notice starts runs with at most `auto`.
 - A prompt that names no mode runs a conversation's `full` as `auto`: a new terminal
   that picks the conversation up, a terminal that chose no mode, and `efr send` with
-  no mode. Use `,mode full` or `,resume` in that terminal.
+  no mode. Use `,mode full` or `,resume` in that terminal. After a pick-up, the
+  terminal names `auto` from its next prompt, and the mode of the conversation is
+  then `auto`. Then only `,mode full` brings full mode back.
 - efrd refuses full mode when it runs as root, when `snapshot.enabled` or
   `undo.enabled` is `false`, and when the hidden shell is no zsh.
 

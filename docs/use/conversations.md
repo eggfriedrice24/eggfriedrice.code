@@ -168,11 +168,13 @@ an `efr send` in a script, is never picked up.
 A picked-up conversation keeps its permission mode, but at most `auto`. When the new
 terminal chose no mode, its first prompt runs in the conversation's mode, and the
 terminal then takes that mode and prints a muted line, such as `,mode: auto for this
-terminal from the next prompt`. A conversation in full mode runs that prompt as `auto` and says so:
-`this turn runs as auto: full mode needs ,mode full in this terminal`. `,mode full` or
-`,resume` brings full mode back. Until that first prompt, the prompt corner of the new
-terminal shows the mode of `config.toml`. [Permission
-modes](modes.md#the-mode-of-a-conversation) tells more.
+terminal from the next prompt`. A conversation in full mode runs that prompt as `auto`
+and says so: `this turn runs as auto: full mode needs ,mode full in this terminal`.
+From its next prompt the terminal names `auto`, and the mode of the conversation is
+then `auto`. `,mode full` brings full mode back. `,resume` brings it back only before
+that next prompt. Until the first prompt, the prompt corner of the new terminal shows
+the mode of `config.toml`. [Permission modes](modes.md#the-mode-of-a-conversation)
+tells more.
 
 `conversation.follow_project = false` keeps one conversation per terminal, in all
 scopes.
