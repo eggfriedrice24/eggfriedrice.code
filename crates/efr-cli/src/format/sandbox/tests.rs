@@ -607,12 +607,16 @@ fn the_quarantine_lines_name_each_change_and_what_efr_did() {
         rule: "commondir_in_main_git_dir".to_owned(),
         key: Some("core.fsmonitor".to_owned()),
         quarantined: true,
+        does: None,
+        dir: false,
     };
     let reported = SurfaceChange {
         path: PathBuf::from("/home/u/p/app/.git/objects/info/alternates"),
         rule: "alternates".to_owned(),
         key: None,
         quarantined: false,
+        does: None,
+        dir: false,
     };
     assert_eq!(
         surface_change(&quarantined, home()),
@@ -647,6 +651,8 @@ fn the_quarantine_line_of_a_new_floor_says_a_new_protected_path() {
         rule: "floor_created".to_owned(),
         key: None,
         quarantined: true,
+        does: None,
+        dir: false,
     };
     assert_eq!(
         surface_rows(&[floor], false, home()),

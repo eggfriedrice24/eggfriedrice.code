@@ -66,12 +66,16 @@ fn quarantine_moves_entries_and_writes_the_index() {
             rule: "commondir_in_main_git_dir".to_owned(),
             key: None,
             quarantined: true,
+            does: None,
+            dir: false,
         },
         SurfaceChange {
             path: temp.path().join("repo/.envrc"),
             rule: "protected_name_created".to_owned(),
             key: None,
             quarantined: false,
+            does: None,
+            dir: false,
         },
     ];
     let dir = temp.path().join("quarantine/call");
@@ -98,6 +102,8 @@ fn a_second_quarantine_of_a_job_keeps_the_first_entries() {
         rule: rule.to_owned(),
         key: None,
         quarantined: true,
+        does: None,
+        dir: false,
     };
     let dir = temp.path().join("quarantine/call");
     quarantine(&mut [change(repo.join("hooks/pre-commit"), "hook_planted")], &dir).unwrap();
@@ -116,6 +122,8 @@ fn an_entry_that_cannot_move_is_reported_as_not_quarantined() {
         rule: "config_code_key".to_owned(),
         key: Some("core.fsmonitor".to_owned()),
         quarantined: true,
+        does: None,
+        dir: false,
     }];
     quarantine(&mut changes, &temp.path().join("q")).unwrap();
     assert!(!changes[0].quarantined);

@@ -4,7 +4,7 @@ use serde_json::json;
 use crate::{
     ActionFacts, BlockReason, Blocked, BusKind, BusProxyOff, BusRefusal, CacheMode, DesktopKind,
     EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, Grant, HostFact, Launch, Mode,
-    ModeFallback, NeedFact, NeedView, Needs, NetworkMode, ProtocolError, SandboxStatus,
+    ModeFallback, NeedFact, NeedView, Needs, NetworkMode, PathDoes, ProtocolError, SandboxStatus,
     SandboxSummary,
 };
 
@@ -622,6 +622,8 @@ fn a_surface_change_says_what_it_does_in_words() {
         rule: rule.to_owned(),
         key: key.map(str::to_owned),
         quarantined: true,
+        does: None,
+        dir: false,
     };
     assert_eq!(change("config_code_key", Some("core.fsmonitor")).what(), "core.fsmonitor");
     assert_eq!(change("config_worktree_appeared", None).what(), "a new config.worktree");
@@ -632,6 +634,35 @@ fn a_surface_change_says_what_it_does_in_words() {
     assert_eq!(deep, "submodule git dirs deeper than efr checks");
     assert_eq!(change("floor_created", None).what(), "a new protected path");
     assert_eq!(change("a_later_rule", None).what(), "a later rule");
+}
+
+#[rstest::rstest]
+#[case::autostart(Some(PathDoes::Autostart), "a program in it runs at login")]
+#[case::shell_startup(Some(PathDoes::ShellStartup), "your shell runs it at each start")]
+#[case::path_dir(Some(PathDoes::PathDir), "programs in it are on your PATH")]
+#[case::tool_config(Some(PathDoes::ToolConfig), "a tool runs code from it")]
+#[case::unknown(Some(PathDoes::Unknown), "a new protected path")]
+#[case::an_older_efrd(None, "a new protected path")]
+fn a_new_protected_path_says_what_it_does(#[case] does: Option<PathDoes>, #[case] want: &str) {
+    let change = crate::SurfaceChange {
+        path: "/home/u/.config/autostart".into(),
+        rule: crate::FLOOR_CREATED.to_owned(),
+        key: None,
+        quarantined: true,
+        does,
+        dir: true,
+    };
+    assert_eq!(change.what(), want);
+}
+
+#[test]
+fn a_surface_change_of_an_older_efrd_reads_with_no_kind_as_a_file() {
+    let old = json!({ "path": "/home/u/.zshrc", "rule": "floor_created", "quarantined": true });
+    let change: crate::SurfaceChange = serde_json::from_value(old.clone()).unwrap();
+    assert_eq!((change.does, change.dir), (None, false));
+    assert_eq!(serde_json::to_value(&change).unwrap(), old, "it writes no new member");
+    let later: PathDoes = serde_json::from_value(json!("login_hook")).unwrap();
+    assert_eq!(later, PathDoes::Unknown);
 }
 
 #[test]

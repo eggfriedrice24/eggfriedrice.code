@@ -8,6 +8,13 @@
       "rule": "commondir_in_main_git_dir",
       "key": "core.fsmonitor",
       "quarantined": true
+    },
+    {
+      "path": "/home/me/.config/autostart",
+      "rule": "floor_created",
+      "quarantined": true,
+      "does": "autostart",
+      "dir": true
     }
   ],
   "quarantined": true,

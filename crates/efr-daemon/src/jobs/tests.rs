@@ -676,6 +676,8 @@ async fn restart_reads_leftover_result() {
         rule: "new_hook".to_owned(),
         key: None,
         quarantined: true,
+        does: None,
+        dir: false,
     };
     let result = efr_sandbox::SandboxResult {
         started: true,

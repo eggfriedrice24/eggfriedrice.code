@@ -428,6 +428,8 @@ async fn a_key_answers_the_quarantine_question_with_its_own_id() {
                 rule: "commondir_in_main_git_dir".to_owned(),
                 key: Some("core.fsmonitor".to_owned()),
                 quarantined: true,
+                does: None,
+                dir: false,
             }],
         };
         conn.item(sub, &item(11, request)).await;

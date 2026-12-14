@@ -43,34 +43,35 @@ use crate::{
     DevicePairStart, DevicePairStartItem, DeviceProve, DeviceProveResult, DevicePushSet,
     DevicePushSetResult, DeviceRevoke, DeviceRevokeResult, Draft, DraftPart, EffectiveSettings,
     ErrorBody, ErrorCode, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitRecord,
-    ExitSource, FileChange, FileChanges, ForcedFiles, ForwardOutcome, FullModeStatus, FullRefusal,
-    GitCounts, Grant, HeldConfig, HeldReason, Hello, HelloResult, HostFact, InputRespond,
-    InputRespondResult, InputWait, JobCgroup, JobFacts, JobId, JobInfo, JobState, JobStopBy,
-    JobsList, JobsListResult, JobsStop, JobsStopResult, JudgeKind, Judgement, LateSteer, Launch,
-    LeaseReport, LeaseReportResult, LimitKind, LimitReached, LimitWindow, LiveTurn, LoginKind,
-    Method, MissingUploads, Mode, ModeFallback, ModelInfo, ModelSource, ModelsList,
-    ModelsListResult, MovedCall, NeedFact, NetworkMode, NewReason, NotSavedReason, NoticeKind,
-    Origin, OtherAccount, OtherFiles, OthersFull, OverriddenSettings, PROTOCOL_VERSION, PageCursor,
-    PairEnd, PairingId, PairingQr, PathClassName, PauseReason, PortForward, Presence, PresenceSet,
-    PresenceSetResult, PresenceSource, ProgramFact, ProjectId, ProjectInfo, ProjectsList,
-    ProjectsListResult, PromptSend, PromptSendResult, PromptWithdraw, PromptWithdrawResult,
-    ProveContext, ProveMessage, ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach,
-    PtyAttachItem, PtyId, PtyResize, PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult,
-    PushTestRow, QuestionId, QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult,
-    RecentCommand, RecentConversation, RefChange, RefusalKind, RepoHint, ReportedFile, RequestId,
-    ResentSteers, Risk, RootDir, RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells,
-    SandboxCheck, SandboxExplain, SandboxExplainResult, SandboxPathRole, SandboxPaths,
-    SandboxStatus, SandboxSummary, SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope,
-    ScopeName, ScratchDirUsage, ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState,
-    SearchKind, SearchLine, SearchPartial, SearchRow, SearchStats, SecretFile, SecretText,
-    SentForm, Seq, ServerFrame, ShellCommandEnd, ShellContext, ShellInterrupt,
-    ShellInterruptResult, ShellStatus, ShellStatusResult, Size, SnapshotPhase, StopReason,
-    StoppedCall, StoredCopyReason, SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact,
-    TextRange, TurnId, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
-    TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry,
-    UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer,
-    UserAuthorization, Verdict, WakeLimitOf, Watch, WebAction, WebError, WebResult, WebSource,
-    WithdrawTarget, WithdrawnPrompt, WithdrawnSteer, WithheldReason,
+    ExitSource, FLOOR_CREATED, FileChange, FileChanges, ForcedFiles, ForwardOutcome,
+    FullModeStatus, FullRefusal, GitCounts, Grant, HeldConfig, HeldReason, Hello, HelloResult,
+    HostFact, InputRespond, InputRespondResult, InputWait, JobCgroup, JobFacts, JobId, JobInfo,
+    JobState, JobStopBy, JobsList, JobsListResult, JobsStop, JobsStopResult, JudgeKind, Judgement,
+    LateSteer, Launch, LeaseReport, LeaseReportResult, LimitKind, LimitReached, LimitWindow,
+    LiveTurn, LoginKind, Method, MissingUploads, Mode, ModeFallback, ModelInfo, ModelSource,
+    ModelsList, ModelsListResult, MovedCall, NeedFact, NetworkMode, NewReason, NotSavedReason,
+    NoticeKind, Origin, OtherAccount, OtherFiles, OthersFull, OverriddenSettings, PROTOCOL_VERSION,
+    PageCursor, PairEnd, PairingId, PairingQr, PathClassName, PathDoes, PauseReason, PortForward,
+    Presence, PresenceSet, PresenceSetResult, PresenceSource, ProgramFact, ProjectId, ProjectInfo,
+    ProjectsList, ProjectsListResult, PromptSend, PromptSendResult, PromptWithdraw,
+    PromptWithdrawResult, ProveContext, ProveMessage, ProviderStatus, ProviderWarm,
+    ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize, PtyResizeResult, PtyWrite,
+    PtyWriteResult, PushTestResult, PushTestRow, QuestionId, QuestionOption, QuestionReply,
+    QuestionRespond, QuestionRespondResult, RecentCommand, RecentConversation, RefChange,
+    RefusalKind, RepoHint, ReportedFile, RequestId, ResentSteers, Risk, RootDir, RootFiles,
+    RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck, SandboxExplain,
+    SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus, SandboxSummary,
+    SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScratchDirUsage,
+    ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind, SearchLine,
+    SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq, ServerFrame,
+    ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
+    ShellStatusResult, Size, SnapshotPhase, StopReason, StoppedCall, StoredCopyReason,
+    SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt,
+    TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo,
+    TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused,
+    UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer, UserAuthorization, Verdict, WakeLimitOf,
+    Watch, WebAction, WebError, WebResult, WebSource, WithdrawTarget, WithdrawnPrompt,
+    WithdrawnSteer, WithheldReason,
 };
 
 /// The directory of the frozen fixtures.
@@ -163,6 +164,7 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.push(fixture("notice_kinds.json", &NoticeKind::ALL.to_vec()));
     fixtures.push(fixture("forward_outcomes.json", &ForwardOutcome::ALL.to_vec()));
     fixtures.push(fixture("block_reasons.json", &BlockReason::ALL.to_vec()));
+    fixtures.push(fixture("path_does.json", &PathDoes::ALL.to_vec()));
     fixtures.push(fixture("approval_decisions.json", &approval_decision_samples()));
     fixtures.push(fixture("refusal_kinds.json", &refusal_kind_samples()));
     fixtures.push(fixture("always_saved.json", &always_saved_samples()));
@@ -1057,6 +1059,20 @@ fn surface_change() -> SurfaceChange {
         rule: "commondir_in_main_git_dir".into(),
         key: Some("core.fsmonitor".into()),
         quarantined: true,
+        does: None,
+        dir: false,
+    }
+}
+
+/// A new protected folder that a call made: `~/.config/autostart`.
+fn floor_change() -> SurfaceChange {
+    SurfaceChange {
+        path: "/home/me/.config/autostart".into(),
+        rule: FLOOR_CREATED.into(),
+        key: None,
+        quarantined: true,
+        does: Some(PathDoes::Autostart),
+        dir: true,
     }
 }
 
@@ -3331,7 +3347,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
         Event::SandboxSurfaceChanged {
             turn_id: turn_id(),
             call_id: call_id(),
-            changes: vec![surface_change()],
+            changes: vec![surface_change(), floor_change()],
             quarantined: true,
             asks: true,
         },
@@ -3339,7 +3355,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             turn_id: turn_id(),
             call_id: call_id(),
             question_id: question_id(),
-            changes: vec![surface_change()],
+            changes: vec![surface_change(), floor_change()],
         },
         Event::SurfaceQuestionAnswered {
             turn_id: turn_id(),
@@ -3487,7 +3503,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             tail: "ready in 412 ms\nGET / 200\n".into(),
             matched: vec!["error: worker 2 exited".into(), "error: worker 3 exited".into()],
             matched_dropped: 4,
-            surface_changes: vec![surface_change()],
+            surface_changes: vec![surface_change(), floor_change()],
             quarantined: true,
             survivors: vec!["node".into()],
             launcher_lost: true,

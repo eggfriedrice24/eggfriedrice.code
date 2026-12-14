@@ -95,7 +95,14 @@ fn an_end_with_no_command_has_no_command_part() {
 }
 
 fn change(path: &str, rule: &str) -> SurfaceChange {
-    SurfaceChange { path: path.into(), rule: rule.into(), key: None, quarantined: true }
+    SurfaceChange {
+        path: path.into(),
+        rule: rule.into(),
+        key: None,
+        quarantined: true,
+        does: None,
+        dir: false,
+    }
 }
 
 #[rstest]

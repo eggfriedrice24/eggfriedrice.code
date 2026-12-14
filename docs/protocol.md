@@ -1511,3 +1511,12 @@ No protocol version has shipped yet.
   client then writes the rows as before. New fixtures `wake_limits.json` and
   `job_facts.json`; the fixtures `events/job_ended.json`, `events/job_notice.json` and
   `events/job_notice_held.json` now set them.
+- Version 1, additive (unreleased, v0.0.17): a `SurfaceChange` (in
+  `sandbox_surface_changed`, `surface_question_requested`, `job_ended` and the facts
+  of a job row) gains an optional `does`, what a new protected path (rule
+  `floor_created`) does: `autostart`, `shell_startup`, `path_dir` or `tool_config`;
+  an unknown value reads as `unknown`. It also gains an optional `dir`, true when the
+  path is a directory. A client shows the words of `does`, such as `a program in it
+  runs at login`, and `a new protected path` when `does` is absent or unknown. Both
+  are absent from an older efrd, and `dir` is absent for a file. New fixture
+  `path_does.json`; the fixtures of these 3 events now carry a new protected folder.

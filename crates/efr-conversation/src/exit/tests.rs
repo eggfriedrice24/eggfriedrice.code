@@ -748,6 +748,8 @@ fn only_quarantined_changes_are_asked_about() {
         rule: "rule".to_owned(),
         key: key.map(str::to_owned),
         quarantined,
+        does: None,
+        dir: false,
     };
     let summary = SandboxSummary {
         confined: true,

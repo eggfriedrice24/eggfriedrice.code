@@ -120,7 +120,14 @@ impl SurfaceRule {
 
     /// The change of this rule at `path`.
     fn change(self, path: PathBuf, key: Option<String>) -> SurfaceChange {
-        SurfaceChange { path, rule: self.as_str().to_owned(), key, quarantined: self.quarantines() }
+        SurfaceChange {
+            path,
+            rule: self.as_str().to_owned(),
+            key,
+            quarantined: self.quarantines(),
+            does: None,
+            dir: false,
+        }
     }
 }
 

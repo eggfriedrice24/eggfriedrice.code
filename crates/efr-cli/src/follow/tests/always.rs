@@ -185,6 +185,8 @@ async fn a_key_ignored_at_quarantine_question() {
                 rule: "config_key".to_owned(),
                 key: Some("core.fsmonitor".to_owned()),
                 quarantined: true,
+                does: None,
+                dir: false,
             }],
         };
         conn.item(sub, &item(11, request)).await;

@@ -49,6 +49,8 @@ fn planted() -> SurfaceChange {
         rule: "new_hook".to_owned(),
         key: None,
         quarantined: true,
+        does: None,
+        dir: false,
     }
 }
 

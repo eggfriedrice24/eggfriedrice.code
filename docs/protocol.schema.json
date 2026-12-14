@@ -11747,6 +11747,36 @@
         }
       ]
     },
+    "PathDoes": {
+      "description": "What a new protected path does (`SurfaceChange.does`, v0.0.17): why efr moved it to\nquarantine.",
+      "oneOf": [
+        {
+          "const": "autostart",
+          "description": "An autostart or service dir, such as `~/.config/autostart`.",
+          "type": "string"
+        },
+        {
+          "const": "shell_startup",
+          "description": "A file that the shell reads at each start, such as `~/.zshrc`.",
+          "type": "string"
+        },
+        {
+          "const": "path_dir",
+          "description": "A directory on the `PATH`.",
+          "type": "string"
+        },
+        {
+          "const": "tool_config",
+          "description": "A config from which a tool runs code.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A kind that this build does not know.",
+          "type": "string"
+        }
+      ]
+    },
     "PauseReason": {
       "description": "Why the classifier stops for the rest of a turn.",
       "oneOf": [
@@ -14381,6 +14411,21 @@
     "SurfaceChange": {
       "description": "One change to a git setting or another file that runs code, found by the surface\nguard after a call.",
       "properties": {
+        "dir": {
+          "description": "True when the changed path is a directory. The launcher sets it. From v0.0.17;\nabsent for a file and from an older efrd.",
+          "type": "boolean"
+        },
+        "does": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PathDoes"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the new protected path of a [`FLOOR_CREATED`] change does, such as\n`autostart`. efrd sets it from the floors of the call. From v0.0.17; absent for\na git setting and from an older efrd."
+        },
         "key": {
           "description": "The code key it sets, such as `core.fsmonitor`.",
           "type": [

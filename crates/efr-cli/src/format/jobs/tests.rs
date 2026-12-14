@@ -189,6 +189,8 @@ fn a_guard_stop_a_lost_launcher_survivors_and_a_cut_output_are_named() {
         rule: "hook_in_new_repository".to_owned(),
         key: None,
         quarantined: true,
+        does: None,
+        dir: false,
     };
     let survivors = vec!["sleep".to_owned(), "node".to_owned()];
     let end = Ended {

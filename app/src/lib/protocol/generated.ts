@@ -2415,6 +2415,11 @@ export type BlockReason =
   | "denied"
   | "unknown";
 /**
+ * What a new protected path does (`SurfaceChange.does`, v0.0.17): why efr moved it to
+ * quarantine.
+ */
+export type PathDoes = "autostart" | "shell_startup" | "path_dir" | "tool_config" | "unknown";
+/**
  * What a step of the web tool does.
  */
 export type WebAction = "search" | "open" | "find" | "unknown";
@@ -5545,6 +5550,17 @@ export interface BusRefusal {
  * guard after a call.
  */
 export interface SurfaceChange {
+  /**
+   * True when the changed path is a directory. The launcher sets it. From v0.0.17;
+   * absent for a file and from an older efrd.
+   */
+  dir?: boolean;
+  /**
+   * What the new protected path of a [`FLOOR_CREATED`] change does, such as
+   * `autostart`. efrd sets it from the floors of the call. From v0.0.17; absent for
+   * a git setting and from an older efrd.
+   */
+  does?: PathDoes | null;
   /**
    * The code key it sets, such as `core.fsmonitor`.
    */

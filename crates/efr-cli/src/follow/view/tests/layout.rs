@@ -1375,6 +1375,8 @@ fn changed_git_settings_show_under_the_call_when_nothing_asks() {
             rule: rule.to_owned(),
             key: key.map(str::to_owned),
             quarantined,
+            does: None,
+            dir: false,
         };
     let changed = Event::SandboxSurfaceChanged {
         turn_id: turn(),

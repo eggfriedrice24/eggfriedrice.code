@@ -7,7 +7,14 @@ use efr_protocol::SurfaceChange;
 use super::{INDEX, restore};
 
 fn change(path: PathBuf, quarantined: bool) -> SurfaceChange {
-    SurfaceChange { path, rule: "commondir_in_main_git_dir".to_owned(), key: None, quarantined }
+    SurfaceChange {
+        path,
+        rule: "commondir_in_main_git_dir".to_owned(),
+        key: None,
+        quarantined,
+        does: None,
+        dir: false,
+    }
 }
 
 #[test]

@@ -210,15 +210,71 @@ pub struct SurfaceChange {
     pub key: Option<String>,
     /// True when the launcher moved it to quarantine, where nothing reads it.
     pub quarantined: bool,
+    /// What the new protected path of a [`FLOOR_CREATED`] change does, such as
+    /// `autostart`. efrd sets it from the floors of the call. From v0.0.17; absent for
+    /// a git setting and from an older efrd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub does: Option<PathDoes>,
+    /// True when the changed path is a directory. The launcher sets it. From v0.0.17;
+    /// absent for a file and from an older efrd.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dir: bool,
+}
+
+/// What a new protected path does (`SurfaceChange.does`, v0.0.17): why efr moved it to
+/// quarantine.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum PathDoes {
+    /// An autostart or service dir, such as `~/.config/autostart`.
+    Autostart,
+    /// A file that the shell reads at each start, such as `~/.zshrc`.
+    ShellStartup,
+    /// A directory on the `PATH`.
+    PathDir,
+    /// A config from which a tool runs code.
+    ToolConfig,
+    /// A kind that this build does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl PathDoes {
+    /// Every kind, in the order of the enum.
+    pub const ALL: [PathDoes; 5] = [
+        PathDoes::Autostart,
+        PathDoes::ShellStartup,
+        PathDoes::PathDir,
+        PathDoes::ToolConfig,
+        PathDoes::Unknown,
+    ];
+
+    /// What the path does, in the words of the card, the job row and the phone:
+    /// `a program in it runs at login`. A kind that this build does not know reads
+    /// `a new protected path`.
+    pub fn words(self) -> &'static str {
+        match self {
+            PathDoes::Autostart => "a program in it runs at login",
+            PathDoes::ShellStartup => "your shell runs it at each start",
+            PathDoes::PathDir => "programs in it are on your PATH",
+            PathDoes::ToolConfig => "a tool runs code from it",
+            PathDoes::Unknown => "a new protected path",
+        }
+    }
 }
 
 impl SurfaceChange {
     /// What the change does, for a person: the code key it sets, else its rule in
-    /// words, such as `a new config.worktree`. A rule that this build does not know
-    /// shows its name with spaces.
+    /// words, such as `a new config.worktree`. A new protected path gives the words of
+    /// its [`PathDoes`], and `a new protected path` with none. A rule that this build
+    /// does not know shows its name with spaces.
     pub fn what(&self) -> String {
         if let Some(key) = &self.key {
             return key.clone();
+        }
+        if self.rule == FLOOR_CREATED {
+            return self.does.unwrap_or(PathDoes::Unknown).words().to_owned();
         }
         let words = match self.rule.as_str() {
             "commondir_in_main_git_dir" => "a commondir that points git at another config",
@@ -236,7 +292,6 @@ impl SurfaceChange {
             "modules_too_deep" => "submodule git dirs deeper than efr checks",
             "alternates_changed" => "git objects from another place",
             "protected_name_created" => "a new agent or editor config",
-            FLOOR_CREATED => "a new protected path",
             other => return other.replace('_', " "),
         };
         words.to_owned()

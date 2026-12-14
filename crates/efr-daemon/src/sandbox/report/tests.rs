@@ -73,6 +73,8 @@ async fn the_report_names_new_and_changed_surface_files_of_the_turn() {
         rule: "code_key".to_owned(),
         key: Some("core.fsmonitor".to_owned()),
         quarantined: true,
+        does: None,
+        dir: false,
     };
     turns.changes(turn, &[planted("sub/.git/config"), planted(".git/commondir")]);
     // NOTE: the user kept the first one, so it runs later; the other stays in

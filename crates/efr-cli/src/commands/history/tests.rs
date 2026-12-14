@@ -521,6 +521,8 @@ fn sandbox_events() -> Vec<EventEnvelope> {
         rule: "commondir_in_main_git_dir".to_owned(),
         key: Some("core.fsmonitor".to_owned()),
         quarantined: true,
+        does: None,
+        dir: false,
     };
     let events = vec![
         Event::TurnStarted {

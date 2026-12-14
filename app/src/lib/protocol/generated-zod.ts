@@ -224,6 +224,7 @@ import type {
   PairingId,
   PairingQr,
   PathClassName,
+  PathDoes,
   PauseReason,
   PortForward,
   Presence,
@@ -1817,7 +1818,13 @@ export const jobStopBySchema = z
   ])
   .catch("unknown") satisfies z.ZodType<JobStopBy>;
 
+export const pathDoesSchema = z
+  .enum(["autostart", "shell_startup", "path_dir", "tool_config", "unknown"])
+  .catch("unknown") satisfies z.ZodType<PathDoes>;
+
 export const surfaceChangeSchema = z.object({
+  dir: z.boolean().exactOptional(),
+  does: pathDoesSchema.nullable().exactOptional(),
   key: z.string().nullable().exactOptional(),
   path: z.string(),
   quarantined: z.boolean(),
