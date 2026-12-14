@@ -138,22 +138,24 @@ fn the_rows_of_the_rex_turn_are_the_design_in_each_depth() {
 }
 
 /// `imv-100` and `imv-60`: the changes row names the files in the order of the calls,
-/// with the hint of `efr undo` because a shell call wrote a file; at 60 the names go.
+/// the file at home by its `~` path, with the hint of `efr undo` because a shell call
+/// wrote a file; at 60 the names go.
 #[test]
 fn the_changes_row_of_the_imv_turn_is_its_frames() {
+    let start = "2 files changed";
     for (cols, number) in [(100, 2), (60, 4)] {
         let name = format!("imv-{cols}");
         let rows = text_rows(turns::imv_follow_up(), cols);
-        let changes = row_of(&rows, "3 files changed");
-        assert_eq!(rows[changes], frame_row(&name, "3 files changed"), "{name}");
+        let changes = row_of(&rows, start);
+        assert_eq!(rows[changes], frame_row(&name, start), "{name}");
         // The done row of the turn comes right after it.
         let plain = Frame::plain(&name).unwrap();
-        let done = &plain.rows[plain.row("3 files changed").unwrap() + 1].text;
+        let done = &plain.rows[plain.row(start).unwrap() + 1].text;
         assert_eq!(rows[changes + 1], done.trim_end(), "{name}");
         let frame = Frame::load("LN5-Imv", number).unwrap();
         let rows = screen(turns::imv_follow_up(), design_options(Depth::TrueColor, cols), cols);
-        let at = frame.row("3 files changed").unwrap();
-        let real = format!("{}\n", rows[row_of(&rows, "3 files changed")]);
+        let at = frame.row(start).unwrap();
+        let real = format!("{}\n", rows[row_of(&rows, start)]);
         assert_rows(&frame, at..=at, &real, Depth::TrueColor);
     }
 }
@@ -394,8 +396,22 @@ fn every_row_of_the_lanes_frames_is_the_design() {
             let frame = Frame::plain(&name).unwrap();
             let ranges = turns_of(&frame);
             assert_eq!(ranges.len(), played.len(), "{name}: {ranges:?}");
-            for (range, rows) in ranges.into_iter().zip(played) {
-                assert_part(&frame, range, rows);
+            for (range, mut rows) in ranges.into_iter().zip(played) {
+                // NOTE: `imv-*` draws the allow row that leads with the reviewer (G6 of
+                // the plan of r017 slice 2); its step (R4, D11) builds it. Until then
+                // the rows around it compare, and its own test holds today's row.
+                let drawn = frame.rows[range.clone()]
+                    .iter()
+                    .position(|row| row.text.trim_start().starts_with("\u{2713} reviewer allowed"));
+                let Some(at) = drawn else {
+                    assert_part(&frame, range, rows);
+                    continue;
+                };
+                let after = rows.split_off(at + 1);
+                assert!(rows[at].trim_start().starts_with("\u{2713} allowed"), "{name}: {rows:#?}");
+                rows.pop();
+                assert_part(&frame, range.start..range.start + at, rows);
+                assert_part(&frame, range.start + at + 1..range.end, after);
             }
         }
     }

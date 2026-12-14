@@ -128,58 +128,81 @@ fn a_lanes_board_keeps_the_newest_round_and_no_light_frame() {
     assert!(dropped("LN6-Depths", 3) && dropped("LN6-Depths", 6));
     assert!(dropped("LN5-Fail", 13) && !dropped("LN5-Fail", 14));
     assert!(dropped("LN5-Rex", 2) && dropped("LN5-Full", 3));
+    // The long turn of 0.0.17: round 5 at 100 and 60, and the cautious push.
+    assert!([2, 3, 5].iter().all(|&frame| !dropped("LN5-Long", frame)));
+    assert!(dropped("LN5-Long", 1) && dropped("LN5-Long", 4));
     assert!(LANES_KEPT.iter().all(|(board, _)| board.starts_with("LN")));
     assert_eq!(depth_of("LN6-Fail", 2, Some("NO_COLOR \u{b7} 100")), (Depth::NoColor, Some(1)));
     assert_eq!(depth_of("LN6-Fail", 3, Some("ASCII, 16 colours")), (Depth::Ansi16, None));
 }
 
 #[test]
-fn a_wrapped_first_command_goes_on_at_column_eight() {
-    let mut rows = indented_rows(&[
+fn the_fixed_boards_draw_the_corrections_of_r016_themselves() {
+    // F1, F2, F6, F10 and F11 went: the boards of 0.0.17 draw them, so a frame passes
+    // as the board has it.
+    let rows = indented_rows(&[
         ("      ", "$ cargo clippy -p efr-daemon --all-targets -- -D"),
-        ("      ", "warnings"),
-        ("    ", "+         if a &&"),
-        ("      ", "b() {"),
+        ("        ", "warnings"),
+        ("\u{203a}   ", "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o less"),
+        ("  ", "find where rex gets started  3s   ctx 38%"),
     ]);
-    correct_lanes("LN6-Full", 2, &mut rows).unwrap();
-    assert_eq!(
-        joined(&rows),
-        [
-            "      $ cargo clippy -p efr-daemon --all-targets -- -D",
-            "        warnings",
-            "    +         if a &&",
-            "      b() {"
-        ],
-        "only the row after a command row moves; the rest of a diff row stays"
-    );
-    let mut none = indented_rows(&[("      ", "$ ls")]);
-    assert!(correct_lanes("LN6-Full", 2, &mut none).is_err(), "a board that changed shows");
-}
-
-#[test]
-fn the_hint_under_an_open_view_of_ctrl_o_says_less() {
-    let hint = |last: &str| {
-        let text =
-            format!("enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o {last}");
-        indented_rows(&[("      ", "$ cargo test"), ("      ", "x"), ("\u{203a}   ", &text)])
-    };
-    for frame in [3, 4, 6, 7] {
-        let mut rows = hint("all");
-        correct_lanes("LN6-Full", frame, &mut rows).unwrap();
-        assert_eq!(joined(&rows)[2], joined(&hint("less"))[2], "frame {frame}");
+    for (board, frame) in
+        [("LN6-Full", 2), ("LN6-Full", 6), ("LN6-Depths", 4), ("LN6-Rules", 3), ("LN5-Long", 2)]
+    {
+        let mut corrected = rows.clone();
+        correct_lanes(board, frame, &mut corrected).unwrap();
+        assert_eq!(corrected, rows, "{board} {frame}");
     }
-    let mut none = indented_rows(&[("      ", "$ ls")]);
-    assert!(correct_lanes("LN6-Full", 6, &mut none).is_err(), "a board that changed shows");
 }
 
 #[test]
-fn the_long_turn_starts_with_four_checks_and_the_rg_error_shows_its_programs() {
-    let mut rows = vec![json!({"segs": [
-        {"t": "  "}, {"t": "\u{2713}"}, {"t": " "}, {"t": "3 checks  "}, {"t": "read x"},
-        {"t": " (+1)"}
-    ]})];
-    correct_lanes("LN5-Long", 2, &mut rows).unwrap();
-    assert_eq!(joined(&rows), ["  \u{2713} 4 checks  read x (+2)"]);
+fn the_allow_row_of_the_imv_turn_leads_with_the_reviewer() {
+    let allow = |asked: &str| {
+        vec![json!({"segs": [
+            {"t": "  "}, {"t": "\u{2713}", "fg": "green"}, {"t": " allowed "},
+            {"t": asked, "fg": "comment"}, {"t": " \u{b7} reviewer", "fg": "comment"}
+        ]})]
+    };
+    let mut wide = allow("\u{b7} write ~/.config (for ~/.config/imv/config)");
+    correct_lanes("LN5-Imv", 2, &mut wide).unwrap();
+    assert_eq!(
+        joined(&wide),
+        ["  \u{2713} reviewer allowed \u{b7} write ~/.config (for ~/.config/imv/config)"]
+    );
+    let mut narrow = allow("\u{b7} write ~/\u{2026}/.config/imv/config)");
+    // G8: the command row at 60 is cut after its last whole word, as LN6-Rex 4 cuts.
+    narrow.push(json!({"segs": [
+        {"t": "      "}, {"t": "$ mkdir -p ~/.config/imv\u{2026}"}, {"t": "  (here-doc, 3 lines)"}
+    ]}));
+    correct_lanes("LN5-Imv", 4, &mut narrow).unwrap();
+    assert_eq!(
+        joined(&narrow.split_off(1)),
+        ["      $ mkdir -p ~/.config/imv && cat\u{2026}  (here-doc, 3 lines)"]
+    );
+    assert_eq!(
+        joined(&narrow),
+        ["  \u{2713} reviewer allowed \u{b7} write ~/.config (for ~/\u{2026}/config)"],
+        "at 60 columns the opened path stays and the asked path is cut in its middle"
+    );
+    assert_eq!(narrow[0]["segs"][3]["fg"], "comment", "the fact keeps its colour");
+    let mut new = joined(&narrow).into_iter().map(|text| json!({"segs": [{"t": text}]})).collect();
+    assert!(correct_lanes("LN5-Imv", 4, &mut new).is_err(), "a board that changed shows");
+}
+
+#[test]
+fn a_lane_note_at_60_keeps_every_word_that_fits() {
+    let mut rows =
+        indented_rows(&[("  ", "The steer goes into pending while finish() already\u{2026}")]);
+    correct_lanes("LN5-Long", 5, &mut rows).unwrap();
+    let note = &joined(&rows)[0];
+    assert_eq!(note, "  The steer goes into pending while finish() already runs,\u{2026}");
+    assert_eq!(note.chars().count(), 59);
+    let mut moved = indented_rows(&[("  ", "The steer goes into pending\u{2026}")]);
+    assert!(correct_lanes("LN5-Long", 5, &mut moved).is_err(), "a board that changed shows");
+}
+
+#[test]
+fn the_rg_error_shows_its_programs() {
     let command = "rg -n 'Exec=(imv' ~/.local/share/applications";
     let mut error = indented_rows(&[
         ("  ", &format!("\u{2717} $ {command}  exit 2 \u{b7} 0.0s")),
@@ -194,10 +217,4 @@ fn the_long_turn_starts_with_four_checks_and_the_rg_error_shows_its_programs() {
             "    regex parse error:".to_owned()
         ]
     );
-    let mut live =
-        indented_rows(&[("  ", "find where rex gets started"), ("", "  0.4s   ctx 38%")]);
-    correct_lanes("LN6-Rules", 3, &mut live).unwrap();
-    assert_eq!(joined(&live)[1], "  3s   ctx 38%");
-    let mut moved = indented_rows(&[("  ", "  1.2s   ctx 38%")]);
-    assert!(correct_lanes("LN6-Rules", 3, &mut moved).is_err(), "a board that changed shows");
 }

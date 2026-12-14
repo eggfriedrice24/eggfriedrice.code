@@ -1,0 +1,7 @@
+~/p/app fix/steer-race ❯ , push it                                                   app · cautious
+​
+⋮
+? allow network (github.com) for git push
+› allow
+​
+  ✓ $ git push -u origin fix/steer-race  3.1s

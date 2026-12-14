@@ -10,9 +10,9 @@
 //! start of its first line, and how many commands or lines it holds.
 //!
 //! ```text
-//! ✓ $ xdg-mime query default image/png
-//! ✓ write the imv desktop file  new ~/…/imv.desktop +6
-//!     $ mkdir -p ~/.local/share/applications…  (3 commands)
+//! ✓ $ cat ~/.config/imv/config
+//! ✓ write the imv config  new ~/.config/imv/config +3
+//!     $ mkdir -p ~/.config/imv && cat…  (here-doc, 3 lines)
 //! ✗ rg  exit 2 · 0.0s
 //!     $ rg -n 'Exec=(imv' ~/.local/share/applications
 //! ```

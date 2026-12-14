@@ -211,8 +211,8 @@ fn output(n: u8, tail: &str) -> Event {
 
 /// D43: the hint of a shell call that ran for 2 s or more starts with `ctrl+b
 /// background`. A row too narrow for every key drops Tab and Enter and keeps `ctrl+o
-/// all`. The frames `live-command` and `live-fold` were drawn before that rule and show
-/// the hint without Ctrl+B (F6).
+/// all`. The frame `live-fold` was drawn before that rule and shows the hint without
+/// Ctrl+B; the fixed `live-command` (LN6-Rules 3 of 0.0.17) shows it.
 fn assert_background_hint(row: &str, cols: u16) {
     let hint = if cols < 80 {
         "ctrl+b background \u{b7} esc interrupt \u{b7} ctrl+o all"
@@ -250,9 +250,10 @@ fn thinking_shows_only_the_status_row() {
 
 /// `live-command` (F1, F6): the label of a long command with its time and gauge, the
 /// command under it in 4 rows at most, the 4th ending with ` …`, then the tail of the
-/// output with `~` for the home directory. The rows of the call cell by cell against
-/// LN6-Rules 3: the purpose in italic, the time, the gauge, the command and the tail
-/// muted; the spinner compares by its place only.
+/// output with `~` for the home directory, and the hint with `ctrl+b background`. The
+/// rows of the call cell by cell against LN6-Rules 3 (D19 of r017 slice 2): the spinner
+/// in the accent colour, the purpose in italic, the time muted, `ctx 38%` in the colour
+/// of its level, the command and the tail muted.
 #[test]
 fn a_running_command_shows_its_label_its_command_and_its_tail() {
     let mut live = Live::new(60);
@@ -260,24 +261,15 @@ fn a_running_command_shows_its_label_its_command_and_its_tail() {
     live.event(1_500, output(1, &format!("{}/.cargo/bin/rex\n", turns::HOME))).tick(4_000);
     let expected = frame("live-command", 0);
     let rows = live.last(expected.len());
-    assert_eq!(rows[..rows.len() - 1], expected[..expected.len() - 1]);
+    assert_eq!(rows, expected);
+    assert_background_hint(&rows[rows.len() - 1], 60);
     let board = Frame::load("LN6-Rules", 3).unwrap();
     let call = 0..board.row("~/.cargo/bin/rex").unwrap() + 1;
     // NOTE: with no motion the spinner is its still glyph; the board draws one frame.
     let still = efr_render::Glyphs::UNICODE.still;
     let real =
         live.painted_from("find where rex gets started", call.len()).replacen(still, "\u{2839}", 1);
-    // NOTE: the board draws the spinner in the text colour and the gauge muted. The
-    // view paints them as the status row does (TM-Live 16): the spinner in the accent,
-    // the gauge in the colour of its level. No decision of r016 changes that, so these
-    // cells compare by their text; the report of the gap round asks the user.
-    let head = board.rows[0].text.trim_end();
-    let columns = |text: &str| text.chars().count();
-    let gauge = columns(&head[..head.find("ctx").unwrap()])..columns(head);
-    let status = |row: usize, col: usize| row == 0 && (col == 2 || gauge.contains(&col));
-    efr_test_support::design::check_rows_where(&board, call, &real, Depth::TrueColor, status)
-        .unwrap_or_else(|problem| panic!("{problem}"));
-    assert_background_hint(&rows[rows.len() - 1], 60);
+    efr_test_support::design::assert_rows(&board, call, &real, Depth::TrueColor);
 }
 
 /// `live-fold`: the growing fold, a fold of one shown as its call, above the running

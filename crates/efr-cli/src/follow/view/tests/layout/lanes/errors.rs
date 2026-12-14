@@ -143,11 +143,11 @@ fn the_purpose_of_a_real_error_is_in_the_text_role_and_italic() {
 
 /// The error of the long turn: its last lines cut in the middle with their last 18
 /// columns, by text against `long-100-note` and `long-60-note` and cell by cell against
-/// LN5-Long 2 and 4.
+/// LN5-Long 2 and 5.
 #[test]
 fn the_error_of_the_long_turn_keeps_the_end_of_its_lines() {
     let start = "\u{2717} $ cargo test -p efr-daemon steer";
-    for (cols, number) in [(100, 2), (60, 4)] {
+    for (cols, number) in [(100, 2), (60, 5)] {
         let rows = text_rows(turns::long(), cols);
         let frame = plain(&format!("long-{cols}-note"));
         let at = row_of(&rows, start);
@@ -163,7 +163,7 @@ fn the_error_of_the_long_turn_keeps_the_end_of_its_lines() {
 /// The call of the long turn that the user moved to job j4: `→ $ cargo test --workspace
 /// moved to job j4 after 42s` with the words in the text role, then `job j4 ·
 /// $SCRATCH/jobs/j4.out`, muted. By text against `long-*-note`, cell by cell against
-/// LN5-Long 2 and 4 and LN5-Depths 1 and 2.
+/// LN5-Long 2 and 5 and LN5-Depths 1 and 2.
 #[test]
 fn a_call_moved_to_a_job_is_its_row_and_the_row_of_its_job() {
     let start = "\u{2192} $ cargo test --workspace";
@@ -176,7 +176,7 @@ fn a_call_moved_to_a_job_is_its_row_and_the_row_of_its_job() {
     }
     let boards = [
         (("LN5-Long", 2), 100, Depth::TrueColor),
-        (("LN5-Long", 4), 60, Depth::TrueColor),
+        (("LN5-Long", 5), 60, Depth::TrueColor),
         (("LN5-Depths", 1), 60, Depth::Ansi16),
         (("LN5-Depths", 2), 60, Depth::NoColor),
     ];
@@ -188,43 +188,36 @@ fn a_call_moved_to_a_job_is_its_row_and_the_row_of_its_job() {
     }
 }
 
-/// The allow of the reviewer in the imv turn: `✓ allowed · write
-/// ~/.local/share/applications/imv.desktop · reviewer`, its path cut in the middle at
-/// 60 columns, by text against `imv-100` and `imv-60` and cell by cell against LN5-Imv 2
-/// and 4. No risk and no reason shows.
+/// The allow of the reviewer in the imv turn (R2-N2): efrd opens `~/.config`, the
+/// nearest dir that exists, for `~/.config/imv/config`, and the row names the granted
+/// path and the asked path. At 60 columns the granted path is cut first and the asked
+/// path stays whole. No risk and no reason shows. The rows around it are those of
+/// `imv-100` and `imv-60`, by text, and of LN5-Imv 2 and 4, cell by cell.
+///
+/// NOTE: the frames draw the allow row that leads with the reviewer (G6 of the plan of
+/// r017 slice 2, the row of LN7-Calls 1 and 2 C). Its step (R4, D11) changes this
+/// test to compare the row itself with the frames.
 #[test]
 fn an_allow_of_the_reviewer_is_one_row_with_what_it_opens() {
     let start = "\u{2713} allowed";
-    for (cols, number) in [(100, 2), (60, 4)] {
+    let drawn = "\u{2713} reviewer allowed";
+    for (cols, number, what) in [(100, 2, "write ~/.config"), (60, 4, "write \u{2026}")] {
         let rows = text_rows(turns::imv_follow_up(), cols);
-        let frame = plain(&format!("imv-{cols}"));
-        let at = row_of(&rows, start);
-        let want = frame.iter().position(|row| row.trim_start().starts_with(start)).unwrap();
-        assert_eq!(rows[at], frame[want], "{cols}");
-        assert!(!rows.join("\n").contains("low risk"), "{rows:#?}");
-        let board = Frame::load("LN5-Imv", number).unwrap();
-        let first = board.row(start).unwrap();
-        let real = screen(turns::imv_follow_up(), design_options(Depth::TrueColor, cols), cols);
-        assert_rows(&board, first..=first, &block(&real, start, 1), Depth::TrueColor);
-    }
-}
-
-/// R2-N2: when efrd opens the nearest dir that exists, the allow row names the granted
-/// path and the asked path, `write ~/.config (for ~/.config/imv/config)`. At 60 columns
-/// the granted path is cut first and the asked path stays whole. The rows around it
-/// stay as in `imv-100` and `imv-60`.
-#[test]
-fn an_allow_of_a_nearer_dir_names_the_asked_path() {
-    let start = "\u{2713} allowed";
-    for (cols, what) in [(100, "write ~/.config"), (60, "write \u{2026}")] {
-        let rows = text_rows(turns::imv_follow_up_nearest_dir(), cols);
         let at = row_of(&rows, start);
         let want =
             format!("  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer");
         assert_eq!(rows[at], want, "{cols}");
+        assert!(!rows.join("\n").contains("low risk"), "{rows:#?}");
         let frame = plain(&format!("imv-{cols}"));
-        let next = frame.iter().position(|row| row.trim_start().starts_with(start)).unwrap() + 1;
-        assert_eq!(rows[at + 1], frame[next], "{cols}");
+        let drawn_at = frame.iter().position(|row| row.trim_start().starts_with(drawn)).unwrap();
+        assert_eq!(rows[at - 3..at], frame[drawn_at - 3..drawn_at], "{cols}");
+        assert_eq!(rows[at + 1..at + 4], frame[drawn_at + 1..drawn_at + 4], "{cols}");
+        let board = Frame::load("LN5-Imv", number).unwrap();
+        let first = board.row(drawn).unwrap();
+        let real = screen(turns::imv_follow_up(), design_options(Depth::TrueColor, cols), cols);
+        let after = row_of(&real, start) + 1;
+        let block: String = real[after..after + 3].iter().map(|row| format!("{row}\n")).collect();
+        assert_rows(&board, first + 1..first + 4, &block, Depth::TrueColor);
     }
 }
 

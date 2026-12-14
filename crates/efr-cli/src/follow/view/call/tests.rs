@@ -204,13 +204,13 @@ fn a_long_command_shows_by_its_purpose_with_its_command_row() {
     let call = shell_with(&json!({ "purpose": IMV_WRITE_PURPOSE, "command": IMV_WRITE }));
     assert_eq!(
         row(&call, Some(4_100), Outcome::Ran, 60),
-        "\u{2713} write the imv desktop file  4.1s\n    $ mkdir -p ~/.local/share/applications\u{2026}  (3 commands)\n"
+        "\u{2713} write the imv config  4.1s\n    $ mkdir -p ~/.config/imv && cat >\u{2026}  (here-doc, 3 lines)\n"
     );
     // The purpose is muted and italic; the command row is muted.
     let painted = call.row(None, Outcome::Ran, None, &RenderOptions::new(100));
     assert!(
         readable(&painted).starts_with(
-            "\\e[32m\u{2713}\\e[0m \\e[2;3mwrite the imv desktop file\\e[0m\n    \\e[2m$ mkdir"
+            "\\e[32m\u{2713}\\e[0m \\e[2;3mwrite the imv config\\e[0m\n    \\e[2m$ mkdir"
         ),
         "{}",
         readable(&painted)
@@ -219,7 +219,7 @@ fn a_long_command_shows_by_its_purpose_with_its_command_row() {
     let failed = call.row(Some(at(300)), Outcome::Exited(1), None, &RenderOptions::new(100));
     assert!(
         readable(&failed).starts_with(
-            "\\e[1;31m\u{2717}\\e[0m \\e[3mwrite the imv desktop file\\e[0m  \\e[31mexit 1\\e[0m"
+            "\\e[1;31m\u{2717}\\e[0m \\e[3mwrite the imv config\\e[0m  \\e[31mexit 1\\e[0m"
         ),
         "{}",
         readable(&failed)
@@ -227,7 +227,7 @@ fn a_long_command_shows_by_its_purpose_with_its_command_row() {
     assert_eq!(bare(&failed).lines().count(), 2);
     // A refusal is one row: no command row.
     let refused = row(&call, None, Outcome::Refused("session bus"), 100);
-    assert_eq!(refused, "! write the imv desktop file  refused \u{b7} session bus\n");
+    assert_eq!(refused, "! write the imv config  refused \u{b7} session bus\n");
 }
 
 /// The purpose of a label in each depth: muted and italic, dim and italic without colour.

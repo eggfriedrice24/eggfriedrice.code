@@ -58,10 +58,11 @@ directories, a store and provider traffic from one place and never from the mach
   on the width of the window.
   The Lanes build (r016) adds two kinds. `LN5-<board>.jsonl` and `LN6-<board>.jsonl`
   are frames of the Lanes boards (`--from research/r016-lanes`) with the corrections
-  F1 to F9 of its plan, F10 of its fix round (a file outside the project shows its
-  `~` path in LN5-Imv) and F11 (the hint under the open view of Ctrl+O says
-  `ctrl+o less` in LN6-Full 3, 4, 6 and 7), in truecolor, 16 colours and `NO_COLOR`;
-  the light frames and the rounds that lost are not there.
+  F1 to F11 of its plan and its fix round, in truecolor, 16 colours and `NO_COLOR`;
+  the light frames and the rounds that lost are not there. The boards LN5-Imv,
+  LN5-Long, LN6-Depths, LN6-Full and LN6-Rules were fixed for 0.0.17 (r017 slice 2,
+  D10): they draw the corrections of r016 themselves, so only F4 and F5 stay, with G6
+  and G8 for the allow row and the command row of LN5-Imv 2 and 4.
   `LN7-<board>.jsonl` and `LN8-<board>.jsonl` (r017 slice 2, from the same folder)
   keep the frames of the kept list of the xtask, each by number and caption, with the
   corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options
@@ -71,8 +72,8 @@ directories, a store and provider traffic from one place and never from the mach
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
   `LANES_FRAMES` names the board frames that draw it, which a test keeps equal.
   The frames of the long turn and of `,last` (`long-*-note`, `last-*-note`) show the
-  text before the first edit as a lane note. The boards draw it as an answer, so these
-  frames have no board, and a test compares them with the boards outside that text.
+  text before the first edit as a lane note, as their boards of 0.0.17 draw it.
+  `long-100-cautious` is the push of the long turn in `cautious`, where it asks first.
   `frame.row(start)` finds a row by the start of its text, so a test names
   "the fold row" and not a number. `assert_text(frame, range, real)` compares the
   text of a row range only; `assert_rows` does the same for a plain frame.
@@ -82,19 +83,20 @@ directories, a store and provider traffic from one place and never from the mach
   output of its probe),
   `talk()` for `talk-100` and `talk-60` (the rex turn with a text before each call),
   `imv_first()` and `imv_follow_up()` for the two turns of `imv-100` and `imv-60`
-  (the second with the exit of its shell call and the allow of the reviewer, and
-  `imv_desktop()` for the file that the exit writes; `imv_follow_up_nearest_dir()` is
-  the second turn with the exit of the real run, which opens `~/.config` for
-  `~/.config/imv/config`),
-  `long()` for the calls, the edits with their diffs, the steer (with its
-  `steering_delivered`, whose seqs a player fills in), the model's question
-  and its answer (`LONG_QUESTION`), the call that the user moves to job j4
-  (`LONG_WORKSPACE`) and the push that the user allows (`LONG_PUSH`) of `long-100-*`
-  and `long-60-*`, which is also the turn of `last-100-*` and `last-60-*` (`,last`,
+  (the second with the exit of its shell call, which opens `~/.config` for
+  `~/.config/imv/config`, and the allow of the reviewer; `imv_config()` is the file
+  that the exit writes),
+  `long()` for the calls, the edits with their diffs (1 line of context after each
+  change), the steer (with its `steering_delivered`, whose seqs a player fills in), the
+  model's question and its answer (`LONG_QUESTION`), the call that the user moves to
+  job j4 (`LONG_WORKSPACE`) and the push (`LONG_PUSH`) of `long-100-*` and
+  `long-60-*`; in `auto` the push asks nothing, and `long_cautious()` is the same turn
+  in `cautious`, where the user allows the push (`long-100-cautious`). `long()` is also
+  the turn of `last-100-*` and `last-60-*` (`,last`,
   with `LONG_PROMPT`, its thought row, its output lines and the tokens of its done row),
   `probe()` for `fold-cmd-probe`, and the commands and purposes of their shell calls
-  (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn runs in
-  `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
+  (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
+  `long_cautious()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.
   `Frame::load(board,
   number)` reads a frame;

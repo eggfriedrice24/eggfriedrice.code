@@ -236,7 +236,7 @@ fn the_fold_rows_are_the_design_in_each_depth() {
         ("LN5-Imv", 2, tc, 100, false, turns::imv_first(), &["\u{2713} 3"]),
         ("LN5-Imv", 4, tc, 60, false, turns::imv_first(), &["\u{2713} 3"]),
         ("LN5-Long", 2, tc, 100, false, turns::long(), &LONG_ROWS),
-        ("LN5-Long", 4, tc, 60, false, turns::long(), &LONG_ROWS),
+        ("LN5-Long", 5, tc, 60, false, turns::long(), &LONG_ROWS),
         ("LN5-Depths", 1, Depth::Ansi16, 60, false, turns::long(), &LONG_LATE_ROWS),
         ("LN5-Depths", 2, Depth::NoColor, 60, false, turns::long(), &LONG_LATE_ROWS),
     ];

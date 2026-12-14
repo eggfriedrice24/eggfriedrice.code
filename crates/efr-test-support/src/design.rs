@@ -45,9 +45,8 @@
 //! plain frame with its width and the board frames that draw the same rows, and a test
 //! of this crate holds the two kinds equal. The frames of the long turn and of `,last`
 //! (`long-*-note`, `last-*-note`) show the text "The steer goes into pending ..." before
-//! the first edit as a lane note, the rule of the spec; the boards draw it as an
-//! answer, so these frames have no board. [`turns`] plays the turn of a frame as a
-//! script of events.
+//! the first edit as a lane note, the rule of the spec; the boards of 0.0.17 draw it so
+//! too. [`turns`] plays the turn of a frame as a script of events.
 
 pub mod turns;
 
@@ -84,15 +83,16 @@ pub struct LanesFrame {
 }
 
 /// Every plain frame of the Lanes build. A frame with no board is one that the build
-/// plan wrote again (the `-note` variants, and the frames of rounds 3 and 4 with the
-/// later rules) or that no colour board draws.
+/// plan wrote again (the frames of rounds 3 and 4 with the later rules) or that no
+/// colour board draws.
 pub const LANES_FRAMES: &[LanesFrame] = &[
     lanes("rex-100", 100, &[("LN6-Rex", 2)]),
     lanes("rex-60", 60, &[("LN6-Rex", 4), ("LN6-Depths", 1), ("LN6-Depths", 2)]),
     lanes("imv-100", 100, &[("LN5-Imv", 2)]),
     lanes("imv-60", 60, &[("LN5-Imv", 4)]),
-    lanes("long-100-note", 100, &[]),
-    lanes("long-60-note", 60, &[]),
+    lanes("long-100-note", 100, &[("LN5-Long", 2)]),
+    lanes("long-60-note", 60, &[("LN5-Long", 5)]),
+    lanes("long-100-cautious", 100, &[("LN5-Long", 3)]),
     lanes("talk-100", 100, &[("LN6-Talk", 1)]),
     lanes("talk-60", 60, &[("LN6-Talk", 2)]),
     lanes("fold-purpose-100", 100, &[("LN6-Fail", 1), ("LN6-Fail", 2)]),
@@ -109,8 +109,8 @@ pub const LANES_FRAMES: &[LanesFrame] = &[
     lanes("v-rex-100", 100, &[("LN6-Rules", 1)]),
     lanes("v-rex-60", 60, &[("LN6-Rules", 2)]),
     lanes("live-command", 60, &[("LN6-Rules", 3)]),
-    lanes("last-100-note", 100, &[]),
-    lanes("last-60-note", 60, &[]),
+    lanes("last-100-note", 100, &[("LN6-Full", 5)]),
+    lanes("last-60-note", 60, &[("LN6-Full", 2), ("LN6-Depths", 4), ("LN6-Depths", 5)]),
     lanes("ctrl-o-100", 100, &[("LN6-Full", 6)]),
     lanes("ctrl-o-60", 60, &[("LN6-Full", 3)]),
     lanes("ctrl-o-one-100", 100, &[("LN6-Full", 7)]),

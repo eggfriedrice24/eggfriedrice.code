@@ -20,12 +20,12 @@ fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
   check, and add a test that steers during the last call.
   ✓ edit crates/efr-daemon/src/turn.rs  +4 -1
     @@ 88 impl Turn
-          pub fn finish(&mut self) -> usize {
     -         self.state = State::Done;
     +         while let Ok(msg) = self.rx.try_recv() {
     +             self.pending.push(msg);
     +         }
     +         self.state = State::Done;
+              self.pending.len()
   ✗ run the steer tests  exit 101 · 41s
       $ cargo test -p efr-daemon steer
     thread 'turn::tests::steer_during_last_call' panicked at
@@ -38,6 +38,7 @@ fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
     -         if self.pending.is_empty() {
     +         if self.pending.is_empty() &&
       self.rx.is_empty() {
+                  return self.pending.len();
   ✓ run the steer tests  38s
       $ cargo test -p efr-daemon steer
     test result: ok. 12 passed; 0 failed
@@ -51,14 +52,16 @@ fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
 ​
   ✓ read crates/efr-daemon/src/state.rs
   ✓ edit crates/efr-daemon/src/turn.rs  +2 -3
+    - use crate::state::State;
+    + use crate::TurnState;
+      use std::sync::mpsc;
     @@ 14 pub enum TurnState
     -     Draining,
           Done,
     @@ 88 impl Turn
     -         self.state = State::Draining;
     +         self.state = TurnState::Done;
-    -     enum State { Running, Draining, Done }
-    +     use crate::TurnState;
+              self.pending.len()
 ​
 ? A steer that comes after the last call: start a new turn
   with it, or drop it with a notice?
@@ -73,6 +76,7 @@ fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
     +         // a steer after the last call starts the next
       turn
     +         self.state = TurnState::Done;
+          }
   ✓ run the daemon tests  52s
       $ cargo test -p efr-daemon
     test result: ok. 131 passed; 0 failed
@@ -81,10 +85,6 @@ fix steer race in turn loop · app · 019a9b11 · turn 4 of 4
         warnings
   → $ cargo test --workspace  moved to job j4 after 42s
     job j4 · $SCRATCH/jobs/j4.out
-​
-? allow network (github.com) for git push
-› allow
-​
   ✓ push the branch  3.1s
       $ git push -u origin fix/steer-race
 ​

@@ -380,8 +380,8 @@ Replies:
   daemon's message, which names `,compact`.
 - A turn whose `turn_completed` carries `changes` (its first snapshot against its
   last) ends with the changes row right before that one, also with
-  `render.turn_summary = false` and in a pipe (on stderr): `3 files changed  +11 -2
-  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts them`
+  `render.turn_summary = false` and in a pipe (on stderr): `2 files changed  +4
+  desktop.txt, ~/.config/imv/config · efr undo reverts them`
   (`format::changes::turn_row`, as pieces: the count in `text`, the counts in colour,
   the rest muted). One file shows its path; more show at most three names, in the
   order of the calls that changed them (a file that no call names comes last), then
@@ -489,8 +489,8 @@ Replies:
   label (see the running call below).
 
   ```text
-  ✓ write the imv desktop file  4.1s
-      $ mkdir -p ~/.local/share/applications && printf '[Desktop…  (3 commands)
+  ✓ write the imv config  4.1s
+      $ mkdir -p ~/.config/imv && cat >…  (here-doc, 3 lines)
   ✗ rg  exit 2 · 0.0s
       $ rg -n 'Exec=(imv' ~/.local/share/applications
   ```
@@ -676,7 +676,7 @@ Replies:
   is new to the turn.
   A shell call that ran and has `changes` names them on its row after its label, the
   fact (`format::changes::call_fact`, the spec row "A call that changed something"):
-  `✓ write the imv desktop file  new ~/.config/imv/config +6`, `✓ tidy the build
+  `✓ write the imv config  new ~/.config/imv/config +3`, `✓ tidy the build
   deleted 14 files`, `✓ $ cargo add rusqlite -p efr-store  changed Cargo.toml +1 ·
   Cargo.lock +18`. Each kind (`changed`, `new`, `deleted`, `renamed a → b`) in the
   order that it first comes, muted, then its files in `text`, at most 2, else `N

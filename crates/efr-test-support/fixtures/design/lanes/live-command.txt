@@ -5,4 +5,4 @@
         ~/.config/hypr ~/.config/sway ~/.config/niri …
     ~/.cargo/bin/rex
 ​
-›   enter steer · tab queue · esc interrupt · ctrl+o all
+›   ctrl+b background · esc interrupt · ctrl+o all

@@ -216,7 +216,7 @@ fn a_long_command_with_no_program_shows_its_start() {
 #[test]
 fn the_command_row_is_a_plain_cut_from_the_start_with_its_count() {
     let glyphs = Glyphs::UNICODE;
-    // The imv write at 60 and 100 (3 commands): exactly 59 columns at 60.
+    // The imv write at 60 and 100 (a here-document): exactly 59 columns at 60.
     let imv = command(IMV_WRITE);
     let at_60 = command_row(&imv, 60, &glyphs);
     assert_eq!(at_60, frame_row("imv-60", "$ mkdir"));

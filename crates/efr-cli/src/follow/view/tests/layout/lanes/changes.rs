@@ -49,11 +49,11 @@ fn shell(n: u8, input: serde_json::Value) -> Event {
 }
 
 /// `write-fact`: the shell call of the imv turn that writes a file at home names it on
-/// its row by its `~` path, `new ~/.local/share/applications/imv.desktop +6`. At 60
-/// columns the path is cut in its middle, `new ~/…/imv.desktop +6` (`imv-60`).
+/// its row by its `~` path, `new ~/.config/imv/config +3`, also at 60 columns
+/// (`imv-60`).
 #[test]
 fn a_shell_call_that_wrote_a_file_names_it_on_its_row() {
-    let start = "\u{2713} write the imv desktop file";
+    let start = "\u{2713} write the imv config";
     for (cols, frame) in [(100, plain("write-fact")), (60, plain("imv-60"))] {
         let rows = text_rows(turns::imv_follow_up(), cols);
         let at = row_of(&rows, start);
@@ -129,15 +129,17 @@ fn a_wide_row_of_a_diff_is_cut_at_60_columns() {
     assert!(err.contains("self.rx.is_empty() {"), "{err}");
 }
 
-/// The edit and diff rows and the write row of `imv-100` and `imv-60`: each edit names
-/// its file, muted, and shows all of its diff, as each cut would save fewer than 2 rows.
+/// The edit and diff rows and the write row of `imv-100` and `imv-60`: the edit names
+/// its file, muted, and shows all of its diff, as a cut would save fewer than 2 rows.
+/// A `.txt` file has no hunk row, and the diff keeps 1 line of context after the
+/// change.
 #[test]
 fn the_edit_diff_and_write_rows_of_the_imv_turn_are_its_frames() {
     for cols in [100, 60] {
         let frame = plain(&format!("imv-{cols}"));
         let rows = text_rows(turns::imv_follow_up(), cols);
         let start = row_of(&frame, "\u{2713} edit packages/desktop.txt");
-        let reviewer = row_of(&frame, "\u{2713} allowed");
+        let reviewer = row_of(&frame, "\u{2713} reviewer allowed");
         let at = row_of(&rows, "\u{2713} edit packages/desktop.txt");
         assert_eq!(rows[at..at + reviewer - start], frame[start..reviewer], "{cols}");
         let write = row_of(&frame, "\u{2713} write the imv");
@@ -169,7 +171,7 @@ fn the_edit_diff_and_write_rows_of_the_imv_turn_are_the_design() {
         let frame = Frame::load("LN5-Imv", number).unwrap();
         let rows = screen(turns::imv_follow_up(), design_options(Depth::TrueColor, cols), cols);
         let start = frame.row("\u{2713} edit packages/desktop.txt").unwrap();
-        let end = frame.row("\u{2713} allowed").unwrap();
+        let end = frame.row("\u{2713} reviewer allowed").unwrap();
         let at = row_of(&rows, "\u{2713} edit packages/desktop.txt");
         let shown = &rows[at..at + end - start];
         let real: String = shown.iter().map(|row| format!("{row}\n")).collect();

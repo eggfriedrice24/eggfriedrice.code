@@ -9,7 +9,7 @@ use efr_protocol::{
     CommandId, ConversationHistoryResult, EffectiveSettings, Event, EventEnvelope, Origin, Seq,
     TurnSettings,
 };
-use efr_test_support::design::{Depth, Frame, assert_text, check_rows_where, turns};
+use efr_test_support::design::{Depth, ELIDED, Frame, assert_text, check_rows_where, turns};
 use jiff::tz::TimeZone;
 
 use crate::commands::history::{Head, Shown, print};
@@ -122,13 +122,15 @@ fn written(frame: &Frame) -> std::ops::Range<usize> {
 }
 
 /// The rows of `range` of `frame` that hold the code of a diff, from 0 for the first
-/// row of the range: the rows after a hunk row whose column 4 is a sign or a space.
+/// row of the range: the rows after a hunk row or the row of an edit whose column 4 is
+/// a sign or a space. A first hunk with no function context has no hunk row.
 fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
     let mut code = Vec::new();
     let mut in_diff = false;
     for (at, row) in frame.rows[range].iter().enumerate() {
         let text = &row.text;
-        if text.trim_start().starts_with("@@") {
+        let head = text.trim_start();
+        if head.starts_with("@@") || head.starts_with("\u{2713} edit ") {
             in_diff = true;
             continue;
         }
@@ -142,11 +144,17 @@ fn code_rows(frame: &Frame, range: std::ops::Range<usize>) -> Vec<usize> {
     code
 }
 
+/// The rows of `real` from the one that starts with `start`, `count` of them.
+fn rows_from(real: &str, start: &str, count: usize) -> String {
+    let rows: Vec<&str> = real.split_inclusive('\n').collect();
+    let at = rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap();
+    rows[at..at + count].concat()
+}
+
 /// `,last` of the long turn: each row of `last-100-note` and `last-60-note` by text, and
-/// the rows of LN6-Full 5 and 2 cell by cell where the frame has the row of the board
-/// (the board draws the text before the first edit as an answer). The code of a diff
-/// compares by its text and its tint: its syntax colours are the code block's, whose
-/// tests own them.
+/// the rows of LN6-Full 5 and 2 from the head to the done row cell by cell, the lane
+/// note too. The code of a diff compares by its text and its tint: its syntax colours
+/// are the code block's, whose tests own them.
 #[test]
 fn last_is_its_frames() {
     for (cols, number) in [(100, 5), (60, 2)] {
@@ -154,77 +162,48 @@ fn last_is_its_frames() {
         let real = last(Depth::TrueColor, cols);
         let range = written(&plain);
         assert_text(&plain, range.clone(), &bare(&real));
-        // NOTE: the rows that the frame shares with the board.
         let board = Frame::load("LN6-Full", number).unwrap();
-        let shared = |frame: &Frame, from: &str, to: &str| {
-            let start = frame.row(from).unwrap();
-            start..frame.row(to).unwrap() + 1
+        let range = board.row("fix steer race").unwrap()..board.row("\u{2713} done").unwrap() + 1;
+        let code = code_rows(&board, range.clone());
+        // NOTE: the spec table gives the label of a real error the text role (a purpose
+        // in italic, r016 section 0.4); LN6-Full draws it muted, so its cells compare by
+        // their text. LN6-Fail 9 and 10 draw it in the text role.
+        let failed = board.rows[range.clone()]
+            .iter()
+            .position(|row| row.text.trim_start().starts_with("\u{2717} run the steer"));
+        let label = 4..4 + "run the steer tests".len();
+        let text_only = |row: usize, col: usize| {
+            (code.contains(&row) && col >= 6) || (Some(row) == failed && label.contains(&col))
         };
-        let rows: Vec<&str> = real.split_inclusive('\n').collect();
-        let real_range = |from: &str, to: &str| {
-            let at = |start: &str| {
-                rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap()
-            };
-            rows[at(from)..=at(to)].concat()
-        };
-        for (from, to) in [
-            ("fix steer race", "\u{2713} read crates/efr-daemon/src/channel.rs"),
-            ("\u{2713} edit crates/efr-daemon/src/turn.rs  +4 -1", "\u{2713} done"),
-        ] {
-            let range = shared(&board, from, to);
-            let code = code_rows(&board, range.clone());
-            // NOTE: the spec table gives the label of a real error the text role (a
-            // purpose in italic, r016 section 0.4); LN6-Full draws it muted, so its cells
-            // compare by their text. LN6-Fail 9 and 10 draw it in the text role.
-            let failed = board.rows[range.clone()]
-                .iter()
-                .position(|row| row.text.trim_start().starts_with("\u{2717} run the steer"));
-            let label = 4..4 + "run the steer tests".len();
-            let text_only = |row: usize, col: usize| {
-                (code.contains(&row) && col >= 6) || (Some(row) == failed && label.contains(&col))
-            };
-            let real = real_range(from, to);
-            check_rows_where(&board, range, &real, Depth::TrueColor, text_only)
-                .unwrap_or_else(|problem| panic!("{cols}: {problem}"));
-        }
+        let real = rows_from(&real, "fix steer race", range.len());
+        check_rows_where(&board, range, &real, Depth::TrueColor, text_only)
+            .unwrap_or_else(|problem| panic!("{cols}: {problem}"));
     }
 }
 
 /// `,last` of the long turn at 60 columns in 16 colours and with `NO_COLOR`, cell by
-/// cell against LN6-Depths 4 and 5: the rows from the head to the last read, and the
-/// first 4 rows of the edit with its diff (the board cuts the turn there). Between them
-/// the board draws the text before the first edit as an answer, where efr writes a lane
-/// note. The code of a diff compares by its text, as in [`last_is_its_frames`].
+/// cell against LN6-Depths 4 and 5 (D19 of r017 slice 2): the rows from the head into
+/// the first failed call, where the board cuts the turn. Without colour the sign of a
+/// diff row is bold and never dim (D33 of r016: bold and dim on one cell cancel on most
+/// terminals). The code of a diff compares by its text, as in [`last_is_its_frames`].
 #[test]
 fn last_is_its_frames_in_16_colours_and_without_colour() {
     for (depth, number) in [(Depth::Ansi16, 4), (Depth::NoColor, 5)] {
         let board = Frame::load("LN6-Depths", number).unwrap();
         let real = last(depth, 60);
-        let rows: Vec<&str> = real.split_inclusive('\n').collect();
-        let at = |start: &str| {
-            rows.iter().position(|row| bare(row).trim_start().starts_with(start)).unwrap()
+        let start = board.row("fix steer race").unwrap();
+        let end = board.rows.iter().position(|row| row.text == ELIDED).unwrap();
+        let code = code_rows(&board, start..end);
+        // NOTE: the board draws the label of the real error dim, as LN6-Full does; its
+        // cells compare by their text, as in [`last_is_its_frames`].
+        let failed = board.row("\u{2717} run the steer").unwrap() - start;
+        let label = 4..4 + "run the steer tests".len();
+        let text_only = |row: usize, col: usize| {
+            (code.contains(&row) && col >= 6) || (row == failed && label.contains(&col))
         };
-        let edit = "\u{2713} edit crates/efr-daemon/src/turn.rs  +4 -1";
-        let parts = [
-            (board.row("fix steer race").unwrap(), at("fix steer race"), {
-                let last = "\u{2713} read crates/efr-daemon/src/channel.rs";
-                board.row(last).unwrap() + 1 - board.row("fix steer race").unwrap()
-            }),
-            (board.row(edit).unwrap(), at(edit), 4),
-        ];
-        for (start, real_start, count) in parts {
-            let range = start..start + count;
-            let code = code_rows(&board, range.clone());
-            // NOTE: with no colour the board dims the whole row of a removed line, its
-            // bold sign too. D33 of r016 keeps a mark bold and never dim (bold and dim
-            // on one cell cancel on most terminals), as TM-Diffs 3 draws it, so the sign
-            // compares by its text.
-            let sign = |col: usize| depth == Depth::NoColor && col == 4;
-            let text_only = |row: usize, col: usize| code.contains(&row) && (col >= 6 || sign(col));
-            let real = rows[real_start..real_start + count].concat();
-            check_rows_where(&board, range, &real, depth, text_only)
-                .unwrap_or_else(|problem| panic!("{depth:?}: {problem}"));
-        }
+        let real = rows_from(&real, "fix steer race", end - start);
+        check_rows_where(&board, start..end, &real, depth, text_only)
+            .unwrap_or_else(|problem| panic!("{depth:?}: {problem}"));
     }
 }
 
@@ -249,8 +228,8 @@ fn verbose_is_the_rex_frames() {
     }
 }
 
-/// The rex turn with the reviewer's refusal of its third call (an exit to the session
-/// bus) and the rationale of the reviewer.
+/// The rex turn with the reviewer's refusal of its third call and the rationale of the
+/// reviewer: the exit of the imv write, with the line of the third call.
 fn rex_refused() -> Vec<(i64, Event)> {
     let mut script = turns::rex();
     let judged = turns::imv_follow_up()
@@ -261,7 +240,11 @@ fn rex_refused() -> Vec<(i64, Event)> {
         })
         .map(|mut event| {
             match &mut event {
-                Event::ExitRequested { call_id, .. } => *call_id = turns::call(3),
+                Event::ExitRequested { call_id, record, .. } => {
+                    *call_id = turns::call(3);
+                    turns::REX_ENABLE.clone_into(&mut record.action.line);
+                    record.facts.targets.clear();
+                }
                 Event::ExitJudged { call_id, verdict, rationale, .. } => {
                     *call_id = turns::call(3);
                     *verdict = efr_protocol::Verdict::Deny;
@@ -289,21 +272,20 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     let shown = |script: Vec<(i64, Event)>, verbose: bool| {
         bare(&history(&page_of(script, None), Depth::NoColor, 100, false, verbose))
     };
-    let reason = "(low risk; you";
+    let reason = "(low risk; you asked";
     let verbose = shown(turns::imv_follow_up(), true);
-    // NOTE: at 100 columns the reason wraps at its words before the last column, each
-    // next row 2 columns in.
-    assert!(verbose.contains("\n    asked to make imv the default viewer)\n"), "{verbose}");
+    // NOTE: at 100 columns the reason wraps at its words, each next row 2 columns in.
+    assert!(verbose.contains("\n    imv)\n"), "{verbose}");
     let allowed = verbose.find("\u{2713} allowed \u{b7} write").expect(&verbose);
     let reasoned = verbose.find(reason).expect(&verbose);
     assert!(allowed < reasoned, "{verbose}");
     assert!(
-        verbose.contains("\u{2713} done  19s \u{b7} ctx 7% \u{b7} 14k in \u{b7} 1.1k out"),
+        verbose.contains("\u{2713} done  17s \u{b7} ctx 6% \u{b7} 12k in \u{b7} 1.1k out"),
         "{verbose}"
     );
     let plain = shown(turns::imv_follow_up(), false);
     assert!(!plain.contains(reason) && !plain.contains(" in \u{b7} "), "{plain}");
-    assert!(plain.contains("\u{2713} done  19s \u{b7} ctx 7%\n"), "{plain}");
+    assert!(plain.contains("\u{2713} done  17s \u{b7} ctx 6%\n"), "{plain}");
 
     // NOTE: the rationale wraps at its words, so its rows join with one space.
     let verbose = shown(rex_refused(), true).split_whitespace().collect::<Vec<_>>().join(" ");
@@ -316,26 +298,17 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
 
 /// R2-N2: `efr history` and `-v` show the allow row of a nearer dir as the follow view
 /// does, the granted path and the asked path, the granted path cut first at 60 columns.
-/// The file at home that the call wrote shows its `~` path on the fact of its call: cut
-/// in its middle at 60 columns in the plain form, whole on the next row in `-v`, which
-/// wraps its rows.
+/// The file at home that the call wrote shows its `~` path on the fact of its call, as
+/// `imv-100` and `imv-60` draw it.
 #[test]
 fn history_names_the_granted_and_the_asked_path_of_an_allow() {
-    let whole = "new ~/.local/share/applications/imv.desktop +6";
-    for (cols, what, plain, verbose) in [
-        (100, "write ~/.config", whole, whole),
-        (
-            60,
-            "write \u{2026}",
-            "new ~/\u{2026}/imv.desktop +6",
-            "~/.local/share/applications/imv.desktop +6",
-        ),
-    ] {
+    let fact = "  \u{2713} write the imv config  new ~/.config/imv/config +3";
+    for (cols, what) in [(100, "write ~/.config"), (60, "write \u{2026}")] {
         let row = format!(
             "  \u{2713} allowed \u{b7} {what} (for ~/.config/imv/config) \u{b7} reviewer\n"
         );
-        for (fact, shown) in [(plain, false), (verbose, true)] {
-            let page = page_of(turns::imv_follow_up_nearest_dir(), None);
+        for shown in [false, true] {
+            let page = page_of(turns::imv_follow_up(), None);
             let text = bare(&history(&page, Depth::NoColor, cols, false, shown));
             assert!(text.contains(&row), "{cols} {shown}: {text}");
             assert!(text.contains(fact), "{cols} {shown}: {text}");

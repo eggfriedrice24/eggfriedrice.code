@@ -12,22 +12,24 @@
 //!   reads.
 //! - [`imv_first`]: the first turn of `imv-100` and `imv-60`. Three checks, the first a
 //!   quiet probe with exit 1, then the answer. 12 s, `ctx 5%`.
-//! - [`imv_follow_up`]: the second turn of `imv-100` and `imv-60`. Two edits, a shell
-//!   call that writes a file at home, a short shell call, then the answer. 19 s, `ctx
-//!   7%`, 3 files changed. [`imv_follow_up_nearest_dir`] is the same turn with the exit
-//!   of the real run: the call asks for `~/.config/imv/config` and efrd opens
-//!   `~/.config`, so the allow row names both (R2-N2).
+//! - [`imv_follow_up`]: the second turn of `imv-100` and `imv-60`. An edit, a shell
+//!   call that writes the imv config at home, a short shell call, then the answer.
+//!   17 s, `ctx 6%`, 2 files changed. The exit of the write asks for
+//!   `~/.config/imv/config` and efrd opens `~/.config`, so the allow row names both
+//!   (R2-N2).
 //! - [`long`]: the long turn of `long-100-*` and `long-60-*`. Its first run of 4 calls
 //!   (D44), the text before the first edit, the 4 edits of one file with their diffs
 //!   (only the first shows its lines), the failed test, two runs of 2
-//!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, then the
-//!   answer. 4m 12s, `ctx 46%`. It is also the turn of `last-100-*` and `last-60-*`
+//!   checks (38 s and 7.8 s, then 52 s and 6.9 s), the steer, the read after it, the
+//!   push, then the answer. 4m 12s, `ctx 46%`. [`long_cautious`] is the same turn in
+//!   `cautious`, where the user allows the push (`long-100-cautious`). It is also the
+//!   turn of `last-100-*` and `last-60-*`
 //!   (`,last`): the thought row, the output lines of the `rg` call and of the daemon
 //!   tests, the purposes of the full form and the tokens of the done row. The user typed
 //!   the steer in the input row; the `steering_delivered` that the next model call sends
 //!   names no steer, so a player puts in the sequence numbers that it gave the steers.
 //!
-//! Each turn runs in `auto`, in a project. The scripts hold the events that the build
+//! Each turn but [`long_cautious`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
 
@@ -106,22 +108,28 @@ systemctl --user status rex.socket --no-pager
 The socket starts rex on the first connection. Or say \"enable it on the session bus\", and I run both and read the log.
 ";
 
-/// The command of the shell call of the imv follow-up that writes the desktop file at
-/// home: 3 commands.
-pub const IMV_WRITE: &str = "mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\\nName=imv\\nExec=imv-dir %F\\nType=Application\\n' > ~/.local/share/applications/imv.desktop && update-desktop-database ~/.local/share/applications";
+/// The command of the shell call of the imv follow-up that writes the config of imv at
+/// home: a here-document of 3 lines.
+pub const IMV_WRITE: &str = "mkdir -p ~/.config/imv && cat > ~/.config/imv/config <<'EOF'
+[options]
+background = 0d111a
+overlay = true
+EOF";
 
 /// The purpose of [`IMV_WRITE`].
-pub const IMV_WRITE_PURPOSE: &str = "write the imv desktop file";
+pub const IMV_WRITE_PURPOSE: &str = "write the imv config";
 
 /// The short shell call of the imv follow-up.
-pub const IMV_QUERY: &str = "xdg-mime query default image/png";
+pub const IMV_QUERY: &str = "cat ~/.config/imv/config";
+
+/// The prompt of the imv follow-up.
+pub const IMV_PROMPT: &str = "yes, add it. and give imv the dark background of my terminal";
 
 /// The answer of the imv follow-up, as Markdown.
-pub const IMV_ANSWER: &str = "Done. imv is in the installer and opens your images; swayimg stays installed.
+pub const IMV_ANSWER: &str = "Done. imv is in the installer and opens on the dark background of your terminal; swayimg stays the default viewer.
 
 - `packages/desktop.txt` installs imv after swayimg
-- `config/mimeapps.list` opens png, jpeg, webp and gif with `imv.desktop`
-- on this machine, `~/.local/share/applications/imv.desktop` runs `imv-dir %F`, so imv opens the whole folder
+- `~/.config/imv/config` sets `background = 0d111a` and turns the overlay on
 ";
 
 /// The rex turn (`rex-100`, `rex-60`), in the project `~/p/app`. Both checks read the
@@ -208,7 +216,7 @@ pub const IMV_FIRST_ANSWER: &str =
 - `config/mimeapps.list`: png and jpeg open with `swayimg.desktop`
 - `install.sh` installs each list with `paru -S --needed` and names no viewer itself
 
-Should I add imv and make it the default for images?
+Should I add imv to the installer?
 ";
 
 /// The first turn of the imv frames (`imv-100`, `imv-60`), in the project `~/p/dots`:
@@ -231,38 +239,35 @@ pub fn imv_first() -> Vec<(i64, Event)> {
 }
 
 /// The second turn of the imv frames (`imv-100`, `imv-60`), in the project `~/p/dots`:
-/// two edits, the shell call that writes `~/.local/share/applications/imv.desktop`, a
-/// short shell call, the answer, and the end with 3 changed files.
+/// an edit, the shell call that writes `~/.config/imv/config` outside the sandbox, a
+/// short shell call, the answer, and the end with 2 changed files. The shell call asks
+/// to write `~/.config/imv/config`, and efrd opens `~/.config`, the nearest dir that
+/// exists (the real run of r016): the row of the reviewer's allow names both (R2-N2).
 pub fn imv_follow_up() -> Vec<(i64, Event)> {
     let desktop = file("packages/desktop.txt", ChangeKind::Modified, 1, 0);
-    let mimeapps = file("config/mimeapps.list", ChangeKind::Modified, 4, 2);
-    let home = file("~/.local/share/applications/imv.desktop", ChangeKind::Added, 6, 0);
+    let home = file("~/.config/imv/config", ChangeKind::Added, 3, 0);
     let write = json!({ "purpose": IMV_WRITE_PURPOSE, "command": IMV_WRITE });
     let query = json!({ "command": IMV_QUERY });
+    let opened = Grant::Write { path: PathBuf::from(format!("{HOME}/.config")) };
     vec![
         (0, turn_started("p/dots")),
         (1_000, started(1, "edit", edit_input("packages/desktop.txt"), false)),
         (1_010, edited(1, desktop.clone(), DESKTOP_DIFF)),
-        (2_000, started(2, "edit", edit_input("config/mimeapps.list"), false)),
-        (2_010, edited(2, mimeapps.clone(), MIMEAPPS_DIFF)),
-        (3_000, started(3, "shell", write, true)),
+        (3_000, started(2, "shell", write, true)),
+        (3_010, exit_requested(2, IMV_WRITE, ExitKind::Write, opened)),
+        (3_200, allowed(2)),
+        (3_300, changed(2, home.clone())),
+        (4_000, started(3, "shell", query, true)),
+        (4_100, completed(3, 0, false)),
+        (16_000, answer(0, IMV_ANSWER)),
         (
-            3_010,
-            exit_requested(3, IMV_WRITE, ExitKind::Write, Grant::Write { path: imv_desktop() }),
-        ),
-        (3_200, allowed(3)),
-        (3_300, changed(3, home.clone())),
-        (4_000, started(4, "shell", query, true)),
-        (4_100, completed(4, 0, false)),
-        (18_000, answer(0, IMV_ANSWER)),
-        (
-            19_000,
+            17_000,
             turn_completed(
-                14_000,
-                Some(FileChanges::from_files(vec![mimeapps, desktop, home])),
+                12_000,
+                Some(FileChanges::from_files(vec![desktop, home])),
                 Some(TurnUndoInfo {
                     undoable: true,
-                    roots: vec![RootFiles::new("dots", 2)],
+                    roots: vec![RootFiles::new("dots", 1)],
                     home_files: 1,
                     not_covered: Vec::new(),
                     not_covered_more: 0,
@@ -272,30 +277,6 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
             ),
         ),
     ]
-}
-
-/// [`imv_follow_up`] with the exit of the real run of r016: the shell call asks to
-/// write `~/.config/imv/config`, and efrd opens `~/.config`, the nearest dir that
-/// exists. The row of the reviewer's allow names both (R2-N2).
-pub fn imv_follow_up_nearest_dir() -> Vec<(i64, Event)> {
-    let mut script = imv_follow_up();
-    for (_, event) in &mut script {
-        if let Event::ExitRequested { grants, record, .. } = event {
-            *grants = vec![Grant::Write { path: PathBuf::from(format!("{HOME}/.config")) }];
-            record.facts.targets = vec![TargetFact {
-                path: PathBuf::from(format!("{HOME}/.config/imv/config")),
-                class: Some(PathClassName::UserConfig),
-                in_write_root: false,
-                floor: false,
-                synced: false,
-                exists: false,
-                named_in_user_messages: false,
-                backup_before_write: false,
-                masked: false,
-            }];
-        }
-    }
-    script
 }
 
 /// Three plain approvals (no exit) in the project `~/p/app`, each allowed here, with
@@ -460,11 +441,22 @@ pub const LONG_ANSWER: &str = "Pushed. A steer that lands during the last call n
 - `steer_during_last_call` covers it; the workspace tests run on as job j4
 ";
 
-/// The long turn (`long-100-*`, `long-60-*`), in the project `~/p/app`: the calls that
-/// its fold rows draw, with the calls and the steer that break its runs, the model's
-/// question and its answer, the call that the user moves to job j4, and the push with
-/// its approval, which the user allows here.
+/// The long turn (`long-100-*`, `long-60-*`), in the project `~/p/app`, in `auto`: the
+/// calls that its fold rows draw, with the calls and the steer that break its runs, the
+/// model's question and its answer, the call that the user moves to job j4, and the
+/// push, which asks nothing in `auto` (github.com is a default host).
 pub fn long() -> Vec<(i64, Event)> {
+    long_in(Mode::Auto)
+}
+
+/// [`long`] in `cautious` (`long-100-cautious`): the push asks for the network, and the
+/// user allows it here. Its time starts at the allow.
+pub fn long_cautious() -> Vec<(i64, Event)> {
+    long_in(Mode::Cautious)
+}
+
+/// The long turn in `mode`: only `cautious` asks before the push.
+fn long_in(mode: Mode) -> Vec<(i64, Event)> {
     let read = |path: &str| json!({ "path": format!("{HOME}/p/app/{path}") });
     let shell = |command: &str| json!({ "command": command });
     let find = json!({ "purpose": LONG_FIND_PURPOSE, "command": LONG_FIND });
@@ -492,8 +484,15 @@ pub fn long() -> Vec<(i64, Event)> {
     if let Event::TurnCompleted { usage, .. } = &mut done {
         *usage = Some(Usage { cached_input_tokens: 80_300, ..Usage::new(88_200, 5_100) });
     }
-    vec![
-        (0, turn_started("p/app")),
+    let mut start = turn_started("p/app");
+    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
+        settings.mode = mode;
+    }
+    let asks = matches!(mode, Mode::Cautious);
+    // The push runs 3.1 s: from its start, or from the allow when it asks.
+    let pushed = if asks { 250_100 } else { 248_300 };
+    let mut script = vec![
+        (0, start),
         (950, thought(LONG_THOUGHT, 4)),
         (1_000, started(1, "read_file", read(LONG_TURN_RS), false)),
         (1_010, ended(1, End::default())),
@@ -536,12 +535,16 @@ pub fn long() -> Vec<(i64, Event)> {
         (245_100, moved(16, 4, LONG_WORKSPACE, 42)),
         (245_100, ended(16, End::default())),
         (245_200, started(17, "shell", push, false)),
-        (245_210, push_asked(17)),
-        (247_000, push_allowed(17)),
-        (250_100, completed(17, 0, false)),
+    ];
+    if asks {
+        script.extend([(245_210, push_asked(17)), (247_000, push_allowed(17))]);
+    }
+    script.extend([
+        (pushed, completed(17, 0, false)),
         (251_000, answer(1, LONG_ANSWER)),
         (252_000, done),
-    ]
+    ]);
+    script
 }
 
 /// The end of a phase of reasoning with `title` that ran `secs` seconds.
@@ -620,17 +623,27 @@ fn push_allowed(n: u8) -> Event {
 }
 
 /// The file that the shell call of the second imv turn writes outside the sandbox.
-pub fn imv_desktop() -> PathBuf {
-    PathBuf::from(format!("{HOME}/.local/share/applications/imv.desktop"))
+pub fn imv_config() -> PathBuf {
+    PathBuf::from(format!("{HOME}/.config/imv/config"))
 }
 
-/// The exit of call `n`, which runs `line`: one of `kind` that opens `grant`.
+/// The exit of call `n` of the imv follow-up, which runs `line`: one of `kind` that
+/// opens `grant` for the write of [`imv_config`].
 fn exit_requested(n: u8, line: &str, kind: ExitKind, grant: Grant) -> Event {
+    let target = TargetFact {
+        path: imv_config(),
+        class: Some(PathClassName::UserConfig),
+        in_write_root: false,
+        floor: false,
+        synced: false,
+        exists: false,
+        named_in_user_messages: false,
+        backup_before_write: false,
+        masked: false,
+    };
     let record = ExitRecord {
         version: ExitRecord::VERSION,
-        user_messages: vec![
-            "yes, add it and make it the default. keep swayimg installed".to_owned(),
-        ],
+        user_messages: vec![IMV_PROMPT.to_owned()],
         action: ActionFacts {
             tool: "shell".to_owned(),
             line: line.to_owned(),
@@ -647,7 +660,7 @@ fn exit_requested(n: u8, line: &str, kind: ExitKind, grant: Grant) -> Event {
             needs: Vec::new(),
             contained: true,
         },
-        facts: ExitFacts::default(),
+        facts: ExitFacts { targets: vec![target], ..ExitFacts::default() },
     };
     Event::ExitRequested {
         turn_id: turn(),
@@ -671,7 +684,7 @@ fn allowed(n: u8) -> Event {
         risk: Some(Risk::Low),
         user_authorization: None,
         category: None,
-        rationale: Some("you asked to make imv the default viewer".to_owned()),
+        rationale: Some("you asked for the dark background in imv".to_owned()),
         record_sha256: None,
         cached: false,
         chain_step: Some(ChainStep::ClassifierModel),
@@ -738,56 +751,62 @@ pub const LONG_PASSED_OUTPUT: &str = "test result: ok. 12 passed; 0 failed\n";
 pub const LONG_LINT_OUTPUT: &str =
     "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s\n";
 
-/// The diff of the first edit of the long turn: the only one that shows its lines.
+/// The diff of the first edit of the long turn: the only one that shows its lines. Each
+/// diff of the long turn keeps 1 line of context after a change and none before.
 const LONG_FIRST_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
 @@ -88,2 +88,5 @@ impl Turn {
-     pub fn finish(&mut self) -> usize {
 -        self.state = State::Done;
 +        while let Ok(msg) = self.rx.try_recv() {
 +            self.pending.push(msg);
 +        }
 +        self.state = State::Done;
+         self.pending.len()
 ";
 
 /// The diff of the second edit of the long turn, which `,last` shows (`last-*`).
 const LONG_SECOND_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
-@@ -92,1 +92,1 @@ impl Turn {
+@@ -92,2 +92,2 @@ impl Turn {
 -        if self.pending.is_empty() {
 +        if self.pending.is_empty() && self.rx.is_empty() {
+             return self.pending.len();
 ";
 
-/// The diff of the third edit of the long turn, after the steer.
+/// The diff of the third edit of the long turn, after the steer. Its first hunk, at the
+/// top of the file, has no function context, so it shows no header.
 const LONG_THIRD_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
+@@ -1,2 +1,2 @@
+-use crate::state::State;
++use crate::TurnState;
+ use std::sync::mpsc;
 @@ -14,2 +14,1 @@ pub enum TurnState {
 -    Draining,
      Done,
 @@ -89,2 +88,2 @@ impl Turn {
 -        self.state = State::Draining;
 +        self.state = TurnState::Done;
--    enum State { Running, Draining, Done }
-+    use crate::TurnState;
+         self.pending.len()
 ";
 
 /// The diff of the last edit of the long turn, after the question.
 const LONG_FOURTH_DIFF: &str = "--- a/crates/efr-daemon/src/turn.rs
 +++ b/crates/efr-daemon/src/turn.rs
-@@ -104,0 +104,6 @@ impl Turn {
+@@ -104,1 +104,7 @@ impl Turn {
 +        if let Some(late) = self.rx.try_recv().ok() {
 +            self.next = Some(Turn::from_steer(late));
 +        }
 +
 +        // a steer after the last call starts the next turn
 +        self.state = TurnState::Done;
+     }
 ";
 
-/// The diff of the edit of `packages/desktop.txt`.
-const DESKTOP_DIFF: &str = "--- a/packages/desktop.txt\n+++ b/packages/desktop.txt\n@@ -14,1 +14,2 @@ desktop\n swayimg\n+imv\n";
-
-/// The diff of the edit of `config/mimeapps.list`.
-const MIMEAPPS_DIFF: &str = "--- a/config/mimeapps.list\n+++ b/config/mimeapps.list\n@@ -9,3 +9,5 @@ [Default Applications]\n-image/png=swayimg.desktop\n-image/jpeg=swayimg.desktop\n+image/png=imv.desktop\n+image/jpeg=imv.desktop\n+image/webp=imv.desktop\n+image/gif=imv.desktop\n";
+/// The diff of the edit of `packages/desktop.txt`: a `.txt` file has no function
+/// context, so its first hunk shows no header, and the diff keeps 1 line of context
+/// after the change and none before.
+const DESKTOP_DIFF: &str = "--- a/packages/desktop.txt\n+++ b/packages/desktop.txt\n@@ -15,1 +15,2 @@\n+imv\n wl-clipboard\n";
 
 fn parse<T: std::str::FromStr>(text: &str) -> T
 where

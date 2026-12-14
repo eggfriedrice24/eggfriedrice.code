@@ -286,7 +286,8 @@ fn a_plain_frame_holds_the_text_of_its_board_frames() {
 #[test]
 fn the_lanes_boards_have_the_corrections_of_the_plan() {
     let texts = |board: &str, number: u32| trimmed(&Frame::load(board, number).unwrap());
-    // F1: a wrapped first command of the full form goes on at column 8.
+    // The boards of 0.0.17 draw F1, F2, F6, F10 and F11 themselves. F1: a wrapped first
+    // command of the full form goes on at column 8.
     let last = texts("LN6-Full", 2);
     assert!(last.contains(&"        crates/efr-daemon/src".to_owned()), "{last:?}");
     assert!(texts("LN6-Full", 3).contains(&"        warnings".to_owned()));
@@ -297,12 +298,25 @@ fn the_lanes_boards_have_the_corrections_of_the_plan() {
         "  \u{2713} 4 checks  read crates/efr-daemon/src/turn.rs \u{b7} find where a steer meets the end (+2)"
     );
     assert_eq!(
-        texts("LN5-Long", 4)[3],
+        texts("LN5-Long", 5)[3],
         "  \u{2713} 4 checks  read crates/efr-daemon/src/turn.rs (+3)"
     );
-    // F4: the first note at 60 keeps each word that fits in 59 columns.
-    let note = &texts("LN6-Talk", 2)[2];
-    assert_eq!(note.chars().count(), 59, "{note}");
+    // F4: the first note at 60 keeps each word that fits in 59 columns, in the talk of
+    // rex and in the long turn.
+    for (board, number, at) in [("LN6-Talk", 2, 2), ("LN5-Long", 5, 4)] {
+        let note = &texts(board, number)[at];
+        assert_eq!(note.chars().count(), 59, "{board} {number}: {note}");
+    }
+    // G6: the allow row of the imv turn leads with the reviewer.
+    assert!(texts("LN5-Imv", 2).contains(
+        &"  \u{2713} reviewer allowed \u{b7} write ~/.config (for ~/.config/imv/config)".to_owned()
+    ));
+    assert!(texts("LN5-Imv", 4).contains(
+        &"  \u{2713} reviewer allowed \u{b7} write ~/.config (for ~/\u{2026}/config)".to_owned()
+    ));
+    // In `auto` the push asks nothing; only the cautious frame has the approval.
+    assert!(texts("LN5-Long", 2).iter().all(|row| !row.starts_with("? allow network")));
+    assert!(texts("LN5-Long", 3).contains(&"? allow network (github.com) for git push".to_owned()));
     // F5: the programs and the command row of a real error with no purpose.
     assert_eq!(
         texts("LN6-Fail", 9)[..2],
@@ -313,6 +327,17 @@ fn the_lanes_boards_have_the_corrections_of_the_plan() {
     );
     // F6: the running row shows whole seconds from 1 s.
     assert!(texts("LN6-Rules", 3)[0].ends_with("started  3s   ctx 38%"));
+    // D19: the sign of a diff row is bold without colour, and the live row has its
+    // spinner in the accent colour and the gauge in the colour of its level.
+    let no_color = Frame::load("LN6-Depths", 5).unwrap();
+    let sign = no_color.rows.iter().find_map(|row| {
+        row.text.starts_with("    + ").then(|| row.segments.iter().find(|seg| seg.text == "+"))?
+    });
+    assert!(sign.is_some_and(|sign| sign.look.bold), "{sign:?}");
+    let live = Frame::load("LN6-Rules", 3).unwrap();
+    let ink = |text: &str| live.rows[0].segments.iter().find(|seg| seg.text == text).unwrap().look;
+    assert_eq!(ink("\u{2839}").fg, Ink::Rgb(0xff, 0xc9, 0x40));
+    assert_eq!(ink("ctx 38%").fg, Ink::Rgb(0x60, 0xe6, 0x54));
     // The rounds that lost and the light frames are not there.
     for (board, number) in [("LN6-Rex", 1), ("LN5-Fail", 13), ("LN6-Depths", 3), ("LN6-Full", 1)] {
         assert!(Frame::load(board, number).is_err(), "{board} {number}");
@@ -371,30 +396,26 @@ fn the_boards_of_rounds_7_and_8_load_with_the_corrections_of_slice_2() {
     }
 }
 
-/// The frames of the long turn and of `,last` are their board frames with the text "The
-/// steer goes into pending ..." as a lane note (the rule of the spec): the board's
-/// answer and the blank rows around it become the rows of the note, 2 columns in, and
-/// every other row stays.
+/// The frames of the long turn and of `,last` show the text "The steer goes into
+/// pending ..." as a lane note (the rule of the spec), 2 columns in, right under the
+/// fold and right before the first edit, as the boards of 0.0.17 draw it. In `auto` the
+/// push asks nothing, so only the cautious frame has the approval.
 #[test]
-fn the_note_frames_are_their_boards_with_a_lane_note() {
-    let frames = [
-        ("long-100-note", "LN5-Long", 2, 1),
-        ("long-60-note", "LN5-Long", 4, 1),
-        ("last-100-note", "LN6-Full", 5, 2),
-        ("last-60-note", "LN6-Full", 2, 3),
-    ];
-    for (name, board, number, note_rows) in frames {
-        let note = trimmed(&Frame::plain(name).unwrap());
-        let drawn = trimmed(&Frame::load(board, number).unwrap());
-        let answer = drawn.iter().position(|row| row.starts_with("\u{25cf} The steer")).unwrap();
-        let end = answer + drawn[answer..].iter().position(String::is_empty).unwrap();
-        assert!(drawn[answer - 1].is_empty(), "{board} {number}");
-        let at = note.iter().position(|row| row.starts_with("  The steer")).unwrap();
-        assert_eq!(note[..at], drawn[..answer - 1], "{name}");
-        let after = &drawn[end + 1..];
-        assert_eq!(note[at + note_rows..], *after, "{name}");
-        assert!(note[at..at + note_rows].iter().all(|row| row.starts_with("  ")), "{name}");
+fn the_note_frames_have_a_lane_note_and_no_approval() {
+    for (name, note_rows) in
+        [("long-100-note", 1), ("long-60-note", 1), ("last-100-note", 2), ("last-60-note", 3)]
+    {
+        let rows = trimmed(&Frame::plain(name).unwrap());
+        let at = rows.iter().position(|row| row.starts_with("  The steer")).unwrap();
+        assert!(!rows[at - 1].is_empty(), "{name}: no blank row before the note");
+        let after = &rows[at + note_rows];
+        assert!(after.starts_with("  \u{2713} edit"), "{name}: {after}");
+        assert!(rows.iter().all(|row| !row.starts_with("\u{25cf} The steer")), "{name}");
+        assert!(rows.iter().all(|row| !row.starts_with("? allow network")), "{name}");
     }
+    let cautious = trimmed(&Frame::plain("long-100-cautious").unwrap());
+    let ask = cautious.iter().position(|row| row == "? allow network (github.com) for git push");
+    assert_eq!(cautious[ask.unwrap() + 1], "\u{203a} allow");
 }
 
 #[test]

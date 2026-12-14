@@ -1,8 +1,9 @@
 //! Questions in the Lanes build (T7 of r016): a question and its answer stay as two rows
 //! at column 0, `? <question>` and `› <answer>`, between blank rows (the spec row
-//! "Questions"). The model's question and the approval of the long turn by text against
-//! `long-100-note` and `long-60-note`, cell by cell against LN5-Long 2 and 4 and
-//! LN5-Depths 1 and 2; the live card against `live-question`.
+//! "Questions"). The model's question of the long turn by text against `long-100-note`
+//! and `long-60-note`, cell by cell against LN5-Long 2 and 5 and LN5-Depths 1 and 2; the
+//! approval of the push in `cautious` against `long-100-cautious` and LN5-Long 3; the
+//! live card against `live-question`.
 
 use efr_protocol::Event;
 use efr_render::{ColourMode, RenderOptions};
@@ -93,9 +94,9 @@ fn unpainted(row: &str) -> String {
     out
 }
 
-/// The blank row above each question, its two rows and the blank row under them, as
-/// `long-100-note` and `long-60-note` draw them. At 60 columns the model's question goes
-/// on in the next row, as the terminal wraps it.
+/// The blank row above the model's question, its two rows and the blank row under them,
+/// as `long-100-note` and `long-60-note` draw them. At 60 columns the model's question
+/// goes on in the next row, as the terminal wraps it. In `auto` the push asks nothing.
 #[test]
 fn a_question_and_its_answer_are_two_rows_between_blank_rows() {
     for cols in [100, 60] {
@@ -103,38 +104,49 @@ fn a_question_and_its_answer_are_two_rows_between_blank_rows() {
         // NOTE: the screen keeps a long row whole; the terminal wraps it at the width.
         let rows: Vec<String> =
             text_rows(turns::long(), cols).iter().flat_map(|row| wrapped(row, cols)).collect();
-        for start in [ASKED, PUSH] {
-            let want = row_of(&frame, start);
-            let at = row_of(&rows, start);
-            let end = (want..frame.len()).find(|&row| frame[row].is_empty()).unwrap();
-            assert_eq!(rows[at - 1..at + end - want + 1], frame[want - 1..=end], "{cols}");
-        }
+        let want = row_of(&frame, ASKED);
+        let at = row_of(&rows, ASKED);
+        let end = (want..frame.len()).find(|&row| frame[row].is_empty()).unwrap();
+        assert_eq!(rows[at - 1..at + end - want + 1], frame[want - 1..=end], "{cols}");
+        assert!(rows.iter().all(|row| !row.starts_with(PUSH)), "{cols}: {rows:#?}");
     }
 }
 
+/// `long-100-cautious`: in `cautious` the push asks first. The approval and its answer
+/// stand between blank rows, and the row of the push follows them.
+#[test]
+fn in_cautious_the_push_asks_before_its_row() {
+    let frame = plain("long-100-cautious");
+    let rows = text_rows(turns::long_cautious(), 100);
+    let want = row_of(&frame, PUSH);
+    let at = row_of(&rows, PUSH);
+    assert!(rows[at - 1].is_empty(), "{rows:#?}");
+    assert_eq!(rows[at..at + frame.len() - want], frame[want..], "{rows:#?}");
+}
+
 /// The question rows cell by cell: `?` and `›` in the accent role, the question in the
-/// text role and the answer bold, in truecolor at 100 and 60 columns (LN5-Long 2 and 4),
-/// in 16 colours and without colour at 60 (LN5-Depths 1 and 2, where the marks are bold
-/// and the answer bold with no colour).
+/// text role and the answer bold, in truecolor at 100 and 60 columns (LN5-Long 2 and 5,
+/// and the approval of the push in `cautious`, LN5-Long 3), in 16 colours and without
+/// colour at 60 (LN5-Depths 1 and 2, where the marks are bold and the answer bold with
+/// no colour).
 #[test]
 fn the_question_rows_are_the_design_in_each_depth() {
     let boards = [
-        (("LN5-Long", 2), 100, Depth::TrueColor, &[ASKED, PUSH][..]),
-        (("LN5-Long", 4), 60, Depth::TrueColor, &[ASKED, PUSH][..]),
-        (("LN5-Depths", 1), 60, Depth::Ansi16, &[ASKED][..]),
-        (("LN5-Depths", 2), 60, Depth::NoColor, &[ASKED][..]),
+        (("LN5-Long", 2), 100, Depth::TrueColor, ASKED),
+        (("LN5-Long", 5), 60, Depth::TrueColor, ASKED),
+        (("LN5-Long", 3), 100, Depth::TrueColor, PUSH),
+        (("LN5-Depths", 1), 60, Depth::Ansi16, ASKED),
+        (("LN5-Depths", 2), 60, Depth::NoColor, ASKED),
     ];
-    for ((board, number), cols, depth, starts) in boards {
+    for ((board, number), cols, depth, start) in boards {
         let frame = Frame::load(board, number).unwrap();
-        let rows = screen(turns::long(), design_options(depth, cols), cols);
-        for start in starts {
-            let first = frame.row(start).unwrap();
-            let last = (first..frame.rows.len())
-                .find(|&row| frame.rows[row].text.trim().is_empty())
-                .unwrap();
-            let real = block(&rows, start, last - first, cols);
-            assert_rows(&frame, first..last, &real, depth);
-        }
+        let script = if start == PUSH { turns::long_cautious() } else { turns::long() };
+        let rows = screen(script, design_options(depth, cols), cols);
+        let first = frame.row(start).unwrap();
+        let last =
+            (first..frame.rows.len()).find(|&row| frame.rows[row].text.trim().is_empty()).unwrap();
+        let real = block(&rows, start, last - first, cols);
+        assert_rows(&frame, first..last, &real, depth);
     }
 }
 

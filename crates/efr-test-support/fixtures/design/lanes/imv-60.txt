@@ -11,40 +11,29 @@ op
 - install.sh installs each list with paru -S --needed and na
 mes no viewer itself
 ​
-Should I add imv and make it the default for images?
+Should I add imv to the installer?
 ​
   ✓ done  12s · ctx 5%
 ​
-~/p/dots main ❯ , yes, add it and make it the default. keep
-swayimg installed
+~/p/dots main ❯ , yes, add it. and give imv the dark backgro
+und of my terminal
 ​
   ✓ edit packages/desktop.txt  +1
-    @@ 14 desktop
-      swayimg
     + imv
-  ✓ edit config/mimeapps.list  +4 -2
-    @@ 9 [Default Applications]
-    - image/png=swayimg.desktop
-    - image/jpeg=swayimg.desktop
-    + image/png=imv.desktop
-    + image/jpeg=imv.desktop
-    + image/webp=imv.desktop
-    + image/gif=imv.desktop
-  ✓ allowed · write ~/…/applications/imv.desktop · reviewer
-  ✓ write the imv desktop file  new ~/…/imv.desktop +6
-      $ mkdir -p ~/.local/share/applications…  (3 commands)
-  ✓ $ xdg-mime query default image/png
+      wl-clipboard
+  ✓ reviewer allowed · write ~/.config (for ~/…/config)
+  ✓ write the imv config  new ~/.config/imv/config +3
+      $ mkdir -p ~/.config/imv && cat…  (here-doc, 3 lines)
+  ✓ $ cat ~/.config/imv/config
 ​
-● Done. imv is in the installer and opens your images; swayi
-mg stays installed.
+● Done. imv is in the installer and opens on the dark backgr
+ound of your terminal; swayimg stays the default viewer.
 ​
 - packages/desktop.txt installs imv after swayimg
-- config/mimeapps.list opens png, jpeg, webp and gif with im
-v.desktop
-- on this machine, ~/.local/share/applications/imv.desktop r
-uns imv-dir %F, so imv opens the whole folder
+- ~/.config/imv/config sets background = 0d111a and turns th
+e overlay on
 ​
-  3 files changed  +11 -2 · efr undo reverts them
-  ✓ done  19s · ctx 7%
+  2 files changed  +4 · efr undo reverts them
+  ✓ done  17s · ctx 6%
 ​
 ~/p/dots main ❯                                 dots · auto

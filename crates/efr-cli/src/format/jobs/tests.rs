@@ -83,21 +83,21 @@ fn a_start_names_the_job_its_file_and_its_time_limit() {
 }
 
 /// The row of a moved call's job, at column 4 under the call's row, all `muted`: LN5-Long
-/// 2 row 33 in truecolor, LN5-Depths 1 and 2 row 14 in 16 colours and `NO_COLOR` (in
-/// place of TM-Calls 15 row 1). The view puts the row there; this checks its text and
-/// role.
+/// 2 in truecolor, LN5-Depths 1 and 2 in 16 colours and `NO_COLOR` (in place of
+/// TM-Calls 15 row 1). The view puts the row there; this checks its text and role.
 #[test]
 fn the_row_of_a_moved_job_is_the_design() {
     let mut job = moved(42, Vec::new());
     job.id = JobId::nth(4);
     job.output = std::path::PathBuf::from("/home/u/.local/share/efr/scratch/jobs/j4.out");
     let boards = [
-        (("LN5-Long", 2), 33, Depth::TrueColor),
-        (("LN5-Depths", 1), 14, Depth::Ansi16),
-        (("LN5-Depths", 2), 14, Depth::NoColor),
+        (("LN5-Long", 2), Depth::TrueColor),
+        (("LN5-Depths", 1), Depth::Ansi16),
+        (("LN5-Depths", 2), Depth::NoColor),
     ];
-    for ((board, number), at, depth) in boards {
+    for ((board, number), depth) in boards {
         let frame = Frame::load(board, number).unwrap();
+        let at = frame.row("job j4 \u{b7} ").unwrap();
         let options = design_options(depth, frame.cols);
         let row = format!("    {}\n", paint(&started(&job, options.glyphs()), Tone::Dim, &options));
         assert_rows(&frame, at..=at, &row, depth);

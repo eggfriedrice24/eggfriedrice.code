@@ -32,14 +32,16 @@
 //! `--from research/r016-lanes`, whose export maps the palette of those boards to the
 //! tokens) go through the same steps. A Lanes board draws the rounds that lost next to
 //! the one that won, so only the frames of [`LANES_KEPT`] stay, and the light frames
-//! go. The corrections of the Lanes build plan (r016, section 0.3) are made here: a
-//! wrapped first command of the full form goes on at column 8 (F1), the first run of
-//! the long turn has 4 calls (F2), a lane note at 60 columns keeps every word that fits
-//! (F4), a real error with no purpose and a long command shows its programs and its
-//! command row (F5), a running row shows its time from 1 s in whole seconds (F6), a
-//! file outside the project shows its `~` path in the imv turn (F10, the fix round),
-//! and the hint under the open view of Ctrl+O says `ctrl+o less` (F11, the toggle of
-//! the user decision of 2026-12-08).
+//! go. Two corrections of the Lanes build plan (r016, section 0.3) are made here: a
+//! lane note at 60 columns keeps every word that fits (F4, in the talk of rex and in
+//! the long turn of 0.0.17), and a real error with no
+//! purpose and a long command shows its programs and its command row (F5). The boards
+//! of 0.0.17 (LN5-Imv, LN5-Long, LN6-Depths, LN6-Full and LN6-Rules, "0.0.17 fix") draw
+//! the other corrections of r016 themselves (F1, F2, F6, F10 and F11). One correction of
+//! the plan of slice 2 (section 6.1) is made here too: the allow row of the imv turn
+//! leads with the reviewer, as the newer board LN7-Calls draws it (G6). One more makes
+//! two boards agree: the command row of the imv write at 60 columns is cut after its
+//! last whole word that fits, as LN6-Rex 4 cuts the rex probe (G8).
 //!
 //! The Lanes boards of rounds 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2,
 //! from the same folder) keep the frames of `r017::KEPT`, each by number and caption.
@@ -48,7 +50,7 @@
 //! path with no reason, so its `@` row goes (G2); several files with a reason get one
 //! `@` row each (G3); a held notice has no row of its own in the turn (G4); the file of
 //! another program is a file in a root (G5); and a time over 1 minute writes its
-//! seconds with two digits (G7).
+//! seconds with two digits (G7). G6 is in the corrections of the round 5 boards above.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -119,7 +121,9 @@ pub(crate) const LANES_KEPT: &[(&str, &[u64])] = &[
     // Frame 13, `rg` with exit 2 and a hidden stderr as a real error, lost in round 6.
     ("LN5-Fail", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14]),
     ("LN5-Imv", &[2, 4]),
-    ("LN5-Long", &[2, 4]),
+    // The long turn at 100 and 60, and the only frame with the approval of the push: the
+    // push asks in `cautious` (the fixed board of 0.0.17).
+    ("LN5-Long", &[2, 3, 5]),
     ("LN6-Depths", &[1, 2, 4, 5]),
     ("LN6-Fail", &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
     ("LN6-Full", &[2, 3, 4, 5, 6, 7]),
@@ -370,43 +374,21 @@ pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Resul
     Ok(())
 }
 
-/// The corrections of the Lanes build plan (r016, section 0.3) on a Lanes frame.
+/// The corrections of the Lanes build plan (r016, section 0.3) and of the plan of r017
+/// slice 2 (section 6.1) on a Lanes frame.
 pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> anyhow::Result<()> {
     match (board, frame) {
-        // F1: a wrapped first command of the full form goes on under the text after
-        // `$ `, at column 8 (`,last` and Ctrl+O at 60, in each depth, and `-v` of rex
-        // at 60).
-        ("LN6-Full", 2 | 3) | ("LN6-Depths", 4 | 5) | ("LN6-Rules", 2) => {
-            let mut moved = 0;
-            for at in 1..rows.len() {
-                let after_command = text_of(&rows[at - 1]).starts_with("      $ ");
-                let text = text_of(&rows[at]);
-                let continued = text.starts_with("      ") && !text.starts_with("       ");
-                if after_command && continued {
-                    if let Some(first) = segs_mut(&mut rows[at]).next() {
-                        first["t"] = json!("        ");
-                    }
-                    moved += 1;
-                }
-            }
-            if moved == 0 {
-                bail!("{board} {frame}: no wrapped command to move to column 8");
-            }
-        }
-        // F2: the first run of the long turn has 4 calls.
-        ("LN5-Long", 2) => {
-            replace_text(rows, "3 checks  ", "4 checks  ")?;
-            replace_text(rows, " (+1)", " (+2)")?;
-        }
-        ("LN5-Long", 4) => {
-            replace_text(rows, "3 checks  ", "4 checks  ")?;
-            replace_text(rows, " (+2)", " (+3)")?;
-        }
-        // F4: the first lane note at 60 keeps every word that fits in 59 columns.
+        // F4: the first lane note at 60 keeps every word that fits in 59 columns, in
+        // the talk of rex and in the long turn of 0.0.17.
         ("LN6-Talk", 2) => replace_text(
             rows,
             "I start with where rex could be started from: the\u{2026}",
             "I start with where rex could be started from: the units,\u{2026}",
+        )?,
+        ("LN5-Long", 5) => replace_text(
+            rows,
+            "The steer goes into pending while finish() already\u{2026}",
+            "The steer goes into pending while finish() already runs,\u{2026}",
         )?,
         // F5: a real error with no purpose and a command over 40 columns shows its
         // programs in the text role, and its command row under it.
@@ -429,31 +411,28 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
             ], "fill": null, "live": false, "dim": false});
             rows.insert(1, row);
         }
-        // F6: a running row shows its time from 1 s, in whole seconds.
-        ("LN6-Rules", 3) => replace_text(rows, "  0.4s   ctx 38%", "  3s   ctx 38%")?,
-        // F10: a file outside the project shows its `~` path, cut in its middle when it
-        // does not fit, on the fact of its call and in the changes row (the fix round of
-        // r016). At 60 columns the changes row names no file, as before.
-        ("LN5-Imv", 2) => {
-            replace_text(rows, " imv.desktop ", " ~/.local/share/applications/imv.desktop ")?;
-            replace_text(
-                rows,
-                "desktop.txt, mimeapps.list, imv.desktop",
-                "desktop.txt, mimeapps.list, ~/\u{2026}/imv.desktop",
-            )?;
+        // G6: the allow row of the imv turn leads with the reviewer, as LN7-Calls 1 and
+        // 2 C draw it, and at 60 columns it keeps the path that efr opened and cuts the
+        // asked path in its middle.
+        ("LN5-Imv", 2 | 4) => {
+            replace_text(rows, " allowed ", " reviewer allowed ")?;
+            remove_text(rows, " \u{b7} reviewer")?;
+            if frame == 4 {
+                replace_text(
+                    rows,
+                    "\u{b7} write ~/\u{2026}/.config/imv/config)",
+                    "\u{b7} write ~/.config (for ~/\u{2026}/config)",
+                )?;
+                // G8: the command row at 60 is cut after its last whole word that
+                // fits, as the rex probe at 60 cuts its command (LN6-Rex 4).
+                replace_text(
+                    rows,
+                    "$ mkdir -p ~/.config/imv\u{2026}",
+                    "$ mkdir -p ~/.config/imv && cat\u{2026}",
+                )?;
+            }
         }
-        ("LN5-Imv", 4) => replace_text(rows, " imv.desktop ", " ~/\u{2026}/imv.desktop ")?,
         _ => {}
-    }
-    // F11: Ctrl+O is a toggle in the live zone (the user decision of 2026-12-08), so
-    // the hint under its open view names the key that folds it again. Frame 3 is also
-    // a frame of F1, so this stands after the match.
-    if board == "LN6-Full" && matches!(frame, 3 | 4 | 6 | 7) {
-        replace_text(
-            rows,
-            "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o all",
-            "enter steer \u{b7} tab queue \u{b7} esc interrupt \u{b7} ctrl+o less",
-        )?;
     }
     Ok(())
 }
@@ -475,6 +454,19 @@ fn replace_text(rows: &mut [Json], from: &str, to: &str) -> anyhow::Result<()> {
         }
     }
     bail!("no segment {from:?} to correct")
+}
+
+/// Removes the first segment whose text is `text`; an error when no segment is, so a
+/// board that changed shows.
+fn remove_text(rows: &mut [Json], text: &str) -> anyhow::Result<()> {
+    for row in rows.iter_mut() {
+        let Some(segs) = row["segs"].as_array_mut() else { continue };
+        if let Some(at) = segs.iter().position(|seg| seg["t"] == text) {
+            segs.remove(at);
+            return Ok(());
+        }
+    }
+    bail!("no segment {text:?} to remove")
 }
 
 /// `text` with mock data in place of what names a real person or machine: the user of

@@ -772,13 +772,12 @@ fn a_cut_after_a_word_ends_the_command_row_and_the_purpose() {
         "      $ which rex; systemctl --user list-unit-files | rg -i rex; systemctl\u{2026}  (4 \
          commands)"
     );
-    let imv = "mkdir -p ~/.local/share/applications && printf '[Desktop Entry]\\nName=imv\\nExec=imv-dir \
-               %F\\nType=Application\\n' > ~/.local/share/applications/imv.desktop && \
-               update-desktop-database ~/.local/share/applications";
-    let row = command_row(imv, "  (3 commands)", 60);
+    // The first line of the imv write, a here-document.
+    let imv = "mkdir -p ~/.config/imv && cat > ~/.config/imv/config <<'EOF'";
+    let row = command_row(imv, "  (here-doc, 3 lines)", 60);
     assert_eq!(row, frame_row("imv-60", "$ mkdir"));
     assert_eq!(width(&row), 59);
-    assert_eq!(command_row(imv, "  (3 commands)", 100), frame_row("imv-100", "$ mkdir"));
+    assert_eq!(command_row(imv, "  (here-doc, 3 lines)", 100), frame_row("imv-100", "$ mkdir"));
     // A purpose cut at 40 columns.
     let purpose = "find out how rex is started, which units exist and what the log says";
     assert_eq!(words(purpose, 40), "find out how rex is started, which\u{2026}");
