@@ -157,16 +157,35 @@ fn no_other_file_of_efrd_reads_the_registry_file() {
     let mut files = Vec::new();
     sources(&src, &mut files);
     // NOTE: `registry.rs` is the reader; `reload/kept.rs` reads the copy that it keeps
-    // in the state dir, and `projects.rs` opens the file only to change it.
+    // in the state dir. The others may name the file in one way each: `projects.rs`
+    // opens it only to change it, `run.rs` takes its path, and `reload/watcher.rs`
+    // watches its name.
     let allowed = [src.join("registry.rs"), src.join("reload/kept.rs")];
+    let named: [(&str, &str); 3] = [
+        ("projects.rs", "RegistryEdit::open("),
+        ("run.rs", "Registry::path_in("),
+        ("reload/watcher.rs", "REGISTRY_FILE"),
+    ];
+    let reads = [
+        "Registry::load(",
+        ".with_registry(",
+        "RegistryEdit::open(",
+        "Registry::path_in(",
+        "REGISTRY_FILE",
+        "RegistryFile",
+    ];
     let readers: Vec<String> = files
         .iter()
         .filter(|path| !is_test(path) && !allowed.contains(path))
-        .filter(|path| {
+        .filter_map(|path| {
             let text = std::fs::read_to_string(path).unwrap();
-            ["Registry::load(", ".with_registry("].iter().any(|read| text.contains(read))
+            let name = path.strip_prefix(&src).unwrap().display().to_string();
+            let found = reads.iter().find(|read| {
+                text.contains(*read)
+                    && !named.iter().any(|(file, allowed)| name == *file && allowed == *read)
+            })?;
+            Some(format!("{name}: {found}"))
         })
-        .map(|path| path.strip_prefix(&src).unwrap().display().to_string())
         .collect();
 
     assert!(files.len() > 100, "the walk found the sources: {}", files.len());
