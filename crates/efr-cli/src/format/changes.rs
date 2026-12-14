@@ -891,8 +891,14 @@ pub(crate) struct UndoCounts {
     pub(crate) stopped: bool,
 }
 
+/// The root of the copy of files in the home directory that efrd takes before a call
+/// (`efr-daemon`, `tools.rs`).
+const HOME_ROOT: &str = "home";
+
 /// The line of a snapshot in `efr history --verbose`, such as `snapshot before the
-/// turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)`.
+/// turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)`. The copy of files in the home
+/// directory is taken before a call, not before the turn, so a turn can have more than
+/// one: `home copy before a call: 1 file, 10 ms (06fefe4)` (D34).
 pub(crate) fn snapshot_line(
     root: &str,
     phase: SnapshotPhase,
@@ -901,16 +907,13 @@ pub(crate) fn snapshot_line(
     skipped: u32,
     ms: u64,
 ) -> String {
-    let when = match phase {
-        SnapshotPhase::Pre => "before",
-        _ => "after",
-    };
     let short: String = one_line(commit).chars().take(7).collect();
-    let mut line = format!(
-        "snapshot {when} the turn of {}: {}",
-        one_line(root),
-        files(usize::try_from(files_in).unwrap_or(usize::MAX))
-    );
+    let counted = files(usize::try_from(files_in).unwrap_or(usize::MAX));
+    let mut line = match phase {
+        SnapshotPhase::Pre if root == HOME_ROOT => format!("home copy before a call: {counted}"),
+        SnapshotPhase::Pre => format!("snapshot before the turn of {}: {counted}", one_line(root)),
+        _ => format!("snapshot after the turn of {}: {counted}", one_line(root)),
+    };
     if skipped > 0 {
         let _ = write!(line, ", {skipped} left out");
     }

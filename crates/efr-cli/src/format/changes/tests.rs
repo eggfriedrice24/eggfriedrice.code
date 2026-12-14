@@ -744,3 +744,28 @@ fn a_group_without_changed_lines_has_no_row_of_the_table() {
     );
     assert_eq!(super::group_table(&only, &no_groups(), &options), "");
 }
+
+/// T8 of plan r017 slice 2 (D34): efrd copies files in the home directory before a
+/// call, not before the turn, so its line says so; the snapshots of a root keep their
+/// words.
+#[test]
+fn the_line_of_a_home_copy_says_that_it_is_taken_before_a_call() {
+    use efr_protocol::SnapshotPhase::{Post, Pre};
+    let line = super::snapshot_line;
+    assert_eq!(
+        line("home", Pre, "06fefe4a9b1c", 1, 0, 10),
+        "home copy before a call: 1 file, 10 ms (06fefe4)"
+    );
+    assert_eq!(
+        line("home", Pre, "06fefe4a9b1c", 3, 1, 12),
+        "home copy before a call: 3 files, 1 left out, 12 ms (06fefe4)"
+    );
+    assert_eq!(
+        line("app", Pre, "1a2b3c4d5e6f", 120, 3, 45),
+        "snapshot before the turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)"
+    );
+    assert_eq!(
+        line("app", Post, "5d6e7f8a9b0c", 120, 0, 40),
+        "snapshot after the turn of app: 120 files, 40 ms (5d6e7f8)"
+    );
+}

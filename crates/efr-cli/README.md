@@ -1011,7 +1011,9 @@ Replies:
 - `efr history` shows an undo (`undo_applied`) as one line, such as `undid turn <id>: 2
   files restored, 1 moved to the undo trash, 1 skipped (changed after the turn)`, and a
   redo as `redid the undo of turn <id>: ...`. `--verbose` adds each snapshot:
-  `snapshot before the turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)`.
+  `snapshot before the turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)`. efrd
+  copies files in the home directory before a call, not before the turn, so a turn can
+  have more than one such line: `home copy before a call: 1 file, 10 ms (06fefe4)`.
 - An approval with `exit` (an action that leaves the sandbox) shows the whole line of
   the call from its `exit_requested` record instead of the summary, each line of a
   command of several on its own row. A line that runs outside the sandbox also gets
