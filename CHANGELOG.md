@@ -132,6 +132,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - The `@` row of a prompt is muted. When a file has a reason, each file gets its own
   row. A row that is too wide breaks only between two files, or before `as a path`,
   and goes on 2 columns in. A broken image shows the kind `image`, not `file`.
+- In full mode the row of a refused delete names the variable whose empty value makes
+  the delete, such as `deletes / if $BUILD is empty`. `"$HOME/$SUB"` reads as your
+  home directory: `deletes ~ if $SUB is empty`.
 
 ### Fixed
 
