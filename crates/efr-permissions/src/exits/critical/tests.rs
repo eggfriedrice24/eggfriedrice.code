@@ -422,6 +422,71 @@ fn a_refusal_of_the_empty_reading_is_marked(#[case] line: &str, #[case] empty: b
     assert!(refused.iter().all(|delete| delete.empty == empty), "{line:?}: {refused:?}");
 }
 
+/// The names of [`hard_refusals`] of `line`, which runs in [`APP`], as groups, with the
+/// target of each refusal.
+fn names_in(line: &str) -> Vec<(CriticalTarget, Vec<Vec<String>>)> {
+    read_in(line, Some(APP), hard_refusals)
+        .into_iter()
+        .map(|delete| (delete.target, delete.if_empty))
+        .collect()
+}
+
+/// The groups of `text`: groups split by `; `, the names of a group by `, `, such as
+/// `$A, $B; $C`. An empty text has no group.
+fn groups(text: &str) -> Vec<Vec<String>> {
+    text.split("; ")
+        .filter(|group| !group.is_empty())
+        .map(|group| group.split(", ").map(str::to_owned).collect())
+        .collect()
+}
+
+/// A refusal of the empty reading names the expansions whose empty value makes the
+/// delete, one group for each word: all names of a group must be empty, and one group
+/// is enough. `$HOME` reads as `~`, as in the plain reading, so it is no name (efr's
+/// r017 slice 2 plan, D23, LN8-Refusals).
+#[rstest]
+#[case::one_name("rm -rf \"$BUILD\"/*", "/", "$BUILD")]
+#[case::slash("rm -rf $DIR/", "/", "$DIR")]
+#[case::braced("rm -rf ${DIR}/", "/", "$DIR")]
+#[case::home_is_no_name("rm -rf \"$HOME/$SUB\"", HOME, "$SUB")]
+#[case::braced_home("rm -rf \"${HOME}/${SUB:-x}\"", HOME, "$SUB")]
+#[case::below_home("rm -rf ~/$X", HOME, "$X")]
+#[case::sudo("sudo rm -rf \"$HOME/$OLD_CHECKOUT\"/", HOME, "$OLD_CHECKOUT")]
+#[case::one_word_two_names("rm -rf \"$ROOT/$NAME\"/*", "/", "$ROOT, $NAME")]
+#[case::two_words("rm -rf \"$OUT\"/* \"$CACHE\"/*", "/", "$OUT; $CACHE")]
+#[case::three_words("rm -rf \"$A\"/* \"$B\"/* \"$C\"/*", "/", "$A; $B; $C")]
+#[case::mixed("rm -rf \"$A/$B\"/* \"$C\"/*", "/", "$A, $B; $C")]
+#[case::a_name_twice("rm -rf \"$X/$X\"/*", "/", "$X")]
+#[case::substitution("rm -rf \"$(git rev-parse --show-toplevel)\"/*", "/", "$(git rev-parse …)")]
+#[case::substitution_with_an_option("rm -rf \"$(mktemp -d)\"/*", "/", "$(mktemp …)")]
+#[case::short_substitution("rm -rf \"$(prefix)\"/", "/", "$(prefix)")]
+#[case::backquotes("rm -rf `dirname x`/", "/", "`dirname x`")]
+#[case::find("find $X/ -delete", "/", "$X")]
+#[case::plain_home("rm -rf \"$HOME\"", HOME, "")]
+#[case::plain_and_named("rm -rf / \"$X\"/*", "/", "")]
+fn a_refusal_of_the_empty_reading_names_its_expansions(
+    #[case] line: &str,
+    #[case] tree: &str,
+    #[case] names: &str,
+) {
+    let why = if tree == HOME { CriticalWhy::Home } else { CriticalWhy::Root };
+    assert_eq!(names_in(line), [(path(tree, why), groups(names))], "{line:?}");
+}
+
+/// The names change the words of a refusal, never what the guard refuses: each line
+/// gives the same targets as the plain targets of its empty reading.
+#[rstest]
+#[case("rm -rf \"$OUT\"/* \"$CACHE\"/*")]
+#[case("rm -rf \"$A/$B\"/* \"$C\"/* ~/$D")]
+#[case("rm -rf \"$X\" ~ \"$Y\"/")]
+fn the_names_change_no_target(#[case] line: &str) {
+    let found = read_in(line, Some(APP), hard_refusals);
+    let targets: Vec<&CriticalTarget> = found.iter().map(|delete| &delete.target).collect();
+    let once: HashSet<&CriticalTarget> = targets.iter().copied().collect();
+    assert_eq!(once.len(), targets.len(), "{line:?}: each target once: {found:?}");
+    assert!(found.iter().all(|delete| delete.empty || delete.if_empty.is_empty()), "{found:?}");
+}
+
 #[test]
 fn critical_unreadable_targets_name_the_word_for_the_user() {
     let found = found_in("rm -rf \"$X\"/*", Some(APP));

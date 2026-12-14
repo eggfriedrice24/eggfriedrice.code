@@ -1724,10 +1724,10 @@ impl Turn {
                 self.refuse_floor(call, &ruling).await?;
                 Authorization::Denied {
                     message: approvals::denial(&call.name, &ruling.decision),
-                    refusal: Some(
-                        approvals::refusal(&ruling.decision, ruling.engine.locations().home())
-                            .into(),
-                    ),
+                    refusal: Some(approvals::refusal(
+                        &ruling.decision,
+                        ruling.engine.locations().home(),
+                    )),
                 }
             }
             Effect::Contain | Effect::Ask => match &ruling.problem {
@@ -1786,7 +1786,7 @@ impl Turn {
                 JudgeKind::Floor,
                 Verdict::Deny,
                 Some(first.as_str().to_owned()),
-                Some(approvals::refusal(&ruling.decision, ruling.engine.locations().home())),
+                Some(approvals::refusal(&ruling.decision, ruling.engine.locations().home()).text),
             ),
         ];
         self.record(events).await?;

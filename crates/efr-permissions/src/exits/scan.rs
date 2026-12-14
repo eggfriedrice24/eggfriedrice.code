@@ -623,6 +623,122 @@ fn nested(inner: &[char], out: &mut Vec<Segment>, depth: Depth) {
     }
 }
 
+/// The names of the expansions of `raw`, one word as the line wrote it, in the order
+/// of the [`OPAQUE`] marks that the split gives the word: `$BUILD` for `$BUILD` and
+/// `${BUILD:-x}`, `$1` for `$1`, and for a substitution its opening, its first word and
+/// its second word when that is no option, such as `$(git rev-parse …)`. The delete
+/// guard names them in a refusal of the empty reading (efr's r017 slice 2 plan, D23).
+/// It reads the word with the rules of the split; only the names change, never what
+/// the split reads.
+pub(super) fn expansion_names(raw: &str) -> Vec<String> {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut names = Vec::new();
+    let mut quoted = false;
+    let mut at = 0;
+    // NOTE: a process substitution starts a word, as the split reads it.
+    if let ['<' | '>' | '=', '(', ..] = chars.as_slice() {
+        let close = closing(&chars, 1, '(', ')');
+        names.push(command_name(&chars, 0, close));
+        at = close + 1;
+    }
+    while let Some(&c) = chars.get(at) {
+        match c {
+            '\\' => at += 2,
+            '\'' if !quoted => at = closing_quote(&chars, at + 1),
+            '"' => {
+                quoted = !quoted;
+                at += 1;
+            }
+            '`' => {
+                let mut end = at + 1;
+                while let Some(&c) = chars.get(end) {
+                    match c {
+                        '`' => break,
+                        '\\' => end += 2,
+                        _ => end += 1,
+                    }
+                }
+                let end = end.min(chars.len());
+                names.push(command_name(&chars, at, end));
+                at = end + 1;
+            }
+            '$' => at = dollar_name(&chars, at, &mut names),
+            _ => at += 1,
+        }
+    }
+    names
+}
+
+/// Reads the expansion whose `$` is at `at`, adds its name to `names` when the split
+/// gives it an [`OPAQUE`] mark, and returns where it ends.
+fn dollar_name(chars: &[char], at: usize, names: &mut Vec<String>) -> usize {
+    match chars.get(at + 1) {
+        Some('(') => {
+            if let Some(end) = arithmetic_end(chars, at + 1) {
+                names.push("$((…))".to_owned());
+                return end + 1;
+            }
+            let close = closing(chars, at + 1, '(', ')');
+            names.push(command_name(chars, at, close));
+            close + 1
+        }
+        Some('{') => {
+            let close = closing(chars, at + 1, '{', '}');
+            let name: String = chars
+                .get(at + 2..close)
+                .unwrap_or_default()
+                .iter()
+                .take_while(|c| c.is_ascii_alphanumeric() || **c == '_')
+                .collect();
+            names.push(if name.is_empty() { "${…}".to_owned() } else { format!("${name}") });
+            close + 1
+        }
+        Some('\'') => {
+            // NOTE: `$'...'` is a quote, with no mark.
+            let mut end = at + 2;
+            while let Some(&c) = chars.get(end) {
+                end += if c == '\\' { 2 } else { 1 };
+                if c == '\'' {
+                    break;
+                }
+            }
+            end
+        }
+        next => {
+            let end = parameter_end(chars, at + 1, next.copied());
+            let name: String = chars.get(at..end).unwrap_or_default().iter().collect();
+            names.push(name);
+            end
+        }
+    }
+}
+
+/// The name of the substitution that opens at `open` and whose closing mark is at
+/// `close`: its opening, its first word, its second word when that is no option, and
+/// ` …` when it leaves words out, such as `$(git rev-parse …)` or `` `pwd` ``.
+fn command_name(chars: &[char], open: usize, close: usize) -> String {
+    let opening: String = chars[open..=open + usize::from(chars[open] != '`')].iter().collect();
+    let closing = if chars[open] == '`' { "`" } else { ")" };
+    let inner: String =
+        chars.get(opening.chars().count() + open..close).unwrap_or_default().iter().collect();
+    let mut words = inner.split_whitespace();
+    let mut shown: Vec<&str> = words.next().into_iter().collect();
+    let mut rest = words.peekable();
+    if let Some(second) = rest.next_if(|second| !second.starts_with('-')) {
+        shown.push(second);
+    }
+    let more = if rest.peek().is_some() { " …" } else { "" };
+    format!("{opening}{}{more}{closing}", shown.join(" "))
+}
+
+/// Where the single-quoted text that starts at `at` ends, past its closing quote.
+fn closing_quote(chars: &[char], at: usize) -> usize {
+    chars
+        .get(at..)
+        .and_then(|rest| rest.iter().position(|&c| c == '\''))
+        .map_or(chars.len(), |end| at + end + 1)
+}
+
 /// True when `raw`, the words of a simple command before a `((` or `[[`, as the line
 /// wrote them, are only reserved words of [`KEYWORDS`] or of `also`, as in
 /// `if (( p > 90 ))`: then the `((` or `[[` starts a compound command.

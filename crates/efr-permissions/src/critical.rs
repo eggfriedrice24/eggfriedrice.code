@@ -7,6 +7,8 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use efr_protocol::RefusalKind;
+
 use crate::path_class::tilde;
 
 /// One delete or move of a line that the delete guard finds.
@@ -30,6 +32,14 @@ pub struct CriticalDelete {
     /// target when a variable or a substitution in it is empty (`rm -rf "$X"/*`). With
     /// a value the line may delete a narrower path, so the model writes that path.
     pub empty: bool,
+    /// The names whose empty value makes the line delete the target, for a delete that
+    /// only the empty reading finds ([`Self::empty`]): one group for each word that
+    /// gives the target, with the names of its expansions and of the `cd` or the
+    /// wrapper dir option that took the command to its dir. The delete needs all names
+    /// of one group empty, and one group is enough, as
+    /// `efr_protocol::RefusalKind::Delete` says. Empty for any other delete, and when
+    /// efr has no name. The guard reads only the target, never this member.
+    pub if_empty: Vec<Vec<String>>,
 }
 
 /// The target of a [`CriticalDelete`].
@@ -107,14 +117,29 @@ impl CriticalDelete {
     /// The target and why, for the user, with a path below `home` as `~/...`, such as
     /// `~ (your home directory)` or `"$X"/* (efr cannot read the target)`.
     pub fn describe(&self, home: &Path) -> String {
+        let (tree, why) = self.tree(home);
+        format!("{tree} ({why})")
+    }
+
+    /// The refusal of this delete as parts, for a row that fits them to its width
+    /// (`tool_call_completed.refusal_kind`): the tree, why, and the names of
+    /// [`Self::if_empty`]. Its whole words are the text of the refusal.
+    pub fn refusal_kind(&self, home: &Path) -> RefusalKind {
+        let (tree, why) = self.tree(home);
+        RefusalKind::Delete { tree, why: why.to_owned(), if_empty: self.if_empty.clone() }
+    }
+
+    /// The target for the user, with a path below `home` as `~/...`, and why.
+    fn tree(&self, home: &Path) -> (String, &'static str) {
         match &self.target {
-            CriticalTarget::Path { path, why } => {
-                format!("{} ({})", tilde(path, home), why.describe())
-            }
-            CriticalTarget::Unreadable { word } => format!("{word} (efr cannot read the target)"),
+            CriticalTarget::Path { path, why } => (tilde(path, home), why.describe()),
+            CriticalTarget::Unreadable { word } => (word.clone(), UNREADABLE),
         }
     }
 }
+
+/// Why a delete of a target that efr cannot read is critical.
+const UNREADABLE: &str = "efr cannot read the target";
 
 impl fmt::Display for CriticalTarget {
     /// The target as the engine reads it, with the path in full.
@@ -123,9 +148,7 @@ impl fmt::Display for CriticalTarget {
             CriticalTarget::Path { path, why } => {
                 write!(f, "{} ({})", path.display(), why.describe())
             }
-            CriticalTarget::Unreadable { word } => {
-                write!(f, "{word} (efr cannot read the target)")
-            }
+            CriticalTarget::Unreadable { word } => write!(f, "{word} ({UNREADABLE})"),
         }
     }
 }

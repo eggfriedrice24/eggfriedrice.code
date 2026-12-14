@@ -298,7 +298,12 @@ turns.
   row, in `auto` and in full mode (efr's r017 plan, D9; `Turn::count_refusal`, which
   the floor shares). Its refusal says what the line deletes, with a path below the
   home dir as `~/...`, so its row reads `refused · deletes ~ (your home directory)`
-  (`approvals::refusal`, efr's r017 plan, T1). A classifier allow does not reset that count. The denials
+  (`approvals::refusal`, efr's r017 plan, T1). A refusal of full mode's empty reading
+  names its variables: `deletes / if $BUILD is empty` (efr's r017 slice 2 plan, D23).
+  A refusal of one delete also carries its parts as `refusal_kind`
+  (`CriticalDelete::refusal_kind`), so a narrow row can drop a part; its text is the
+  whole words of the same parts, so the two cannot differ. A refusal of more parts
+  has no kind. A classifier allow does not reset that count. The denials
   of exits count apart: the classifier's own, a refusal of efr's rules after a review,
   and a refusal with no review. At 3 in a row or 10 in the turn the classifier stops
   for the rest of the turn (`classifier_paused`). The model can finish the work that

@@ -13,7 +13,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use efr_permissions::{AllowRule, Cause, Decision, Effect, Reason, Subject};
-use efr_protocol::{ApprovalDecision, CallId, ExitKind, RefusalKind, TurnId};
+use efr_protocol::{ApprovalDecision, CallId, DeleteForm, ExitKind, RefusalKind, TurnId};
 use tokio::sync::oneshot;
 
 /// The calls of one conversation that wait for an answer. Cheap to clone; clones share
@@ -245,29 +245,38 @@ impl From<String> for Refusal {
 /// already, and an argument may be a token. A path below `home` shows as `~/...` where
 /// the text says what a refused delete removes, such as `deletes ~ (your home
 /// directory)` (efr's r017 plan, T1).
-pub(crate) fn refusal(decision: &Decision, home: &Path) -> String {
+///
+/// A refusal of one delete has its kind, the parts of the text, so a narrow row can
+/// drop a part and keep the rest (efr's r017 slice 2 plan, D23). The text is the
+/// whole words of the kind, so the two cannot differ. A refusal of more than one part
+/// has no kind: a row shows its text as it is.
+pub(crate) fn refusal(decision: &Decision, home: &Path) -> Refusal {
     let floor = |reason: &&Reason| matches!(reason.cause, Cause::Exit { kind } if kind.is_floor());
     // NOTE: a floor says it all: the rule that refuses the same path says less.
     let floors = decision.deciding().any(|reason| floor(&reason));
     let mut parts: Vec<String> = Vec::new();
+    let mut kind = None;
     for reason in decision.deciding().filter(|reason| !floors || floor(reason)) {
-        let part = refusal_part(reason, home);
+        // NOTE: the row of a refused delete says what it removes, in `auto` and in
+        // full mode alike (efr's r017 plan, T1).
+        let (part, delete) = match (&reason.cause, &reason.subject) {
+            (Cause::GuardedDelete, Subject::CriticalDelete { delete }) => {
+                let delete = delete.refusal_kind(home);
+                (delete.delete_words(DeleteForm::Whole).unwrap_or_default(), Some(delete))
+            }
+            _ => (refusal_part(reason), None),
+        };
         if !parts.contains(&part) {
             parts.push(part);
+            kind = delete;
         }
     }
-    parts.join("; ")
+    let kind = kind.filter(|_| parts.len() == 1).map(Box::new);
+    Refusal { text: parts.join("; "), kind }
 }
 
-/// One reason of [`refusal`].
-fn refusal_part(reason: &Reason, home: &Path) -> String {
-    // NOTE: the row of a refused delete says what it removes, in `auto` and in full
-    // mode alike (efr's r017 plan, T1).
-    if let (Cause::GuardedDelete, Subject::CriticalDelete { delete }) =
-        (&reason.cause, &reason.subject)
-    {
-        return format!("deletes {}", delete.describe(home));
-    }
+/// One reason of [`refusal`] that is no refused delete.
+fn refusal_part(reason: &Reason) -> String {
     if let Cause::Exit { kind } = reason.cause {
         let what = match kind {
             ExitKind::Config => "efr's config".to_owned(),

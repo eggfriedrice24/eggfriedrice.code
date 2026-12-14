@@ -27,7 +27,8 @@
 //! alone ([`hard_refusals`]).
 
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::ptr;
 
@@ -57,11 +58,16 @@ pub fn hard_refusals(input: &ExitInput<'_>) -> Vec<CriticalDelete> {
     let mut found = guard(input, true);
     found.retain(CriticalDelete::is_hard_refusal);
     // NOTE: a second read only for a line that is refused: a refusal that the plain
-    // read does not find comes from the empty reading ([`CriticalDelete::empty`]).
+    // read does not find comes from the empty reading ([`CriticalDelete::empty`]). The
+    // plain read names nothing, and a delete that it finds needs no empty name.
     if !found.is_empty() {
         let plain: HashSet<CriticalDelete> = guard(input, false).into_iter().collect();
         for delete in &mut found {
+            let names = std::mem::take(&mut delete.if_empty);
             delete.empty = !plain.contains(delete);
+            if delete.empty {
+                delete.if_empty = names;
+            }
         }
     }
     found
@@ -77,8 +83,9 @@ fn guard(input: &ExitInput<'_>, empty: bool) -> Vec<CriticalDelete> {
         envelope: Envelope::new(locations, input.project_root, input.scratch),
         project_root: input.project_root.and_then(in_home_form),
         empty,
+        word_names: Vec::new(),
         found: Vec::new(),
-        seen: HashSet::new(),
+        seen: HashMap::new(),
     };
     let start = input.command_dir.and_then(in_home_form);
     guard.line(input.line, &[start], 0);
@@ -145,10 +152,15 @@ struct Guard<'a> {
     project_root: Option<PathBuf>,
     /// True for the empty reading of [`hard_refusals`].
     empty: bool,
+    /// The names of the expansions of the target word that the empty reading reads as
+    /// empty right now ([`Self::target`]); empty at any other time.
+    word_names: Vec<String>,
     found: Vec<CriticalDelete>,
-    /// The deletes of `found`, to add each once without a scan of the list: a pattern
-    /// of the dir itself after many `cd`s gives a target for each dir.
-    seen: HashSet<CriticalDelete>,
+    /// The deletes of `found` with no names, each with its place in `found`, to add
+    /// each once without a scan of the list: a pattern of the dir itself after many
+    /// `cd`s gives a target for each dir. A delete that two words give gets the names
+    /// of both.
+    seen: HashMap<CriticalDelete, usize>,
 }
 
 impl Guard<'_> {
@@ -320,7 +332,8 @@ impl Guard<'_> {
                         ),
                         path,
                     )) => {
-                        self.push(cx.part, CriticalTarget::Path { path, why }, marks);
+                        let target = CriticalTarget::Path { path, why };
+                        self.push(cx.part, target, marks, Vec::new());
                     }
                     Some((Some(_), _)) | None => unread = true,
                 }
@@ -379,7 +392,9 @@ impl Guard<'_> {
             let empty = text.replace(OPAQUE, "");
             // NOTE: an empty word deletes nothing (`rm -rf "$X"`).
             if !empty.is_empty() {
+                self.word_names = empty_names(word, &text);
                 self.text(cx, &empty, &unreadable, reach, marks);
+                self.word_names.clear();
             }
         }
         self.text(cx, &text, &unreadable, reach, marks);
@@ -444,7 +459,8 @@ impl Guard<'_> {
     fn path(&mut self, part: &str, path: &Path, reach: Reach, marks: Marks) {
         if let Some(why) = self.why(path, reach) {
             let marks = Marks { whole: marks.whole && reach != Reach::Files, ..marks };
-            self.push(part, CriticalTarget::Path { path: path.to_path_buf(), why }, marks);
+            let group = self.word_names.clone();
+            self.push(part, CriticalTarget::Path { path: path.to_path_buf(), why }, marks, group);
         }
     }
 
@@ -476,19 +492,35 @@ impl Guard<'_> {
         self.envelope.holds(path)
     }
 
-    fn push(&mut self, part: &str, target: CriticalTarget, marks: Marks) {
+    /// Adds a delete of `target` by `part`, once, with `group`, the names whose empty
+    /// value makes this word delete it ([`CriticalDelete::if_empty`]), when it has some.
+    fn push(&mut self, part: &str, target: CriticalTarget, marks: Marks, group: Vec<String>) {
         let Marks { whole, resolved } = marks;
-        let delete =
-            CriticalDelete { part: part.to_owned(), target, whole, resolved, empty: false };
-        if self.seen.insert(delete.clone()) {
-            self.found.push(delete);
+        let delete = CriticalDelete {
+            part: part.to_owned(),
+            target,
+            whole,
+            resolved,
+            empty: false,
+            if_empty: Vec::new(),
+        };
+        let at = match self.seen.entry(delete) {
+            Entry::Occupied(entry) => *entry.get(),
+            Entry::Vacant(entry) => {
+                self.found.push(entry.key().clone());
+                *entry.insert(self.found.len() - 1)
+            }
+        };
+        let groups = &mut self.found[at].if_empty;
+        if !group.is_empty() && !groups.contains(&group) {
+            groups.push(group);
         }
     }
 
     /// Adds the target `word` that efr cannot read, on the strict side: the whole tree.
     fn unreadable(&mut self, part: &str, word: String) {
         let marks = Marks { whole: true, resolved: false };
-        self.push(part, CriticalTarget::Unreadable { word }, marks);
+        self.push(part, CriticalTarget::Unreadable { word }, marks, Vec::new());
     }
 }
 
@@ -696,6 +728,20 @@ fn known_read(word: Word<'_>) -> (Cow<'_, str>, bool) {
         return (Cow::Owned(format!("{read}{rest}")), pwd);
     }
     (Cow::Borrowed(word.text), false)
+}
+
+/// The names of the expansions of `word` that the empty reading reads as empty, each
+/// once, for the words of a refusal: `$SUB` of `"$HOME/$SUB"`. `text` is the word as
+/// [`known_read`] reads it, so an expansion that reads as the home directory or the dir
+/// of the command, such as `$HOME`, is no name.
+fn empty_names(word: Word<'_>, text: &str) -> Vec<String> {
+    let mut names = scan::expansion_names(word.raw);
+    if word.text.starts_with(OPAQUE) && !text.starts_with(OPAQUE) && !names.is_empty() {
+        names.remove(0);
+    }
+    let mut seen = HashSet::new();
+    names.retain(|name| seen.insert(name.clone()));
+    names
 }
 
 /// The expansion at the start of `raw` that [`known_read`] reads: what it reads as,

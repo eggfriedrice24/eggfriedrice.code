@@ -16,7 +16,7 @@ use efr_permissions::{
 };
 use efr_protocol::{
     ApprovalDecision, ErrorCode, Event, ExitKind, FullModeStatus, FullRefusal, JudgeKind, Launch,
-    Mode, Origin, QuestionReply, SandboxStatus, TurnId, TurnSettings, Verdict,
+    Mode, Origin, QuestionReply, RefusalKind, SandboxStatus, TurnId, TurnSettings, Verdict,
 };
 use efr_provider::ContentBlock;
 use pretty_assertions::assert_eq;
@@ -439,7 +439,8 @@ async fn full_delete_of_home_is_refused_with_no_question() {
 }
 
 /// A refusal by the empty reading tells the model what the line deletes when a variable
-/// is empty, and to name the path with no variable; the row keeps the board's form.
+/// is empty, and to name the path with no variable; the row names the variable, and
+/// the call carries the parts of its refusal (efr's r017 slice 2 plan, D23).
 #[tokio::test]
 async fn full_delete_by_the_empty_reading_asks_for_a_path_with_no_variable() {
     let setup = full(None);
@@ -452,7 +453,21 @@ async fn full_delete_by_the_empty_reading_asks_for_a_path_with_no_variable() {
                    with no variable.";
     assert_eq!(script.results(), vec![(refused.to_owned(), true)]);
     let rows = completed(&h).await;
-    assert_eq!(rows[0].1.as_deref(), Some("deletes / (the root directory)"));
+    assert_eq!(rows[0].1.as_deref(), Some("deletes / if $BUILD is empty"));
+    let events = h.events().await;
+    let kinds: Vec<RefusalKind> = events
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::ToolCallCompleted { refusal_kind, .. } => refusal_kind.map(|kind| *kind),
+            _ => None,
+        })
+        .collect();
+    let kind = RefusalKind::Delete {
+        tree: "/".to_owned(),
+        why: "the root directory".to_owned(),
+        if_empty: vec![vec!["$BUILD".to_owned()]],
+    };
+    assert_eq!(kinds, [kind]);
 }
 
 /// Runs a turn of `setup` whose model deletes the home directory four times, and gives

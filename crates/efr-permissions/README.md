@@ -296,8 +296,17 @@ Modules:
   refuses: those that `CriticalDelete::is_hard_refusal` keeps, found with the empty
   reading too (efr's r017 plan, 3.3 read 4, full mode only): a word with an expansion
   that efr cannot read is read again with the expansion empty, so `rm -rf "$X"/*`
-  reads as `rm -rf /*`, and a `cd` to a word that efr cannot read goes to `~`. It is
-  pure and reads only the line, the locations and the turn's roots. It reads the line
+  reads as `rm -rf /*`, and a `cd` to a word that efr cannot read goes to `~`. A
+  delete that only the empty reading finds (`CriticalDelete::empty`) names the
+  expansions whose empty value makes it, as groups in `CriticalDelete::if_empty`, one
+  group for each word that gives the target (efr's r017 slice 2 plan, D23):
+  `rm -rf "$A/$B"/* "$C"/*` is `[[$A, $B], [$C]]`. A variable is `$BUILD`, a
+  substitution its opening with its first two words, such as `$(git rev-parse …)`
+  (`scan::expansion_names`), and `$HOME` reads as `~` there too, so `"$HOME/$SUB"`
+  names `$SUB`. The names change the words, never the targets.
+  `CriticalDelete::refusal_kind` gives the parts of the refusal for
+  `tool_call_completed.refusal_kind`, and its whole words are the text that the user
+  reads. It is pure and reads only the line, the locations and the turn's roots. It reads the line
   through the lenient split of `exits`, behind the wrappers (`sudo`, `env`, `nice`,
   `timeout`, `setsid`, `nohup`, `xargs`), in each substitution and in each branch
   that may not run (`false && rm -rf ~`; a substitution below the 64 levels that the

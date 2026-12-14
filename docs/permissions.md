@@ -937,7 +937,10 @@ which only the user may give up. Do not try it another way. If the user wants it
 they run the command in their own shell: <line>`. For a refusal of the empty reading
 the model reads `efr did not run this line: when a variable or a substitution in it
 is empty, it deletes <tree>. Write the path that you mean with no variable.` The row
-is the same. 3 refusals of the guard in a row
+names the variables whose empty value makes the delete, such as `refused · deletes /
+if $BUILD is empty`, and `$HOME` reads as `~`: `rm -rf "$HOME/$SUB"` gives `deletes ~
+if $SUB is empty`. A substitution shows with its first words, such as `$(git
+rev-parse …)`. 3 refusals of the guard in a row
 stop the turn, in `auto` and in full mode. A background job refuses the same deletes
 as the foreground.
 

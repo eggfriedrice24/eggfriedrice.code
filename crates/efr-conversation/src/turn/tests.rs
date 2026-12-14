@@ -6,9 +6,9 @@ use efr_permissions::{
     Requirements, Resource, Rule,
 };
 use efr_protocol::{
-    ApprovalDecision, ApprovedBy, EffectiveSettings, ErrorCode, Event, InputWait, Launch, Mode,
-    ModelInfo, ModelSource, Origin, OverriddenSettings, ProjectId, Scope, TurnInterrupt,
-    TurnSettings, TurnSteer, Usage,
+    ApprovalDecision, ApprovedBy, DeleteForm, EffectiveSettings, ErrorCode, Event, InputWait,
+    Launch, Mode, ModelInfo, ModelSource, Origin, OverriddenSettings, ProjectId, RefusalKind,
+    Scope, TurnInterrupt, TurnSettings, TurnSteer, Usage,
 };
 use efr_provider::{Message, ProviderEvent, StopReason, TokenUsage};
 use efr_scope::{Basis, Derivation, Repo};
@@ -638,7 +638,7 @@ async fn a_denied_tool_call_never_runs_and_the_model_reads_the_path_class() {
     let Event::ToolCallCompleted { is_error: true, refusal: Some(refusal), .. } = completed else {
         panic!("a refused call fails and says why: {completed:?}");
     };
-    assert_eq!(refusal, approvals::refusal(&decision, &home));
+    assert_eq!(refusal, approvals::refusal(&decision, &home).text);
     assert!(refusal.starts_with(&format!("read {} (secrets): ", key.display())), "{refusal}");
     h.finish();
 }
@@ -669,25 +669,33 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
     let decision = decide(Requirements::none().with_command(&line).with_needs(needs), Mode::Auto);
     assert_eq!(decision.effect(), Effect::Deny);
     let home = setup.home();
-    assert_eq!(approvals::refusal(&decision, home), "efr's config (floor)");
+    let refusal = approvals::refusal(&decision, home);
+    assert_eq!((refusal.text.as_str(), refusal.kind), ("efr's config (floor)", None));
     let decision = decide(Requirements::none().with_write(&config), Mode::Cautious);
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(
-        approvals::refusal(&decision, home),
+        approvals::refusal(&decision, home).text,
         format!("write {} (user config): efr's config", config.display())
     );
     // The row of a refused delete says what it removes, in `auto` and in full mode
-    // (efr's r017 plan, T1).
+    // (efr's r017 plan, T1), and it has the parts of its text (slice 2 plan, D23).
     for mode in [Mode::Auto, Mode::Full] {
         let decision = decide(Requirements::none().with_command("rm -rf ~"), mode);
         assert_eq!(decision.effect(), Effect::Deny, "{mode}");
-        assert_eq!(approvals::refusal(&decision, home), "deletes ~ (your home directory)");
+        let refusal = approvals::refusal(&decision, home);
+        assert_eq!(refusal.text, "deletes ~ (your home directory)");
+        let kind = RefusalKind::Delete {
+            tree: "~".to_owned(),
+            why: "your home directory".to_owned(),
+            if_empty: Vec::new(),
+        };
+        assert_eq!(refusal.kind, Some(Box::new(kind)), "{mode}");
     }
+    // Two parts have no kind: a row shows the text as it is.
     let decision = decide(Requirements::none().with_command("rm -rf ~ /"), Mode::Full);
-    assert_eq!(
-        approvals::refusal(&decision, home),
-        "deletes ~ (your home directory); deletes / (the root directory)"
-    );
+    let refusal = approvals::refusal(&decision, home);
+    assert_eq!(refusal.text, "deletes ~ (your home directory); deletes / (the root directory)");
+    assert_eq!(refusal.kind, None);
     assert_eq!(
         approvals::brief(efr_permissions::exits::ONE_COMMAND),
         "a command that must run outside the sandbox must run alone"
@@ -703,9 +711,51 @@ fn a_refusal_names_the_floor_or_the_rule_in_a_few_words() {
     let decision = decide(line, Mode::Auto);
     assert_eq!(decision.effect(), Effect::Deny);
     assert_eq!(
-        approvals::refusal(&decision, home),
+        approvals::refusal(&decision, home).text,
         "needs.unmask ~/.config/gh is not hidden, but these paths in it are: \
          ~/.config/gh/hosts.yml"
+    );
+}
+
+/// A refusal of the empty reading names the variables whose empty value makes the
+/// delete, with `$HOME` read as `~`, and its kind holds them as groups (efr's r017
+/// slice 2 plan, D23 and T13).
+#[test]
+fn a_refused_delete_of_the_empty_reading_names_its_variables() {
+    let setup = Setup::new();
+    let engine = Engine::with_defaults(Locations::new(setup.home()).expect("home"));
+    let refused = |line: &str| {
+        let decision = engine.decide(&DecisionInput {
+            requirements: Requirements::none().with_command(line),
+            scope: Scope::Machine,
+            origin: Origin::Shell,
+            mode: Mode::Full,
+            conversation_policy: ConversationPolicy::new(setup.scratch("refusals")),
+        });
+        assert_eq!(decision.effect(), Effect::Deny, "{line:?}");
+        approvals::refusal(&decision, setup.home())
+    };
+    let cases = [
+        ("rm -rf \"$BUILD\"/*", "deletes / if $BUILD is empty"),
+        ("rm -rf \"$HOME/$SUB\"", "deletes ~ if $SUB is empty"),
+        ("rm -rf \"$ROOT/$NAME\"/*", "deletes / if $ROOT and $NAME are empty"),
+        ("rm -rf \"$OUT\"/* \"$CACHE\"/*", "deletes / if $OUT or $CACHE is empty"),
+        (
+            "rm -rf \"$(git rev-parse --show-toplevel)\"/*",
+            "deletes / if $(git rev-parse …) is empty",
+        ),
+        ("rm -rf \"$A/$B\"/* \"$C\"/*", "deletes / if $A and $B are empty, or if $C is empty"),
+    ];
+    for (line, text) in cases {
+        let refusal = refused(line);
+        assert_eq!(refusal.text, text, "{line:?}");
+        let kind = refusal.kind.unwrap_or_else(|| panic!("{line:?} has a kind"));
+        assert_eq!(kind.delete_words(DeleteForm::Whole).as_deref(), Some(text), "{line:?}");
+    }
+    let mixed = refused("rm -rf \"$A/$B\"/* \"$C\"/*").kind.expect("a kind");
+    assert_eq!(
+        mixed.delete_words(DeleteForm::FirstGroup).as_deref(),
+        Some("deletes / if $A and $B are empty")
     );
 }
 
