@@ -2245,10 +2245,11 @@ area (nextest names a test `efr-cli::it <module>::<test>`). `tests/it/binary.rs`
 codes and the environment. It also replays the clipboard fixtures of
 `tests/fixtures/clip/` (their README has the format) to the built `efr clip` on a
 pseudo-terminal: the event, the exact read that `efr clip` must send, and the reply
-of Ghostty with its gaps, whole or in small writes. `tests/it/notice.rs` runs the
-built `efr notice` on a pseudo-terminal (the turn of LN7-Wake rendered: bold, no
-`**`, cut to the room of 24 rows) and in a pipe (no byte on stdout or stderr, exit 1).
-`tests/it/plugin.rs` sources `shell/zsh/efr.plugin.zsh` in
+of Ghostty with its gaps, whole, in small writes, or in the pieces of a slow link
+with gaps under 1 s. `tests/it/notice.rs` runs the built `efr notice` on a
+pseudo-terminal (the turn of LN7-Wake rendered: bold, no `**`, cut to the room of 24
+rows) and in a pipe (no byte on stdout or stderr, exit 1). `tests/it/plugin.rs`
+sources `shell/zsh/efr.plugin.zsh` in
 `zsh -f` with a fake `efr` that records its command line from `/proc` and the
 variables it was handed, so a test can prove that no typed text reaches a command
 line; three tests run the built `efr` behind the plugin against a `TestDaemon`: a

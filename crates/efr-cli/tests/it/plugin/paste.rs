@@ -337,13 +337,20 @@ fn e2e_the_mode_is_on_only_at_a_prompt_line_that_the_gate_allows() {
     }
     let ghostty = ("TERM_PROGRAM", "ghostty");
     let tmux = ("TMUX", "/tmp/tmux-1000/default,1,0");
-    let cases: [(&str, Env<'_>, Option<&str>, bool); 6] = [
+    // Over SSH the gate does not change: Ghostty's ssh-env and the AcceptEnv of the
+    // server give the variables of the terminal, or attachments.paste = "on" turns it
+    // on.
+    let ssh = ("SSH_CONNECTION", "192.0.2.1 50000 192.0.2.2 22");
+    let cases: [(&str, Env<'_>, Option<&str>, bool); 9] = [
         ("auto in Ghostty 1.4", GHOSTTY, None, true),
         ("auto in Ghostty 1.3", &[ghostty, ("TERM_PROGRAM_VERSION", "1.3.1")], None, false),
         ("auto with no version", &[ghostty], None, false),
         ("auto in tmux", &[GHOSTTY[0], GHOSTTY[1], tmux], None, false),
         ("on outside Ghostty", &[], Some("on"), true),
         ("off in Ghostty 1.4", GHOSTTY, Some("off"), false),
+        ("auto over SSH with ssh-env", &[GHOSTTY[0], GHOSTTY[1], ssh], None, true),
+        ("auto over SSH with no ssh-env", &[ssh], None, false),
+        ("on over SSH", &[ssh], Some("on"), true),
     ];
     for (case, env, paste, on) in cases {
         let home = Home::new();

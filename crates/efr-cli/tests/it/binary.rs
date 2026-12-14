@@ -725,17 +725,13 @@ impl Exchange {
         Exchange { event, request, reply }
     }
 
-    /// The same reply in writes of at most `size` bytes, 1 ms apart, as a slow link
-    /// splits it.
-    fn in_writes_of(self, size: usize) -> Exchange {
-        let reply = self
-            .reply
-            .iter()
-            .flat_map(|(gap, piece)| {
-                let gaps = std::iter::once(*gap).chain(std::iter::repeat(Duration::from_millis(1)));
-                gaps.zip(piece.chunks(size).map(<[u8]>::to_vec))
-            })
-            .collect();
+    /// The whole reply in writes of at most `size` bytes, `gap` apart, as a slow link
+    /// splits it. The gaps of the fixture go.
+    fn in_writes_of(self, size: usize, gap: Duration) -> Exchange {
+        let whole =
+            self.reply.iter().flat_map(|(_, piece)| piece.iter().copied()).collect::<Vec<_>>();
+        let gaps = std::iter::once(Duration::ZERO).chain(std::iter::repeat(gap));
+        let reply = gaps.zip(whole.chunks(size).map(<[u8]>::to_vec)).collect();
         Exchange { reply, ..self }
     }
 }
@@ -794,7 +790,7 @@ fn efr_clip_reads_a_pasted_image_on_its_terminal_into_a_clip_file() {
 fn efr_clip_reads_a_reply_in_small_writes_whole() {
     let roots = Roots::new();
     let pty = Pty::new();
-    let exchange = Exchange::load("image.bin").in_writes_of(97);
+    let exchange = Exchange::load("image.bin").in_writes_of(97, Duration::from_millis(1));
     let ghostty = pty.ghostty(true, exchange.reply);
 
     let output = roots.clip(&pty, &exchange.event, &[]);
@@ -802,6 +798,26 @@ fn efr_clip_reads_a_reply_in_small_writes_whole() {
     ghostty.join().unwrap();
     let clip = roots.clip_file("42.1.png");
     assert_eq!(stdout_of(&output), format!("file\0{}\0", clip.display()));
+    assert_eq!(std::fs::read(&clip).unwrap(), std::fs::read(clip_fixture("image.png")).unwrap());
+}
+
+/// Over SSH a reply comes in the pieces of the link, with gaps: every gap under the one
+/// that ends a read (1 s) keeps the read going.
+#[test]
+fn efr_clip_reads_a_reply_that_a_slow_link_splits_with_gaps_under_a_second_whole() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let mut exchange = Exchange::load("image.bin").in_writes_of(512, Duration::from_millis(40));
+    let middle = exchange.reply.len() / 2;
+    // NOTE: 300 ms under the gap that ends a read, so a busy machine cannot end it.
+    exchange.reply[middle].0 = Duration::from_millis(700);
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    ghostty.join().unwrap();
+    let clip = roots.clip_file("42.1.png");
+    assert_eq!(stdout_of(&output), format!("file\0{}\0", clip.display()), "{}", stderr_of(&output));
     assert_eq!(std::fs::read(&clip).unwrap(), std::fs::read(clip_fixture("image.png")).unwrap());
 }
 

@@ -107,6 +107,16 @@ absolute path of a clip file, and a blank. The prompt then names the image
 
 With `attachments.enabled = false`, the paste is off too.
 
+Over SSH, the paste works when this rule allows it on the server. `auto` needs the
+variables of Ghostty on the server: the `ssh-env` feature of Ghostty's shell
+integration sends `TERM_PROGRAM` and `TERM_PROGRAM_VERSION`, and the SSH server must
+accept them (`AcceptEnv` in its sshd config). Else set `attachments.paste = "on"` in the
+efr config of the server. A slow link can split the reply of Ghostty into many pieces.
+efr reads all of them, when no gap between two pieces is longer than 1 s.
+
+Inside tmux, a paste is text, also with `attachments.paste = "on"`: tmux does not send
+the paste mode of efr to Ghostty, so Ghostty sends no paste event.
+
 In another terminal, or inside tmux, type `@` and drop the file on the window: the
 terminal pastes its path. A drop also works while the paste of images is on.
 
