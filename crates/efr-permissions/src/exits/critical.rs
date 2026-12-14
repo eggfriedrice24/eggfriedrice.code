@@ -186,14 +186,7 @@ impl Guard<'_> {
                     && let Some(cd) = wrapper_dir(&with_raw(segment, outer))
                 {
                     let from = moved.as_deref().unwrap_or(dirs);
-                    let mut next: Vec<Option<PathBuf>> = Vec::new();
-                    for dir in from {
-                        let dir = after_cd(&cd, dir.as_deref(), self.locations, self.empty);
-                        if !next.contains(&dir) {
-                            next.push(dir);
-                        }
-                    }
-                    moved = Some(next);
+                    moved = Some(wrapper_dirs(&cd, from, self.locations, self.empty));
                 }
                 let dirs = moved.as_deref().unwrap_or(dirs);
                 let cx = Command { words: &words, starts, dirs, part: &part, depth, whole: true };
@@ -608,6 +601,29 @@ fn after_cd(
     } else {
         None
     }
+}
+
+/// The dirs where the command of a wrapper with the dir `cd` runs, from the dirs `from`
+/// of its segment, each once and in their order.
+fn wrapper_dirs(
+    cd: &CdTarget,
+    from: &[Option<PathBuf>],
+    locations: &Locations,
+    empty: bool,
+) -> Vec<Option<PathBuf>> {
+    // NOTE: a dir that efr reads with no start (absolute, `~`, or the empty reading)
+    // is the same from each dir. The segments of a line see longer and longer lists of
+    // the same `cd`s, so a map of each list made a line of `cd`s and `env -C`s
+    // quadratic.
+    let anchored = after_cd(cd, None, locations, empty);
+    if anchored.is_some() && !from.is_empty() {
+        return vec![anchored];
+    }
+    let mut seen = HashSet::new();
+    from.iter()
+        .map(|dir| after_cd(cd, dir.as_deref(), locations, empty))
+        .filter(|dir| seen.insert(dir.clone()))
+        .collect()
 }
 
 /// [`dirs`] from one start for the segments of one line, in their order: each segment
