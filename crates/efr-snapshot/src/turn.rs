@@ -134,26 +134,37 @@ pub(crate) struct Kept {
     pub(crate) mixed: BTreeSet<String>,
     /// The tree of the newest compare of the root: `pre`, then the tree after each
     /// call. A snapshot before a call with another tree finds what changed between two
-    /// calls.
-    pub(crate) seen: String,
+    /// calls. `None` after a call that ended with no compare ([`Snapshots::hand`]): no
+    /// tree tells what changed since.
+    pub(crate) seen: Option<String>,
     /// The paths that changed between two calls and that no call changed yet, at most
     /// [`MAX_TOUCHED`]: a call that changes one later makes it mixed.
     pub(crate) between: BTreeSet<String>,
-    /// The blob of the record that `last` names, with the number of its paths and of
-    /// its mixed paths, once the record is over [`MAX_TOUCHED`].
-    pub(crate) blob: Option<(usize, usize, String)>,
+    /// The blob of the record that `last` names, once the record is over
+    /// [`MAX_TOUCHED`].
+    pub(crate) blob: Option<WrittenBlob>,
     _pin: Pin,
+}
+
+/// A blob of a turn's record that the turn wrote, with the size of the record that it
+/// holds.
+#[derive(Debug, Clone)]
+pub(crate) struct WrittenBlob {
+    /// The number of its paths.
+    paths: usize,
+    /// The number of its mixed paths.
+    mixed: usize,
+    id: String,
 }
 
 impl Kept {
     /// The blob that holds the record as it is now: the last one written, when the
     /// record did not grow since. A record only grows.
     fn known_blob(&self) -> Option<String> {
-        let (paths, mixed) = (self.touched.len(), self.mixed.len());
         self.blob
             .as_ref()
-            .filter(|blob| (blob.0, blob.1) == (paths, mixed))
-            .map(|blob| blob.2.clone())
+            .filter(|blob| blob.paths == self.touched.len() && blob.mixed == self.mixed.len())
+            .map(|blob| blob.id.clone())
     }
 
     /// The record as it is now.
@@ -287,7 +298,7 @@ impl Snapshots {
                     mirror,
                     handed: Vec::new(),
                     mixed: BTreeSet::new(),
-                    seen: snap.tree.clone(),
+                    seen: Some(snap.tree.clone()),
                     between: BTreeSet::new(),
                     blob: None,
                     _pin: Pin::new(self.slot(root.path()), &snap.tree),
@@ -332,7 +343,7 @@ impl Snapshots {
             kept.handed.push((tree, pin));
             // NOTE: what changed since is the call's or another program's, and no
             // compare can tell them apart, so the next snapshot starts a new window.
-            kept.seen.clear();
+            kept.seen = None;
         });
     }
 
@@ -348,9 +359,8 @@ impl Snapshots {
         tree: &str,
         own: &BTreeSet<String>,
     ) {
-        let seen = self
-            .with_kept(turn, root, |_, kept| std::mem::replace(&mut kept.seen, tree.to_owned()));
-        let Some(seen) = seen.filter(|seen| !seen.is_empty() && seen != tree) else { return };
+        let seen = self.with_kept(turn, root, |_, kept| kept.seen.replace(tree.to_owned()));
+        let Some(seen) = seen.flatten().filter(|seen| seen != tree) else { return };
         let Some(changed) = self.changed_names(root, &seen, tree).await else { return };
         self.with_kept(turn, root, |_, kept| {
             kept.changed_between(changed.into_iter().filter(|path| !own.contains(path)));
@@ -406,7 +416,7 @@ impl Snapshots {
         let taken = self.with_kept(turn, root, |conversation, kept| {
             kept.add(changes, job);
             if !job {
-                tree.clone_into(&mut kept.seen);
+                kept.seen = Some(tree.to_owned());
             }
             let mut meta = kept.meta.clone();
             meta.phase = "last".to_owned();
@@ -426,8 +436,10 @@ impl Snapshots {
             if let Some(record) = grown {
                 let store = Store::new(self.dir(), root);
                 let id = self.write_record_blob(&store, &mut meta, &record).await?;
-                let lens = (record.paths.len(), record.mixed.len());
-                self.with_kept(turn, root, |_, kept| kept.blob = Some((lens.0, lens.1, id)));
+                let (paths, mixed) = (record.paths.len(), record.mixed.len());
+                self.with_kept(turn, root, |_, kept| {
+                    kept.blob = Some(WrittenBlob { paths, mixed, id });
+                });
             }
             self.move_last(conversation, turn, root, tree, meta).await
         }
@@ -589,9 +601,8 @@ impl Snapshots {
         // of the record can become mixed now. A handed call cleared `seen`: what changed
         // since it is the call's.
         if !kept.touched.is_empty()
-            && !kept.seen.is_empty()
-            && kept.seen != post.tree
-            && let Some(changed) = self.changed_names(&path, &kept.seen, &post.tree).await
+            && let Some(seen) = kept.seen.as_deref().filter(|seen| *seen != post.tree)
+            && let Some(changed) = self.changed_names(&path, seen, &post.tree).await
         {
             kept.changed_between(changed.into_iter().filter(|path| !ignored.contains(path)));
         }
