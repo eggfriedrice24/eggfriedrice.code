@@ -448,8 +448,7 @@ allows no command.
 ### Auto mode on the phone
 
 In a conversation in `auto`, a reviewer model judges each call that needs more than the
-sandbox, and nothing asks you. The tool card shows it with a quiet line in efr's words,
-the same words as the terminal:
+sandbox, and nothing asks you. The tool card shows it with a quiet line in efr's words:
 
 - "reviewing" while the reviewer judges the call, with what the call asks for under it.
 - `reviewer allowed: ...`, then after a colon what the call got, such as
@@ -472,6 +471,24 @@ The phone can answer Leave: the changes stay in quarantine. Only the terminal ca
 a git setting out of quarantine, so the strip shows "Keep on desktop" where the Keep
 button would be. After the answer, the card says "kept", "left in quarantine", or "not
 answered · left in quarantine" when the question expired or the turn stopped.
+
+A command can also make a protected path that does not exist yet, such as
+`~/.config/autostart`. efr moves it to quarantine in the same way. The phone then names
+the folder, not git settings:
+
+- With the reviewer on, the quiet line of the card says what the folder does, such as
+  `a new folder: a program in it runs at login`.
+- With the reviewer off, the card says "new protected folder", and the strip asks
+  `keep 1 new protected folder?`, with the path on a second row. A long path is cut in
+  its middle.
+- The sheet has the title "New protected folder" and one row for each path with what
+  it does.
+- More folders read `keep 2 new protected folders?`. A path that is no folder reads
+  `file`, and a path of an efrd before 0.0.17 reads `path`. For git settings and a new
+  path together, the strip asks `keep 1 git change and 1 new folder?`, and the card
+  says "2 protected changes".
+
+Leave and "Keep on desktop" work as for git settings.
 
 After 3 refused actions in a row, or 10 in a turn, one quiet line says that the reviewer
 paused for this turn. A pause asks nothing. The next action that needs the reviewer

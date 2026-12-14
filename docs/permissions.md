@@ -559,12 +559,13 @@ global files and includes). efr does not read the line for a remote.
 The reviewer is the reviewer model of your provider, then the turn's model:
 [`docs/providers.md`](providers.md) tells which models and what they cost. A missing
 model, an error, a timeout or an answer that does not fit goes to the next step, and
-never allows. When no step answers, the action does not run, and after 3 such reviews
+never allows. An answer that does not fit first gets one more ask of the same model
+(see [the reviewer](providers.md#the-reviewer)). When no step answers, the action does not run, and after 3 such reviews
 in a row the turn stops. The `[classifier]` keys turn the reviewer off, choose the model, the
-effort and the timeout. While it works, the status row shows `reviewing: <command>`,
-and its answer shows as one row: `✓ allowed · <what the call gets> · reviewer`, or the
-row of the call with `refused · <what it asked for>`. `efr history -v` shows the risk
-and the reason.
+effort and the timeout. While it works, the status row shows `reviewer checks` and the
+command, and its answer shows as one row: `✓ reviewer allowed · <what the call gets>`,
+or the row of the call with `refused · <what it asked for>`. `efr history -v` shows the
+risk and the reason.
 
 After 3 refusals in a row, or 10 in one turn, the reviewer pauses for the rest of the
 turn. The model can finish the work that stays in the sandbox, and its next exit stops
@@ -738,8 +739,8 @@ you load it yourself.
   was turned off while this turn ran; send the prompt again`. A full prompt that waits
   in the queue fails when it starts. efrd also stops each background job that a full
   call started, as `efr jobs stop` does, right after it loads the new settings. A job
-  of another mode runs on. `efr jobs` and the notice line say `stopped: full mode was
-  turned off`. Such a stop starts no job notice turn: the notice goes to the model
+  of another mode runs on. `efr jobs` and the row of the job say `stopped: full mode
+  was turned off`. Such a stop starts no job notice turn: the notice goes to the model
   with your next prompt.
 
 ### What full mode still refuses

