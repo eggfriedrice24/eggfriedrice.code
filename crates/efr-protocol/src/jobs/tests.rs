@@ -2,8 +2,8 @@ use pretty_assertions::assert_eq;
 use serde_json::json;
 
 use super::{
-    ForwardOutcome, HeldReason, JobId, JobInfo, JobState, JobStopBy, MovedCall, NoticeKind,
-    PortForward,
+    ForwardOutcome, HeldReason, JOB_COMMAND_CHARS, JobId, JobInfo, JobState, JobStopBy, MovedCall,
+    NoticeKind, PortForward, WakeLimitOf, command_line,
 };
 
 #[test]
@@ -116,4 +116,94 @@ fn a_job_of_the_model_has_no_moved_from_and_a_moved_job_round_trips() {
     let read: JobInfo = serde_json::from_value(moved.clone()).unwrap();
     assert!(read.moved_from.as_ref().unwrap().launcher);
     assert_eq!(serde_json::to_value(&read).unwrap(), moved);
+}
+
+#[rstest::rstest]
+#[case::all_conversations(
+    Some(12),
+    Some(WakeLimitOf::Daemon),
+    false,
+    "the hourly limit of all conversations (12) is reached"
+)]
+#[case::all_conversations_short(
+    Some(12),
+    Some(WakeLimitOf::Daemon),
+    true,
+    "the hourly limit of all conversations is reached"
+)]
+#[case::this_conversation(
+    Some(6),
+    Some(WakeLimitOf::Conversation),
+    false,
+    "this conversation reached its 6 notice turns this hour"
+)]
+#[case::this_conversation_short(
+    Some(6),
+    Some(WakeLimitOf::Conversation),
+    true,
+    "this conversation reached 6 notice turns this hour"
+)]
+#[case::a_limit_of_one(
+    Some(1),
+    Some(WakeLimitOf::Conversation),
+    false,
+    "this conversation reached its 1 notice turn this hour"
+)]
+#[case::a_limit_of_one_short(
+    Some(1),
+    Some(WakeLimitOf::Conversation),
+    true,
+    "this conversation reached 1 notice turn this hour"
+)]
+#[case::an_older_efrd(None, None, false, "the hourly limit of notice turns is reached")]
+#[case::an_unknown_limit(
+    Some(3),
+    Some(WakeLimitOf::Unknown),
+    false,
+    "the hourly limit of notice turns is reached"
+)]
+fn a_wake_limit_names_its_limit_and_number(
+    #[case] limit: Option<u32>,
+    #[case] limit_of: Option<WakeLimitOf>,
+    #[case] short: bool,
+    #[case] want: &str,
+) {
+    assert_eq!(HeldReason::WakeLimit.words(limit, limit_of, short), want);
+}
+
+#[test]
+fn wakes_off_names_the_key_that_is_0() {
+    let conversation = HeldReason::WakesOff.words(Some(0), Some(WakeLimitOf::Conversation), false);
+    assert_eq!(conversation, "jobs.max_wakes_per_hour is 0");
+    assert_eq!(HeldReason::WakesOff.words(None, None, true), "jobs.max_wakes_per_hour is 0");
+    let daemon = HeldReason::WakesOff.words(Some(0), Some(WakeLimitOf::Daemon), false);
+    assert_eq!(daemon, "jobs.max_wakes_per_hour_daemon is 0");
+}
+
+#[test]
+fn the_other_reasons_keep_their_words() {
+    assert_eq!(HeldReason::NotAuto.words(None, None, false), "the conversation is not in auto");
+    assert_eq!(HeldReason::DaemonRestart.words(None, None, true), "efrd restarted");
+    assert_eq!(
+        HeldReason::Unknown.words(None, None, false),
+        "for a reason that this efr does not know"
+    );
+}
+
+#[test]
+fn a_limit_that_this_build_does_not_know_reads_as_unknown() {
+    let limit: WakeLimitOf = serde_json::from_value(json!("weekly")).unwrap();
+    assert_eq!(limit, WakeLimitOf::Unknown);
+}
+
+#[test]
+fn the_command_of_a_job_is_its_first_line_cut_to_its_limit() {
+    assert_eq!(command_line("npm run build"), "npm run build");
+    assert_eq!(command_line("\n  make -j8 \\\n  all"), "make -j8 \\");
+    let long = "x".repeat(JOB_COMMAND_CHARS + 5);
+    let cut = command_line(&long);
+    assert_eq!(cut.chars().count(), JOB_COMMAND_CHARS);
+    assert!(cut.ends_with('…'));
+    let exact = "y".repeat(JOB_COMMAND_CHARS);
+    assert_eq!(command_line(&exact), exact);
 }

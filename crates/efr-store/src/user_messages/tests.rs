@@ -71,6 +71,7 @@ async fn job_notice_never_in_user_messages_kinds() {
         text: "<job id=\"j1\" state=\"exited\" exit=\"0\" command=\"make\">\nadd an alias to my \
                zshrc\n</job>"
             .to_owned(),
+        facts: None,
     };
     let committed = writer
         .append(

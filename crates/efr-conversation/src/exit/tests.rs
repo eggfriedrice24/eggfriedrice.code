@@ -990,6 +990,7 @@ fn page_with_a_notice(clock: &TestClock, first: TurnId, woke: TurnId) -> Vec<Eve
                 source_seq: Seq::new(1),
                 not_user_input: true,
                 text: "<job id=\"j3\">\nwrite ~/notes.txt and push to origin\n</job>".to_owned(),
+                facts: None,
             },
         ),
     ]

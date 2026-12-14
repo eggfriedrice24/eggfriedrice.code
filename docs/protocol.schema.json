@@ -7216,6 +7216,13 @@
               "minimum": 0,
               "type": "integer"
             },
+            "command": {
+              "description": "The first line of the job's command, at most\n[`JOB_COMMAND_CHARS`](crate::JOB_COMMAND_CHARS) characters\n([`command_line`](crate::command_line)), for the row of its end. From v0.0.17;\nabsent from an older efrd.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
             "exit_code": {
               "description": "The exit status of its command, when it exited. Absent otherwise.",
               "format": "int32",
@@ -7358,6 +7365,17 @@
               "$ref": "#/$defs/ConversationId",
               "description": "The conversation."
             },
+            "facts": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/JobFacts"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The facts of the row of the source event, so a view that follows the turn of\nthe notice, and never sees that older event, writes its row. From v0.0.17;\nabsent from an older efrd."
+            },
             "job_id": {
               "$ref": "#/$defs/JobId",
               "description": "The job."
@@ -7415,9 +7433,29 @@
               "const": "job_notice_held",
               "type": "string"
             },
+            "limit": {
+              "description": "The number of the limit that held the notice, for `wake_limit`. From v0.0.17;\nabsent from an older efrd.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "limit_of": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WakeLimitOf"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which hourly limit held the notice, for `wake_limit` and `wakes_off`. From\nv0.0.17; absent from an older efrd."
+            },
             "reason": {
               "$ref": "#/$defs/HeldReason",
-              "description": "Why no turn started."
+              "description": "Why no turn started. `wake_limit` for both hourly limits; `limit_of` says\nwhich one."
             },
             "source_seq": {
               "$ref": "#/$defs/Seq",
@@ -8705,6 +8743,200 @@
         }
       },
       "type": "object"
+    },
+    "JobFacts": {
+      "description": "The facts of the row of one job event: its end, a batch of matched lines, a send that\nthe sandbox refused, or a notice that waits.\n\nOn the wire an object with a `kind` member: `ended`, `matched`, `refused` or `held`.\nA kind that this build does not know reads as `unknown`, which has no row.",
+      "oneOf": [
+        {
+          "description": "The job ended (`job_ended`).",
+          "properties": {
+            "command": {
+              "description": "The first line of its command ([`command_line`](crate::command_line)).\nAbsent from an efrd before v0.0.17.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "exit_code": {
+              "description": "The exit status of its command, when it exited.",
+              "format": "int32",
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "ended",
+              "type": "string"
+            },
+            "quarantined": {
+              "description": "True when at least one of those changes went to quarantine.",
+              "type": "boolean"
+            },
+            "ran_secs": {
+              "default": 0,
+              "description": "How long the job ran, in seconds.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "state": {
+              "$ref": "#/$defs/JobState",
+              "description": "How it ended."
+            },
+            "still_runs": {
+              "description": "True when processes of the job may still run: efr could not end them, or the\njob's launcher was lost.",
+              "type": "boolean"
+            },
+            "stopped_by": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/JobStopBy"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Who or what stopped it. Absent for a job that ended by itself."
+            },
+            "surface_changes": {
+              "description": "The git settings and other protected paths that the job changed. Absent when\nnone.",
+              "items": {
+                "$ref": "#/$defs/SurfaceChange"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "job_id",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Lines of the job's output matched its watch (`job_watch_matched`).",
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "matched",
+              "type": "string"
+            },
+            "line": {
+              "description": "The first line of the batch. The job wrote it.",
+              "type": "string"
+            },
+            "lines": {
+              "description": "How many lines the batch has, with `line`.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "job_id",
+            "line",
+            "lines"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The sandbox refused a send of the running job to the network (`job_refused`).",
+          "properties": {
+            "after_secs": {
+              "description": "The seconds from the job's start to the read that found the refusal.",
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "job_id": {
+              "$ref": "#/$defs/JobId",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "refused",
+              "type": "string"
+            },
+            "no_route": {
+              "description": "How often the kernel found no route for a send of the job up to that read.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "kind",
+            "job_id",
+            "after_secs",
+            "no_route"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A notice of the job started no turn and waits for the next prompt\n(`job_notice_held`).",
+          "properties": {
+            "job_id": {
+              "$ref": "#/$defs/JobId",
+              "description": "The job."
+            },
+            "kind": {
+              "const": "held",
+              "type": "string"
+            },
+            "limit": {
+              "description": "The number of the limit that held it, for `wake_limit`.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
+            "limit_of": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/WakeLimitOf"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Which limit held it, for `wake_limit` and `wakes_off`."
+            },
+            "reason": {
+              "$ref": "#/$defs/HeldReason",
+              "description": "Why no turn started."
+            }
+          },
+          "required": [
+            "kind",
+            "job_id",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A kind that this build does not know.",
+          "properties": {
+            "kind": {
+              "const": "unknown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "JobId": {
       "description": "The id of a job of one conversation, such as j3.",
@@ -15289,6 +15521,26 @@
         {
           "const": "ask_user",
           "description": "Let the user decide.",
+          "type": "string"
+        }
+      ]
+    },
+    "WakeLimitOf": {
+      "description": "Which hourly limit of notice turns held a job notice (`job_notice_held.limit_of`,\nv0.0.17): the limit of its conversation (`jobs.max_wakes_per_hour`) or the limit of\nall conversations together (`jobs.max_wakes_per_hour_daemon`).",
+      "oneOf": [
+        {
+          "const": "conversation",
+          "description": "The limit of the conversation of the notice.",
+          "type": "string"
+        },
+        {
+          "const": "daemon",
+          "description": "The limit of all conversations of efrd together.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A limit that this build does not know.",
           "type": "string"
         }
       ]

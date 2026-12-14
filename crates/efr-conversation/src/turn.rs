@@ -728,6 +728,7 @@ impl Turn {
                 source_seq: notice.source_seq,
                 not_user_input: true,
                 text: notice.text.clone(),
+                facts: None,
             })
             .collect();
         started.push(Event::TurnStarted {

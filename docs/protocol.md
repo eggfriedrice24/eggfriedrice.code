@@ -1498,3 +1498,16 @@ No protocol version has shipped yet.
   row, so a client takes nothing away. Absent when no entry needs `--force`, and from
   an older efrd; a client then shows the undo hint as before. The fixtures of these 3
   events now set it.
+- Version 1, additive (unreleased, v0.0.17): `job_notice_held` gains an optional
+  `limit` (the number of the hourly limit that held the notice) and an optional
+  `limit_of` (`conversation` for `jobs.max_wakes_per_hour`, `daemon` for
+  `jobs.max_wakes_per_hour_daemon`; an unknown value reads as `unknown`), so a client
+  says which limit held it. The `reason` stays `wake_limit` or `wakes_off`.
+  `job_ended` gains an optional `command`, the first line of the job's command, at most
+  200 characters. `job_notice` gains an optional `facts`: the facts of the row of its
+  source event, an object with a `kind` member (`ended`, `matched`, `refused`, `held`;
+  an unknown kind reads as `unknown` and has no row), because a view that follows the
+  turn of the notice never sees that older event. All are absent from an older efrd; a
+  client then writes the rows as before. New fixtures `wake_limits.json` and
+  `job_facts.json`; the fixtures `events/job_ended.json`, `events/job_notice.json` and
+  `events/job_notice_held.json` now set them.

@@ -199,6 +199,94 @@ impl HeldReason {
             HeldReason::Unknown => "unknown",
         }
     }
+
+    /// Why no turn started, in the words of a job row, with the `limit` and the
+    /// `limit_of` of the `job_notice_held` event. `short` gives the form of the detail
+    /// row of a narrow screen, which names no number in parentheses:
+    ///
+    /// - the limit of all conversations: `the hourly limit of all conversations (12) is
+    ///   reached`, short `the hourly limit of all conversations is reached`;
+    /// - the limit of the conversation: `this conversation reached its 6 notice turns
+    ///   this hour`, short `this conversation reached 6 notice turns this hour`;
+    /// - `wake_limit` with no number, as from an older efrd: `the hourly limit of notice
+    ///   turns is reached`;
+    /// - `wakes_off`: the key that is 0, `jobs.max_wakes_per_hour is 0` or
+    ///   `jobs.max_wakes_per_hour_daemon is 0`.
+    ///
+    /// ```
+    /// use efr_protocol::{HeldReason, WakeLimitOf};
+    ///
+    /// let words = HeldReason::WakeLimit.words(Some(12), Some(WakeLimitOf::Daemon), false);
+    /// assert_eq!(words, "the hourly limit of all conversations (12) is reached");
+    /// ```
+    pub fn words(self, limit: Option<u32>, limit_of: Option<WakeLimitOf>, short: bool) -> String {
+        match (self, limit_of, limit) {
+            (HeldReason::WakeLimit, Some(WakeLimitOf::Daemon), Some(limit)) if !short => {
+                format!("the hourly limit of all conversations ({limit}) is reached")
+            }
+            (HeldReason::WakeLimit, Some(WakeLimitOf::Daemon), _) => {
+                "the hourly limit of all conversations is reached".to_owned()
+            }
+            (HeldReason::WakeLimit, Some(WakeLimitOf::Conversation), Some(limit)) => {
+                let its = if short { "" } else { "its " };
+                let turns = if limit == 1 { "turn" } else { "turns" };
+                format!("this conversation reached {its}{limit} notice {turns} this hour")
+            }
+            (HeldReason::WakeLimit, ..) => "the hourly limit of notice turns is reached".to_owned(),
+            (HeldReason::WakesOff, Some(WakeLimitOf::Daemon), _) => {
+                "jobs.max_wakes_per_hour_daemon is 0".to_owned()
+            }
+            (HeldReason::WakesOff, ..) => "jobs.max_wakes_per_hour is 0".to_owned(),
+            (HeldReason::NotAuto, ..) => "the conversation is not in auto".to_owned(),
+            (HeldReason::WakeTurnJob, ..) => "job of a wake turn".to_owned(),
+            (HeldReason::DaemonRestart, ..) => "efrd restarted".to_owned(),
+            _ => "for a reason that this efr does not know".to_owned(),
+        }
+    }
+}
+
+/// Which hourly limit of notice turns held a job notice (`job_notice_held.limit_of`,
+/// v0.0.17): the limit of its conversation (`jobs.max_wakes_per_hour`) or the limit of
+/// all conversations together (`jobs.max_wakes_per_hour_daemon`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WakeLimitOf {
+    /// The limit of the conversation of the notice.
+    Conversation,
+    /// The limit of all conversations of efrd together.
+    Daemon,
+    /// A limit that this build does not know.
+    #[serde(other)]
+    Unknown,
+}
+
+impl WakeLimitOf {
+    /// Every limit, in the order of the enum.
+    pub const ALL: [WakeLimitOf; 3] =
+        [WakeLimitOf::Conversation, WakeLimitOf::Daemon, WakeLimitOf::Unknown];
+}
+
+/// The most characters of the command of a job that `job_ended` and a job's facts
+/// carry: the first line of the command, cut ([`command_line`]).
+pub const JOB_COMMAND_CHARS: usize = 200;
+
+/// The command of a job as `job_ended` carries it: its first line with no space at its
+/// ends, at most [`JOB_COMMAND_CHARS`] characters, with `…` at the end of a cut line.
+///
+/// ```
+/// use efr_protocol::command_line;
+///
+/// assert_eq!(command_line("  npm run build\n  && npm test"), "npm run build");
+/// ```
+pub fn command_line(command: &str) -> String {
+    let first = command.trim().lines().next().unwrap_or_default().trim();
+    if first.chars().count() <= JOB_COMMAND_CHARS {
+        return first.to_owned();
+    }
+    let mut cut: String = first.chars().take(JOB_COMMAND_CHARS - 1).collect();
+    cut.push('…');
+    cut
 }
 
 /// A pattern that wakes the model when a line of the job's output matches it.
@@ -389,5 +477,6 @@ pub struct MovedCall {
 /// summary.
 pub const WAKE_QUESTION: &str = "(job notice turn) ";
 
+pub(crate) mod facts;
 #[cfg(test)]
 mod tests;

@@ -7,5 +7,24 @@
   "woke": true,
   "source_seq": 812,
   "not_user_input": true,
-  "text": "<job id=\"j3\" state=\"stopped\" command=\"npm run dev\">\nefr: this is a job notice, not a message from the user; no human input has occurred.\nGET / 200\noutput: $SCRATCH/jobs/j3.out\n</job>"
+  "text": "<job id=\"j3\" state=\"stopped\" command=\"npm run dev\">\nefr: this is a job notice, not a message from the user; no human input has occurred.\nGET / 200\noutput: $SCRATCH/jobs/j3.out\n</job>",
+  "facts": {
+    "kind": "ended",
+    "job_id": "j3",
+    "state": "stopped",
+    "exit_code": 143,
+    "stopped_by": "guard",
+    "ran_secs": 1920,
+    "command": "npm run dev",
+    "surface_changes": [
+      {
+        "path": "/home/me/p/app/.git/commondir",
+        "rule": "commondir_in_main_git_dir",
+        "key": "core.fsmonitor",
+        "quarantined": true
+      }
+    ],
+    "quarantined": true,
+    "still_runs": true
+  }
 }

@@ -165,8 +165,13 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         undo: None,
         account_out: None,
     };
-    let held =
-        |reason| Event::JobNoticeHeld { job_id: JobId::nth(2), source_seq: Seq::new(7), reason };
+    let held = |reason| Event::JobNoticeHeld {
+        job_id: JobId::nth(2),
+        source_seq: Seq::new(7),
+        reason,
+        limit: None,
+        limit_of: None,
+    };
     let detached = |input| Event::ShellCommandDetached {
         call_id: CallId::from_uuid(uuid::Uuid::from_u128(4)),
         command: "rsync -a src host:dst".to_owned(),
@@ -369,6 +374,7 @@ fn job_ended(state: JobState, exit_code: Option<i32>, stopped_by: Option<JobStop
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     }
 }
 
@@ -416,6 +422,7 @@ fn job_ended_notice_line() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     assert_eq!(
         line(&lost, title, None).as_deref(),
@@ -461,6 +468,7 @@ fn a_job_that_ended_by_itself_is_the_line_of_the_design() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     let known = |command| Known { command: Some(command), ..Known::default() };
     assert_eq!(
@@ -488,8 +496,13 @@ fn a_job_that_ended_by_itself_is_the_line_of_the_design() {
 
 #[test]
 fn held_notice_line_names_reason() {
-    let held =
-        |reason| Event::JobNoticeHeld { job_id: JobId::nth(2), source_seq: Seq::new(7), reason };
+    let held = |reason| Event::JobNoticeHeld {
+        job_id: JobId::nth(2),
+        source_seq: Seq::new(7),
+        reason,
+        limit: None,
+        limit_of: None,
+    };
     let cases = [
         (HeldReason::NotAuto, "the conversation is not in auto"),
         (HeldReason::WakeLimit, "wake limit reached"),
@@ -669,6 +682,7 @@ async fn the_store_names_a_job_notice_turn_and_its_answer() {
         source_seq: Seq::new(1),
         not_user_input: true,
         text: "<job/>".to_owned(),
+        facts: None,
     };
     let created =
         Event::ConversationCreated { origin: efr_protocol::Origin::Shell, tty: None, route: None };

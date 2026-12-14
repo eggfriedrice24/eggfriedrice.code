@@ -14,12 +14,12 @@ use crate::{
     AccountOut, AttachHow, Attachment, AttachmentId, Blocked, BusRefusal, CallId, CallProof,
     ChainStep, CommandId, Compaction, ContextUse, ConversationId, EffectiveSettings, ErrorBody,
     ExitInfo, ExitKind, ExitRecord, ExitSource, FileChanges, ForwardOutcome, Grant, HeldReason,
-    JobId, JobInfo, JobState, JobStopBy, JudgeKind, Launch, NoticeKind, Origin, PauseReason,
-    Presence, PresenceSource, PtyId, QuestionId, QuestionOption, RefChange, RefusalKind,
-    ReportedFile, Risk, RouteScope, SandboxSummary, Scope, Seq, ShellContext, SnapshotPhase,
-    StoppedCall, StoredCopyReason, SurfaceChange, SwitchedModel, TurnId, TurnSettings,
-    TurnUndoInfo, UndoId, UserAnswer, UserAuthorization, Verdict, WebAction, WebError, WebResult,
-    WebSource, WithheldReason,
+    JobFacts, JobId, JobInfo, JobState, JobStopBy, JudgeKind, Launch, NoticeKind, Origin,
+    PauseReason, Presence, PresenceSource, PtyId, QuestionId, QuestionOption, RefChange,
+    RefusalKind, ReportedFile, Risk, RouteScope, SandboxSummary, Scope, Seq, ShellContext,
+    SnapshotPhase, StoppedCall, StoredCopyReason, SurfaceChange, SwitchedModel, TurnId,
+    TurnSettings, TurnUndoInfo, UndoId, UserAnswer, UserAuthorization, Verdict, WakeLimitOf,
+    WebAction, WebError, WebResult, WebSource, WithheldReason,
 };
 
 /// Something that happened, as the event log records it and subscribers receive it.
@@ -348,7 +348,7 @@ pub enum Event {
         /// width. From v0.0.17; absent for a call that efr did not refuse, for a refusal
         /// of another kind and from an older efrd.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        refusal_kind: Option<RefusalKind>,
+        refusal_kind: Option<Box<RefusalKind>>,
         /// True for a call that an interrupt stopped. What it changed comes with the
         /// `stopped_call` of `turn_interrupted`. From v0.0.17; false when absent.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -553,7 +553,7 @@ pub enum Event {
         /// The call that the interrupt stopped, with what it changed before it stopped.
         /// From v0.0.17; absent when no call ran, and from an older efrd.
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        stopped_call: Option<StoppedCall>,
+        stopped_call: Option<Box<StoppedCall>>,
     },
 
     /// A turn finished normally.
@@ -1155,6 +1155,12 @@ pub enum Event {
         /// job with the machine's network.
         #[serde(default, skip_serializing_if = "is_zero_u32")]
         no_route: u32,
+        /// The first line of the job's command, at most
+        /// [`JOB_COMMAND_CHARS`](crate::JOB_COMMAND_CHARS) characters
+        /// ([`command_line`](crate::command_line)), for the row of its end. From v0.0.17;
+        /// absent from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        command: Option<String>,
     },
 
     /// The sandbox refused a running job a send to the network outside efr's proxy for
@@ -1192,6 +1198,11 @@ pub enum Event {
         not_user_input: bool,
         /// The text of the notice, as the model read it.
         text: String,
+        /// The facts of the row of the source event, so a view that follows the turn of
+        /// the notice, and never sees that older event, writes its row. From v0.0.17;
+        /// absent from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        facts: Option<Box<JobFacts>>,
     },
 
     /// A job notice that could have started a turn did not, and waits for the next turn
@@ -1202,8 +1213,17 @@ pub enum Event {
         job_id: JobId,
         /// The sequence number of the event that the notice tells about.
         source_seq: Seq,
-        /// Why no turn started.
+        /// Why no turn started. `wake_limit` for both hourly limits; `limit_of` says
+        /// which one.
         reason: HeldReason,
+        /// The number of the limit that held the notice, for `wake_limit`. From v0.0.17;
+        /// absent from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit: Option<u32>,
+        /// Which hourly limit held the notice, for `wake_limit` and `wakes_off`. From
+        /// v0.0.17; absent from an older efrd.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        limit_of: Option<WakeLimitOf>,
     },
 
     /// A command of a `shell` call still runs in the conversation's hidden shell after

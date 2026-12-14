@@ -53,6 +53,8 @@ fn a_row_names_its_call_its_turn_or_its_event() {
         job_id: JobId::nth(2),
         source_seq: Seq::new(7),
         reason: HeldReason::WakeLimit,
+        limit: None,
+        limit_of: None,
     };
     let waits = |what, question| What::Waits { what, question };
     let cases = [

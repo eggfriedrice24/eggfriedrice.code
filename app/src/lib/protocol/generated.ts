@@ -1851,6 +1851,13 @@ export type Event =
        */
       bus_refused_more?: number;
       /**
+       * The first line of the job's command, at most
+       * [`JOB_COMMAND_CHARS`](crate::JOB_COMMAND_CHARS) characters
+       * ([`command_line`](crate::command_line)), for the row of its end. From v0.0.17;
+       * absent from an older efrd.
+       */
+      command?: string | null;
+      /**
        * The exit status of its command, when it exited. Absent otherwise.
        */
       exit_code?: number | null;
@@ -1946,6 +1953,12 @@ export type Event =
        */
       conversation_id: ConversationId;
       /**
+       * The facts of the row of the source event, so a view that follows the turn of
+       * the notice, and never sees that older event, writes its row. From v0.0.17;
+       * absent from an older efrd.
+       */
+      facts?: JobFacts | null;
+      /**
        * The job.
        */
       job_id: JobId;
@@ -1984,7 +1997,18 @@ export type Event =
       job_id: JobId;
       kind: "job_notice_held";
       /**
-       * Why no turn started.
+       * The number of the limit that held the notice, for `wake_limit`. From v0.0.17;
+       * absent from an older efrd.
+       */
+      limit?: number | null;
+      /**
+       * Which hourly limit held the notice, for `wake_limit` and `wakes_off`. From
+       * v0.0.17; absent from an older efrd.
+       */
+      limit_of?: WakeLimitOf | null;
+      /**
+       * Why no turn started. `wake_limit` for both hourly limits; `limit_of` says
+       * which one.
        */
       reason: HeldReason;
       /**
@@ -2631,9 +2655,113 @@ export type JobStopBy =
  */
 export type ForwardOutcome = "forwarded" | "in_use" | "refused" | "limit" | "stopped" | "unknown";
 /**
- * What a job notice tells the model.
+ * The facts of the row of one job event: its end, a batch of matched lines, a send that
+ * the sandbox refused, or a notice that waits.
+ *
+ * On the wire an object with a `kind` member: `ended`, `matched`, `refused` or `held`.
+ * A kind that this build does not know reads as `unknown`, which has no row.
  */
-export type NoticeKind = "exited" | "watch" | "refused" | "unknown";
+export type JobFacts =
+  | {
+      /**
+       * The first line of its command ([`command_line`](crate::command_line)).
+       * Absent from an efrd before v0.0.17.
+       */
+      command?: string | null;
+      /**
+       * The exit status of its command, when it exited.
+       */
+      exit_code?: number | null;
+      /**
+       * The job.
+       */
+      job_id: JobId;
+      kind: "ended";
+      /**
+       * True when at least one of those changes went to quarantine.
+       */
+      quarantined?: boolean;
+      /**
+       * How long the job ran, in seconds.
+       */
+      ran_secs?: number;
+      /**
+       * How it ended.
+       */
+      state: JobState;
+      /**
+       * True when processes of the job may still run: efr could not end them, or the
+       * job's launcher was lost.
+       */
+      still_runs?: boolean;
+      /**
+       * Who or what stopped it. Absent for a job that ended by itself.
+       */
+      stopped_by?: JobStopBy | null;
+      /**
+       * The git settings and other protected paths that the job changed. Absent when
+       * none.
+       */
+      surface_changes?: SurfaceChange[];
+    }
+  | {
+      /**
+       * The job.
+       */
+      job_id: JobId;
+      kind: "matched";
+      /**
+       * The first line of the batch. The job wrote it.
+       */
+      line: string;
+      /**
+       * How many lines the batch has, with `line`.
+       */
+      lines: number;
+    }
+  | {
+      /**
+       * The seconds from the job's start to the read that found the refusal.
+       */
+      after_secs: number;
+      /**
+       * The job.
+       */
+      job_id: JobId;
+      kind: "refused";
+      /**
+       * How often the kernel found no route for a send of the job up to that read.
+       */
+      no_route: number;
+    }
+  | {
+      /**
+       * The job.
+       */
+      job_id: JobId;
+      kind: "held";
+      /**
+       * The number of the limit that held it, for `wake_limit`.
+       */
+      limit?: number | null;
+      /**
+       * Which limit held it, for `wake_limit` and `wakes_off`.
+       */
+      limit_of?: WakeLimitOf | null;
+      /**
+       * Why no turn started.
+       */
+      reason: HeldReason;
+    }
+  | {
+      kind: "unknown";
+    };
+/**
+ * Which hourly limit of notice turns held a job notice (`job_notice_held.limit_of`,
+ * v0.0.17): the limit of its conversation (`jobs.max_wakes_per_hour`) or the limit of
+ * all conversations together (`jobs.max_wakes_per_hour_daemon`).
+ */
+export type WakeLimitOf = "conversation" | "daemon" | "unknown";
 /**
  * Why a job notice did not start a turn of its own: it waits for the next turn that a
  * prompt starts.
@@ -2645,6 +2773,10 @@ export type HeldReason =
   | "daemon_restart"
   | "wakes_off"
   | "unknown";
+/**
+ * What a job notice tells the model.
+ */
+export type NoticeKind = "exited" | "watch" | "refused" | "unknown";
 /**
  * Who approved a `shell` call whose command still runs in the hidden shell. A client
  * names it beside the command, so the user knows who let it run.

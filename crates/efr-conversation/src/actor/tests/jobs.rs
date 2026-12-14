@@ -304,6 +304,7 @@ async fn restart_records_held_notice_once() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     let committed =
         h.store.writer().append(efr_store::Batch::new().event(h.conversation_id, end)).await;

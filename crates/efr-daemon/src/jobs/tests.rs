@@ -333,6 +333,7 @@ async fn a_job_that_ended_before_the_previous_turn_counts_only_for_an_unknown_tu
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     scene.store.writer().append(Batch::new().event(scene.conversation, ended)).await.unwrap();
     for n in [20, 21] {
@@ -397,6 +398,7 @@ async fn a_job_whose_end_is_recorded_lists_as_ended_while_still_in_the_table() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     scene.store.writer().append(Batch::new().event(scene.conversation, ended)).await.unwrap();
     assert!(scene.table.live(scene.key(1)).is_some(), "the job is still in the table");

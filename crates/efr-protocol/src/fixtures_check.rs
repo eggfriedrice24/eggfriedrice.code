@@ -45,32 +45,32 @@ use crate::{
     ErrorBody, ErrorCode, Event, EventEnvelope, ExitFacts, ExitInfo, ExitKind, ExitRecord,
     ExitSource, FileChange, FileChanges, ForcedFiles, ForwardOutcome, FullModeStatus, FullRefusal,
     GitCounts, Grant, HeldConfig, HeldReason, Hello, HelloResult, HostFact, InputRespond,
-    InputRespondResult, InputWait, JobCgroup, JobId, JobInfo, JobState, JobStopBy, JobsList,
-    JobsListResult, JobsStop, JobsStopResult, JudgeKind, Judgement, LateSteer, Launch, LeaseReport,
-    LeaseReportResult, LimitKind, LimitReached, LimitWindow, LiveTurn, LoginKind, Method,
-    MissingUploads, Mode, ModeFallback, ModelInfo, ModelSource, ModelsList, ModelsListResult,
-    MovedCall, NeedFact, NetworkMode, NewReason, NotSavedReason, NoticeKind, Origin, OtherAccount,
-    OtherFiles, OthersFull, OverriddenSettings, PROTOCOL_VERSION, PageCursor, PairEnd, PairingId,
-    PairingQr, PathClassName, PauseReason, PortForward, Presence, PresenceSet, PresenceSetResult,
-    PresenceSource, ProgramFact, ProjectId, ProjectInfo, ProjectsList, ProjectsListResult,
-    PromptSend, PromptSendResult, PromptWithdraw, PromptWithdrawResult, ProveContext, ProveMessage,
-    ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach, PtyAttachItem, PtyId, PtyResize,
-    PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult, PushTestRow, QuestionId,
-    QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult, RecentCommand,
-    RecentConversation, RefChange, RefusalKind, RepoHint, ReportedFile, RequestId, ResentSteers,
-    Risk, RootDir, RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells, SandboxCheck,
-    SandboxExplain, SandboxExplainResult, SandboxPathRole, SandboxPaths, SandboxStatus,
-    SandboxSummary, SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName,
-    ScratchDirUsage, ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind,
-    SearchLine, SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq,
-    ServerFrame, ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
-    ShellStatusResult, Size, SnapshotPhase, StopReason, StoppedCall, StoredCopyReason,
-    SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt,
-    TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo,
-    TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry, UndoId, UndoReason, UndoRefused,
-    UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer, UserAuthorization, Verdict, Watch,
-    WebAction, WebError, WebResult, WebSource, WithdrawTarget, WithdrawnPrompt, WithdrawnSteer,
-    WithheldReason,
+    InputRespondResult, InputWait, JobCgroup, JobFacts, JobId, JobInfo, JobState, JobStopBy,
+    JobsList, JobsListResult, JobsStop, JobsStopResult, JudgeKind, Judgement, LateSteer, Launch,
+    LeaseReport, LeaseReportResult, LimitKind, LimitReached, LimitWindow, LiveTurn, LoginKind,
+    Method, MissingUploads, Mode, ModeFallback, ModelInfo, ModelSource, ModelsList,
+    ModelsListResult, MovedCall, NeedFact, NetworkMode, NewReason, NotSavedReason, NoticeKind,
+    Origin, OtherAccount, OtherFiles, OthersFull, OverriddenSettings, PROTOCOL_VERSION, PageCursor,
+    PairEnd, PairingId, PairingQr, PathClassName, PauseReason, PortForward, Presence, PresenceSet,
+    PresenceSetResult, PresenceSource, ProgramFact, ProjectId, ProjectInfo, ProjectsList,
+    ProjectsListResult, PromptSend, PromptSendResult, PromptWithdraw, PromptWithdrawResult,
+    ProveContext, ProveMessage, ProviderStatus, ProviderWarm, ProviderWarmResult, PtyAttach,
+    PtyAttachItem, PtyId, PtyResize, PtyResizeResult, PtyWrite, PtyWriteResult, PushTestResult,
+    PushTestRow, QuestionId, QuestionOption, QuestionReply, QuestionRespond, QuestionRespondResult,
+    RecentCommand, RecentConversation, RefChange, RefusalKind, RepoHint, ReportedFile, RequestId,
+    ResentSteers, Risk, RootDir, RootFiles, RootSource, RouteLabel, RouteScope, Routed, RowCells,
+    SandboxCheck, SandboxExplain, SandboxExplainResult, SandboxPathRole, SandboxPaths,
+    SandboxStatus, SandboxSummary, SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope,
+    ScopeName, ScratchDirUsage, ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState,
+    SearchKind, SearchLine, SearchPartial, SearchRow, SearchStats, SecretFile, SecretText,
+    SentForm, Seq, ServerFrame, ShellCommandEnd, ShellContext, ShellInterrupt,
+    ShellInterruptResult, ShellStatus, ShellStatusResult, Size, SnapshotPhase, StopReason,
+    StoppedCall, StoredCopyReason, SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact,
+    TextRange, TurnId, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
+    TurnSteerResult, TurnStop, TurnUndo, TurnUndoInfo, TurnUndoResult, UndoAction, UndoEntry,
+    UndoId, UndoReason, UndoRefused, UndoableTurn, UploadId, UploadInfo, Usage, UserAnswer,
+    UserAuthorization, Verdict, WakeLimitOf, Watch, WebAction, WebError, WebResult, WebSource,
+    WithdrawTarget, WithdrawnPrompt, WithdrawnSteer, WithheldReason,
 };
 
 /// The directory of the frozen fixtures.
@@ -158,6 +158,8 @@ pub(crate) fn all() -> Vec<Fixture> {
     fixtures.push(fixture("job_states.json", &JobState::ALL.to_vec()));
     fixtures.push(fixture("job_stop_causes.json", &JobStopBy::ALL.to_vec()));
     fixtures.push(fixture("held_reasons.json", &HeldReason::ALL.to_vec()));
+    fixtures.push(fixture("wake_limits.json", &WakeLimitOf::ALL.to_vec()));
+    fixtures.push(fixture("job_facts.json", &job_facts_samples()));
     fixtures.push(fixture("notice_kinds.json", &NoticeKind::ALL.to_vec()));
     fixtures.push(fixture("forward_outcomes.json", &ForwardOutcome::ALL.to_vec()));
     fixtures.push(fixture("block_reasons.json", &BlockReason::ALL.to_vec()));
@@ -432,7 +434,7 @@ fn turn_undo_info() -> TurnUndoInfo {
         not_covered: vec!["target/ (ignored, large)".into(), "refs of app (shallow)".into()],
         not_covered_more: 1,
         other_files: Some(OtherFiles { files: 2, first: "docs/shot.png".into() }),
-        forced: Some(ForcedFiles { count: 1, first: "notes.md".into(), plain: 3 }),
+        forced: Some(Box::new(ForcedFiles { count: 1, first: "notes.md".into(), plain: 3 })),
     }
 }
 
@@ -1018,6 +1020,37 @@ fn sandbox_status() -> SandboxStatus {
     }
 }
 
+/// The facts of the end of job j3, which the surface guard stopped, as the
+/// `job_notice` of `events/job_notice.json` carries them.
+fn ended_job_facts() -> JobFacts {
+    JobFacts::Ended {
+        job_id: JobId::nth(3),
+        state: JobState::Stopped,
+        exit_code: Some(143),
+        stopped_by: Some(JobStopBy::Guard),
+        ran_secs: 1_920,
+        command: Some("npm run dev".into()),
+        surface_changes: vec![surface_change()],
+        quarantined: true,
+        still_runs: true,
+    }
+}
+
+/// The facts of each kind of job row, for `job_facts.json`.
+fn job_facts_samples() -> Vec<JobFacts> {
+    vec![
+        ended_job_facts(),
+        JobFacts::Matched { job_id: JobId::nth(6), line: "FAIL src/app.test.ts".into(), lines: 20 },
+        JobFacts::Refused { job_id: JobId::nth(3), after_secs: 40, no_route: 5 },
+        JobFacts::Held {
+            job_id: JobId::nth(7),
+            reason: HeldReason::WakeLimit,
+            limit: Some(6),
+            limit_of: Some(WakeLimitOf::Conversation),
+        },
+    ]
+}
+
 fn surface_change() -> SurfaceChange {
     SurfaceChange {
         path: "/home/me/p/app/.git/commondir".into(),
@@ -1302,6 +1335,7 @@ pub(crate) fn no_route_samples() -> Vec<(&'static str, Event)> {
                 bus_refused: Vec::new(),
                 bus_refused_more: 0,
                 no_route: 60,
+                command: None,
             },
         ),
     ]
@@ -3149,7 +3183,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             quiet: true,
             left_running: true,
             attachments: vec![tool_attachment()],
-            refusal_kind: Some(delete_refusal()),
+            refusal_kind: Some(Box::new(delete_refusal())),
             interrupted: true,
         },
         Event::ApprovalRequested {
@@ -3195,7 +3229,10 @@ pub(crate) fn event_samples() -> Vec<Event> {
             context: Some(context_use()),
             changes: Some(file_changes()),
             undo: Some(turn_undo_info()),
-            stopped_call: Some(StoppedCall { call_id: call_id(), changes: Some(file_changes()) }),
+            stopped_call: Some(Box::new(StoppedCall {
+                call_id: call_id(),
+                changes: Some(file_changes()),
+            })),
         },
         Event::TurnCompleted {
             turn_id: turn_id(),
@@ -3465,6 +3502,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             bus_refused: bus_refused(),
             bus_refused_more: 1,
             no_route: 0,
+            command: Some("npm run dev".into()),
         },
         Event::JobRefused { job_id: JobId::nth(3), after_secs: 40, no_route: 5 },
         Event::JobNotice {
@@ -3479,11 +3517,14 @@ pub(crate) fn event_samples() -> Vec<Event> {
                    notice, not a message from the user; no human input has occurred.\nGET / \
                    200\noutput: $SCRATCH/jobs/j3.out\n</job>"
                 .into(),
+            facts: Some(Box::new(ended_job_facts())),
         },
         Event::JobNoticeHeld {
             job_id: JobId::nth(3),
             source_seq: Seq::new(812),
             reason: HeldReason::WakeLimit,
+            limit: Some(12),
+            limit_of: Some(WakeLimitOf::Daemon),
         },
         Event::ShellCommandDetached {
             call_id: call_id(),

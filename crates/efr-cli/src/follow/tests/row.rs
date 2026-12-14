@@ -1522,6 +1522,7 @@ async fn view_stop_key_stops_job() {
             bus_refused: Vec::new(),
             bus_refused_more: 0,
             no_route: 0,
+            command: None,
         };
         conn.item(sub, &item(11, end)).await;
         let mut stopped = job(3, "npm run dev");
@@ -1604,6 +1605,7 @@ async fn a_prompt_behind_a_turn_that_a_job_notice_started_says_so() {
         source_seq: Seq::new(3),
         not_user_input: true,
         text: "<job id=\"j1\">".to_owned(),
+        facts: None,
     };
     let (result, out, _) =
         Box::pin(run_row_view(&setup, &ctx, queued_view(), |mut conn, seen| async move {

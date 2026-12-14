@@ -380,6 +380,7 @@ fn job_notice_has_its_turn_id() {
         source_seq: Seq::new(40),
         not_user_input: true,
         text: "<job id=\"j3\" state=\"exited\" exit=\"0\" command=\"make\">\n</job>".to_owned(),
+        facts: None,
     };
     assert_eq!(notice.turn_id(), Some(turn()));
     assert_eq!(notice.kind(), "job_notice");
@@ -411,6 +412,7 @@ fn job_ended_has_no_turn_id() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     assert_eq!(ended.turn_id(), None);
     assert_eq!(
@@ -438,8 +440,15 @@ fn job_ended_has_no_turn_id() {
         job_id: JobId::nth(2),
         source_seq: Seq::new(9),
         reason: HeldReason::NotAuto,
+        limit: None,
+        limit_of: None,
     };
     assert_eq!(held.turn_id(), None);
+    assert_eq!(
+        serde_json::to_value(&held).unwrap(),
+        json!({ "kind": "job_notice_held", "job_id": "j2", "source_seq": 9, "reason": "not_auto" }),
+        "a notice that no limit held writes no new member"
+    );
     let refused = Event::JobRefused { job_id: JobId::nth(2), after_secs: 40, no_route: 5 };
     assert_eq!(refused.turn_id(), None);
     assert_eq!(

@@ -97,7 +97,7 @@ pub struct TurnUndoInfo {
     /// plain `efr undo` reverts. From v0.0.17; absent when no entry needs `--force`,
     /// and from an older efrd.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub forced: Option<ForcedFiles>,
+    pub forced: Option<Box<ForcedFiles>>,
 }
 
 /// The entries of a turn's changes row that only `efr undo --force` reverts

@@ -59,6 +59,7 @@ async fn recent_counts_prompt_turns_only() {
         source_seq: Seq::new(1),
         not_user_input: true,
         text: "<job id=\"j1\" state=\"exited\" exit=\"0\" command=\"make\">\n</job>".to_owned(),
+        facts: None,
     };
     writer
         .append(

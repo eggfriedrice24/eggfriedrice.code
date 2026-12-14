@@ -239,8 +239,9 @@ impl ConversationActor {
         let mut batch = Batch::new();
         for (job_id, source_seq, reason) in held {
             self.notices.held.insert(source_seq);
-            batch =
-                batch.event(conversation_id, Event::JobNoticeHeld { job_id, source_seq, reason });
+            let held =
+                Event::JobNoticeHeld { job_id, source_seq, reason, limit: None, limit_of: None };
+            batch = batch.event(conversation_id, held);
         }
         if let Err(error) = self.shared.deps.writer.append(batch).await {
             tracing::warn!(error = %error, "a held job notice could not be recorded");

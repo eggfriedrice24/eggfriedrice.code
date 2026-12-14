@@ -1,0 +1,40 @@
+[
+  {
+    "kind": "ended",
+    "job_id": "j3",
+    "state": "stopped",
+    "exit_code": 143,
+    "stopped_by": "guard",
+    "ran_secs": 1920,
+    "command": "npm run dev",
+    "surface_changes": [
+      {
+        "path": "/home/me/p/app/.git/commondir",
+        "rule": "commondir_in_main_git_dir",
+        "key": "core.fsmonitor",
+        "quarantined": true
+      }
+    ],
+    "quarantined": true,
+    "still_runs": true
+  },
+  {
+    "kind": "matched",
+    "job_id": "j6",
+    "line": "FAIL src/app.test.ts",
+    "lines": 20
+  },
+  {
+    "kind": "refused",
+    "job_id": "j3",
+    "after_secs": 40,
+    "no_route": 5
+  },
+  {
+    "kind": "held",
+    "job_id": "j7",
+    "reason": "wake_limit",
+    "limit": 6,
+    "limit_of": "conversation"
+  }
+]

@@ -46,6 +46,7 @@ fn stopped_by_you(n: u32, tail: &str, survivors: &[&str]) -> Event {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     }
 }
 

@@ -178,6 +178,7 @@ import type {
   InputRespondResult,
   InputWait,
   JobCgroup,
+  JobFacts,
   JobId,
   JobInfo,
   JobState,
@@ -340,6 +341,7 @@ import type {
   UserAnswer,
   UserAuthorization,
   Verdict,
+  WakeLimitOf,
   Watch,
   WebAction,
   WebError,
@@ -1798,12 +1800,6 @@ export const heldReasonSchema = z
   .enum(["not_auto", "wake_limit", "wake_turn_job", "daemon_restart", "wakes_off", "unknown"])
   .catch("unknown") satisfies z.ZodType<HeldReason>;
 
-export const jobCgroupSchema = z.object({
-  cpu_usec: z.int().nonnegative().nullable().exactOptional(),
-  memory_bytes: z.int().nonnegative().nullable().exactOptional(),
-  off: z.string().nullable().exactOptional(),
-}) satisfies z.ZodType<JobCgroup>;
-
 export const jobStateSchema = z
   .enum(["running", "exited", "stopped", "timed_out", "failed", "unknown"])
   .catch("unknown") satisfies z.ZodType<JobState>;
@@ -1820,6 +1816,60 @@ export const jobStopBySchema = z
     "unknown",
   ])
   .catch("unknown") satisfies z.ZodType<JobStopBy>;
+
+export const surfaceChangeSchema = z.object({
+  key: z.string().nullable().exactOptional(),
+  path: z.string(),
+  quarantined: z.boolean(),
+  rule: z.string(),
+}) satisfies z.ZodType<SurfaceChange>;
+
+export const wakeLimitOfSchema = z
+  .enum(["conversation", "daemon", "unknown"])
+  .catch("unknown") satisfies z.ZodType<WakeLimitOf>;
+
+export const jobFactsSchema = z
+  .discriminatedUnion("kind", [
+    z.object({
+      command: z.string().nullable().exactOptional(),
+      exit_code: z.int32().nullable().exactOptional(),
+      job_id: jobIdSchema,
+      kind: z.literal("ended"),
+      quarantined: z.boolean().exactOptional(),
+      ran_secs: z.int().nonnegative().exactOptional(),
+      state: jobStateSchema,
+      still_runs: z.boolean().exactOptional(),
+      stopped_by: jobStopBySchema.nullable().exactOptional(),
+      surface_changes: z.array(surfaceChangeSchema).exactOptional(),
+    }),
+    z.object({
+      job_id: jobIdSchema,
+      kind: z.literal("matched"),
+      line: z.string(),
+      lines: z.uint32(),
+    }),
+    z.object({
+      after_secs: z.int().nonnegative(),
+      job_id: jobIdSchema,
+      kind: z.literal("refused"),
+      no_route: z.uint32(),
+    }),
+    z.object({
+      job_id: jobIdSchema,
+      kind: z.literal("held"),
+      limit: z.uint32().nullable().exactOptional(),
+      limit_of: wakeLimitOfSchema.nullable().exactOptional(),
+      reason: heldReasonSchema,
+    }),
+    z.object({ kind: z.literal("unknown") }),
+  ])
+  .catch({ kind: "unknown" }) satisfies z.ZodType<JobFacts>;
+
+export const jobCgroupSchema = z.object({
+  cpu_usec: z.int().nonnegative().nullable().exactOptional(),
+  memory_bytes: z.int().nonnegative().nullable().exactOptional(),
+  off: z.string().nullable().exactOptional(),
+}) satisfies z.ZodType<JobCgroup>;
 
 export const movedCallSchema = z.object({
   after_secs: z.int().nonnegative(),
@@ -1945,13 +1995,6 @@ export const routeScopeSchema = z
     z.object({ kind: z.literal("unknown") }),
   ])
   .catch({ kind: "unknown" }) satisfies z.ZodType<RouteScope>;
-
-export const surfaceChangeSchema = z.object({
-  key: z.string().nullable().exactOptional(),
-  path: z.string(),
-  quarantined: z.boolean(),
-  rule: z.string(),
-}) satisfies z.ZodType<SurfaceChange>;
 
 export const sandboxSummarySchema = z.object({
   background_stopped: z.array(z.string()).exactOptional(),
@@ -2479,6 +2522,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
     blocked_more: z.uint32().exactOptional(),
     bus_refused: z.array(busRefusalSchema).exactOptional(),
     bus_refused_more: z.uint32().exactOptional(),
+    command: z.string().nullable().exactOptional(),
     exit_code: z.int32().nullable().exactOptional(),
     job_id: jobIdSchema,
     kind: z.literal("job_ended"),
@@ -2504,6 +2548,7 @@ export const eventSchema = z.discriminatedUnion("kind", [
   }),
   z.object({
     conversation_id: conversationIdSchema,
+    facts: jobFactsSchema.nullable().exactOptional(),
     job_id: jobIdSchema,
     kind: z.literal("job_notice"),
     not_user_input: z.boolean(),
@@ -2516,6 +2561,8 @@ export const eventSchema = z.discriminatedUnion("kind", [
   z.object({
     job_id: jobIdSchema,
     kind: z.literal("job_notice_held"),
+    limit: z.uint32().nullable().exactOptional(),
+    limit_of: wakeLimitOfSchema.nullable().exactOptional(),
     reason: heldReasonSchema,
     source_seq: seqSchema,
   }),

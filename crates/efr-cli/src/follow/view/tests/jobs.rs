@@ -34,6 +34,7 @@ fn job_ended(stopped_by: Option<JobStopBy>, survivors: &[&str]) -> Event {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     }
 }
 
@@ -53,6 +54,7 @@ fn notice(turn_id: TurnId, woke: bool) -> Event {
         source_seq: Seq::new(4),
         not_user_input: true,
         text: "<job id=\"j3\" state=\"exited\" exit=\"0\">".to_owned(),
+        facts: None,
     }
 }
 
@@ -88,8 +90,13 @@ fn survivors_named_in_view() {
 #[test]
 fn held_notice_reason_in_view() {
     let mut view = raw_view();
-    let held =
-        |reason| Event::JobNoticeHeld { job_id: JobId::nth(3), source_seq: Seq::new(4), reason };
+    let held = |reason| Event::JobNoticeHeld {
+        job_id: JobId::nth(3),
+        source_seq: Seq::new(4),
+        reason,
+        limit: None,
+        limit_of: None,
+    };
     let (_, err, _) = feed(
         &mut view,
         &[held(HeldReason::NotAuto), held(HeldReason::WakeLimit), held(HeldReason::WakeTurnJob)],

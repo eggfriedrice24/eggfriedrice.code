@@ -70,6 +70,7 @@ fn job_ended(n: u32, state: JobState, stopped_by: Option<JobStopBy>) -> Event {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     }
 }
 
@@ -83,6 +84,7 @@ fn notice(turn: u64, n: u32, source: u64, woke: bool) -> Event {
         source_seq: Seq::new(source),
         not_user_input: true,
         text: format!("<job id=\"j{n}\" state=\"exited\" exit=\"0\" command=\"sleep\">\n</job>"),
+        facts: None,
     }
 }
 
@@ -322,6 +324,8 @@ async fn undelivered_notices_skip_delivered_ones() {
         job_id: JobId::nth(2),
         source_seq: Seq::new(end_two),
         reason: HeldReason::WakeLimit,
+        limit: None,
+        limit_of: None,
     };
     writer
         .append(
@@ -482,6 +486,7 @@ async fn wake_starts_since_counts_wake_rows() {
         not_user_input: true,
         text: "<job id=\"j9\" state=\"running\" watch=\"matched\" command=\"x\">\n</job>"
             .to_owned(),
+        facts: None,
     };
     writer
         .append(

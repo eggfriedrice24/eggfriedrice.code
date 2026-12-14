@@ -49,6 +49,7 @@ fn job_ended(state: JobState, exit_code: Option<i32>, stopped_by: Option<JobStop
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     }
 }
 
@@ -383,6 +384,8 @@ fn a_held_notice_says_why_no_turn_started() {
         job_id: j3(),
         source_seq: Seq::new(9),
         reason: HeldReason::WakeLimit,
+        limit: None,
+        limit_of: None,
     };
     assert!(conversation_line(&event).unwrap().contains("(wake limit reached)"));
     assert!(held(&j3(), HeldReason::WakeTurnJob).contains("(job of a wake turn)"));

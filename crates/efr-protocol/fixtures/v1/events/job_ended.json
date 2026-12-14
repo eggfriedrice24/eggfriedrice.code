@@ -50,5 +50,6 @@
       "path": "/org/freedesktop/Notifications"
     }
   ],
-  "bus_refused_more": 1
+  "bus_refused_more": 1,
+  "command": "npm run dev"
 }

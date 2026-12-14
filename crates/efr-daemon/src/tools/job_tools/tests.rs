@@ -146,6 +146,7 @@ async fn job_stop_of_ended_job_returns_state() {
                 bus_refused: Vec::new(),
                 bus_refused_more: 0,
                 no_route: 0,
+                command: None,
             },
         );
     store.writer().append(batch).await.unwrap();

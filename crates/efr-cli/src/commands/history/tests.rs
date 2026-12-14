@@ -1954,6 +1954,7 @@ fn job_events() -> Vec<EventEnvelope> {
         source_seq: Seq::new(n),
         not_user_input: true,
         text: "<job id=\"j1\" state=\"exited\" exit=\"2\">\nefr: this is a job notice\n\u{1b}[2Jfail \u{202e}x\n</job>".to_owned(),
+        facts: None,
     }
     };
     let events = vec![
@@ -2003,6 +2004,7 @@ fn job_events() -> Vec<EventEnvelope> {
             bus_refused: Vec::new(),
             bus_refused_more: 0,
             no_route: 0,
+            command: None,
         },
         notice(4),
         notice(4),

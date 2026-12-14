@@ -1393,6 +1393,7 @@ fn notice(turn_id: TurnId, woke: bool, text: &str) -> Event {
         source_seq: Seq::new(9),
         not_user_input: true,
         text: text.to_owned(),
+        facts: None,
     }
 }
 

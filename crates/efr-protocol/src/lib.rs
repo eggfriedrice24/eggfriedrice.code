@@ -83,9 +83,11 @@ pub use ids::{
     CallId, CommandId, CompactionId, ConversationId, DaemonId, DeviceId, PairingId, PtyId,
     QuestionId, RequestId, Seq, TurnId, UndoId,
 };
+pub use jobs::facts::JobFacts;
 pub use jobs::{
-    BATCH_HEAD, BATCH_TAIL, ForwardOutcome, HeldReason, JobCgroup, JobId, JobInfo, JobState,
-    JobStopBy, MovedCall, NoticeKind, PortForward, WAKE_QUESTION, Watch,
+    BATCH_HEAD, BATCH_TAIL, ForwardOutcome, HeldReason, JOB_COMMAND_CHARS, JobCgroup, JobId,
+    JobInfo, JobState, JobStopBy, MovedCall, NoticeKind, PortForward, WAKE_QUESTION, WakeLimitOf,
+    Watch, command_line,
 };
 pub use method::Method;
 pub use methods::admin_config_reload::{AdminConfigReload, AdminConfigReloadResult};

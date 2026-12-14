@@ -1876,6 +1876,7 @@ fn view_shows_job_start_and_end() {
         bus_refused: Vec::new(),
         bus_refused_more: 0,
         no_route: 0,
+        command: None,
     };
     let matched = Event::JobWatchMatched {
         job_id: job.id.clone(),
@@ -1889,6 +1890,8 @@ fn view_shows_job_start_and_end() {
         job_id: job.id.clone(),
         source_seq: Seq::new(14),
         reason: efr_protocol::HeldReason::NotAuto,
+        limit: None,
+        limit_of: None,
     };
     insta::assert_snapshot!(every_way(&[
         Sent(0, turn_started()),
