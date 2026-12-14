@@ -76,7 +76,7 @@ const SHOW_ELAPSED: Duration = Duration::from_secs(1);
 
 /// The columns that the state keeps, and that a directory of the scope keeps, before
 /// a field leaves the row (TM-Live 28, 30: "the state keeps 10 columns").
-const MIN_WORDS: usize = 10;
+pub(super) const MIN_WORDS: usize = 10;
 
 /// The columns that the detail of the state keeps at least; with fewer the row has none.
 const MIN_DETAIL: usize = 8;
@@ -97,6 +97,59 @@ const AWAY: &str = "away";
 /// folder (LN7-Status), and its short form for a row with no room for it.
 const ANOTHER_TURN: &str = "another terminal runs a turn here";
 const ANOTHER_TURN_SHORT: &str = "another turn here";
+
+/// Takes `width` columns of `room` when at least `need` columns stay for the field that
+/// never goes, and says whether it took them: the fit of each field of the status row
+/// and of the row of a running call.
+pub(super) fn take(room: &mut usize, need: usize, width: usize) -> bool {
+    match room.checked_sub(width) {
+        Some(left) if left >= need => {
+            *room = left;
+            true
+        }
+        _ => false,
+    }
+}
+
+/// The note of another terminal that runs a turn here (D8, LN7-Status), on the status
+/// row and on the row of a running call. It goes first of the notes of a narrow row: the
+/// short form takes its columns before the other fields ([`AnotherTurn::reserve`]), and
+/// the long form takes the rest only when every other field kept its room
+/// ([`AnotherTurn::grow`]).
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct AnotherTurn {
+    shown: bool,
+    whole: bool,
+}
+
+impl AnotherTurn {
+    /// The note in its short form when `on` and `take` gives it its columns after `gap`.
+    pub(super) fn reserve(
+        on: bool,
+        gap: usize,
+        take: &mut impl FnMut(usize) -> bool,
+        method: WidthMethod,
+    ) -> AnotherTurn {
+        let shown = on && take(gap + text_width(ANOTHER_TURN_SHORT, method));
+        AnotherTurn { shown, whole: false }
+    }
+
+    /// The long form, when `take` gives it the columns that it needs over the short one.
+    pub(super) fn grow(&mut self, take: &mut impl FnMut(usize) -> bool, method: WidthMethod) {
+        let more = text_width(ANOTHER_TURN, method) - text_width(ANOTHER_TURN_SHORT, method);
+        self.whole = self.shown && take(more);
+    }
+
+    /// The words of the note, or `None` when the row shows none.
+    pub(super) fn text(self) -> Option<&'static str> {
+        self.shown.then_some(if self.whole { ANOTHER_TURN } else { ANOTHER_TURN_SHORT })
+    }
+
+    /// Whether the note shows in its short form, so a field of the row had to go.
+    pub(super) fn cut(self) -> bool {
+        self.shown && !self.whole
+    }
+}
 
 /// What the row says while the turn runs in full mode; the running call's row says it
 /// too, while the status row hides.
@@ -512,13 +565,7 @@ impl Status {
         // effort of the model goes first.
         let words = self.state.words(silence, lasted);
         let need = text_width(&words, method).max(MIN_WORDS);
-        let mut take = |width: usize| match room.checked_sub(width) {
-            Some(left) if left >= need => {
-                room = left;
-                true
-            }
-            _ => false,
-        };
+        let mut take = |width: usize| take(&mut room, need, width);
         // The notes are short and say that something is wrong, so they go last.
         let notes: Vec<(String, Tone)> = self
             .notes(silence)
@@ -526,10 +573,8 @@ impl Status {
             .filter(|(note, _)| take(gap + text_width(note, method)))
             .collect();
         // NOTE: the note of another terminal stands after the other notes, so it goes
-        // first of them; it takes its short form here and its long form only when every
-        // other field has its room (LN7-Status: `another turn here` at 60 columns).
-        let short = text_width(ANOTHER_TURN_SHORT, method);
-        let another = self.another_turn && take(gap + short);
+        // first of them (LN7-Status: `another turn here` at 60 columns).
+        let mut another = AnotherTurn::reserve(self.another_turn, gap, &mut take, method);
         let gauge = self
             .context
             .as_ref()
@@ -543,7 +588,7 @@ impl Status {
             take(text_width(whole, method).saturating_sub(name))
         });
         let model = whole.clone().or_else(|| named.map(|model| model.name.clone()));
-        let another_whole = another && take(text_width(ANOTHER_TURN, method) - short);
+        another.grow(&mut take, method);
         // The state, cut to what the row has left.
         let state = format::cut_pieces(&[(words, Tone::Dim)], room, glyphs.more, method);
         room = room.saturating_sub(format::pieces_width(&state, method));
@@ -552,7 +597,7 @@ impl Status {
         // NOTE: the detail leaves a narrow row first, so it shows only when no other
         // field had to go.
         let gauged = self.context.as_ref().and_then(Gauge::of).is_some();
-        let dropped = (another && !another_whole)
+        let dropped = another.cut()
             || (!queued
                 && ((gauged && gauge.is_none()) || (self.model.is_some() && whole.is_none())));
         // NOTE: the end of a detail of web search, `  +2`, stays when its query is cut.
@@ -594,8 +639,7 @@ impl Status {
         for (note, tone) in &notes {
             field(&mut row, note, *tone);
         }
-        if another {
-            let note = if another_whole { ANOTHER_TURN } else { ANOTHER_TURN_SHORT };
+        if let Some(note) = another.text() {
             field(&mut row, note, Tone::Attention);
         }
         if let Some((detail, tone)) = &detail {

@@ -313,7 +313,9 @@ Replies:
   not `-` and not the terminal of the own line, and the same place. With no own line
   the row has no note.
   While a call runs and the status row hides, the call's own row shows `full` after its
-  time. A narrow row drops, in this order: the detail, the long form of the note of
+  time, then the gauge, then the note of another terminal (`status::AnotherTurn`, the
+  one fit of both rows: the short form keeps the label `MIN_WORDS` columns, the long
+  form only a whole label). A narrow row drops, in this order: the detail, the long form of the note of
   another terminal (`another turn here` then stands for it, as at 60 columns), the
   account and the effort of
   the model, the model, the gauge, the notes; the state keeps 10 columns (`MIN_WORDS`), and the

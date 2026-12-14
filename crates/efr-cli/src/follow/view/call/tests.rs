@@ -193,7 +193,7 @@ fn a_long_command_shows_by_its_programs_with_its_command_row() {
         let mut running = shell(&long);
         running.show(now());
         running.fit(&options);
-        let live = bare(&running.running('⠋', at(12_000), false, None, &options));
+        let live = bare(&running.running('⠋', at(12_000), false, None, false, &options));
         let rows: Vec<&str> = live.lines().collect();
         assert_eq!(rows[0], "\u{280b} cargo  12s", "{live}");
         assert_eq!(rows[1], "    $ cargo test", "{live}");
@@ -385,24 +385,24 @@ fn the_running_rows_show_the_time_from_one_second_on_and_a_few_lines() {
     let mut call = shell("cargo build");
     call.show(at(0));
     assert_eq!(
-        readable(&call.running('⠹', at(900), false, None, &options)),
+        readable(&call.running('⠹', at(900), false, None, false, &options)),
         "\\e[33m\u{2839}\\e[0m \\e[2m$\\e[0m cargo build\n"
     );
     assert_eq!(
-        readable(&call.running('⠹', at(12_300), false, None, &options)),
+        readable(&call.running('⠹', at(12_300), false, None, false, &options)),
         "\\e[33m\u{2839}\\e[0m \\e[2m$\\e[0m cargo build  \\e[2m12s\\e[0m\n"
     );
     // An approval answered later starts the time again.
     call.approved(Some(at(20_000)));
     call.show(at(20_000));
-    assert!(!call.running('⠹', at(20_500), false, None, &options).contains("s\u{1b}[0m\n"));
+    assert!(!call.running('⠹', at(20_500), false, None, false, &options).contains("s\u{1b}[0m\n"));
     // A command of several lines shows by its programs, each line on a row of its own
     // under it, 4 rows at most.
     let mut several = shell("cd src\nls\nmake\nmake test\nmake install");
     let plain = options.with_colour(ColourMode::None);
     several.fit(&plain);
     assert_eq!(
-        bare(&several.running('⠹', at(0), false, None, &plain)),
+        bare(&several.running('⠹', at(0), false, None, false, &plain)),
         "\u{2839} cd, ls, make \u{d7}3\n    $ cd src\n      ls\n      make\n      make test \u{2026}\n"
     );
 }
@@ -419,6 +419,38 @@ fn a_frame_of_a_running_call_borrows_its_command() {
     assert!(std::ptr::eq(&*lines, call.text.lines.as_slice()));
 }
 
+/// D8 of r017 slice 2 (smoke F9): while a turn of another terminal runs here, the row of
+/// a running command ends with the note of the status row in the warning colour: the
+/// whole words at 100 columns, `another turn here` at 60, and no note when the command
+/// would keep fewer than 10 columns.
+#[test]
+fn the_running_row_names_another_terminal_as_the_status_row_does() {
+    let context = efr_protocol::ContextUse { tokens: 0, limit: 100_000, window: 200_000 };
+    let mut call = shell("sleep 6");
+    call.show(at(0));
+    // In the lane, as the view writes the row.
+    let row = |columns: u16, call: &Call| {
+        let options = RenderOptions::new(columns).with_colour(ColourMode::None);
+        let lane = format::lane_options(&options);
+        bare(&call.running('⠋', at(2_000), false, Some(&context), true, &lane))
+    };
+    assert_eq!(
+        row(100, &call),
+        "\u{280b} $ sleep 6  2s   ctx 0%   another terminal runs a turn here\n"
+    );
+    assert_eq!(row(60, &call), "\u{280b} $ sleep 6  2s   ctx 0%   another turn here\n");
+    assert_eq!(row(30, &call), "\u{280b} $ sleep 6  2s   ctx 0%\n");
+    // The note takes the warning colour.
+    let palette = Palette::new().with(Role::Warning, Colour::Rgb(0xe5, 0xc0, 0x7b));
+    let options = RenderOptions::new(100).with_colour(ColourMode::TrueColor).with_palette(palette);
+    let painted = call.running('⠋', at(2_000), false, Some(&context), true, &options);
+    assert!(
+        painted.contains("\x1b[38;2;229;192;123manother terminal runs a turn here\x1b[0m"),
+        "{}",
+        readable(&painted)
+    );
+}
+
 #[test]
 fn the_running_row_of_a_full_turn_shows_full_in_the_error_role() {
     let palette = Palette::new().with(Role::Error, Colour::Rgb(0xe0, 0x6c, 0x75));
@@ -426,7 +458,7 @@ fn the_running_row_of_a_full_turn_shows_full_in_the_error_role() {
     let mut call = shell("cargo build");
     call.show(at(0));
 
-    let row = call.running('⠹', at(12_300), true, None, &options);
+    let row = call.running('⠹', at(12_300), true, None, false, &options);
 
     let full = "   \x1b[38;2;224;108;117mfull\x1b[0m\n";
     assert!(row.ends_with(full), "{}", readable(&row));
@@ -434,11 +466,11 @@ fn the_running_row_of_a_full_turn_shows_full_in_the_error_role() {
     // The tag counts in the width: a long line is cut, and the row keeps the tag.
     let long = shell(&"x".repeat(200));
     let narrow = RenderOptions::new(40).with_colour(ColourMode::None);
-    let row = long.running('⠹', at(0), true, None, &narrow);
+    let row = long.running('⠹', at(0), true, None, false, &narrow);
     let width = efr_render::display_width(row.trim_end(), WidthMethod::CodePoint);
     assert_eq!(width, 40, "{row:?}");
     assert!(bare(&row).ends_with("\u{2026}   full\n"), "{row:?}");
-    assert!(!call.running('⠹', at(0), false, None, &narrow).contains("full"));
+    assert!(!call.running('⠹', at(0), false, None, false, &narrow).contains("full"));
 }
 
 #[test]

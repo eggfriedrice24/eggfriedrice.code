@@ -87,7 +87,7 @@ use efr_protocol::{
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
 
-use super::status::{FULL, gauge_room};
+use super::status::{AnotherTurn, FULL, MIN_WORDS, gauge_room, take};
 use crate::follow::since_then;
 use crate::format::Painted;
 use crate::format::fold::{self, ROW_TIME};
@@ -799,16 +799,18 @@ impl Call {
     }
 
     /// The rows of the running call at `now`, with `spinner`, the tag `full` when `full`,
-    /// the gauge of `context` and their newlines, each cut to the width with `…` at the
-    /// cut. A long shell command shows by its label, with the rows of its command under
-    /// it ([`Call::fit`]); a short one by `$ cmd` alone; a file write by its row alone
-    /// (D31); a call of another tool by its name and its lines.
+    /// the gauge of `context`, the note of another terminal when `another_turn`
+    /// ([`AnotherTurn`], as the status row has it) and their newlines, each cut to the
+    /// width with `…` at the cut. A long shell command shows by its label, with the rows
+    /// of its command under it ([`Call::fit`]); a short one by `$ cmd` alone; a file
+    /// write by its row alone (D31); a call of another tool by its name and its lines.
     pub(crate) fn running(
         &self,
         spinner: char,
         now: Timestamp,
         full: bool,
         context: Option<&ContextUse>,
+        another_turn: bool,
         options: &RenderOptions,
     ) -> String {
         let elapsed = self.ran_for(now);
@@ -841,6 +843,15 @@ impl Call {
             reserve += FIELD_GAP.len() + FULL.len();
         }
         let mut room = width.saturating_sub(reserve);
+        // NOTE: the note keeps the head [`MIN_WORDS`] columns, as the gauge does, and
+        // its long form keeps the head whole.
+        let gap = FIELD_GAP.len();
+        let mut another = AnotherTurn::reserve(
+            another_turn,
+            gap,
+            &mut |columns| take(&mut room, MIN_WORDS, columns),
+            method,
+        );
         // NOTE: `gauge_room` counts two spaces before the gauge; the row has three.
         let spare = room.saturating_sub(1);
         let mut left = spare;
@@ -848,6 +859,8 @@ impl Call {
         if gauge.is_some() {
             room = left;
         }
+        let whole = format::pieces_width(&head, method);
+        another.grow(&mut |columns| take(&mut room, whole, columns), method);
         let mut out = format::paint(&spinner.to_string(), Tone::Accent, options);
         out.push(' ');
         for (text, tone) in format::cut_pieces(&head, room, glyphs.more, method) {
@@ -864,6 +877,10 @@ impl Call {
         if let Some(gauge) = gauge {
             out.push_str(FIELD_GAP);
             out.push_str(&gauge.paint(options));
+        }
+        if let Some(note) = another.text() {
+            out.push_str(FIELD_GAP);
+            out.push_str(&format::paint(note, Tone::Attention, options));
         }
         out.push('\n');
         if let Some((_, rows)) = self.command.as_ref().filter(|_| label.is_some()) {

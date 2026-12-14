@@ -172,7 +172,9 @@ another terminal:
 
 - The status row of a turn shows the note in yellow while the other turn runs. efr
   looks for it at most once a second, so the note can come one second late. At 60
-  columns the note is `another turn here`.
+  columns the note is `another turn here`. While a command of the turn runs, the row
+  of the command shows the note after the context:
+  `⠋ $ sleep 6  2s   ctx 0%   another terminal runs a turn here`.
 - The corner of a waiting prompt shows the note in front of the scope:
   `another terminal runs a turn here · app · auto`, or `busy · app · auto` below 80
   columns. The note comes and goes while you type, and the text that you typed stays.

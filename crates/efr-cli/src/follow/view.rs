@@ -3323,7 +3323,7 @@ impl TurnView {
                 .is_some_and(|running| running.asking.is_some() || running.hinted);
             let context = self.status.as_ref().and_then(Status::context).filter(|_| !waits);
             let full = self.status.as_ref().is_some_and(Status::full);
-            work.push_str(&call.running(spinner, now, full, context, &lane));
+            work.push_str(&call.running(spinner, now, full, context, self.another_turn, &lane));
         }
         if let Some(running) = &self.running {
             work.push_str(&call::tail(&running.lines, self.home.as_deref(), &lane));
