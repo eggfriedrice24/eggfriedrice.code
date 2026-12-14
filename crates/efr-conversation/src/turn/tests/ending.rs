@@ -11,7 +11,7 @@ use crate::testing::{
     Harness, LogText, Setup, answer, done, expect_request, failure, request, result_message,
     text_answer, tool_answer, tool_message,
 };
-use crate::turn::STOPPED;
+use crate::turn::{NOT_RUN, STOPPED};
 
 /// Interrupts the running turn `turn_id` while its `hang` call runs, and waits for its
 /// end.
@@ -56,6 +56,35 @@ async fn an_interrupted_turn_saves_its_messages_with_the_marker_last() {
             Message::user(INTERRUPTED_MARKER),
         ]
     );
+    h.finish();
+}
+
+/// Only the call that ran when the interrupt came is marked `interrupted`. A later call
+/// of the same answer never ran, so it is not.
+#[tokio::test]
+async fn only_the_call_that_an_interrupt_stopped_is_marked_interrupted() {
+    let setup = Setup::new();
+    let state = setup.live_state(&setup.cwd, "wait");
+    let mut events = tool_answer("call_1", "hang", &json!({}));
+    events.pop();
+    events.extend(tool_answer("call_2", "read_file", &json!({ "path": "a.txt" })));
+    let records =
+        vec![expect_request(request(vec![setup.prompt(&state, "wait")])), answer(&events)];
+    let mut h = setup.start(records).await;
+
+    let sent = h.prompt("wait").await;
+    interrupt(&mut h, sent.turn_id).await;
+
+    let marks: Vec<(String, bool)> = h
+        .events()
+        .await
+        .into_iter()
+        .filter_map(|event| match event {
+            Event::ToolCallCompleted { output, interrupted, .. } => Some((output, interrupted)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(marks, [(STOPPED.to_owned(), true), (NOT_RUN.to_owned(), false)]);
     h.finish();
 }
 

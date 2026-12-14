@@ -135,7 +135,7 @@ pub(crate) const PROMPT_CACHE_KEY: &str = "prompt_cache_key";
 
 /// What the model reads for a call that did not run because the user interrupted the
 /// turn.
-const NOT_RUN: &str = "The user interrupted the turn before this call ran.";
+pub(crate) const NOT_RUN: &str = "The user interrupted the turn before this call ran.";
 
 /// What the model reads for a call that was running when the user interrupted the turn.
 pub(crate) const STOPPED: &str =
@@ -1462,6 +1462,9 @@ impl Turn {
             .await?;
             tracing::debug!(phase = "record_started", elapsed_ms = %watch, "phase=record_started elapsed_ms={}", watch);
             let mut refused: Option<Refusal> = None;
+            // NOTE: only a call that ran and that the interrupt stopped; a call that the
+            // interrupt kept from its start did not run.
+            let mut stopped = false;
             let (mut outcome, mut interrupted) = match judged {
                 None if capped => (ToolOutcome::error(wake::CALL_CAP), false),
                 None => match gate {
@@ -1493,7 +1496,10 @@ impl Turn {
                         }
                         match invoked {
                             Some(outcome) => (outcome, false),
-                            None => (ToolOutcome::error(STOPPED), true),
+                            None => {
+                                stopped = true;
+                                (ToolOutcome::error(STOPPED), true)
+                            }
                         }
                     }
                     (
@@ -1538,7 +1544,7 @@ impl Turn {
                 left_running: outcome.left_running,
                 attachments: kept.clone(),
                 refusal_kind,
-                interrupted: false,
+                interrupted: stopped,
             }];
             // NOTE: names only: the copy stays in efr's store, and the line at the end of
             // the turn names the file.

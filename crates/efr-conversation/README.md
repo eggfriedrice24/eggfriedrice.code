@@ -98,7 +98,9 @@ turns.
 - `interrupt` is two-phase: the actor records `turn_interrupt_requested`, the turn
   drops the provider's stream (or the parked approval, or the running tool call, which
   the toolbox is asked to `cancel`), completes the text that streamed so far, and only
-  then records `turn_interrupted`. Esc in the input row of `efr` lists the prompts that
+  then records `turn_interrupted`. The `tool_call_completed` of the call that the
+  interrupt stopped has `interrupted` set; a later call of the same answer did not
+  run, so it does not. Esc in the input row of `efr` lists the prompts that
   its view queued (`withdraw`) and its unread steers (`resend_steers`); Ctrl+C lists
   the prompts and the unread steers to take back (`withdraw_steers`). In the step and
   the append that record `turn_interrupt_requested`, the actor withdraws the listed
