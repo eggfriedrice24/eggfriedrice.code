@@ -34,6 +34,9 @@
 //! terminal each answer is one row, `● <first words>… (12 rows)`. `,last` of the zsh
 //! plugin and Ctrl+O on an empty line run `efr history --last -v`.
 //!
+//! `--json` prints the daemon's answer in place of a transcript, for scripts (`json`):
+//! the list, the page as it came, or the events of the last turn.
+//!
 //! Background jobs show as the view shows them: a job's start, its end, a line that
 //! matched its `watch` pattern, a notice that did not start a turn and a port that efr
 //! forwards or not, with the URL as an OSC 8 link on a terminal. A call that the user
@@ -69,6 +72,8 @@ use efr_render::{
 use efr_transport::client::Client;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 
 use crate::cli::HistoryArgs;
 use crate::context::Context;
@@ -108,11 +113,11 @@ pub(crate) async fn run(
     args: &HistoryArgs,
 ) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
-    let cursor = args.cursor.as_deref().map(PageCursor::new);
+    if args.json {
+        return json::print(ctx, out, args, &client).await;
+    }
     if args.list {
-        let method =
-            Method::ConversationsList(ConversationsList { cursor, limit: args.limit, tty: None });
-        let list: ConversationsListResult = client.call(method).await?;
+        let list: ConversationsListResult = client.call(list_method(args)).await?;
         let options = ctx.render_options(effective_width(ctx.screen.size()));
         return out.out(&format::conversations(&list, ctx.clock.now(), &options));
     }
@@ -123,14 +128,10 @@ pub(crate) async fn run(
         return out.out("no conversations yet\n");
     };
     let (page, undone) = if args.last {
-        last_turn(&client, conversation_id, args.limit).await?
+        let (events, undone) = last_turn(&client, conversation_id, args.limit).await?;
+        (ConversationHistoryResult { events, next_cursor: None }, undone)
     } else {
-        let method = Method::ConversationHistory(ConversationHistory {
-            conversation_id,
-            cursor,
-            limit: args.limit,
-        });
-        (client.call(method).await?, false)
+        (client.call(page_method(conversation_id, args)).await?, false)
     };
     let size = ctx.screen.size();
     let options = ctx.render_options(effective_width(size));
@@ -162,16 +163,83 @@ pub(crate) async fn run(
     out.out(&text)
 }
 
+/// The `conversations.list` request of `--list`.
+fn list_method(args: &HistoryArgs) -> Method {
+    let cursor = args.cursor.as_deref().map(PageCursor::new);
+    Method::ConversationsList(ConversationsList { cursor, limit: args.limit, tty: None })
+}
+
+/// The `conversation.history` request of the page that `args` name.
+fn page_method(conversation_id: ConversationId, args: &HistoryArgs) -> Method {
+    let cursor = args.cursor.as_deref().map(PageCursor::new);
+    Method::ConversationHistory(ConversationHistory { conversation_id, cursor, limit: args.limit })
+}
+
+/// A page of `conversation.history` whose events have the form `E`: typed for the
+/// transcript, or the JSON that efrd sent for `--json`. The members are those of
+/// [`ConversationHistoryResult`].
+#[derive(Debug, Serialize, Deserialize)]
+struct Page<E> {
+    events: Vec<E>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<PageCursor>,
+}
+
+/// An event of a page as [`last_turn`] keeps it.
+trait Logged: DeserializeOwned {
+    /// What [`last_turn`] reads of the event.
+    fn marks(&self) -> Marks;
+}
+
+impl Logged for EventEnvelope {
+    fn marks(&self) -> Marks {
+        Marks::of(&self.event)
+    }
+}
+
+impl Logged for serde_json::Value {
+    fn marks(&self) -> Marks {
+        // NOTE: the event is read once more only for its marks, and the JSON stays as
+        // efrd sent it. An event that does not decode has no marks, so `--last --json`
+        // leaves it out, as it leaves out an event of a kind that this efr does not know.
+        EventEnvelope::deserialize(self).map_or_else(|_| Marks::default(), |e| Marks::of(&e.event))
+    }
+}
+
+/// What [`last_turn`] reads of one event.
+#[derive(Debug, Clone, Copy, Default)]
+struct Marks {
+    /// The turn of the event ([`Event::turn_id`]).
+    turn: Option<TurnId>,
+    /// The turn that a `turn_started` starts ([`started`]).
+    started: Option<TurnId>,
+    /// The turn whose first event this is ([`begins`]).
+    begins: Option<TurnId>,
+    /// The turn that an `undo_applied` takes back or gives back ([`undo_of`]).
+    undo: Option<(TurnId, bool)>,
+}
+
+impl Marks {
+    fn of(event: &Event) -> Marks {
+        Marks {
+            turn: event.turn_id(),
+            started: started(event),
+            begins: begins(event),
+            undo: undo_of(event),
+        }
+    }
+}
+
 /// The events of the last turn of `conversation` that started: the newest page, and the
 /// pages before it until one holds the start of that turn, at most [`LAST_PAGES`] pages
-/// of `limit` events. Only the events of that turn stay. An empty page when no turn
-/// started. With it, true when `efr undo` took the turn back ([`undone_turns`]).
-async fn last_turn(
+/// of `limit` events. Only the events of that turn stay. None when no turn started.
+/// With them, true when `efr undo` took the turn back ([`undone`]).
+async fn last_turn<E: Logged>(
     client: &Client,
     conversation: ConversationId,
     limit: Option<u32>,
-) -> Result<(ConversationHistoryResult, bool), CliError> {
-    let mut events: Vec<EventEnvelope> = Vec::new();
+) -> Result<(Vec<E>, bool), CliError> {
+    let mut events: Vec<(E, Marks)> = Vec::new();
     let mut cursor = None;
     let mut turn = None;
     for _ in 0..LAST_PAGES {
@@ -180,56 +248,86 @@ async fn last_turn(
             cursor: cursor.take(),
             limit,
         });
-        let page: ConversationHistoryResult = client.call(method).await?;
-        let mut older = page.events;
+        let page: Page<E> = client.call(method).await?;
+        let mut older: Vec<(E, Marks)> = page
+            .events
+            .into_iter()
+            .map(|event| {
+                let marks = event.marks();
+                (event, marks)
+            })
+            .collect();
         older.append(&mut events);
         events = older;
-        turn = turn.or_else(|| last_started(&events));
-        // NOTE: the prompt of the turn comes before its start; a turn that a job notice
-        // started has no prompt, and its notice comes with its start.
-        let begun = turn.is_some_and(|turn| {
-            events.iter().any(|envelope| match &envelope.event {
-                Event::PromptQueued { turn_id, .. } => *turn_id == turn,
-                Event::JobNotice { turn_id, woke, .. } => *woke && *turn_id == turn,
-                _ => false,
-            })
-        });
+        turn = turn.or_else(|| events.iter().rev().find_map(|(_, marks)| marks.started));
+        let begun =
+            turn.is_some_and(|turn| events.iter().any(|(_, marks)| marks.begins == Some(turn)));
         match page.next_cursor {
             Some(next) if !begun => cursor = Some(next),
             _ => break,
         }
     }
     let Some(turn) = turn else {
-        return Ok((ConversationHistoryResult::default(), false));
+        return Ok((Vec::new(), false));
     };
     // NOTE: an `undo_applied` is no event of the turn that it took back (O1).
-    let undone = undone_turns(&events).contains(&turn);
-    events.retain(|envelope| envelope.event.turn_id() == Some(turn));
-    Ok((ConversationHistoryResult { events, next_cursor: None }, undone))
+    let undone = undone(events.iter().filter_map(|(_, marks)| marks.undo)).contains(&turn);
+    let events = events
+        .into_iter()
+        .filter(|(_, marks)| marks.turn == Some(turn))
+        .map(|(event, _)| event)
+        .collect();
+    Ok((events, undone))
 }
 
-/// The turns of `events` that `efr undo` took back: each turn whose newest
-/// `undo_applied` is an undo, not a redo (O1 of plan r017 slice 2).
+/// The turns of `events` that `efr undo` took back ([`undone`]).
 fn undone_turns(events: &[EventEnvelope]) -> HashSet<TurnId> {
+    undone(events.iter().filter_map(|envelope| undo_of(&envelope.event)))
+}
+
+/// The turns that the `undo_applied` events of `undos`, oldest first, took back: each
+/// turn whose newest one is an undo, not a redo (O1 of plan r017 slice 2).
+fn undone(undos: impl Iterator<Item = (TurnId, bool)>) -> HashSet<TurnId> {
     let mut undone = HashSet::new();
-    for envelope in events {
-        if let Event::UndoApplied { undone_turn_id, redo, .. } = &envelope.event {
-            if *redo {
-                undone.remove(undone_turn_id);
-            } else {
-                undone.insert(*undone_turn_id);
-            }
+    for (turn, redo) in undos {
+        if redo {
+            undone.remove(&turn);
+        } else {
+            undone.insert(turn);
         }
     }
     undone
 }
 
+/// The turn that an `undo_applied` takes back, and true when it gives it back (a redo).
+fn undo_of(event: &Event) -> Option<(TurnId, bool)> {
+    match event {
+        Event::UndoApplied { undone_turn_id, redo, .. } => Some((*undone_turn_id, *redo)),
+        _ => None,
+    }
+}
+
 /// The turn of the last `turn_started` of `events`.
 fn last_started(events: &[EventEnvelope]) -> Option<TurnId> {
-    events.iter().rev().find_map(|envelope| match &envelope.event {
+    events.iter().rev().find_map(|envelope| started(&envelope.event))
+}
+
+/// The turn that a `turn_started` starts.
+fn started(event: &Event) -> Option<TurnId> {
+    match event {
         Event::TurnStarted { turn_id, .. } => Some(*turn_id),
         _ => None,
-    })
+    }
+}
+
+/// The turn whose first event `event` is. The prompt of a turn comes before its start; a
+/// turn that a job notice started has no prompt, and its notice comes with its start.
+fn begins(event: &Event) -> Option<TurnId> {
+    match event {
+        Event::PromptQueued { turn_id, .. } => Some(*turn_id),
+        Event::JobNotice { turn_id, woke: true, .. } => Some(*turn_id),
+        _ => None,
+    }
 }
 
 /// The most conversations of `conversations.recent`, where the head of a transcript
@@ -2411,6 +2509,7 @@ fn short_time(at: Timestamp, zone: &TimeZone) -> String {
     jiff::fmt::strtime::format("%H:%M", &zoned).unwrap_or_default()
 }
 
+mod json;
 pub(crate) mod notice;
 #[cfg(test)]
 mod tests;

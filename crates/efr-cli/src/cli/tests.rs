@@ -127,6 +127,33 @@ fn history_takes_a_conversation_a_limit_and_a_cursor() {
     assert_eq!(args.cursor.as_deref(), Some("c1"));
 }
 
+/// `--json` goes with `--list` and `--last`, and not with `--verbose`: the answer of
+/// efrd has no full form.
+#[test]
+fn history_json_goes_with_list_and_last_and_not_with_verbose() {
+    for given in [
+        &["history", "--json"][..],
+        &["history", "--list", "--json"],
+        &["history", "--last", "--json"],
+    ] {
+        let Command::History(args) = command(given) else { panic!("not history") };
+        assert!(args.json, "{given:?}");
+    }
+    assert_eq!(parse_error(&["history", "--json", "-v"]), ErrorKind::ArgumentConflict);
+    assert_eq!(
+        parse_error(&["history", "--last", "--json", "--verbose"]),
+        ErrorKind::ArgumentConflict
+    );
+}
+
+#[test]
+fn history_help_is_a_snapshot() {
+    let mut cli = Cli::command();
+    cli.build();
+    let history = cli.find_subcommand_mut("history").unwrap();
+    insta::assert_snapshot!(history.render_help().to_string());
+}
+
 #[test]
 fn diff_takes_a_turn_a_conversation_and_stat() {
     let Command::Diff(args) = command(&["diff"]) else { panic!("not diff") };

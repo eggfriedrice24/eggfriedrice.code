@@ -474,6 +474,10 @@ pub(crate) struct HistoryArgs {
     /// --last -v`.
     #[arg(long, conflicts_with_all = ["list", "cursor"])]
     pub(crate) last: bool,
+
+    /// Print the daemon's answer as JSON, for scripts.
+    #[arg(long, conflicts_with = "verbose")]
+    pub(crate) json: bool,
 }
 
 /// The arguments of `efr resume`.

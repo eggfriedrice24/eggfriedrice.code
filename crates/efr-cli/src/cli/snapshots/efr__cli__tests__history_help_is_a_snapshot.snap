@@ -1,0 +1,19 @@
+---
+source: crates/efr-cli/src/cli/tests.rs
+expression: history.render_help().to_string()
+---
+Show a conversation as the view showed it: this terminal's newest by default
+
+Usage: efr history [OPTIONS] [CONVERSATION]
+
+Arguments:
+  [CONVERSATION]  The conversation to show: its id, or the start of it. Without one, the newest conversation of this terminal shows, else the newest of all
+
+Options:
+      --list             List the recent conversations with their ids, in place of a transcript
+      --limit <N>        The most conversations or events to show
+      --cursor <CURSOR>  Continue from a cursor that an earlier page printed
+  -v, --verbose          Show each call in full: its whole command, its last output lines and its whole diff, the thought rows, the tokens of each turn, and the facts that efr recorded for each exit from the auto sandbox
+      --last             Show only the last turn, with each answer as one row. `,last` runs `efr history --last -v`
+      --json             Print the daemon's answer as JSON, for scripts
+  -h, --help             Print help
