@@ -173,6 +173,11 @@ impl Attachments for DaemonAttachments {
                 return None;
             }
         };
+        // NOTE: a known blob goes as content, so its row has no reason.
+        let (sent, reason, reason_limit) = match known {
+            Some(known) => (known.sent, known.reason, known.reason_limit),
+            None => (finished.sent.clone(), finished.reason, finished.reason_limit),
+        };
         Some(Attachment {
             id,
             name: finished.name.clone(),
@@ -182,9 +187,9 @@ impl Attachments for DaemonAttachments {
             kind: finished.kind,
             origin: finished.origin.clone(),
             copy: Some(copy),
-            sent: known.map_or_else(|| finished.sent.clone(), |known| known.sent),
-            reason: None,
-            reason_limit: None,
+            sent,
+            reason,
+            reason_limit,
         })
     }
 
@@ -277,7 +282,7 @@ impl Attachments for DaemonAttachments {
             }
         };
         if let Some(reason) = checked.reason {
-            tracing::debug!(%conversation_id, attachment = %id, reason, "an image of a tool goes as a path");
+            tracing::debug!(%conversation_id, attachment = %id, ?reason, "an image of a tool goes as a path");
         }
         Some(Attachment {
             id,
@@ -289,8 +294,8 @@ impl Attachments for DaemonAttachments {
             origin,
             copy: None,
             sent: checked.sent.map(|(form, _)| form),
-            reason: None,
-            reason_limit: None,
+            reason: checked.reason,
+            reason_limit: checked.reason_limit,
         })
     }
 

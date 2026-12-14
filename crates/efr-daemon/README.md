@@ -2127,11 +2127,17 @@ capability `attachments` while `attachments.enabled` is on.
   answers `not_found` with `missing_uploads`.
 - **The intake** (`attachments/intake.rs`), one path for every origin, on the blocking
   pool. `Checked` holds the type from the first bytes, the kind, what a model gets
-  (`Sent::Original` for a PDF, `Sent::Prepared` for an image) and a `reason` when an
-  image or a PDF goes as a path: the image is broken, too large or animated (a WebP),
-  or the PDF is too large (also over 100 pages), has a password or has pages that efr
-  cannot count. Only a debug line of a tool image names the reason; no label and no
-  row shows it. A PNG or JPEG is decoded once (`efr_media`); one with an edge over
+  (`Sent::Original` for a PDF, `Sent::Prepared` for an image) and the wire
+  `AttachmentReason` when an image or a PDF goes as a path: the image is broken, has
+  too many pixels to decode, is too large after the downscale (or is a GIF or WebP
+  over the edge or the bytes) or is animated (a WebP), or the PDF is over
+  `PDF_MAX_BYTES`, has a password, has more than `PDF_MAX_PAGES` pages or has pages
+  that efr cannot count. A PDF over a limit also gets `reason_limit`: that limit, in
+  bytes or pages, from `efr-provider`, so an event keeps the number of its day. The
+  reason goes through `Finished`, its `UploadInfo` and the bound attachment, and into
+  the attachment of a tool image; a bind or a tool image that takes the row of a blob
+  takes its empty reason too. A debug line of a tool image names the reason. A PNG or
+  JPEG is decoded once (`efr_media`); one with an edge over
   `attachments.max_edge_px`, over `IMAGE_MAX_BYTES` (7.5 MB) or turned by its EXIF tag
   is made smaller or upright, each other one only loses its metadata. A broken image
   has the kind `other`. An upload with no image or PDF in its first 8 KiB is never

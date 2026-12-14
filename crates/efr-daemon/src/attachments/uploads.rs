@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use efr_protocol::{
-    AttachmentKind, AttachmentOrigin, AttachmentPutResult, DeviceId, ErrorBody, ErrorCode,
-    MAX_OPEN_UPLOADS, SentForm, UPLOAD_TTL, UploadId, UploadInfo,
+    AttachmentKind, AttachmentOrigin, AttachmentPutResult, AttachmentReason, DeviceId, ErrorBody,
+    ErrorCode, MAX_OPEN_UPLOADS, SentForm, UPLOAD_TTL, UploadId, UploadInfo,
 };
 use efr_stdx::time::Clock;
 use efr_transport::{ConnId, ConnectionContext};
@@ -120,6 +120,9 @@ pub(crate) struct Finished {
     pub(crate) kind: AttachmentKind,
     /// What a model gets as content, whose bytes are in `sent_file`.
     pub(crate) sent: Option<SentForm>,
+    /// Why an image or a PDF goes as a path, and the limit that it passed.
+    pub(crate) reason: Option<AttachmentReason>,
+    pub(crate) reason_limit: Option<u64>,
     /// The bytes of the file.
     pub(crate) part: PathBuf,
     /// The bytes that a model gets, when it gets any: `part` itself for a PDF, else
@@ -135,8 +138,8 @@ impl Finished {
             kind: self.kind,
             bytes: self.bytes,
             sent: self.sent.clone(),
-            reason: None,
-            reason_limit: None,
+            reason: self.reason,
+            reason_limit: self.reason_limit,
         }
     }
 }
@@ -421,6 +424,8 @@ impl Uploads {
                 media_type: checked.media_type,
                 kind: checked.kind,
                 sent,
+                reason: checked.reason,
+                reason_limit: checked.reason_limit,
                 part,
                 sent_file,
             })

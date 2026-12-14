@@ -2,13 +2,13 @@
 //! is written. One path for every origin.
 //!
 //! A file that fails a check gets no blob: it goes to a model as its label with the
-//! path, and [`Checked::reason`] says why. A PNG or JPEG is decoded once, for the check
-//! and the downscale; a GIF or WebP is walked, because efrd has no decoder for them. A
-//! PDF goes as content only within the limits of ADR 0026 ([`PDF_MAX_BYTES`],
-//! [`PDF_MAX_PAGES`]).
+//! path, and [`Checked::reason`] says why, with the limit that it passed. A PNG or JPEG
+//! is decoded once, for the check and the downscale; a GIF or WebP is walked, because
+//! efrd has no decoder for them. A PDF goes as content only within the limits of ADR
+//! 0026 ([`PDF_MAX_BYTES`], [`PDF_MAX_PAGES`]).
 
 use efr_media::{MediaError, decode, pdf_facts, probe, scale, strip};
-use efr_protocol::{AttachmentKind, SentForm};
+use efr_protocol::{AttachmentKind, AttachmentReason, SentForm};
 use efr_provider::{PDF_MAX_BYTES, PDF_MAX_PAGES};
 use efr_stdx::media::{MediaType, sniff};
 
@@ -20,25 +20,6 @@ pub(crate) const IMAGE_MAX_BYTES: usize = 7_500_000;
 /// The head of a file that [`check`] needs when [`needs_whole`] is false: the text
 /// check reads this much, as `read_file` does.
 pub(crate) const HEAD_BYTES: usize = 8 * 1024;
-
-/// The reason of an image that is cut or broken.
-pub(crate) const BROKEN: &str = "the image is broken";
-
-/// The reason of an image that has more pixels than efrd decodes, or more bytes or a
-/// longer edge than a model takes, and that efrd cannot make smaller.
-pub(crate) const TOO_LARGE: &str = "the image is too large to send as content";
-
-/// The reason of an animated WebP.
-pub(crate) const ANIMATED: &str = "the image is animated";
-
-/// The reason of a PDF with more bytes or pages than a model takes as content.
-pub(crate) const PDF_TOO_LARGE: &str = "the PDF is too large to send as content";
-
-/// The reason of a PDF with a password.
-pub(crate) const PDF_PASSWORD: &str = "the PDF has a password";
-
-/// The reason of a PDF whose pages efrd cannot count.
-pub(crate) const PDF_PAGES: &str = "efr cannot count the pages of this PDF";
 
 /// What the intake found in a file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,8 +33,13 @@ pub(crate) struct Checked {
     /// What a model gets as content and where its bytes are; `None` when the file goes
     /// as a path.
     pub(crate) sent: Option<(SentForm, Sent)>,
-    /// Why a file of a kind that a model can read goes as a path, for a debug line.
-    pub(crate) reason: Option<&'static str>,
+    /// Why a file of a kind that a model can read goes as a path: the `reason` of its
+    /// event.
+    pub(crate) reason: Option<AttachmentReason>,
+    /// The limit that the file passed, for `reason`: the bytes of a PDF over
+    /// [`PDF_MAX_BYTES`], the pages of a PDF over [`PDF_MAX_PAGES`]. The
+    /// `reason_limit` of its event.
+    pub(crate) reason_limit: Option<u64>,
 }
 
 /// The bytes that a model gets of a file.
@@ -95,17 +81,20 @@ pub(crate) fn check(bytes: &[u8], max_edge: u32) -> Checked {
 }
 
 /// A PNG or JPEG: one decode, which checks the size from the header first, then the
-/// downscale, or the strip when the image fits as it is.
+/// downscale, or the strip when the image fits as it is. An image that needs more than
+/// one decode may hold has too many pixels; one that efrd cannot make small enough is
+/// too large.
 fn decoded(bytes: &[u8], media: MediaType, max_edge: u32) -> Checked {
+    let pixels = AttachmentReason::TooManyPixels;
     let image = match decode(bytes) {
         Ok(image) => image,
         Err(MediaError::TooManyPixels { width, height }) => {
-            return too_large(media, width, height);
+            return unsent(media, width, height, pixels);
         }
         Err(MediaError::TooManyBytes { .. }) => {
             return probe(bytes).map_or_else(
                 |_| broken(media),
-                |header| too_large(media, header.width, header.height),
+                |header| unsent(media, header.width, header.height, pixels),
             );
         }
         Err(_) => return broken(media),
@@ -122,12 +111,15 @@ fn decoded(bytes: &[u8], media: MediaType, max_edge: u32) -> Checked {
             .map(|prepared| (prepared.media, prepared.bytes, prepared.width, prepared.height))
     };
     match prepared {
-        Ok((_, sent, ..)) if sent.len() > IMAGE_MAX_BYTES => too_large(media, width, height),
+        Ok((_, sent, ..)) if sent.len() > IMAGE_MAX_BYTES => {
+            unsent(media, width, height, AttachmentReason::ImageTooLarge)
+        }
         Ok((sent_media, sent, width, height)) => Checked {
             media_type: media.as_str(),
             kind,
             sent: Some((image_form(sent_media, &sent, width, height), Sent::Prepared(sent))),
             reason: None,
+            reason_limit: None,
         },
         Err(_) => broken(media),
     }
@@ -137,41 +129,42 @@ fn decoded(bytes: &[u8], media: MediaType, max_edge: u32) -> Checked {
 /// large cannot be made smaller.
 fn walked(bytes: &[u8], media: MediaType, max_edge: u32) -> Checked {
     let Ok(header) = probe(bytes) else { return broken(media) };
+    let (width, height) = (header.width, header.height);
     let stripped = match strip(bytes) {
         Ok(stripped) => stripped,
         Err(MediaError::Animated) => {
-            return Checked {
-                reason: Some(ANIMATED),
-                ..too_large(media, header.width, header.height)
-            };
+            return unsent(media, width, height, AttachmentReason::Animated);
         }
         Err(_) => return broken(media),
     };
     if header.edge() > max_edge || stripped.len() > IMAGE_MAX_BYTES {
-        return too_large(media, header.width, header.height);
+        return unsent(media, width, height, AttachmentReason::ImageTooLarge);
     }
-    let form = image_form(media, &stripped, header.width, header.height);
+    let form = image_form(media, &stripped, width, height);
     Checked {
         media_type: media.as_str(),
-        kind: AttachmentKind::Image { width: header.width, height: header.height },
+        kind: AttachmentKind::Image { width, height },
         sent: Some((form, Sent::Prepared(stripped))),
         reason: None,
+        reason_limit: None,
     }
 }
 
 /// A PDF: as content only with at most [`PDF_MAX_BYTES`], no password, and a known
-/// count of at most [`PDF_MAX_PAGES`] pages.
+/// count of at most [`PDF_MAX_PAGES`] pages. A PDF over a limit names the limit.
 fn pdf(bytes: &[u8]) -> Checked {
     let facts = pdf_facts(bytes);
-    let reason = if bytes.len() as u64 > PDF_MAX_BYTES {
-        Some(PDF_TOO_LARGE)
+    let (reason, reason_limit) = if bytes.len() as u64 > PDF_MAX_BYTES {
+        (Some(AttachmentReason::PdfTooLarge), Some(PDF_MAX_BYTES))
     } else if facts.encrypted {
-        Some(PDF_PASSWORD)
+        (Some(AttachmentReason::PdfLocked), None)
     } else {
         match facts.pages {
-            None => Some(PDF_PAGES),
-            Some(pages) if pages > PDF_MAX_PAGES => Some(PDF_TOO_LARGE),
-            Some(_) => None,
+            None => (Some(AttachmentReason::PdfPagesUnknown), None),
+            Some(pages) if pages > PDF_MAX_PAGES => {
+                (Some(AttachmentReason::PdfTooManyPages), Some(u64::from(PDF_MAX_PAGES)))
+            }
+            Some(_) => (None, None),
         }
     };
     let media_type = MediaType::Pdf.as_str();
@@ -184,7 +177,8 @@ fn pdf(bytes: &[u8]) -> Checked {
         };
         (form, Sent::Original)
     });
-    Checked { media_type, kind: AttachmentKind::Pdf { pages: facts.pages }, sent, reason }
+    let kind = AttachmentKind::Pdf { pages: facts.pages };
+    Checked { media_type, kind, sent, reason, reason_limit }
 }
 
 /// True for valid UTF-8 with no NUL in the first [`HEAD_BYTES`]: a text file.
@@ -200,7 +194,7 @@ fn is_text(bytes: &[u8]) -> bool {
 
 /// A file that goes as a path with no reason.
 fn plain(media_type: &'static str, kind: AttachmentKind) -> Checked {
-    Checked { media_type, kind, sent: None, reason: None }
+    Checked { media_type, kind, sent: None, reason: None, reason_limit: None }
 }
 
 /// An image that failed its check.
@@ -209,17 +203,20 @@ fn broken(media: MediaType) -> Checked {
         media_type: media.as_str(),
         kind: AttachmentKind::Other,
         sent: None,
-        reason: Some(BROKEN),
+        reason: Some(AttachmentReason::BrokenImage),
+        reason_limit: None,
     }
 }
 
-/// A valid image of `width` x `height` pixels that no model gets as content.
-fn too_large(media: MediaType, width: u32, height: u32) -> Checked {
+/// A valid image of `width` x `height` pixels that no model gets as content, for
+/// `reason`.
+fn unsent(media: MediaType, width: u32, height: u32, reason: AttachmentReason) -> Checked {
     Checked {
         media_type: media.as_str(),
         kind: AttachmentKind::Image { width, height },
         sent: None,
-        reason: Some(TOO_LARGE),
+        reason: Some(reason),
+        reason_limit: None,
     }
 }
 

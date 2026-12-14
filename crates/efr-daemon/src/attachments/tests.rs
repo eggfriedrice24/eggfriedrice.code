@@ -7,9 +7,10 @@ use base64::engine::general_purpose::STANDARD;
 use efr_config::Settings;
 use efr_conversation::Attachments as _;
 use efr_protocol::{
-    Attachment, AttachmentId, AttachmentKind, AttachmentOrigin, CommandId, ConversationId, Event,
-    Origin, SentForm, TurnId, TurnSettings, UploadId,
+    Attachment, AttachmentId, AttachmentKind, AttachmentOrigin, AttachmentReason, CommandId,
+    ConversationId, Event, Origin, SentForm, TurnId, TurnSettings, UploadId,
 };
+use efr_provider::PDF_MAX_PAGES;
 use efr_sandbox::ATTACH_DIR;
 use efr_store::Batch;
 use efr_test_support::attachments::PIXEL_PNG;
@@ -207,6 +208,63 @@ async fn a_new_attachment_of_bytes_with_a_blob_takes_the_form_of_that_blob() {
     assert!(!blob_dir(root.path()).exists(), "no intake wrote a second form");
 }
 
+/// The reason of a file that goes as a path, with its limit, goes from the intake to
+/// the finished upload and to the bound attachment; a file with a blob of its bytes
+/// goes as content and takes the row of that blob, with no reason.
+#[tokio::test]
+async fn the_reason_of_a_file_that_goes_as_a_path_survives_the_upload_and_the_bind() {
+    let root = tempfile::tempdir().unwrap();
+    let daemon = daemon(root.path(), true).await;
+    let scratch = root.path().join("scratch");
+    std::fs::create_dir(&scratch).unwrap();
+    let pages = format!(
+        "%PDF-1.4\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Kids [] /Count {} >>\nendobj\n\
+         trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n",
+        PDF_MAX_PAGES + 1
+    );
+    let id = UploadId::from_uuid(Uuid::from_u128(1));
+    let chunk = Chunk {
+        upload_id: id,
+        name: "manual.pdf".to_owned(),
+        total_bytes: pages.len() as u64,
+        offset: 0,
+        data: pages.into_bytes(),
+        origin: AttachmentOrigin::Path { path: "/home/u/manual.pdf".into() },
+    };
+    let put = daemon.uploads.put(Owner::Connection(ConnId::new(1)), chunk, 2000).await.unwrap();
+    let info = put.upload.expect("finished");
+    let limit = Some(u64::from(PDF_MAX_PAGES));
+    assert_eq!((info.reason, info.reason_limit), (Some(AttachmentReason::PdfTooManyPages), limit));
+    let bound = daemon.attachments.bind(conversation(), AttachmentId::nth(1), id, &scratch).await;
+    let bound = bound.expect("bound");
+    assert_eq!(
+        (bound.sent, bound.reason, bound.reason_limit),
+        (None, Some(AttachmentReason::PdfTooManyPages), limit)
+    );
+
+    // NOTE: the intake finds the cut PNG broken, but a row of its bytes has a blob.
+    let cut = &PIXEL_PNG[..40];
+    let form =
+        SentForm { media_type: "image/png".to_owned(), bytes: 9, width: Some(1), height: Some(1) };
+    let first = Attachment {
+        bytes: cut.len() as u64,
+        sha256: crate::judge::sha256_hex(cut),
+        sent: Some(form.clone()),
+        ..efr_test_support::attachments::image(2, 1, 1)
+    };
+    let created = Event::ConversationCreated { origin: Origin::Shell, tty: None, route: None };
+    let batch = Batch::new().event(conversation(), created).event(conversation(), queued(first));
+    daemon.rows.writer().append(batch).await.unwrap();
+    let id = UploadId::from_uuid(Uuid::from_u128(2));
+    upload(&daemon.uploads, id, "cut.png", cut).await;
+    let info = daemon.uploads.finished(id).expect("finished");
+    assert_eq!(info.reason, Some(AttachmentReason::BrokenImage));
+    let bound = daemon.attachments.bind(conversation(), AttachmentId::nth(3), id, &scratch).await;
+    let bound = bound.expect("bound");
+    assert_eq!((bound.sent, bound.reason, bound.reason_limit), (Some(form), None, None));
+}
+
 /// The prompt of turn 3, queued with `attachment`.
 fn queued(attachment: Attachment) -> Event {
     Event::PromptQueued {
@@ -230,6 +288,7 @@ async fn a_broken_image_gets_no_blob_and_loads_no_bytes() {
         store.keep(conversation(), AttachmentId::nth(1), path, PIXEL_PNG[..40].to_vec()).await;
     let kept = kept.expect("kept as a path");
     assert_eq!((kept.kind, kept.sent.clone()), (AttachmentKind::Other, None));
+    assert_eq!((kept.reason, kept.reason_limit), (Some(AttachmentReason::BrokenImage), None));
     assert!(!blob_dir(data.path()).exists());
     assert_eq!(store.load(conversation(), &kept).await, None);
 }

@@ -1,11 +1,22 @@
-use efr_protocol::AttachmentKind;
+use efr_protocol::{AttachmentKind, AttachmentReason};
+use efr_provider::{PDF_MAX_BYTES, PDF_MAX_PAGES};
 use pretty_assertions::assert_eq;
 
-use super::{
-    ANIMATED, BROKEN, HEAD_BYTES, PDF_PAGES, PDF_PASSWORD, PDF_TOO_LARGE, Sent, TOO_LARGE, check,
-    needs_whole,
-};
+use super::{HEAD_BYTES, Sent, check, needs_whole};
 use efr_test_support::attachments::PIXEL_PNG;
+
+/// A lossless WebP of `width` x `height`: one `VP8L` chunk with its header.
+fn webp(width: u16, height: u16) -> Vec<u8> {
+    let bits = u32::from(width - 1) | (u32::from(height - 1) << 14);
+    let mut chunk = b"VP8L\x05\0\0\0\x2f".to_vec();
+    chunk.extend_from_slice(&bits.to_le_bytes());
+    chunk.push(0);
+    let mut out = b"RIFF".to_vec();
+    out.extend_from_slice(&u32::try_from(4 + chunk.len()).unwrap().to_le_bytes());
+    out.extend_from_slice(b"WEBP");
+    out.extend_from_slice(&chunk);
+    out
+}
 
 /// A GIF of `width` x 1 pixel with one comment.
 fn gif(width: u16) -> Vec<u8> {
@@ -47,8 +58,8 @@ fn a_whole_png_goes_as_content_with_its_size() {
 fn a_cut_png_is_broken_and_its_kind_is_no_image() {
     let checked = check(&PIXEL_PNG[..40], 2000);
     assert_eq!(
-        (checked.kind, checked.sent, checked.reason),
-        (AttachmentKind::Other, None, Some(BROKEN))
+        (checked.kind, checked.sent, checked.reason, checked.reason_limit),
+        (AttachmentKind::Other, None, Some(AttachmentReason::BrokenImage), None)
     );
 }
 
@@ -59,7 +70,22 @@ fn an_image_over_50_megapixels_goes_as_a_path_with_its_size() {
     header[20..24].copy_from_slice(&5_001_u32.to_be_bytes());
     let checked = check(&header, 2000);
     assert_eq!(checked.kind, AttachmentKind::Image { width: 10_000, height: 5_001 });
-    assert_eq!((checked.sent, checked.reason), (None, Some(TOO_LARGE)));
+    assert_eq!(
+        (checked.sent, checked.reason, checked.reason_limit),
+        (None, Some(AttachmentReason::TooManyPixels), None)
+    );
+}
+
+#[test]
+fn a_webp_wider_than_the_edge_is_too_large_and_one_within_it_goes_as_content() {
+    let wide = check(&webp(3000, 2), 2000);
+    assert_eq!(wide.kind, AttachmentKind::Image { width: 3000, height: 2 });
+    assert_eq!(
+        (wide.sent, wide.reason, wide.reason_limit),
+        (None, Some(AttachmentReason::ImageTooLarge), None)
+    );
+    let small = check(&webp(40, 30), 2000);
+    assert_eq!((small.sent.is_some(), small.reason), (true, None));
 }
 
 #[test]
@@ -72,8 +98,9 @@ fn a_gif_loses_its_comment_and_one_wider_than_the_edge_goes_as_a_path() {
 
     let wide = check(&gif(3000), 2000);
     assert_eq!(wide.kind, AttachmentKind::Image { width: 3000, height: 1 });
-    assert_eq!((wide.sent, wide.reason), (None, Some(TOO_LARGE)));
-    assert_eq!(check(&original[..original.len() - 4], 2000).reason, Some(BROKEN));
+    assert_eq!((wide.sent, wide.reason), (None, Some(AttachmentReason::ImageTooLarge)));
+    let cut = check(&original[..original.len() - 4], 2000);
+    assert_eq!(cut.reason, Some(AttachmentReason::BrokenImage));
 }
 
 #[test]
@@ -84,27 +111,34 @@ fn an_animated_webp_goes_as_a_path_with_its_size() {
     webp.extend_from_slice(b"ANIM\x06\0\0\0\0\0\0\0\0\0");
     let checked = check(&webp, 2000);
     assert_eq!(checked.kind, AttachmentKind::Image { width: 40, height: 30 });
-    assert_eq!((checked.sent, checked.reason), (None, Some(ANIMATED)));
+    assert_eq!((checked.sent, checked.reason), (None, Some(AttachmentReason::Animated)));
 }
 
+/// Each PDF that goes as a path names its reason, and a PDF over a limit names the
+/// limit that the intake used.
 #[test]
 fn a_pdf_goes_as_content_as_it_is_within_the_limits_and_as_a_path_with_its_reason() {
     let small = check(&pdf(3, ""), 2000);
     assert_eq!(small.kind, AttachmentKind::Pdf { pages: Some(3) });
     let (form, sent) = small.sent.expect("content");
     assert_eq!((form.media_type.as_str(), sent), ("application/pdf", Sent::Original));
+    assert_eq!((small.reason, small.reason_limit), (None, None));
 
     let mut large = pdf(3, "");
-    large.resize(5 * 1024 * 1024 + 1, b' ');
+    large.resize(6 * 1024 * 1024, b' ');
     let cases = [
-        (large, PDF_TOO_LARGE),
-        (pdf(101, ""), PDF_TOO_LARGE),
-        (pdf(3, "/Encrypt 4 0 R "), PDF_PASSWORD),
-        (b"%PDF-1.4\n<< /Type /Catalog >>\n".to_vec(), PDF_PAGES),
+        (large, AttachmentReason::PdfTooLarge, Some(PDF_MAX_BYTES)),
+        (pdf(101, ""), AttachmentReason::PdfTooManyPages, Some(u64::from(PDF_MAX_PAGES))),
+        (pdf(3, "/Encrypt 4 0 R "), AttachmentReason::PdfLocked, None),
+        (b"%PDF-1.4\n<< /Type /Catalog >>\n".to_vec(), AttachmentReason::PdfPagesUnknown, None),
     ];
-    for (bytes, expected) in cases {
+    for (bytes, reason, limit) in cases {
         let checked = check(&bytes, 2000);
-        assert_eq!((checked.sent.is_none(), checked.reason), (true, Some(expected)), "{expected}");
+        assert_eq!(
+            (checked.sent.is_none(), checked.reason, checked.reason_limit),
+            (true, Some(reason), limit),
+            "{reason:?}"
+        );
     }
 }
 
@@ -132,5 +166,5 @@ fn a_text_file_and_any_other_file_go_as_a_path_with_no_reason() {
         (binary.media_type, binary.kind),
         ("application/octet-stream", AttachmentKind::Other)
     );
-    assert!(binary.sent.is_none());
+    assert_eq!((binary.sent, binary.reason), (None, None));
 }
