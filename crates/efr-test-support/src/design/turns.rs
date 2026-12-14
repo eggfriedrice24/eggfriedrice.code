@@ -267,6 +267,7 @@ pub fn imv_follow_up() -> Vec<(i64, Event)> {
                     not_covered: Vec::new(),
                     not_covered_more: 0,
                     other_files: None,
+                    forced: None,
                 }),
             ),
         ),

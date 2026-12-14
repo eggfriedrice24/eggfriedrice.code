@@ -5562,6 +5562,13 @@ export interface StoppedCall {
  */
 export interface TurnUndoInfo {
   /**
+   * The entries of the changes row that only `efr undo --force` reverts, because
+   * another program or a job of the turn also changed them, and the entries that a
+   * plain `efr undo` reverts. From v0.0.17; absent when no entry needs `--force`,
+   * and from an older efrd.
+   */
+  forced?: ForcedFiles | null;
+  /**
    * The files outside the roots that the turn changed and that efr copied before
    * the write. Absent when none.
    */
@@ -5593,6 +5600,27 @@ export interface TurnUndoInfo {
    * when absent.
    */
   undoable?: boolean;
+}
+/**
+ * The entries of a turn's changes row that only `efr undo --force` reverts
+ * ([`TurnUndoInfo::forced`]). Both numbers count entries of the changes row, so a
+ * client adds or takes away nothing: a rename is one entry, and a path that is back at
+ * its old content is no entry.
+ */
+export interface ForcedFiles {
+  /**
+   * How many entries only `--force` reverts.
+   */
+  count: number;
+  /**
+   * The path of the first of them, in the form of a path of the changes row
+   * ([`FileChange::path`](crate::FileChange::path)).
+   */
+  first: string;
+  /**
+   * How many entries a plain `efr undo` reverts.
+   */
+  plain: number;
 }
 /**
  * The files that changed in a turn's roots with no call of the turn

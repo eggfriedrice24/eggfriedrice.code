@@ -8058,6 +8058,33 @@
       ],
       "type": "object"
     },
+    "ForcedFiles": {
+      "description": "The entries of a turn's changes row that only `efr undo --force` reverts\n([`TurnUndoInfo::forced`]). Both numbers count entries of the changes row, so a\nclient adds or takes away nothing: a rename is one entry, and a path that is back at\nits old content is no entry.",
+      "properties": {
+        "count": {
+          "description": "How many entries only `--force` reverts.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "first": {
+          "description": "The path of the first of them, in the form of a path of the changes row\n([`FileChange::path`](crate::FileChange::path)).",
+          "type": "string"
+        },
+        "plain": {
+          "description": "How many entries a plain `efr undo` reverts.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "count",
+        "first",
+        "plain"
+      ],
+      "type": "object"
+    },
     "ForwardOutcome": {
       "description": "What efr did with a loopback port that a contained job listens on.",
       "oneOf": [
@@ -14675,6 +14702,17 @@
     "TurnUndoInfo": {
       "description": "What `efr undo` can take back of a turn, at the turn's end: the roots with the\nfiles that changed, the files outside the roots, and what no snapshot covers.",
       "properties": {
+        "forced": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ForcedFiles"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The entries of the changes row that only `efr undo --force` reverts, because\nanother program or a job of the turn also changed them, and the entries that a\nplain `efr undo` reverts. From v0.0.17; absent when no entry needs `--force`,\nand from an older efrd."
+        },
         "home_files": {
           "description": "The files outside the roots that the turn changed and that efr copied before\nthe write. Absent when none.",
           "format": "uint32",

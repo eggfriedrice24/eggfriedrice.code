@@ -1550,6 +1550,7 @@ fn undo_info(roots: &[(&str, u32)], home: u32, not_covered: &[&str], more: u32) 
         not_covered: not_covered.iter().map(|name| (*name).to_owned()).collect(),
         not_covered_more: more,
         other_files: None,
+        forced: None,
     }
 }
 

@@ -81,6 +81,11 @@
     "other_files": {
       "files": 2,
       "first": "docs/shot.png"
+    },
+    "forced": {
+      "count": 1,
+      "first": "notes.md",
+      "plain": 3
     }
   },
   "stopped_call": {

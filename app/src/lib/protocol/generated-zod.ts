@@ -163,6 +163,7 @@ import type {
   ExitSource,
   FileChange,
   FileChanges,
+  ForcedFiles,
   ForwardOutcome,
   FullModeStatus,
   FullRefusal,
@@ -2008,6 +2009,12 @@ export const turnStopSchema = z.object({
   reason: stopReasonSchema,
 }) satisfies z.ZodType<TurnStop>;
 
+export const forcedFilesSchema = z.object({
+  count: z.uint32(),
+  first: z.string(),
+  plain: z.uint32(),
+}) satisfies z.ZodType<ForcedFiles>;
+
 export const otherFilesSchema = z.object({
   files: z.uint32(),
   first: z.string(),
@@ -2021,6 +2028,7 @@ export const rootFilesSchema = z.object({
 }) satisfies z.ZodType<RootFiles>;
 
 export const turnUndoInfoSchema = z.object({
+  forced: forcedFilesSchema.nullable().exactOptional(),
   home_files: z.uint32().exactOptional(),
   not_covered: z.array(z.string()).exactOptional(),
   not_covered_more: z.uint32().exactOptional(),

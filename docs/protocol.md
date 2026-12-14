@@ -1489,3 +1489,12 @@ No protocol version has shipped yet.
   changed before it stopped, which efr knows only at the end of the turn. All are
   absent from an older efrd. New fixture `refusal_kinds.json`; the fixtures
   `events/tool_call_completed.json` and `events/turn_interrupted.json` now set them.
+- Version 1, additive (unreleased, v0.0.17): the `undo` of `turn_completed`,
+  `turn_failed` and `turn_interrupted` gains an optional `forced` (`count`, `first`,
+  `plain`): `count` is the entries of the changes row that only `efr undo --force`
+  reverts, because another program or a job of the turn also changed them, `first` the
+  path of the first of them in the form of a path of `changes`, and `plain` the
+  entries that a plain `efr undo` reverts. Both numbers count entries of the changes
+  row, so a client takes nothing away. Absent when no entry needs `--force`, and from
+  an older efrd; a client then shows the undo hint as before. The fixtures of these 3
+  events now set it.

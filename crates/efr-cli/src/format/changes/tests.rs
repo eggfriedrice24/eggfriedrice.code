@@ -360,6 +360,7 @@ fn undo(roots: &[(&str, u32)], home_files: u32) -> efr_protocol::TurnUndoInfo {
         not_covered: Vec::new(),
         not_covered_more: 0,
         other_files: None,
+        forced: None,
     }
 }
 

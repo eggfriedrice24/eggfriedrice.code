@@ -687,6 +687,7 @@ pub(crate) fn undo_info(
         not_covered,
         not_covered_more: u32::try_from(more).unwrap_or(u32::MAX),
         other_files: other_files(&end.other_files),
+        forced: None,
     })
 }
 

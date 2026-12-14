@@ -92,6 +92,27 @@ pub struct TurnUndoInfo {
     /// complete and where no job of the turn runs. Absent when none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub other_files: Option<OtherFiles>,
+    /// The entries of the changes row that only `efr undo --force` reverts, because
+    /// another program or a job of the turn also changed them, and the entries that a
+    /// plain `efr undo` reverts. From v0.0.17; absent when no entry needs `--force`,
+    /// and from an older efrd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub forced: Option<ForcedFiles>,
+}
+
+/// The entries of a turn's changes row that only `efr undo --force` reverts
+/// ([`TurnUndoInfo::forced`]). Both numbers count entries of the changes row, so a
+/// client adds or takes away nothing: a rename is one entry, and a path that is back at
+/// its old content is no entry.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ForcedFiles {
+    /// How many entries only `--force` reverts.
+    pub count: u32,
+    /// The path of the first of them, in the form of a path of the changes row
+    /// ([`FileChange::path`](crate::FileChange::path)).
+    pub first: String,
+    /// How many entries a plain `efr undo` reverts.
+    pub plain: u32,
 }
 
 /// The files that changed in a turn's roots with no call of the turn

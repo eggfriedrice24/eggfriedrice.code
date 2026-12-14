@@ -908,6 +908,7 @@ fn undo_info() -> efr_protocol::TurnUndoInfo {
         not_covered: vec!["target/ (ignored, large)".to_owned()],
         not_covered_more: 0,
         other_files: None,
+        forced: None,
     }
 }
 

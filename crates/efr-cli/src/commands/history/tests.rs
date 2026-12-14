@@ -1594,6 +1594,7 @@ fn undo_events() -> Vec<EventEnvelope> {
                 not_covered: vec!["target/ (ignored, large)".to_owned()],
                 not_covered_more: 0,
                 other_files: None,
+                forced: None,
             }),
         },
         Event::UndoApplied {
@@ -1712,6 +1713,7 @@ fn history_names_a_floor_file_that_the_changes_row_lists_once() {
                 not_covered: Vec::new(),
                 not_covered_more: 0,
                 other_files: None,
+                forced: None,
             }),
         },
     ]);
