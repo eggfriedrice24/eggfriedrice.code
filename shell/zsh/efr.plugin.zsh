@@ -39,7 +39,9 @@
 #                  holds it, efr asks first; `,resume --take N` moves it with no
 #                  question. `,resume <words>` searches: the picker opens with the
 #                  words, or without fzf the best matches print. It hands over the
-#                  shell context and the words, but no prompt and no turn settings
+#                  shell context and the words, but no prompt and no turn settings.
+#                  After it, the terminal takes the mode of the conversation, also
+#                  `full`, through `,mode <mode>`
 #   ,last [id]     show the last turn of this terminal's conversation with its work in
 #                  full (`efr history --last -v`): each call with its whole command,
 #                  its last output lines and its whole diff, and each answer as one
@@ -57,11 +59,16 @@
 #                  mode
 #   ,mode [m]      this terminal's permission mode for its prompts: manual, cautious,
 #                  auto or full; without a value, show it with its source and the
-#                  choices; `default` lets the config decide again. A value that efr
-#                  keeps prints one muted line, such as `,mode: auto for this terminal
-#                  from the next prompt`. `,mode full` works only when efr's config
-#                  sets permissions.allow_full = true: commands then run with your
-#                  rights, with no sandbox and no questions, and efr says so once:
+#                  choices; `default` lets the config decide again: the terminal
+#                  sends `default` with each prompt, and that ends the mode of the
+#                  conversation. A value that efr keeps prints one muted line, such
+#                  as `,mode: auto for this terminal from the next prompt`. After a
+#                  prompt that named no mode, the terminal takes the mode that its
+#                  turn ran in, never `full`, and prints that line on stderr. A
+#                  prompt in a pipeline or in $(...) takes no mode. `,mode full`
+#                  works only when efr's config sets permissions.allow_full = true:
+#                  commands then run with your rights, with no sandbox and no
+#                  questions, and efr says so once:
 #                  `full mode for this terminal: no sandbox, no questions`. After
 #                  that the corner shows `full` in the error colour. EFR_MODE=full from
 #                  the environment is ignored when the plugin loads: only `,mode full`
@@ -185,6 +192,9 @@
 # `, <text>`: the plugin names a file in its runtime directory in EFR_DRAFT_FILE, efr
 # writes the text there (mode 0600), and precmd reads the file, removes it and puts the
 # text in the line editor with print -z. A prompt of several lines stays one prompt.
+# The same way, the plugin names the `.mode` file beside it in EFR_MODE_FILE. efr
+# writes the mode of the conversation there, and the terminal takes it after the run
+# (see _efr_take_mode).
 #
 # When it loads at a terminal, the plugin asks the terminal once for its background
 # colour (OSC 11) and exports EFR_TERMINAL_BG, dark or light, for render.theme = "auto"
