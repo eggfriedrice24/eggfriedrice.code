@@ -10,8 +10,8 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
     ar.gz
     \e[2mwhy\e[0m  network
     \e[2mreviewer: no answer (skipped\e[0m
-      \e[2mgpt-6-luna: parse error,\e[0m
-      \e[2mgpt-6.1-sol: refused)\e[0m
+      \e[2mgpt-6-luna: not JSON, gpt-6.1-sol:\e[0m
+      \e[2mrefused)\e[0m
     \e[1;33my\e[0m \e[2mallow\e[0m   \e[1;33mn\e[0m \e[2mdeny\e[0m
 
 [end]
@@ -31,8 +31,8 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
     ar.gz
     \e[2mwhy\e[0m  network
     \e[2mreviewer: no answer (skipped\e[0m
-      \e[2mgpt-6-luna: parse error,\e[0m
-      \e[2mgpt-6.1-sol: refused)\e[0m
+      \e[2mgpt-6-luna: not JSON, gpt-6.1-sol:\e[0m
+      \e[2mrefused)\e[0m
     \e[1my\e[0m \e[2mallow\e[0m   \e[1mn\e[0m \e[2mdeny\e[0m
 
 [end]
@@ -50,7 +50,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 \e[1;7;33m ? \e[0m \e[1;33mallow host network for this call\e[0m
     curl -LO https://example.com/tool.tar.gz
     \e[2mwhy\e[0m  network
-    \e[2mreviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)\e[0m
+    \e[2mreviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)\e[0m
     \e[1;33my\e[0m \e[2mallow\e[0m   \e[1;33mn\e[0m \e[2mdeny\e[0m
 
 [end]
@@ -68,7 +68,7 @@ expression: "every_way(&[Sent(0, turn_started()),\nSent(10,\nstarted(1, \"shell\
 \e[1m ? \e[0m \e[1mallow host network for this call\e[0m
     curl -LO https://example.com/tool.tar.gz
     \e[2mwhy\e[0m  network
-    \e[2mreviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)\e[0m
+    \e[2mreviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)\e[0m
     \e[1my\e[0m \e[2mallow\e[0m   \e[1mn\e[0m \e[2mdeny\e[0m
 
 [end]
@@ -87,7 +87,7 @@ stderr:
  ?  allow host network for this call
     curl -LO https://example.com/tool.tar.gz
     why  network
-    reviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)
+    reviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)
     y allow   n deny
 
 [end]
@@ -96,7 +96,7 @@ stderr:
  ?  allow host network for this call
     curl -LO https://example.com/tool.tar.gz
     why  network
-    reviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)
+    reviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)
     y allow   n deny
 › allow
 

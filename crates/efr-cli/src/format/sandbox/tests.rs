@@ -1257,8 +1257,8 @@ fn a_handed_over_question_says_what_the_reviewer_thought() {
     assert_eq!(reviewer_row(Verdict::AskUser, " "), "reviewer: unsure");
     assert_eq!(no_answer_row(&[]), "reviewer: no answer");
     assert_eq!(
-        no_answer_row(&["gpt-6-luna: parse error".to_owned(), "gpt-6.1-sol: refused".to_owned()]),
-        "reviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)"
+        no_answer_row(&["gpt-6-luna: not JSON".to_owned(), "gpt-6.1-sol: refused".to_owned()]),
+        "reviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)"
     );
     let judged = Judgement {
         verdict: Verdict::AskUser,

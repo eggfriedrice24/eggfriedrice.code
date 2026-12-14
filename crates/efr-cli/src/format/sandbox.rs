@@ -1551,7 +1551,7 @@ pub(crate) fn reviewer_row(verdict: Verdict, rationale: &str) -> String {
 
 /// The row of a question's card when no reviewer model judged before efr handed the
 /// question over: every step of the chain failed, timed out or refused, such as
-/// `reviewer: no answer (skipped gpt-6-luna: parse error, gpt-6.1-sol: refused)`.
+/// `reviewer: no answer (skipped gpt-6-luna: not JSON, gpt-6.1-sol: refused)`.
 pub(crate) fn no_answer_row(skipped: &[String]) -> String {
     if skipped.is_empty() {
         return "reviewer: no answer".to_owned();

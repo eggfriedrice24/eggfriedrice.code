@@ -1331,7 +1331,7 @@ fn a_question_that_no_reviewer_judged_says_so() {
         record_sha256: None,
         cached: false,
         chain_step: Some(ChainStep::User),
-        skipped: vec!["gpt-6-luna: parse error".to_owned(), "gpt-6.1-sol: refused".to_owned()],
+        skipped: vec!["gpt-6-luna: not JSON".to_owned(), "gpt-6.1-sol: refused".to_owned()],
         reasked: false,
         refused: Vec::new(),
     };
