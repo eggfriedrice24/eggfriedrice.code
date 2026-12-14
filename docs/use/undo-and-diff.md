@@ -71,6 +71,24 @@ show while a background job of the turn runs, when a command of the turn still r
 after its call, or when a snapshot failed, because such a file can still be the
 turn's own.
 
+When another program or a job also changed some files of the changes row, plain
+`efr undo` does not revert them: they need `efr undo --force`. The changes row then
+says how many files plain `efr undo` reverts, and a muted row below it names the
+others:
+
+```text
+3 files changed  +9 -2  main.rs, lib.rs, notes.txt · efr undo reverts 2
+1 also changed by another program · notes.txt · efr undo --force reverts it
+```
+
+- The count shows for every kind of call, also for a turn of file tools only. When
+  plain `efr undo` reverts no file of the row, the changes row has no hint, and the
+  muted row says `also changed by another program · efr undo --force reverts them`.
+- When the muted row does not fit, the path goes, then `reverts it`.
+- The muted row comes first, then the row of the files of another program.
+- A file outside the project counts too, when efr copied it and a job or a call that
+  did not finish also changed it.
+
 `efr diff --stat` puts the files in groups. The built-in groups are:
 
 - `generated`: lock files such as `Cargo.lock` and `package-lock.json`, `*.snap`
@@ -162,8 +180,11 @@ The rows of the preview:
 - A file that a call and another program both changed during the turn is skipped.
   `--force` reverts it to the state before the turn. This is true in both orders:
   you edit a file that a call wrote, or a call edits a file that you made. The changes
-  row of the turn counts such a file and still says `efr undo reverts it`; the undo
-  needs `--force` for it.
+  row of the turn counts such a file, and the muted row below it names it with
+  `efr undo --force reverts it` (see "At the end of the turn").
+- The preview leaves out the ignored files that another program made, such as the
+  output of a build, as the muted row does. A preview of a turn of an efr before
+  0.0.17 still lists them.
 - A call that you interrupted is in the record too: undo reverts its files with no
   `--force`.
 - Every file that undo overwrites or removes goes to the undo trash first:
@@ -251,6 +272,12 @@ with a line such as:
 
 An interrupted or failed turn ends with `changed ~/.zshrc · efr undo reverts it`.
 
+efr copies such files before the call that writes them, not before the turn. So a
+turn can have more than one copy. `efr history -v` shows one line for each copy, such
+as `home copy before a call: 1 file, 10 ms (06fefe4)`, next to the line of the
+snapshot of the project, such as `snapshot before the turn of app: 120 files, 3 left
+out, 45 ms (1a2b3c4)`.
+
 When a call can write a whole directory outside the project, efr copies the directory
 first, up to `snapshot.home_max_files` (2000) files and `snapshot.home_max_mib`
 (256 MiB). A larger directory gets no copy, and the end of the turn says so.
@@ -259,8 +286,11 @@ first, up to `snapshot.home_max_files` (2000) files and `snapshot.home_max_mib`
 
 Undo works for a turn of every mode that has a snapshot. The hint `efr undo reverts
 them` shows only after an `auto` or `full` turn in which a shell call changed a file.
-After an interrupted or failed `auto` or `full` turn, the row says `efr undo reverts
-this turn`.
+When some files of the row need `--force`, the hint counts the others, such as `efr
+undo reverts 2`, for every kind of call. After an interrupted or failed `auto` or
+`full` turn, the row says `efr undo reverts this turn`, or `efr undo reverts 2` when
+some files need `--force`. `efr history` shows no hint for a turn that `efr undo`
+already took back.
 
 In `manual` and `cautious`, a command runs in your own shell, and its writes outside
 the project are not covered. The preview of such a turn says so.
