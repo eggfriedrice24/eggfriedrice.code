@@ -30,6 +30,7 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history --json` prints the daemon's answer for scripts.
 - The status row and the prompt corner say when another terminal runs a turn in the
   same project or folder.
+- efr waits when Ghostty asks for clipboard access, and Esc gives up.
 
 ### Changed
 
@@ -124,6 +125,9 @@ into the GitHub release notes, and it stops when the section is missing.
   all`.
 - The question, the job row and the phone strip for a new protected folder name the
   folder, not "git settings".
+- When you click Deny in the clipboard dialog of Ghostty, the paste stays on, and the
+  line says how to allow the read for good. Only `clipboard-read = deny` turns the
+  paste off for the shell.
 
 ### Fixed
 
@@ -159,6 +163,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - After Ctrl+Z and `fg` no old live zone stays on the screen.
 - A row of a big delete counts every file: `deleted 1 812 files`.
 - A read outside a project with the home directory as cwd shows its path from `~`.
+- A paste of an image that Ghostty sends no data for says so. Before, efr said that
+  the clipboard had no image and no text.
 
 ## [0.0.16] - 2026-12-09
 
