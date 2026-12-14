@@ -100,7 +100,9 @@ directories, a store and provider traffic from one place and never from the mach
   turns of LN8-Ends (B), whose files another program also changed (all of them, then 1
   of 3, `undo.forced`), `clean_home()` for the calls of LN7-Calls 5 in `full` (a
   delete of `YAY_FILES`, 1 812 files, of which efrd lists 50, and the refused delete of
-  the home directory), and the commands and purposes of their shell calls
+  the home directory), `suite()` for the call of LN7-Calls 6 (a failed test run whose
+  output has `SUITE_EARLIER`, 212, lines with text before its last 3), and the commands
+  and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()` and `clean_home()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.

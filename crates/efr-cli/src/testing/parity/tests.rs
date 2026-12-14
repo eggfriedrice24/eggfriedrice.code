@@ -307,6 +307,37 @@ fn a_call_that_failed_in_under_a_tenth_of_a_second() {
     }
 }
 
+/// D4 (LN7-Calls 6): in the full form both count the lines before the last lines of
+/// a long output, and neither does for an output that efr cut.
+#[test]
+fn the_full_form_of_a_call_with_a_long_output() {
+    let mut script = turns::suite();
+    // NOTE: with no usage the done row has no tokens, which only `efr history -v` shows.
+    let (_, mut done) = completed(None, TurnUndoInfo::default());
+    if let Event::TurnCompleted { usage, .. } = &mut done {
+        *usage = None;
+    }
+    script.push((184_000, done));
+    let full = |script: &[(i64, Event)]| -> Vec<Vec<String>> {
+        WIDTHS
+            .iter()
+            .map(|&cols| Played { turn: turn(), home: HOME, cols, full: true }.assert_same(script))
+            .collect()
+    };
+    for rows in full(&script) {
+        let at = rows.iter().position(|row| row.contains(turns::SUITE_LAST[0])).unwrap();
+        assert_eq!(rows[at - 1], "    \u{2026} 212 earlier lines", "{rows:#?}");
+    }
+    for (_, event) in &mut script {
+        if let Event::ToolCallCompleted { truncated, .. } = event {
+            *truncated = true;
+        }
+    }
+    for rows in full(&script) {
+        assert!(rows.iter().all(|row| !row.contains("earlier line")), "{rows:#?}");
+    }
+}
+
 /// D21 (LN7-Calls 5): a delete of more files than efrd lists counts them all on its row.
 #[test]
 fn a_call_that_deleted_more_files_than_efrd_lists() {

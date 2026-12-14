@@ -208,6 +208,44 @@ fn last_is_its_frames_in_16_colours_and_without_colour() {
     }
 }
 
+/// `efr history -v` of a failed call with a long output, cell by cell against LN7-Calls
+/// 6 (frames 23, 24, 25, with G7; D4 of r017 slice 2): a muted row `… 212 earlier
+/// lines` at the output column above the last 3 lines. The board draws the label of the
+/// real error dim, as LN6-Full does; its cells compare by their text.
+#[test]
+fn verbose_counts_the_earlier_lines_of_a_long_output() {
+    for number in [23, 24, 25] {
+        let board = Frame::load("LN7-Calls", number).unwrap();
+        let (depth, cols) = (board.depth, board.cols);
+        let real = history(&page_of(turns::suite(), None), depth, cols, false, true);
+        let start = "\u{2717} run the whole";
+        let first = board.row(start).unwrap();
+        let count = board.rows.len() - first;
+        let label = 4..4 + turns::SUITE_PURPOSE.len();
+        let text_only = |row: usize, col: usize| row == 0 && label.contains(&col);
+        let real = rows_from(&real, start, count);
+        check_rows_where(&board, first.., &real, depth, text_only)
+            .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
+}
+
+/// An output that efr cut in its middle has no row of earlier lines: its count would be
+/// wrong (D37 of r017 slice 2).
+#[test]
+fn verbose_counts_no_earlier_lines_of_an_output_that_efr_cut() {
+    let mut script = turns::suite();
+    for (_, event) in &mut script {
+        if let Event::ToolCallCompleted { truncated, .. } = event {
+            *truncated = true;
+        }
+    }
+    let real = bare(&history(&page_of(script, None), Depth::NoColor, 100, false, true));
+    assert!(!real.contains("earlier line"), "{real}");
+    assert!(real.contains(turns::SUITE_LAST[0]), "{real}");
+    let whole = bare(&history(&page_of(turns::suite(), None), Depth::NoColor, 100, false, true));
+    assert!(whole.contains("    \u{2026} 212 earlier lines\n"), "{whole}");
+}
+
 /// `efr history -v` of the rex turn: the rows of `v-rex-100` and `v-rex-60`, a fragment
 /// from the thought row into the command of the second call, by text and cell by cell
 /// against LN6-Rules 1 and 2.

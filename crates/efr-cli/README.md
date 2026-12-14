@@ -587,7 +587,10 @@ Replies:
   column 6 of the screen: `$ ` and one command for each row, cut after each top-level
   `;`, `&&`, `||` and line break (`CallText::command_parts`); the command text is never
   rewritten. Under it at column 4 stand the last 3 lines of output, each with the home
-  as `~`. On a terminal each row wraps at its spaces at the window width, at most 100
+  as `~`, and above them a muted row that counts the lines with text before them,
+  `… 212 earlier lines` (`full::earlier_lines`, LN7-Calls 6; `...` in ASCII), from
+  `call::output_lines` (`LastLines`). An output that efr cut in its middle
+  (`truncated`) has no such row: its count would be wrong. On a terminal each row wraps at its spaces at the window width, at most 100
   columns (D24): a command under the text after `$ ` (column 8), an output line under
   its first character; no `\` and no mark. Off a terminal nothing wraps. A command of
   more than one row is an OSC 8 link to `<runtime dir>/calls/<call id>.txt`, which

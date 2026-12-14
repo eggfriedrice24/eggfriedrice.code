@@ -42,6 +42,7 @@ fn lint() -> Full {
         lines: vec![
             "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s".to_owned(),
         ],
+        earlier: 0,
     }
 }
 
@@ -55,7 +56,7 @@ fn the_head_counts_the_calls_of_the_fold() {
     let options = lane(100);
     assert_eq!(bare(&header(2, &options)), "ctrl+o \u{b7} the 2 checks in full\n");
     assert_eq!(bare(&header(1, &options)), "ctrl+o \u{b7} the check in full\n");
-    let ascii = options.clone().with_glyphs(&efr_render::Glyphs::ASCII);
+    let ascii = options.clone().with_glyphs(&Glyphs::ASCII);
     assert_eq!(bare(&header(3, &ascii)), "ctrl+o - the 3 checks in full\n");
 }
 
@@ -65,7 +66,7 @@ fn the_head_counts_the_calls_of_the_fold() {
 fn the_more_row_counts_the_hidden_rows() {
     let options = lane(100);
     assert_eq!(bare(&more_rows(12, &options)), "\u{2026} 12 more rows \u{b7} ,last shows all\n");
-    let ascii = options.with_glyphs(&efr_render::Glyphs::ASCII);
+    let ascii = options.with_glyphs(&Glyphs::ASCII);
     assert_eq!(bare(&more_rows(1, &ascii)), "... 1 more row - ,last shows all\n");
     assert_eq!(bare(&more_rows(12, &lane(20))), "\u{2026} 12 more rows \u{b7} \u{2026}\n");
 }
@@ -82,6 +83,27 @@ fn a_call_with_a_purpose_has_its_command_and_its_output_under_it() {
         ]
     );
     assert_eq!(written.files, []);
+}
+
+/// D4 of plan r017 slice 2 (LN7-Calls 6): a muted row above the last lines counts the
+/// lines before them, its thousands apart, `...` with ASCII glyphs; with no lines before
+/// them, or no last lines, there is no such row.
+#[test]
+fn a_row_counts_the_lines_before_the_last_lines_of_the_output() {
+    let earlier = |count: usize, options: &RenderOptions| {
+        let call = Full { earlier: count, ..lint() };
+        shown(&full_call(&call, None, None, options))
+    };
+    let rows = earlier(212, &lane(100));
+    assert_eq!(rows[2], "    \u{2026} 212 earlier lines");
+    assert!(rows[3].trim_start().starts_with("Finished"), "{rows:#?}");
+    assert_eq!(earlier(1, &lane(100))[2], "    \u{2026} 1 earlier line");
+    assert_eq!(earlier(1_812, &lane(100))[2], "    \u{2026} 1 812 earlier lines");
+    let ascii = lane(100).with_glyphs(&Glyphs::ASCII);
+    assert_eq!(earlier(212, &ascii)[2], "    ... 212 earlier lines");
+    assert_eq!(earlier(0, &lane(100)).len(), 3);
+    let none = Full { earlier: 212, lines: Vec::new(), ..lint() };
+    assert_eq!(shown(&full_call(&none, None, None, &lane(100))).len(), 2);
 }
 
 /// D24: at 60 columns the command wraps under the text after `$ ` (column 8) and the

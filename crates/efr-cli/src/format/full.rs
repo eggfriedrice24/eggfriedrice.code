@@ -17,7 +17,9 @@
 //! mark of the call: the head (the mark, what names the call, how it ended), then for a
 //! shell call whose head is not its command the command at column 4 (`$ ` and one
 //! command for each row, cut at its top-level operators), then the last lines of its
-//! output at column 2. On a terminal efr wraps each row at its spaces at the width of
+//! output at column 2, under a muted row that counts the lines with text before them,
+//! `… 212 earlier lines` (LN7-Calls 6; none for an output that efr cut, D37 of plan
+//! r017 slice 2). On a terminal efr wraps each row at its spaces at the width of
 //! the window, at most [`ROW_MAX`] columns (D24): the next rows of a head stand under
 //! its text, of a command under the text after `$ `, and of an output line under its
 //! first character. No `\` and no mark at a wrap. Off a terminal nothing wraps (D18).
@@ -33,7 +35,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use efr_protocol::CallId;
-use efr_render::{RenderOptions, file_url_exact};
+use efr_render::{Glyphs, RenderOptions, file_url_exact};
 
 use super::{
     COMMAND, DETAIL, LANE, Painted, ROW_MAX, Tone, hyperlink, paint, paint_pieces, tilde_in,
@@ -66,6 +68,9 @@ pub(crate) struct Full {
     pub(crate) command: Option<Command>,
     /// The last lines of its output with text in them, safe to print.
     pub(crate) lines: Vec<String>,
+    /// The lines with text in them before [`Self::lines`] in its output; 0 when there
+    /// are none or efr does not know them (an output that efr cut).
+    pub(crate) earlier: usize,
 }
 
 /// The command of a shell call in the full form.
@@ -133,6 +138,12 @@ pub(crate) fn full_call(
     if let Some(command) = &call.command {
         written.push(command_rows(call.call_id, command, links, options));
     }
+    if call.earlier > 0 && !call.lines.is_empty() {
+        written.rows.push_str(&" ".repeat(OUTPUT_COLUMN));
+        let row = earlier_lines(call.earlier, options.glyphs());
+        written.rows.push_str(&paint(&row, Tone::Dim, options));
+        written.rows.push('\n');
+    }
     for line in &call.lines {
         let line = match home {
             Some(home) => tilde_in(line, home),
@@ -154,6 +165,13 @@ pub(crate) fn full_call(
         }
     }
     written
+}
+
+/// `… 212 earlier lines`, the muted row above the last lines of an output that has
+/// `count` lines with text before them (LN7-Calls 6; `...` with ASCII glyphs).
+pub(crate) fn earlier_lines(count: usize, glyphs: &Glyphs) -> String {
+    let unit = if count == 1 { "line" } else { "lines" };
+    format!("{} {} earlier {unit}", glyphs.more, super::grouped(count))
 }
 
 /// The columns that a row of the full form can take in the lane on a terminal: the

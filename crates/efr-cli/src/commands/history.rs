@@ -72,8 +72,8 @@ use crate::context::Context;
 use crate::error::CliError;
 use crate::follow::call_files::{self, CallFiles};
 use crate::follow::{
-    Approval, Call, CallEdit, Outcome, answered_rows, approval_card, call_diff, decision_words,
-    expired_words, output_lines, plain_marks,
+    Approval, Call, CallEdit, LastLines, Outcome, answered_rows, approval_card, call_diff,
+    decision_words, expired_words, output_lines, plain_marks,
 };
 use crate::format::Pieces;
 use crate::format::changes::{HomeChange, TurnFiles};
@@ -1202,6 +1202,7 @@ impl<'a> Transcript<'a> {
             Event::ToolCallCompleted {
                 call_id,
                 output,
+                truncated,
                 is_error,
                 exit_code,
                 sandbox: summary,
@@ -1272,7 +1273,7 @@ impl<'a> Transcript<'a> {
                             &call,
                             outcome,
                             edit.as_ref(),
-                            output,
+                            &output_lines(output, *truncated),
                             diff.as_deref(),
                             changes.as_ref(),
                             patch,
@@ -1969,22 +1970,21 @@ impl<'a> Transcript<'a> {
     }
 
     /// The rows of `call` in the full form (`--verbose`, D13): its row with nothing cut,
-    /// the whole command of a shell call and the last lines of its `output`, then the
-    /// whole `diff` of a file write, wrapped (section 7 of the r016 plan). A long command
-    /// links to its file (D15).
+    /// the whole command of a shell call and the last lines of its output (`lines`, with
+    /// the count of the lines before them), then the whole `diff` of a file write,
+    /// wrapped (section 7 of the r016 plan). A long command links to its file (D15).
     #[expect(clippy::too_many_arguments, reason = "the facts of one call's end")]
     fn full_call(
         &mut self,
         call: &Call,
         outcome: Outcome<'_>,
         edit: Option<&CallEdit>,
-        output: &str,
+        lines: &LastLines,
         diff: Option<&str>,
         changes: Option<&FileChanges>,
         patch: bool,
     ) -> String {
-        let lines = output_lines(output);
-        let full = call.full(self.at, outcome, edit, &lines, &self.inner);
+        let full = call.full(self.at, outcome, edit, lines, &self.inner);
         let written = full::full_call(&full, self.home, self.links, &self.inner);
         self.files.extend(written.files);
         let mut rows = written.rows;

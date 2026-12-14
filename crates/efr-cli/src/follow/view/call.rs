@@ -552,18 +552,19 @@ impl Call {
     }
 
     /// The call in the full form (`format::full`), when it ended at `end` on the
-    /// daemon's clock as `outcome` says, with `lines`, the last lines of its output, and
-    /// what it wrote (`edit`) for a file write that went well. The head is the row of
-    /// the call with nothing cut: a shell call names its whole purpose, else its
-    /// command or its programs, and the time shows from 100 ms. A shell call whose head
-    /// is not its command has the command under it, and a shell call that ran keeps its
-    /// last lines. A call that moved to a job keeps its row (D35).
+    /// daemon's clock as `outcome` says, with `lines`, the last lines of its output and
+    /// the count of the lines before them, and what it wrote (`edit`) for a file write
+    /// that went well. The head is the row of the call with nothing cut: a shell call
+    /// names its whole purpose, else its command or its programs, and the time shows
+    /// from 100 ms. A shell call whose head is not its command has the command under
+    /// it, and a shell call that ran keeps its last lines. A call that moved to a job
+    /// keeps its row (D35).
     pub(crate) fn full(
         &self,
         end: Option<Timestamp>,
         outcome: Outcome<'_>,
         edit: Option<&Edit>,
-        lines: &[String],
+        lines: &LastLines,
         options: &RenderOptions,
     ) -> full::Full {
         let glyphs = options.glyphs();
@@ -641,8 +642,8 @@ impl Call {
             last.extend(suffix);
         }
         let ran = self.shell() && outcome.ran();
-        let lines = if ran { lines.to_vec() } else { Vec::new() };
-        full::Full { call_id: self.call_id, head, hang, command, lines }
+        let LastLines { lines, earlier } = if ran { lines.clone() } else { LastLines::default() };
+        full::Full { call_id: self.call_id, head, hang, command, lines, earlier }
     }
 
     /// The label `label` of the call as pieces, as its folded row shows it: `$ cmd`, the
@@ -1452,8 +1453,12 @@ fn tail_in(
 /// their end and safe to print. The spaces at their start stay: a failed call keeps
 /// them, as in `   --> src/a.rs:9:9` under an error.
 pub(crate) fn last_lines(output: &str) -> Vec<String> {
-    let mut lines: Vec<String> = output
-        .lines()
+    last_of(output.lines())
+}
+
+/// [`last_lines`] of `lines`.
+fn last_of<'a>(lines: impl DoubleEndedIterator<Item = &'a str>) -> Vec<String> {
+    let mut lines: Vec<String> = lines
         .rev()
         .map(str::trim_end)
         .filter(|line| !line.is_empty())
@@ -1464,10 +1469,31 @@ pub(crate) fn last_lines(output: &str) -> Vec<String> {
     lines
 }
 
+/// The last lines of the output of a call that ended, and how many lines with text in
+/// them came before them in its output: the full form writes `… 212 earlier lines`
+/// above the lines (LN7-Calls 6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct LastLines {
+    /// The last [`TAIL_LINES`] lines with text in them, as [`last_lines`] gives them.
+    pub(crate) lines: Vec<String>,
+    /// The lines with text in them before [`Self::lines`]; 0 when efr does not know
+    /// them, such as for an output that efr cut.
+    pub(crate) earlier: usize,
+}
+
+impl LastLines {
+    /// `lines` that no count of earlier lines comes with.
+    pub(crate) fn only(lines: &[String]) -> LastLines {
+        LastLines { lines: lines.to_vec(), earlier: 0 }
+    }
+}
+
 /// The last lines of a tool's `output` as the model got it, for a call whose output
 /// showed no line while it ran: the notes that efr adds at its end in brackets, such
-/// as `[exit code 2, cwd /home/me]`, are left out.
-pub(crate) fn output_lines(output: &str) -> Vec<String> {
+/// as `[exit code 2, cwd /home/me]`, are left out. An output that efr cut in its middle
+/// (`truncated`) counts no earlier lines: the count would be wrong (decision D37 of
+/// plan r017 slice 2).
+pub(crate) fn output_lines(output: &str, truncated: bool) -> LastLines {
     let mut lines: Vec<&str> = output.lines().collect();
     while lines.last().is_some_and(|line| {
         let line = line.trim();
@@ -1475,23 +1501,32 @@ pub(crate) fn output_lines(output: &str) -> Vec<String> {
     }) {
         lines.pop();
     }
-    last_lines(&lines.join("\n"))
+    let last = last_of(lines.iter().copied());
+    let earlier = if truncated {
+        0
+    } else {
+        let with_text = lines.iter().filter(|line| !line.trim_end().is_empty()).count();
+        with_text.saturating_sub(last.len())
+    };
+    LastLines { lines: last, earlier }
 }
 
 /// The last lines that a finished call shows, when `shown` are the lines that its
-/// updates brought while it ran and `output` is its output as the model got it.
+/// updates brought while it ran and `output` is its output as the model got it, cut
+/// when `truncated`.
 ///
 /// An update can lag behind the command: its last line can stop in the middle, such as
 /// `ls: cannot access '/x'` without the reason after it, and lines can still be missing.
 /// So when `output` holds the last shown line, whole or as the start of a line, the
 /// last lines of `output` are the truth. When it does not, `output` is efr's own text
-/// about the call, such as the note of a command that timed out, and `shown` stays.
-pub(crate) fn settled_lines(shown: &[String], output: &str) -> Vec<String> {
-    let whole = output_lines(output);
+/// about the call, such as the note of a command that timed out, and `shown` stays,
+/// with no count of earlier lines.
+pub(crate) fn settled_lines(shown: &[String], output: &str, truncated: bool) -> LastLines {
+    let whole = output_lines(output, truncated);
     let held = shown.last().is_some_and(|last| {
         output.lines().any(|line| format::one_line(line.trim_end()).starts_with(last.as_str()))
     });
-    if held && !whole.is_empty() { whole } else { shown.to_vec() }
+    if held && !whole.lines.is_empty() { whole } else { LastLines::only(shown) }
 }
 
 #[cfg(test)]

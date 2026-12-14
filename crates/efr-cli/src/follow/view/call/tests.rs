@@ -6,7 +6,7 @@ use jiff::SignedDuration;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use super::{Call, Outcome, blocked_rows, last_lines, note, notes, output_lines, tail};
+use super::{Call, LastLines, Outcome, blocked_rows, last_lines, note, notes, output_lines, tail};
 use crate::format;
 use crate::testing::{bare, call, now, readable};
 
@@ -70,7 +70,8 @@ fn a_failure_is_loud_and_says_its_time_from_a_tenth_of_a_second() {
     assert!(exited.failed() && Outcome::Failed.failed() && !Outcome::Ran.failed());
     let plain = RenderOptions::new(80).with_colour(ColourMode::None);
     let full = |millis: i64| {
-        let full = call.full(Some(at(millis)), Outcome::Exited(2), None, &[], &plain);
+        let none = LastLines::default();
+        let full = call.full(Some(at(millis)), Outcome::Exited(2), None, &none, &plain);
         let written = format::full::full_call(&full, None, None, &plain);
         bare(&written.rows)
     };
@@ -393,9 +394,35 @@ fn an_error_line_keeps_its_end_and_names_the_home_with_a_tilde() {
 fn the_output_for_the_model_loses_the_notes_of_efr_at_its_end() {
     let output =
         "error: no rule to make target\nmake: *** [all] Error 2\n[exit code 2, cwd /home/u/p]";
-    assert_eq!(output_lines(output), ["error: no rule to make target", "make: *** [all] Error 2"]);
-    assert_eq!(output_lines("[exit code 1, cwd /]"), Vec::<String>::new());
+    assert_eq!(
+        output_lines(output, false).lines,
+        ["error: no rule to make target", "make: *** [all] Error 2"]
+    );
+    assert_eq!(output_lines("[exit code 1, cwd /]", false), LastLines::default());
     assert_eq!(last_lines("a\u{1b}[2Jb"), ["a\u{241b}[2Jb"]);
+}
+
+/// D4 of plan r017 slice 2 (LN7-Calls 6): the last lines of an output come with the
+/// count of the lines with text before them; blank lines and efr's notes at the end do
+/// not count. An output of exactly 3 lines has none before them, and an output that efr
+/// cut counts none.
+#[test]
+fn the_last_lines_of_an_output_count_the_lines_before_them() {
+    let output = "one\n\ntwo\n   \nthree\nfour\nfive\n\n[exit code 1, cwd /]\n";
+    assert_eq!(
+        output_lines(output, false),
+        LastLines { lines: vec!["three".into(), "four".into(), "five".into()], earlier: 2 }
+    );
+    assert_eq!(output_lines("three\nfour\nfive\n", false).earlier, 0);
+    assert_eq!(output_lines("four\nfive\n", false).earlier, 0);
+    let cut = "one\ntwo\n[... 4096 bytes omitted ...]\nthree\nfour\nfive\n";
+    assert_eq!(output_lines(cut, true).earlier, 0);
+    // The lines that the updates showed while the call ran keep the count of the output
+    // that holds them; efr's own text about the call has no count.
+    let shown = vec!["four".to_owned(), "five".to_owned()];
+    assert_eq!(super::settled_lines(&shown, output, false).earlier, 2);
+    let still = "the command still runs in the hidden shell";
+    assert_eq!(super::settled_lines(&shown, still, false), LastLines::only(&shown));
 }
 
 #[test]
@@ -404,18 +431,20 @@ fn a_finished_call_shows_whole_lines_when_its_last_update_stopped_in_a_line() {
     // The last update stopped in the middle of the line: the output has it whole.
     let output =
         "ls: cannot access '/no-such-dir': No such file or directory\n[exit code 2, cwd /]";
+    let settled =
+        |lines: &[&str], output: &str| super::settled_lines(&shown(lines), output, false).lines;
     assert_eq!(
-        super::settled_lines(&shown(&["ls: cannot access '/no-such-dir'"]), output),
+        settled(&["ls: cannot access '/no-such-dir'"], output),
         ["ls: cannot access '/no-such-dir': No such file or directory"]
     );
     // The updates missed the last lines: the output has them.
     let output = "one\ntwo\nthree\nfour\n[exit code 1, cwd /]";
-    assert_eq!(super::settled_lines(&shown(&["one", "two"]), output), ["two", "three", "four"]);
+    assert_eq!(settled(&["one", "two"], output), ["two", "three", "four"]);
     // The output is efr's own text about the call: the lines that showed stay.
     let output = "the command still runs in the hidden shell";
-    assert_eq!(super::settled_lines(&shown(&["u@h's password:"]), output), ["u@h's password:"]);
+    assert_eq!(settled(&["u@h's password:"], output), ["u@h's password:"]);
     // An output of only efr's notes: the lines that showed stay.
-    assert_eq!(super::settled_lines(&shown(&["partial"]), "[exit code 1, cwd /]"), ["partial"]);
+    assert_eq!(settled(&["partial"], "[exit code 1, cwd /]"), ["partial"]);
 }
 
 #[test]

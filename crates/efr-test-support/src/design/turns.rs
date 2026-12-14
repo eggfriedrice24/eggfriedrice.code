@@ -34,6 +34,8 @@
 //!   of them (6 s, `ctx 3%`), then 1 of 3, with `efr undo reverts 2` (11 s, `ctx 4%`).
 //! - [`clean_home`]: the calls of LN7-Calls 5 in `full`, the delete of 1 812 files and
 //!   the refused delete of the home directory.
+//! - [`suite`]: the call of LN7-Calls 6, a failed test run whose output has 212 lines
+//!   with text before its last 3.
 //!
 //! Each turn but [`long_cautious`] and [`clean_home`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
@@ -672,6 +674,37 @@ pub fn clean_home() -> Vec<(i64, Event)> {
         (3_000, started(3, "shell", json!({ "command": "rm -rf ~" }), false)),
         (3_010, refused(3, "deletes ~ (your home directory)")),
     ]
+}
+
+/// The purpose of the call of LN7-Calls 6.
+pub const SUITE_PURPOSE: &str = "run the whole test suite";
+
+/// The command of the call of LN7-Calls 6.
+pub const SUITE_COMMAND: &str = "cargo test --workspace --no-fail-fast 2>&1 | tail -300";
+
+/// The lines of output of the call of LN7-Calls 6 before its last 3.
+pub const SUITE_EARLIER: usize = 212;
+
+/// The last 3 lines of output of the call of LN7-Calls 6.
+pub const SUITE_LAST: [&str; 3] = [
+    "test sqlite::tests::import_missing_end ... FAILED",
+    "failures: 1 in efr-store",
+    "error: test failed, to rerun pass `-p efr-store --lib`",
+];
+
+/// The turn of LN7-Calls 6 (frames 23, 24, 25), in the project `~/p/app`: one shell
+/// call that fails with exit 101 after 3m 02s, with [`SUITE_EARLIER`] lines of output
+/// and a blank line after each, then [`SUITE_LAST`]. efr did not cut its output.
+pub fn suite() -> Vec<(i64, Event)> {
+    let earlier: String =
+        (1..=SUITE_EARLIER).map(|n| format!("test case_{n:03} ... ok\n\n")).collect();
+    let last = SUITE_LAST.join("\n");
+    let input = json!({ "purpose": SUITE_PURPOSE, "command": SUITE_COMMAND });
+    let mut end = ended(1, End { exit_code: Some(101), ..End::default() });
+    if let Event::ToolCallCompleted { output, .. } = &mut end {
+        *output = format!("{earlier}{last}\n\n[exit code 101, cwd {HOME}/p/app]\n");
+    }
+    vec![(0, turn_started("p/app")), (1_000, started(1, "shell", input, false)), (183_000, end)]
 }
 
 /// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of

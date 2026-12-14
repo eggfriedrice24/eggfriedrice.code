@@ -5,7 +5,7 @@
 
 use efr_protocol::{CallId, Event, FileChanges, Grant, Launch, looks_secret};
 
-use super::call::{Call, Outcome};
+use super::call::{Call, LastLines, Outcome};
 use super::input;
 use super::left::Left;
 use super::status::State;
@@ -67,6 +67,7 @@ impl TurnView {
         let Event::ToolCallCompleted {
             call_id,
             output,
+            truncated,
             is_error,
             exit_code,
             sandbox: summary,
@@ -84,9 +85,9 @@ impl TurnView {
         self.state(State::Model);
         let lines = match &self.running {
             Some(running) if running.call_id == *call_id && !running.lines.is_empty() => {
-                call::settled_lines(&running.lines, output)
+                call::settled_lines(&running.lines, output, *truncated)
             }
-            _ => call::output_lines(output),
+            _ => call::output_lines(output, *truncated),
         };
         let mut settled = self.call_ended(*call_id);
         // NOTE: the move question about the call asks nothing any more; its keys
@@ -200,7 +201,8 @@ impl TurnView {
 
     /// The rows of call `call`, which ended as `ended` says at the time of the event
     /// being taken, written once: its row (with what a shell call changed), then the
-    /// last lines of its output for a failed call, the diff of the first edit of a file
+    /// last lines of its output for a failed call (`lines`, which the full form shows
+    /// with the count of the lines before them), the diff of the first edit of a file
     /// in the turn, then `notes`. A call that `format::fold::Proof` lets join goes into the run of
     /// folded calls instead (`fold`). When stdout is not a terminal, the rows go to
     /// stderr.
@@ -208,7 +210,7 @@ impl TurnView {
         &mut self,
         call: &Call,
         ended: Ended<'_>,
-        lines: &[String],
+        lines: &LastLines,
         notes: &[Vec<Painted>],
         changed: Changed<'_>,
         size: Size,
@@ -241,9 +243,9 @@ impl TurnView {
         } else {
             let mut block = call.row(self.event_at, outcome, edit.as_ref(), &options);
             if outcome.failed() {
-                block.push_str(&call::failed_tail(lines, self.home.as_deref(), &options));
+                block.push_str(&call::failed_tail(&lines.lines, self.home.as_deref(), &options));
             } else if outcome.keeps_tail() {
-                block.push_str(&call::tail(lines, self.home.as_deref(), &options));
+                block.push_str(&call::tail(&lines.lines, self.home.as_deref(), &options));
             }
             block
         };

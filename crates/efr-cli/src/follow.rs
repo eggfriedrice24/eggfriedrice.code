@@ -144,9 +144,9 @@ use crate::row::Action;
 use view::{AnswerKind, Preview, UserWait};
 
 pub(crate) use view::{
-    Approval, Ask, Call, CallEdit, Look, Outcome, Step, TICK, TurnEnd, TurnView, answered_rows,
-    approval_card, call_deleted, call_diff, decision_words, expired_words, output_lines,
-    plain_marks, spinner,
+    Approval, Ask, Call, CallEdit, LastLines, Look, Outcome, Step, TICK, TurnEnd, TurnView,
+    answered_rows, approval_card, call_deleted, call_diff, decision_words, expired_words,
+    output_lines, plain_marks, spinner,
 };
 
 /// What the input row sends with: the shell context, the last command line, the recent
