@@ -64,11 +64,17 @@ async fn e2e_the_daemon_makes_the_fifo_and_wakes_the_prompt_after_a_notice() {
 
     prompt_to_its_end(&daemon, &client, 2).await;
 
-    let woke = Wait::new("a line in the FIFO")
-        .until_some(|| Some(drained(&reader)).filter(|text| !text.is_empty()))
+    // NOTE: the start and the end of the turn change `turns.tsv`, which wakes the prompt
+    // too, with an empty line.
+    let mut woke = String::new();
+    Wait::new("the notice and a line in the FIFO")
+        .until(|| {
+            woke.push_str(&drained(&reader));
+            file.exists() && !woke.is_empty()
+        })
         .await
         .unwrap();
-    assert_eq!(woke, "\n", "no desktop notice for the end of a turn that a prompt started");
+    assert!(woke.chars().all(|c| c == '\n'), "no desktop notice for a prompt's turn: {woke:?}");
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.starts_with("efr: turn finished: "), "the line came first: {text:?}");
     daemon.stop().await.unwrap();
