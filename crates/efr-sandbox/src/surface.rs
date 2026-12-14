@@ -19,7 +19,7 @@ use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{ReportedFile, SurfaceChange};
+use efr_protocol::{FLOOR_CREATED, ReportedFile, SurfaceChange};
 use serde::{Deserialize, Serialize};
 
 use crate::fs_view::{FileKind, FsView};
@@ -104,7 +104,7 @@ impl SurfaceRule {
             SurfaceRule::ProtectedNameCreated => "protected_name_created",
             SurfaceRule::ModuleLink => "module_link",
             SurfaceRule::ModulesTooDeep => "modules_too_deep",
-            SurfaceRule::FloorCreated => "floor_created",
+            SurfaceRule::FloorCreated => FLOOR_CREATED,
         }
     }
 

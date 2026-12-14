@@ -21,7 +21,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use efr_protocol::{
-    BlockReason, Blocked, BusKind, BusRefusal, InputWait, JobInfo, Needs, SandboxSummary,
+    BlockReason, Blocked, BusKind, BusRefusal, FLOOR_CREATED, InputWait, JobInfo, Needs,
+    SandboxSummary, SurfaceChange,
 };
 use efr_shell::{
     CommandResult, CommandRunner, Completion, OutputUpdate, RunMode, RunProgress, RunRequest,
@@ -1048,20 +1049,35 @@ fn sandbox_notes(summary: &SandboxSummary, failed: bool, launch: &Launched<'_>) 
     }
     // NOTE: the call's own limit is efrd's; the note names the key without the number.
     notes.extend(blocked_note(&summary.blocked, summary.blocked_more, 0));
-    let quarantined: Vec<String> = summary
+    // NOTE: a made floor (A10) is no git setting, so it gets its own sentence.
+    let (made_floors, quarantined): (Vec<&SurfaceChange>, Vec<&SurfaceChange>) = summary
         .surface_changes
         .iter()
         .filter(|change| change.quarantined)
-        .map(|change| change.path.display().to_string())
-        .collect();
+        .partition(|change| change.rule == FLOOR_CREATED);
     if !quarantined.is_empty() {
         notes.push(format!(
             "[efr: the command changed git settings that run code; efr moved them out of \
              the way, and the user decides whether to keep them: {}.]",
-            quarantined.join(", ")
+            shown_paths(&quarantined)
+        ));
+    }
+    if !made_floors.is_empty() {
+        notes.push(format!(
+            "[efr: the command made a path that efr protects, because what is there can \
+             run code outside the sandbox later; efr moved it to the quarantine, and the \
+             user decides whether to keep it: {}.]",
+            shown_paths(&made_floors)
         ));
     }
     notes.join("\n")
+}
+
+/// The paths of `changes`, joined for a model note.
+fn shown_paths(changes: &[&SurfaceChange]) -> String {
+    let paths: Vec<String> =
+        changes.iter().map(|change| change.path.display().to_string()).collect();
+    paths.join(", ")
 }
 
 /// The model's note for the refusals of efr's network proxy in a call or a job (phase

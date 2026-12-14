@@ -193,6 +193,10 @@ impl BlockReason {
     ];
 }
 
+/// The rule of a [`SurfaceChange`] for a protected path that the call made below a
+/// write grant, such as `~/.config/autostart`. It is no git setting.
+pub const FLOOR_CREATED: &str = "floor_created";
+
 /// One change to a git setting or another file that runs code, found by the surface
 /// guard after a call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]
@@ -232,7 +236,7 @@ impl SurfaceChange {
             "modules_too_deep" => "submodule git dirs deeper than efr checks",
             "alternates_changed" => "git objects from another place",
             "protected_name_created" => "a new agent or editor config",
-            "floor_created" => "a new protected path",
+            FLOOR_CREATED => "a new protected path",
             other => return other.replace('_', " "),
         };
         words.to_owned()

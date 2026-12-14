@@ -377,6 +377,30 @@ async fn kept_out_dropped_stopped_and_surviving_names_follow_the_output() {
     assert!(!output.contains("VIRTUAL_ENV"), "a promoted name needs no note");
 }
 
+/// A protected path that the call made (A10) is no git setting: its note names it apart.
+#[tokio::test]
+async fn a_made_floor_has_its_own_note_and_no_git_words() {
+    let sandbox = json!({
+        "started": true,
+        "summary": {
+            "confined": true,
+            "surface_changes": [
+                { "path": "/home/u/.config/autostart", "rule": "floor_created", "quarantined": true }
+            ]
+        }
+    });
+    let output = answer(0, sandbox).await;
+    assert!(
+        output.contains(
+            "[efr: the command made a path that efr protects, because what is there can run \
+             code outside the sandbox later; efr moved it to the quarantine, and the user \
+             decides whether to keep it: /home/u/.config/autostart.]"
+        ),
+        "{output}"
+    );
+    assert!(!output.contains("git settings"), "{output}");
+}
+
 #[tokio::test]
 async fn a_run_that_is_still_going_gets_no_sandbox_note() {
     let fixture = Fixture::new();

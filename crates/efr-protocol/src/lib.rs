@@ -194,7 +194,7 @@ pub use sandbox::record::{
 };
 pub use sandbox::status::{BusProxyOff, CheckOutcome, SandboxCheck, SandboxPaths, SandboxStatus};
 pub use sandbox::summary::{
-    BlockReason, Blocked, BusRefusal, ReportedFile, SandboxSummary, SurfaceChange,
+    BlockReason, Blocked, BusRefusal, FLOOR_CREATED, ReportedFile, SandboxSummary, SurfaceChange,
 };
 pub use sandbox::{
     BusKind, CacheMode, DesktopKind, EFR_KEY_NAMES, Grant, Launch, ModeFallback, NetworkMode,
