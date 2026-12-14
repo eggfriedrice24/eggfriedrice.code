@@ -290,10 +290,17 @@ fn e2e_a_wait_shows_the_row_and_waits_for_the_reply_with_the_same_event() {
     // The keys typed during each run come back in their order.
     let wait = format!("wait\0{WAITING}\0a");
     let terminal = Terminal::new(&home, wait.as_bytes()).waits(b"file\0/state/clips/4242.1.png\0b");
+    // The wait marks the terminal when it starts, so the row is on the screen during
+    // the wait, not only when the reply comes.
+    let started = "<the wait started>";
+    std::fs::write(format!("{}.tty.clip--wait", home.records().display()), started).unwrap();
 
     let screens = terminal.run(&[", ", &event(), "\r"]);
 
     assert_wait_row_came_and_went(&screens[1]);
+    let row = screens[1].find(WAITING).unwrap();
+    let mark = screens[1].find(started).unwrap_or_else(|| panic!("{:?}", screens[1]));
+    assert!(row < mark, "the row shows before the wait: {:?}", screens[1]);
     let (clips, sent) = clip_calls(&home);
     let [read, wait] = clips.as_slice() else { panic!("{clips:?}") };
     assert_read(read);

@@ -25,8 +25,10 @@ use pretty_assertions::assert_eq;
 /// for `efr settings`. The first call copies
 /// `$EFR_ARGS.draft`, when it exists, to `$EFR_DRAFT_FILE`, as efr hands back the text
 /// of its input row. The first call with `$EFR_MODE_FILE` moves `$EFR_ARGS.mode`, when it
-/// exists, there, as efr hands over the mode of the conversation. The record file is
-/// written last,
+/// exists, there, as efr hands over the mode of the conversation. Before it prints, it
+/// writes `$EFR_ARGS.tty.<first argument><second argument>`, when that file exists, to
+/// its terminal, so a test sees what the terminal showed before the call ended. The
+/// record file is written last,
 /// because its existence numbers the calls. It exits with 2 when one of its arguments
 /// is a line of `$EFR_ARGS.refuse`, as efr refuses a value, and otherwise with
 /// `$FAKE_EXIT` (0 when unset).
@@ -45,6 +47,7 @@ for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE 
   eval "isset=\${$var+x} value=\${$var-}"
   if [ -n "$isset" ]; then printf 'set:%s' "$value"; else printf unset:; fi > "$record.$var"
 done
+if [ -f "$EFR_ARGS.tty.$1$2" ]; then cat "$EFR_ARGS.tty.$1$2" > /dev/tty; fi
 if [ -f "$EFR_ARGS.out.$1$2" ]; then cat "$EFR_ARGS.out.$1$2"; elif [ -f "$EFR_ARGS.out.$1" ]; then cat "$EFR_ARGS.out.$1"; fi
 : > "$record"
 if [ -f "$EFR_ARGS.refuse" ]; then

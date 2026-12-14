@@ -2657,7 +2657,9 @@ _efr_clip_event() {
       kind=
     fi
     [[ $kind == wait && -z $wait ]] || break
+    # zle shows a message only at a redraw, and the wait blocks the widget.
     zle -M -- $text
+    zle -R
     wait=--wait
   done
   # An event that did not end in time, or a read with no answer, failed.
