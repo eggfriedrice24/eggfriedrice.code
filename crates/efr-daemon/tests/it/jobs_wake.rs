@@ -20,6 +20,7 @@ use efr_conversation::NOT_USER_INPUT;
 use efr_protocol::{
     ApprovalDecision, ApprovalRespond, ApprovalRespondResult, ConversationId, Event, EventEnvelope,
     HeldReason, JobState, Method, Mode, NoticeKind, PromptSendResult, TurnId, TurnSettings,
+    WakeLimitOf,
 };
 use efr_provider::{
     Message, Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, Role,
@@ -546,6 +547,18 @@ async fn a_burst_and_then_an_exit_start_one_wake_turn() {
 
 #[tokio::test]
 async fn wake_limit_six_per_hour() {
+    held_at_an_hourly_limit(WakeLimitOf::Conversation).await;
+}
+
+#[tokio::test]
+async fn the_daemon_wide_limit_holds_a_notice_and_names_its_number() {
+    held_at_an_hourly_limit(WakeLimitOf::Daemon).await;
+}
+
+/// Two jobs end one after the other while the hourly limit `limit_of` is 1: the first
+/// end wakes the model, the second waits for the next prompt, and its
+/// `job_notice_held` names the limit and its number.
+async fn held_at_an_hourly_limit(limit_of: WakeLimitOf) {
     let setup = Setup::new();
     let (one, two) = (setup.fifo("one"), setup.fifo("two"));
     let model = Recorder::new(vec![
@@ -561,7 +574,10 @@ async fn wake_limit_six_per_hour() {
         .builder(Arc::clone(&model))
         .config(|config| {
             assert_eq!(config.jobs.max_wakes_per_hour, 6, "the default limit");
-            config.jobs.max_wakes_per_hour = 1;
+            match limit_of {
+                WakeLimitOf::Daemon => config.jobs.max_wakes_per_hour_daemon = 1,
+                _ => config.jobs.max_wakes_per_hour = 1,
+            }
         })
         .start()
         .await
@@ -575,6 +591,11 @@ async fn wake_limit_six_per_hour() {
     release(&two).await;
     let events = until_held(&daemon, conversation, "j2").await;
     assert_eq!(held(&events), [("j2".to_owned(), HeldReason::WakeLimit)]);
+    let limit = events.iter().find_map(|envelope| match &envelope.event {
+        Event::JobNoticeHeld { limit, limit_of, .. } => Some((*limit, *limit_of)),
+        _ => None,
+    });
+    assert_eq!(limit, Some((Some(1), Some(limit_of))));
     assert_eq!(turn_starts(&events).len(), 2, "no second wake turn");
     let sent = prompt(&daemon, 2, "what happened?", Mode::Auto).await;
     let events = until_turn_end(&daemon, sent.conversation_id, 3).await;

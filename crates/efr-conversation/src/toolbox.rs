@@ -193,11 +193,13 @@ pub trait Toolbox: Send + Sync + fmt::Debug {
         Vec::new()
     }
 
-    /// True when the daemon-wide limit of turns that job notices start per hour lets
-    /// one more start now (`jobs.max_wakes_per_hour_daemon`). The limit of each
-    /// conversation is the actor's own. The default has no daemon-wide limit.
-    fn wake_allowed(&self, _conversation_id: ConversationId) -> bool {
-        true
+    /// `Ok` when the daemon-wide limit of turns that job notices start per hour lets
+    /// one more start now (`jobs.max_wakes_per_hour_daemon`), and the yes counts that
+    /// start; else the number of that limit, which the `job_notice_held` of the notice
+    /// names. The limit of each conversation is the actor's own, and the actor asks
+    /// only when its own limit allows. The default has no daemon-wide limit.
+    fn wake_allowed(&self, _conversation_id: ConversationId) -> Result<(), u32> {
+        Ok(())
     }
 }
 

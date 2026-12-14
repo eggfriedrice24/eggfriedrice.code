@@ -40,6 +40,7 @@
 //! other code gives one log line with the code and the device id. No log holds a
 //! token: a device shows in a log by its id.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -204,7 +205,7 @@ pub(crate) struct Row {
 enum What {
     /// A row that waits for you, with the `<what>` of the body. A question (an
     /// approval or a question of the model) lasts as long as it waits.
-    Waits { what: &'static str, question: bool },
+    Waits { what: Cow<'static, str>, question: bool },
     /// The end of a turn that a phone started.
     Ended { took: Duration, failed: bool },
 }
@@ -212,15 +213,15 @@ enum What {
 impl Row {
     /// The question of `call_id` in `conversation`, which waits with nobody there.
     pub(crate) fn question(conversation: ConversationId, call_id: CallId) -> Self {
-        let what = What::Waits { what: QUESTION_WAITS, question: true };
+        let what = What::Waits { what: Cow::Borrowed(QUESTION_WAITS), question: true };
         Row { conversation, subject: Subject::Call(call_id), what }
     }
 
     /// The body of the push at `place`.
     fn body(&self, place: &str) -> String {
-        match self.what {
+        match &self.what {
             What::Waits { what, .. } => notice_body(place, what),
-            What::Ended { took, failed } => notice_ended(place, took, failed),
+            What::Ended { took, failed } => notice_ended(place, *took, *failed),
         }
     }
 

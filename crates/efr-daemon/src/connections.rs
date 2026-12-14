@@ -19,6 +19,7 @@
 //! high-water mark sits behind one lock, so no decision falls between a subscription's
 //! end and the record of how far it got.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
 use std::path::PathBuf;
@@ -83,7 +84,7 @@ pub(crate) struct Notice {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Desktop {
     /// The `<what>` of the body.
-    pub(crate) what: &'static str,
+    pub(crate) what: Cow<'static, str>,
     /// The scope of the conversation, for the `<place>` of the body.
     pub(crate) scope: Option<Scope>,
     /// The working directory of the conversation, for the `<place>` of the body.

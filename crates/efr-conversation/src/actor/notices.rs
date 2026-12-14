@@ -24,7 +24,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
-use efr_protocol::{Event, HeldReason, JobId, Mode, Origin, Seq, TurnSettings};
+use efr_protocol::{Event, HeldReason, JobId, Mode, Origin, Seq, TurnSettings, WakeLimitOf};
 use efr_store::Batch;
 
 use super::ConversationActor;
@@ -41,6 +41,35 @@ struct JobStart {
     cwd: PathBuf,
     /// Where that turn is in its chain of wake turns: 0 when a prompt started it.
     depth: u8,
+}
+
+/// Why a notice started no turn, as its `job_notice_held` records it: the reason, and
+/// for an hourly limit which one held it and its number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Hold {
+    reason: HeldReason,
+    limit: Option<u32>,
+    limit_of: Option<WakeLimitOf>,
+}
+
+impl Hold {
+    /// The hold of an hourly limit: `limit` of the conversation or of the daemon. A
+    /// limit of 0 never lets a notice start a turn, so it holds as `wakes_off`, and its
+    /// words name the key that is 0, not a number that is reached.
+    fn limit(limit_of: WakeLimitOf, limit: u32) -> Self {
+        let (reason, limit) = if limit == 0 {
+            (HeldReason::WakesOff, None)
+        } else {
+            (HeldReason::WakeLimit, Some(limit))
+        };
+        Hold { reason, limit, limit_of: Some(limit_of) }
+    }
+}
+
+impl From<HeldReason> for Hold {
+    fn from(reason: HeldReason) -> Self {
+        Hold { reason, limit: None, limit_of: None }
+    }
 }
 
 /// The notices of the conversation's jobs, and what decides whether one wakes it.
@@ -140,7 +169,7 @@ impl ConversationActor {
         if self.busy() || !self.queue.is_empty() || self.notices.waiting.is_empty() {
             return;
         }
-        let mut held: Vec<(JobId, Seq, HeldReason)> = Vec::new();
+        let mut held: Vec<(JobId, Seq, Hold)> = Vec::new();
         let mut wakeable: Vec<JobStart> = Vec::new();
         for notice in &self.notices.waiting {
             // NOTE: the model that stopped the job read its output in the tool result,
@@ -151,7 +180,9 @@ impl ConversationActor {
                 continue;
             }
             match self.notices.alone(notice) {
-                Some(reason) => held.push((notice.job.id.clone(), notice.source_seq, reason)),
+                Some(reason) => {
+                    held.push((notice.job.id.clone(), notice.source_seq, reason.into()));
+                }
                 None => {
                     if let Some(start) = self.notices.starts.get(&notice.job.id) {
                         wakeable.push(start.clone());
@@ -165,11 +196,11 @@ impl ConversationActor {
                 Some(spec)
             }
             Ok(None) => None,
-            Err(reason) => {
+            Err(hold) => {
                 for notice in &self.notices.waiting {
                     let seq = notice.source_seq;
                     if !self.notices.held.contains(&seq) && self.notices.alone(notice).is_none() {
-                        held.push((notice.job.id.clone(), seq, reason));
+                        held.push((notice.job.id.clone(), seq, hold));
                     }
                 }
                 None
@@ -186,14 +217,15 @@ impl ConversationActor {
     }
 
     /// The wake turn for notices of the jobs of `wakeable`, `None` when there is none,
-    /// or why the limits hold them.
-    fn wake_reason(&mut self, wakeable: &[JobStart]) -> Result<Option<TurnSpec>, HeldReason> {
+    /// or which limit holds them.
+    fn wake_reason(&mut self, wakeable: &[JobStart]) -> Result<Option<TurnSpec>, Hold> {
         let Some(first) = wakeable.first() else {
             return Ok(None);
         };
         let config = self.shared.config.current();
-        if config.max_wakes_per_hour == 0 {
-            return Err(HeldReason::WakesOff);
+        let own = config.max_wakes_per_hour;
+        if own == 0 {
+            return Err(Hold::limit(WakeLimitOf::Conversation, own));
         }
         let start = wakeable.iter().map(|start| start.mode).min().unwrap_or(first.mode);
         let mode = wake::wake_mode(start, self.notices.newest_prompt, first.origin);
@@ -204,10 +236,13 @@ impl ConversationActor {
         let settings = TurnSettings { mode: Some(mode), ..TurnSettings::default() };
         let now = self.shared.deps.clock.now();
         let conversation_id = self.conversation_id();
-        if !self.notices.window.allows(now, config.max_wakes_per_hour)
-            || !self.shared.deps.toolbox.wake_allowed(conversation_id)
-        {
-            return Err(HeldReason::WakeLimit);
+        // NOTE: the daemon-wide limit is asked last and only when the conversation's own
+        // limit allows: its yes counts a start for all conversations.
+        if !self.notices.window.allows(now, own) {
+            return Err(Hold::limit(WakeLimitOf::Conversation, own));
+        }
+        if let Err(limit) = self.shared.deps.toolbox.wake_allowed(conversation_id) {
+            return Err(Hold::limit(WakeLimitOf::Daemon, limit));
         }
         Ok(Some(TurnSpec {
             turn_id: self.new_turn_id(),
@@ -231,16 +266,15 @@ impl ConversationActor {
     }
 
     /// Records `job_notice_held` for each of `held`, and marks them held.
-    async fn record_held(&mut self, held: Vec<(JobId, Seq, HeldReason)>) {
+    async fn record_held(&mut self, held: Vec<(JobId, Seq, Hold)>) {
         if held.is_empty() {
             return;
         }
         let conversation_id = self.conversation_id();
         let mut batch = Batch::new();
-        for (job_id, source_seq, reason) in held {
+        for (job_id, source_seq, Hold { reason, limit, limit_of }) in held {
             self.notices.held.insert(source_seq);
-            let held =
-                Event::JobNoticeHeld { job_id, source_seq, reason, limit: None, limit_of: None };
+            let held = Event::JobNoticeHeld { job_id, source_seq, reason, limit, limit_of };
             batch = batch.event(conversation_id, held);
         }
         if let Err(error) = self.shared.deps.writer.append(batch).await {

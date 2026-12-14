@@ -155,8 +155,9 @@ pub(crate) struct FakeToolbox {
     pub(crate) background: Mutex<Vec<JobInfo>>,
     /// What `job_blocks_undo` answers.
     pub(crate) blocks_undo: Mutex<Option<UndoBusyReason>>,
-    /// When set, `wake_allowed` says no, as the daemon-wide limit of notice turns does.
-    pub(crate) wakes_denied: AtomicBool,
+    /// The daemon-wide limit of notice turns that `wake_allowed` answers with a no when
+    /// it is set, and every ask of it.
+    pub(crate) daemon_wakes: Mutex<(Option<u32>, usize)>,
     /// What `busy_shell` answers.
     pub(crate) busy: Mutex<Option<efr_protocol::BusyShell>>,
     /// The notes that `take_notes` gives once, and every ask of it.
@@ -612,8 +613,10 @@ impl Toolbox for FakeToolbox {
         *self.blocks_undo.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn wake_allowed(&self, _conversation_id: ConversationId) -> bool {
-        !self.wakes_denied.load(Ordering::SeqCst)
+    fn wake_allowed(&self, _conversation_id: ConversationId) -> Result<(), u32> {
+        let mut wakes = self.daemon_wakes.lock().unwrap_or_else(PoisonError::into_inner);
+        wakes.1 += 1;
+        wakes.0.map_or(Ok(()), Err)
     }
 
     async fn take_notes(&self, _conversation_id: ConversationId) -> Vec<String> {

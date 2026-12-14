@@ -51,6 +51,7 @@
 //! terminal ends. Only a notice that is written reads the project registry for its
 //! `<place>`; a notice that a client shows reads nothing more.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fs::OpenOptions;
 use std::io::Write as _;
@@ -208,8 +209,8 @@ pub(crate) fn line_with(
             let what = job_end(*state, *exit_code, *stopped_by, *quarantined);
             Some(with_extra(&format!("efr: job {job_id} {what}: {title}"), &extra))
         }
-        Event::JobNoticeHeld { job_id, reason, .. } => {
-            let extra = format!("; no wake turn ({})", held_reason(*reason));
+        Event::JobNoticeHeld { job_id, reason, limit, limit_of, .. } => {
+            let extra = format!("; {}", reason.words(*limit, *limit_of, false));
             let text = format!("efr: job {job_id} waits for your next prompt: {title}");
             Some(with_extra(&text, &extra))
         }
@@ -549,18 +550,6 @@ fn job_end(
     }
 }
 
-/// Why a job's notice started no turn, in a few words.
-fn held_reason(reason: HeldReason) -> &'static str {
-    match reason {
-        HeldReason::NotAuto => "the conversation is not in auto",
-        HeldReason::WakeLimit => "wake limit reached",
-        HeldReason::WakeTurnJob => "job of a wake turn",
-        HeldReason::DaemonRestart => "efrd restarted",
-        HeldReason::WakesOff => "jobs.max_wakes_per_hour is 0",
-        _ => "held",
-    }
-}
-
 /// The notice for the `count` prompts of `conversation` that waited when the daemon
 /// stopped and were recorded as not run at the next start.
 ///
@@ -588,29 +577,36 @@ const WAKE_FINISHED: &str = "job notice turn finished";
 /// The `<what>` of the desktop notice when a job notice turn failed.
 const WAKE_FAILED: &str = "job notice turn failed";
 
-/// The `<what>` of the desktop notice when job notices wait at the wake limit.
+/// The `<what>` of the desktop notice when job notices wait at the wake limit, before
+/// the words of that limit.
 const WAKE_HELD: &str = "job notices wait for your next prompt";
 
 /// The `<what>` of the desktop notice that the row of `event` asks for, or `None` for
 /// a row that does not need the user now. `wake` is the job notice turn that a
 /// `turn_completed` or `turn_failed` ends. A shell event gets one only when its row is
-/// a wait for input ([`shell_line`]).
-pub(crate) fn desktop_what(event: &Event, wake: Option<&Wake>) -> Option<&'static str> {
-    match event {
-        Event::ApprovalRequested { .. } | Event::UserQuestionRequested { .. } => {
-            Some(QUESTION_WAITS)
+/// a wait for input ([`shell_line`]). Notices held at an hourly limit name the limit
+/// in the words of their row (`HeldReason::words`): `job notices wait for your next
+/// prompt · the hourly limit of all conversations (12) is reached`.
+pub(crate) fn desktop_what(event: &Event, wake: Option<&Wake>) -> Option<Cow<'static, str>> {
+    let what = match event {
+        Event::ApprovalRequested { .. } | Event::UserQuestionRequested { .. } => QUESTION_WAITS,
+        Event::TurnCompleted { .. } => wake.map(|_| WAKE_FINISHED)?,
+        Event::TurnFailed { .. } => wake.map(|_| WAKE_FAILED)?,
+        Event::JobNoticeHeld {
+            reason: reason @ HeldReason::WakeLimit, limit, limit_of, ..
+        } => {
+            let words = reason.words(*limit, *limit_of, false);
+            return Some(Cow::Owned(format!("{WAKE_HELD} \u{b7} {words}")));
         }
-        Event::TurnCompleted { .. } => wake.map(|_| WAKE_FINISHED),
-        Event::TurnFailed { .. } => wake.map(|_| WAKE_FAILED),
-        Event::JobNoticeHeld { reason: HeldReason::WakeLimit, .. } => Some(WAKE_HELD),
         Event::ShellCommandDetached { input, .. }
         | Event::ShellCommandInputChanged { input, .. }
             if *input != InputWait::None =>
         {
-            Some(INPUT_WAITS)
+            INPUT_WAITS
         }
-        _ => None,
-    }
+        _ => return None,
+    };
+    Some(Cow::Borrowed(what))
 }
 
 /// The [`notice_place`] of a conversation of the scope `scope` and the working
@@ -839,7 +835,7 @@ async fn write(state: &State, notice: Notice) {
     let Notice { tty, conversation: conversation_id, text, desktop, .. } = notice;
     let body = match desktop {
         Some(Desktop { what, scope, cwd }) => {
-            Some(notice_body(&place_of(state, scope.as_ref(), cwd.as_deref()).await, what))
+            Some(notice_body(&place_of(state, scope.as_ref(), cwd.as_deref()).await, &what))
         }
         None => None,
     };

@@ -2065,13 +2065,13 @@ impl Toolbox for DaemonToolbox {
         crate::jobs::undo::blocker(jobs, self.snapshots.as_ref(), conversation_id, turn_id).await
     }
 
-    fn wake_allowed(&self, conversation_id: ConversationId) -> bool {
+    fn wake_allowed(&self, conversation_id: ConversationId) -> Result<(), u32> {
         let limit = self.settings.borrow().jobs.max_wakes_per_hour_daemon;
-        let allowed = self.wakes.take(self.clock.now(), limit);
-        if !allowed {
-            tracing::info!(%conversation_id, limit, "the daemon-wide limit of job notice turns holds a notice");
+        if self.wakes.take(self.clock.now(), limit) {
+            return Ok(());
         }
-        allowed
+        tracing::info!(%conversation_id, limit, "the daemon-wide limit of job notice turns holds a notice");
+        Err(limit)
     }
 
     fn call_runs(&self, conversation_id: ConversationId) -> bool {

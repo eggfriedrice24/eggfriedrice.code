@@ -4,7 +4,7 @@ use std::os::unix::fs::PermissionsExt as _;
 
 use efr_protocol::{
     CallId, ConversationId, ErrorBody, ErrorCode, Event, EventEnvelope, ForwardOutcome, HeldReason,
-    InputWait, JobId, JobState, JobStopBy, Seq, TurnId,
+    InputWait, JobId, JobState, JobStopBy, Seq, TurnId, WakeLimitOf,
 };
 use pretty_assertions::assert_eq;
 
@@ -169,8 +169,8 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         job_id: JobId::nth(2),
         source_seq: Seq::new(7),
         reason,
-        limit: None,
-        limit_of: None,
+        limit: Some(6),
+        limit_of: Some(WakeLimitOf::Conversation),
     };
     let detached = |input| Event::ShellCommandDetached {
         call_id: CallId::from_uuid(uuid::Uuid::from_u128(4)),
@@ -212,7 +212,15 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         ("question", question(), None, Some("a question waits")),
         ("wake end", completed(), Some(&wake), Some("job notice turn finished")),
         ("wake failed", failed.clone(), Some(&wake), Some("job notice turn failed")),
-        ("held", held(HeldReason::WakeLimit), None, Some("job notices wait for your next prompt")),
+        (
+            "held",
+            held(HeldReason::WakeLimit),
+            None,
+            Some(
+                "job notices wait for your next prompt \u{b7} this conversation reached its 6 \
+                 notice turns this hour",
+            ),
+        ),
         ("input", detached(InputWait::Visible), None, Some("a command waits for input")),
         ("password", changed(InputWait::Hidden), None, Some("a command waits for input")),
         ("prompt end", completed(), None, None),
@@ -225,7 +233,7 @@ fn only_the_rows_that_need_the_user_give_a_desktop_notice() {
         ("thought of a wake turn", thought, Some(&wake), None),
     ];
     for (case, event, wake, what) in cases {
-        assert_eq!(desktop_what(&event, wake), what, "{case}");
+        assert_eq!(desktop_what(&event, wake).as_deref(), what, "{case}");
     }
 }
 
@@ -496,27 +504,38 @@ fn a_job_that_ended_by_itself_is_the_line_of_the_design() {
 
 #[test]
 fn held_notice_line_names_reason() {
-    let held = |reason| Event::JobNoticeHeld {
+    let held = |reason, limit, limit_of| Event::JobNoticeHeld {
         job_id: JobId::nth(2),
         source_seq: Seq::new(7),
         reason,
-        limit: None,
-        limit_of: None,
+        limit,
+        limit_of,
     };
+    let (conversation, daemon) = (Some(WakeLimitOf::Conversation), Some(WakeLimitOf::Daemon));
     let cases = [
-        (HeldReason::NotAuto, "the conversation is not in auto"),
-        (HeldReason::WakeLimit, "wake limit reached"),
-        (HeldReason::WakeTurnJob, "job of a wake turn"),
-        (HeldReason::DaemonRestart, "efrd restarted"),
-        (HeldReason::WakesOff, "jobs.max_wakes_per_hour is 0"),
+        (HeldReason::NotAuto, None, None, "the conversation is not in auto"),
+        (HeldReason::WakeLimit, None, None, "the hourly limit of notice turns is reached"),
+        (
+            HeldReason::WakeLimit,
+            Some(6),
+            conversation,
+            "this conversation reached its 6 notice turns this hour",
+        ),
+        (
+            HeldReason::WakeLimit,
+            Some(12),
+            daemon,
+            "the hourly limit of all conversations (12) is reached",
+        ),
+        (HeldReason::WakeTurnJob, None, None, "job of a wake turn"),
+        (HeldReason::DaemonRestart, None, None, "efrd restarted"),
+        (HeldReason::WakesOff, None, conversation, "jobs.max_wakes_per_hour is 0"),
+        (HeldReason::WakesOff, None, daemon, "jobs.max_wakes_per_hour_daemon is 0"),
     ];
-    for (reason, why) in cases {
+    for (reason, limit, limit_of, why) in cases {
         assert_eq!(
-            line(&held(reason), Some("fix nginx"), None).as_deref(),
-            Some(
-                format!("efr: job j2 waits for your next prompt: fix nginx; no wake turn ({why})")
-                    .as_str()
-            )
+            line(&held(reason, limit, limit_of), Some("fix nginx"), None).as_deref(),
+            Some(format!("efr: job j2 waits for your next prompt: fix nginx; {why}").as_str())
         );
     }
 }

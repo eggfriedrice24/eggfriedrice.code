@@ -10,6 +10,7 @@ use std::time::Duration;
 use efr_protocol::{
     ApprovalDecision, EffectiveSettings, Event, EventEnvelope, FullModeStatus, HeldReason,
     JobState, JobStopBy, Mode, ModeFallback, NoticeKind, SandboxStatus, Seq, TurnId, TurnSettings,
+    WakeLimitOf,
 };
 use efr_provider::{ContentBlock, Message, Request, Role};
 use pretty_assertions::assert_eq;
@@ -99,15 +100,26 @@ async fn wake(h: &mut Harness) -> TurnId {
 
 /// Waits for the `job_notice_held` of the event `seq`, and returns its reason.
 async fn held(h: &mut Harness, seq: u64) -> HeldReason {
+    held_limit(h, seq).await.0
+}
+
+/// Waits for the `job_notice_held` of the event `seq`, and returns its reason, the
+/// number of the limit that held it and which limit that is.
+async fn held_limit(h: &mut Harness, seq: u64) -> (HeldReason, Option<u32>, Option<WakeLimitOf>) {
     let event = h
         .wait_for(
             |e| matches!(e, Event::JobNoticeHeld { source_seq, .. } if source_seq.get() == seq),
         )
         .await;
-    let Event::JobNoticeHeld { reason, .. } = event else {
+    let Event::JobNoticeHeld { reason, limit, limit_of, .. } = event else {
         unreachable!("wait_for returns an event it accepted");
     };
-    reason
+    (reason, limit, limit_of)
+}
+
+/// How often the actor asked the daemon-wide limit of notice turns.
+fn daemon_asks(h: &Harness) -> usize {
+    h.toolbox.daemon_wakes.lock().unwrap().1
 }
 
 /// The texts of the first message of `request`'s newest turn: the user message after
@@ -341,7 +353,9 @@ async fn held_notice_rides_in_next_prompt_turn() {
     let (mut h, script, _) = with_job(setup, Vec::new()).await;
     let notice = ended(&h, 1, 900, true);
     notify(&h, notice.clone()).await;
-    assert_eq!(held(&mut h, 900).await, HeldReason::WakesOff);
+    let hold = held_limit(&mut h, 900).await;
+    assert_eq!(hold, (HeldReason::WakesOff, None, Some(WakeLimitOf::Conversation)));
+    assert_eq!(daemon_asks(&h), 0, "a limit of 0 of the conversation asks no start of efrd");
 
     let sent = h.prompt("go on").await;
     h.wait_end(sent.turn_id).await;
@@ -643,9 +657,13 @@ async fn wake_limit_six_per_hour() {
         notify(&h, matched(&h, 1, seq)).await;
         wake(&mut h).await;
     }
+    assert_eq!(daemon_asks(&h), 6, "each wake turn took one start of efrd");
     notify(&h, matched(&h, 1, 906)).await;
-    assert_eq!(held(&mut h, 906).await, HeldReason::WakeLimit);
+    let hold = held_limit(&mut h, 906).await;
+    assert_eq!(hold, (HeldReason::WakeLimit, Some(6), Some(WakeLimitOf::Conversation)));
     assert_eq!(h.handle.state().await.unwrap().running, None);
+    // The conversation's own limit held it, so it spent no start of efrd.
+    assert_eq!(daemon_asks(&h), 6);
 
     // An hour later one more may start, and it takes the notice that waited.
     h.clock.advance(Duration::from_secs(3600));
@@ -671,7 +689,8 @@ async fn notice_over_wake_limit_waits_for_next_turn() {
     wake(&mut h).await;
     let over = matched(&h, 1, 901);
     notify(&h, over.clone()).await;
-    assert_eq!(held(&mut h, 901).await, HeldReason::WakeLimit);
+    let hold = held_limit(&mut h, 901).await;
+    assert_eq!(hold, (HeldReason::WakeLimit, Some(1), Some(WakeLimitOf::Conversation)));
 
     let sent = h.prompt("status?").await;
     h.wait_end(sent.turn_id).await;
@@ -682,9 +701,24 @@ async fn notice_over_wake_limit_waits_for_next_turn() {
 #[tokio::test]
 async fn the_daemon_wide_limit_holds_a_notice() {
     let (mut h, _, _) = with_job(auto(), Vec::new()).await;
-    h.toolbox.wakes_denied.store(true, std::sync::atomic::Ordering::SeqCst);
+    h.toolbox.daemon_wakes.lock().unwrap().0 = Some(12);
     notify(&h, ended(&h, 1, 900, true)).await;
-    assert_eq!(held(&mut h, 900).await, HeldReason::WakeLimit);
+    let hold = held_limit(&mut h, 900).await;
+    assert_eq!(hold, (HeldReason::WakeLimit, Some(12), Some(WakeLimitOf::Daemon)));
+    assert_eq!(
+        hold.0.words(hold.1, hold.2, false),
+        "the hourly limit of all conversations (12) is reached"
+    );
+}
+
+#[tokio::test]
+async fn a_daemon_wide_limit_of_0_holds_a_notice_as_wakes_off() {
+    let (mut h, _, _) = with_job(auto(), Vec::new()).await;
+    h.toolbox.daemon_wakes.lock().unwrap().0 = Some(0);
+    notify(&h, ended(&h, 1, 900, true)).await;
+    let hold = held_limit(&mut h, 900).await;
+    assert_eq!(hold, (HeldReason::WakesOff, None, Some(WakeLimitOf::Daemon)));
+    assert_eq!(hold.0.words(hold.1, hold.2, false), "jobs.max_wakes_per_hour_daemon is 0");
 }
 
 #[tokio::test]

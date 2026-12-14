@@ -971,7 +971,7 @@ model, because your system keeps a history of notices:
 | `app: failed after 1m 3s` | The same, for a failed turn. |
 | `app: job notice turn finished` | A job notice turn ended (at a waiting prompt). |
 | `app: job notice turn failed` | A job notice turn failed (at a waiting prompt). |
-| `app: job notices wait for your next prompt` | Job notices reached the wake limit (at a waiting prompt). |
+| `app: job notices wait for your next prompt · the hourly limit of all conversations (12) is reached` | Job notices reached an hourly limit (at a waiting prompt). The body names the limit: the limit of this conversation (`this conversation reached its 6 notice turns this hour`) or the limit of all conversations, with its number. |
 
 - The place is the name of the project, else the last part of the directory, else
   `~`.

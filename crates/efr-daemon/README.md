@@ -1355,7 +1355,9 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   has no previous turn, so every job of the conversation counts.
 - The daemon-wide limit of wake turns (`jobs/wakes.rs`): `Toolbox::wake_allowed` counts
   the wake turns of every conversation in the last hour against
-  `jobs.max_wakes_per_hour_daemon`, seeded at start from the store's wake turns.
+  `jobs.max_wakes_per_hour_daemon`, seeded at start from the store's wake turns. A no
+  gives the number of the limit, which the actor records in `job_notice_held` with
+  `limit_of: daemon`.
 - Retention (`jobs/retention.rs`): the hourly snapshot collector removes a job's output
   7 days after the job's end, and keeps at most 20 outputs of ended jobs per
   conversation; only a `j<n>.out` in a `jobs` dir, and a link as a link.
@@ -1841,7 +1843,8 @@ j3 ended after 4m 12s (exit 0) · npm run build` for a command that ended by its
 with the command from the store and a failed exit code in the error role and `· efr
 jobs` at the end; `efr: job j3 stopped by you: <title>` for a job that something
 stopped; with the processes that may still run and a lost launcher),
-or a job's notice waits for the next prompt (`...; no wake turn (wake limit reached)`),
+or a job's notice waits for the next prompt (`...; the hourly limit of all
+conversations (12) is reached`, in the words of `HeldReason::words`),
 or efr forwards a port of a job or says why not (`efr: <title>: job j1 listens on
 127.0.0.1:8765 -> http://localhost:8765`; the title comes first, so a cut never takes
 the URL), or a command still runs in the hidden shell after its call answered (`efr:
@@ -1889,8 +1892,10 @@ prints the rows at once and sends the desktop notice. `desktop_what` decides the
 `<what>` of a body: `a question waits` (an approval or the model's question), `a
 command waits for input` (a command left in
 the hidden shell that waits for input that efr keeps for the user), `job notice turn
-finished`, `job notice turn failed`, and `job notices wait for your next prompt`
-(`job_notice_held` with the reason `wake_limit` only). Job ends, port forwards, the end
+finished`, `job notice turn failed`, and `job notices wait for your next prompt · <the
+limit>` (`job_notice_held` with the reason `wake_limit` only; the limit in the words of
+its row, `HeldReason::words`, such as `this conversation reached its 6 notice turns
+this hour`). Job ends, port forwards, the end
 or failure of a turn that a prompt started, restarts and config notices get no body.
 `place` gives the `<place>`: the name of the project of the conversation's last scope
 (its registered name, else the last part of its root), else the last part of the

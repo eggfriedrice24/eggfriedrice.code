@@ -1,4 +1,4 @@
-use efr_protocol::{HeldReason, InputWait, JobId, QuestionId, Seq, TurnId};
+use efr_protocol::{HeldReason, InputWait, JobId, QuestionId, Seq, TurnId, WakeLimitOf};
 use pretty_assertions::assert_eq;
 
 use super::*;
@@ -53,10 +53,10 @@ fn a_row_names_its_call_its_turn_or_its_event() {
         job_id: JobId::nth(2),
         source_seq: Seq::new(7),
         reason: HeldReason::WakeLimit,
-        limit: None,
-        limit_of: None,
+        limit: Some(12),
+        limit_of: Some(WakeLimitOf::Daemon),
     };
-    let waits = |what, question| What::Waits { what, question };
+    let waits = |what: &'static str, question| What::Waits { what: what.into(), question };
     let cases = [
         (question, None, Subject::Call(call()), waits(QUESTION_WAITS, true)),
         (input, None, Subject::Call(call()), waits("a command waits for input", false)),
@@ -65,7 +65,11 @@ fn a_row_names_its_call_its_turn_or_its_event() {
             held,
             None,
             Subject::Event(Seq::new(9)),
-            waits("job notices wait for your next prompt", false),
+            waits(
+                "job notices wait for your next prompt \u{b7} the hourly limit of all \
+                 conversations (12) is reached",
+                false,
+            ),
         ),
     ];
     for (event, wake, subject, what) in cases {
