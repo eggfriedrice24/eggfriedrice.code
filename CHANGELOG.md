@@ -30,16 +30,17 @@ into the GitHub release notes, and it stops when the section is missing.
 
 - Full mode asks no question and has no floors. It refuses a delete of your home
   directory, of `/` or of a directory above your home directory that the command line
-  shows, such as `rm -rf ~` or `rm -rf /*`. It also reads each variable and each
-  substitution of a delete line as empty, and refuses the line when that reading
-  deletes such a directory, such as `rm -rf "$X"/*` or `cd $BUILD && rm -rf *`. Write
-  the path with no variable. The row of a refused call shows its command muted. It
-  no longer asks before sudo, a container, a cron entry, a write of `~/.zshrc`, a
-  settings change or another delete, and it no longer denies secrets or efr's own
-  files, so a command in full mode can read efr's stored keys and change
-  `config.toml`. `efr undo`, the record, the gate
-  `permissions.allow_full` and the limit for phone turns and job notice turns stay.
-  sudo asks for your password.
+  shows, such as `rm -rf ~` or `rm -rf /*`. Full mode no longer asks before sudo, a
+  container, a cron entry, a write of `~/.zshrc`, a settings change or another
+  delete, and it no longer denies secrets or efr's own files, so a command in full
+  mode can read efr's stored keys and change `config.toml`. `efr undo`, the record,
+  the gate `permissions.allow_full` and the limit for phone turns and job notice
+  turns stay. sudo asks for your password.
+- In full mode efr also reads each variable and each substitution of a delete line as
+  empty, and refuses the line when that reading deletes such a directory, such as
+  `rm -rf "$X"/*` or `cd $BUILD && rm -rf *`. The model then writes the path with no
+  variable.
+- The row of a refused call shows its command muted.
 - What full mode still refuses, besides those deletes: a rule of yours that denies; a
   rule of yours that asks (full mode asks no question, so it is a refusal); and, in a
   background job, a program that outlives the job and sudo. In full mode a rule also
@@ -50,8 +51,9 @@ into the GitHub release notes, and it stops when the section is missing.
   of what `find ~` prints, a wrapper behind `find -exec`, `builtin cd`, `chdir`,
   the dir option of `env -C`, `sudo -D` and `run0 -D` (also after other options, as
   in `sudo -u root -D / ...`), and a `find -path` pattern that matches each path.
-- A change of `config.toml` that a full turn makes and that loosens permissions stays
-  held after the turn ends. Only `efr config reload` loads it.
+- A command or a file tool of a full turn can now write `config.toml`. A change that
+  loosens permissions stays held until you run `efr config reload`, also when the turn
+  ends before efrd reads the change.
 - 3 refused deletes in a row stop the turn, in `auto` and in full mode. The row of a
   refused delete says what it deletes.
 - The permission mode stays with the conversation. `,resume` in another terminal gives
