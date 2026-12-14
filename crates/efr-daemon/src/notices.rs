@@ -741,12 +741,13 @@ async fn notify(state: &State, envelope: &EventEnvelope, left: Option<&Left>) {
         return;
     };
     let title = summary.title.as_deref();
-    let command = job_command(&state.readers, conversation_id, &envelope.event).await;
-    let known = Known {
-        conversation: Some(conversation_id),
-        tty: Some(tty.as_str()),
-        command: command.as_deref(),
+    // NOTE: `job_ended` carries the first line of its command (v0.0.17), so the line of
+    // a job's end reads no store.
+    let command = match &envelope.event {
+        Event::JobEnded { command, .. } => command.as_deref(),
+        _ => None,
     };
+    let known = Known { conversation: Some(conversation_id), tty: Some(tty.as_str()), command };
     let text = line_with(&envelope.event, title, wake.as_ref(), known).or_else(|| shell(title));
     let Some(text) = text else {
         return;
@@ -762,33 +763,6 @@ async fn notify(state: &State, envelope: &EventEnvelope, left: Option<&Left>) {
     match state.connections.decide(notice, state.clock.now()) {
         Decision::Write(notice) => write(state, notice).await,
         Decision::Shown | Decision::Held => {}
-    }
-}
-
-/// The most recent jobs of a conversation that the notice of a job's end looks at for
-/// its command.
-const JOBS_LOOKED_AT: u32 = 200;
-
-/// The command line of the job that `event` ends, when it is a `job_ended`; `None` for
-/// any other event, or when the store does not have it.
-async fn job_command(
-    readers: &efr_store::Readers,
-    conversation_id: ConversationId,
-    event: &Event,
-) -> Option<String> {
-    let Event::JobEnded { job_id, .. } = event else {
-        return None;
-    };
-    let job_id = job_id.clone();
-    let read = readers
-        .with(move |conn| efr_store::jobs::of_conversation(conn, conversation_id, JOBS_LOOKED_AT))
-        .await;
-    match read {
-        Ok(rows) => rows.into_iter().find(|row| row.info.id == job_id).map(|row| row.info.command),
-        Err(error) => {
-            tracing::warn!(error = %error, %conversation_id, "the job of a notice could not be read");
-            None
-        }
     }
 }
 

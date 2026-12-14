@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use efr_conversation::{JobNoticeInput, NoticeBody, notice_text};
-use efr_protocol::{Blocked, Event, JobInfo, NoticeKind};
+use efr_protocol::{Blocked, Event, JobFacts, JobInfo, NoticeKind};
 use efr_store::Batch;
 use efr_tools::{JobStartFacts, blocked_note, job_no_route_note, job_refused_text};
 
@@ -258,6 +258,7 @@ impl JobTable {
         let after = self.inner.clock.now().duration_since(info.started_at);
         let after_secs = u64::try_from(after.as_secs()).unwrap_or(0);
         let event = Event::JobRefused { job_id: info.id.clone(), after_secs, no_route: count };
+        let facts = JobFacts::of(&event);
         let committed = self.inner.writer.append(Batch::new().event(key.conversation, event)).await;
         let seq = match committed {
             Ok(committed) => last_seq(&committed),
@@ -270,10 +271,8 @@ impl JobTable {
         let shown = info.output.display().to_string();
         let text = notice_text(&info, &shown, NoticeBody::Refused { note: &note });
         tracing::info!(conversation = %key.conversation, job = %info.id, count, "the sandbox refused a running job a send");
-        self.notify(
-            key.conversation,
-            JobNoticeInput::new(info, NoticeKind::Refused, seq, text, true),
-        );
+        let input = JobNoticeInput::new(info, NoticeKind::Refused, seq, text, true);
+        self.notify(key.conversation, input.with_facts(facts));
     }
 }
 

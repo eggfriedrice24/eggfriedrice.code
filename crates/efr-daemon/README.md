@@ -1300,8 +1300,11 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   start time that the scan found), and kills the job's cgroup (`jobs/cgroup.rs`,
   ADR 0021: `cgroup.kill`, else SIGKILL to each pid of `cgroup.procs`; it keeps the
   most memory and the CPU time in `JobInfo::cgroup` and removes the dir). Then it reads the rest of the output and
-  `result.json`, records `job_ended` (with the processes that may still run and whether
-  the launcher was lost), hands the conversation's actor the notice, and removes the
+  `result.json`, records `job_ended` (with the processes that may still run, whether
+  the launcher was lost and the first line of the command, `efr_protocol::command_line`,
+  v0.0.17), hands the conversation's actor the notice with the facts of its row
+  (`JobFacts::of` of the event; so do a watch batch, a refused send and a notice that
+  waited over a restart), and removes the
   job's dirs. A job that the model stopped, or that efrd stopped because full mode went
   off (`full_off`), gets a notice that wakes no turn; every other end, also a stop by
   the user, wakes the conversation.
@@ -1840,7 +1843,7 @@ A model-side peer holds no `approve` scope at all.
 When a turn finishes or fails, an approval waits (`efr: a question waits in "<title>"
 (/dev/pts/4) · ,resume 019a7c02`, in the warning role), a background job ends (`efr: job
 j3 ended after 4m 12s (exit 0) · npm run build` for a command that ended by itself,
-with the command from the store and a failed exit code in the error role and `· efr
+with the command from `job_ended` (no store read) and a failed exit code in the error role and `· efr
 jobs` at the end; `efr: job j3 stopped by you: <title>` for a job that something
 stopped; with the processes that may still run and a lost launcher),
 or a job's notice waits for the next prompt (`...; the hourly limit of all

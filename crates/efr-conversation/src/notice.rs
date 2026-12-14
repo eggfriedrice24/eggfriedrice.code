@@ -14,7 +14,7 @@
 
 use std::fmt::Write as _;
 
-use efr_protocol::{BATCH_HEAD, JobInfo, JobState, JobStopBy, NoticeKind, Seq};
+use efr_protocol::{BATCH_HEAD, JobFacts, JobInfo, JobState, JobStopBy, NoticeKind, Seq};
 use efr_stdx::text::is_format;
 
 /// The line of every notice that says that no person wrote it.
@@ -108,13 +108,25 @@ pub struct JobNoticeInput {
     /// turn that a prompt starts, such as for a job that ran when efrd restarted. The
     /// actor also holds the notices of a job that a notice turn started.
     pub wakes: bool,
+    /// The facts of the row of the source event (`JobFacts::of`), which the
+    /// `job_notice` of the turn that takes the notice carries: a view of that turn
+    /// never sees the older source event. `None` when the daemon has no event for it.
+    pub facts: Option<Box<JobFacts>>,
 }
 
 impl JobNoticeInput {
     /// The notice `text` of `kind` about `job`, from the event `source_seq`, which may
-    /// start a turn when `wakes`.
+    /// start a turn when `wakes`, with no facts of a row.
     pub fn new(job: JobInfo, kind: NoticeKind, source_seq: Seq, text: String, wakes: bool) -> Self {
-        JobNoticeInput { job, kind, source_seq, text, wakes }
+        JobNoticeInput { job, kind, source_seq, text, wakes, facts: None }
+    }
+
+    /// The notice with `facts`, the facts of the row of its source event
+    /// (`JobFacts::of`).
+    #[must_use]
+    pub fn with_facts(mut self, facts: Option<JobFacts>) -> Self {
+        self.facts = facts.map(Box::new);
+        self
     }
 
     /// True for the end notice of a job that the model stopped, or that efrd stopped

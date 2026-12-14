@@ -44,8 +44,8 @@ use std::time::Duration;
 use efr_config::JobsSettings;
 use efr_conversation::{JobNoticeInput, NoticeBody, notice_text, notice_text_refused};
 use efr_protocol::{
-    CallId, ConversationId, Event, InputWait, JobId, JobInfo, JobState, JobStopBy, Launch,
-    NoticeKind, Seq, SurfaceChange, TurnId,
+    CallId, ConversationId, Event, InputWait, JobFacts, JobId, JobInfo, JobState, JobStopBy,
+    Launch, NoticeKind, Seq, SurfaceChange, TurnId, command_line,
 };
 use efr_sandbox::{RESULT_FILE, SandboxResult};
 use efr_stdx::paths::Dirs;
@@ -983,6 +983,7 @@ impl JobTable {
                 wakes_left: wakes,
                 no_route,
             };
+            let facts = JobFacts::of(&event);
             let committed =
                 self.inner.writer.append(Batch::new().event(key.conversation, event)).await;
             let seq = match committed {
@@ -992,10 +993,8 @@ impl JobTable {
                     continue;
                 }
             };
-            self.notify(
-                key.conversation,
-                JobNoticeInput::new(info.clone(), NoticeKind::Watch, seq, text, true),
-            );
+            let input = JobNoticeInput::new(info.clone(), NoticeKind::Watch, seq, text, true);
+            self.notify(key.conversation, input.with_facts(facts));
         }
         None
     }
@@ -1316,7 +1315,7 @@ impl JobTable {
                 bus_refused: Vec::new(),
                 bus_refused_more: 0,
                 no_route: 0,
-                command: None,
+                command: Some(command_line(&info.command)),
             };
             let batch = Batch::new().event(info.conversation_id, event.clone());
             self.inner.writer.append(batch).await?;
@@ -1407,7 +1406,8 @@ impl JobTable {
                     }
                     _ => return None,
                 };
-                let input = JobNoticeInput::new(job, kind, notice.source_seq, text, false);
+                let input = JobNoticeInput::new(job, kind, notice.source_seq, text, false)
+                    .with_facts(JobFacts::of(&notice.event));
                 Some(Notice { conversation: notice.conversation_id, input })
             })
             .collect())
@@ -1815,7 +1815,7 @@ impl JobTask {
             bus_refused: bus.refused,
             bus_refused_more: bus.more,
             no_route,
-            command: None,
+            command: Some(command_line(&info.command)),
         };
         // NOTE: the launcher ended, so its pid leaves the model-side list before the
         // record: a reader that sees `JobEnded` sees the list without it. A session that
@@ -1827,6 +1827,7 @@ impl JobTask {
                 guard.sessions.insert(self.pid);
             }
         }
+        let facts = JobFacts::of(&event);
         let committed =
             table.inner.writer.append(Batch::new().event(self.key.conversation, event)).await;
         // NOTE: before the job leaves the table, so an undo waits until the job's files
@@ -1864,7 +1865,7 @@ impl JobTask {
                     !matches!(ended.stopped_by, Some(JobStopBy::Model | JobStopBy::FullOff));
                 let input =
                     JobNoticeInput::new(final_info.clone(), NoticeKind::Exited, seq, text, wakes);
-                table.notify(self.key.conversation, input);
+                table.notify(self.key.conversation, input.with_facts(facts));
             }
             Err(error) => {
                 tracing::warn!(%error, job = %info.id, "the end of a job could not be recorded");

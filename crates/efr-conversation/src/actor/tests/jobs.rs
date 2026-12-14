@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use efr_protocol::{
     ApprovalDecision, EffectiveSettings, Event, EventEnvelope, FullModeStatus, HeldReason,
-    JobState, JobStopBy, Mode, ModeFallback, NoticeKind, SandboxStatus, Seq, TurnId, TurnSettings,
-    WakeLimitOf,
+    JobFacts, JobId, JobState, JobStopBy, Mode, ModeFallback, NoticeKind, SandboxStatus, Seq,
+    TurnId, TurnSettings, WakeLimitOf,
 };
 use efr_provider::{ContentBlock, Message, Request, Role};
 use pretty_assertions::assert_eq;
@@ -297,7 +297,7 @@ async fn restart_notice_never_wakes() {
 async fn restart_records_held_notice_once() {
     let (mut h, _, _) = with_job(auto(), Vec::new()).await;
     let end = Event::JobEnded {
-        job_id: efr_protocol::JobId::nth(1),
+        job_id: JobId::nth(1),
         state: JobState::Exited,
         exit_code: Some(1),
         stopped_by: None,
@@ -351,7 +351,18 @@ async fn held_notice_rides_in_next_prompt_turn() {
     let mut setup = auto();
     setup.config.max_wakes_per_hour = 0;
     let (mut h, script, _) = with_job(setup, Vec::new()).await;
-    let notice = ended(&h, 1, 900, true);
+    let facts = JobFacts::Ended {
+        job_id: JobId::nth(1),
+        state: JobState::Exited,
+        exit_code: Some(1),
+        stopped_by: None,
+        ran_secs: 119,
+        command: Some("npm run dev".to_owned()),
+        surface_changes: Vec::new(),
+        quarantined: false,
+        still_runs: false,
+    };
+    let notice = ended(&h, 1, 900, true).with_facts(Some(facts.clone()));
     notify(&h, notice.clone()).await;
     let hold = held_limit(&mut h, 900).await;
     assert_eq!(hold, (HeldReason::WakesOff, None, Some(WakeLimitOf::Conversation)));
@@ -364,6 +375,8 @@ async fn held_notice_rides_in_next_prompt_turn() {
     let events = turn_events(&h, sent.turn_id).await;
     assert!(matches!(&events[0].event, Event::PromptQueued { .. }));
     assert!(matches!(&events[1].event, Event::JobNotice { woke: false, .. }));
+    // The view of this turn never sees the source event, so the notice carries its row.
+    assert_eq!(JobFacts::of(&events[1].event), Some(facts));
 }
 
 /// The mode that the turn `turn_id` started with.

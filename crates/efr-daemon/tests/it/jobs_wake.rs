@@ -19,8 +19,8 @@ use async_trait::async_trait;
 use efr_conversation::NOT_USER_INPUT;
 use efr_protocol::{
     ApprovalDecision, ApprovalRespond, ApprovalRespondResult, ConversationId, Event, EventEnvelope,
-    HeldReason, JobState, Method, Mode, NoticeKind, PromptSendResult, TurnId, TurnSettings,
-    WakeLimitOf,
+    HeldReason, JobFacts, JobState, Method, Mode, NoticeKind, PromptSendResult, TurnId,
+    TurnSettings, WakeLimitOf,
 };
 use efr_provider::{
     Message, Provider, ProviderError, ProviderEvent, ProviderId, ProviderStream, Request, Role,
@@ -313,6 +313,22 @@ fn notices(events: &[EventEnvelope]) -> Vec<(TurnId, String, NoticeKind, bool, S
         .collect()
 }
 
+/// The facts of the row of each `job_notice` of `events`, and the facts of the row of
+/// its source event: a pair of equal values for each notice.
+fn facts(events: &[EventEnvelope]) -> Vec<(Option<JobFacts>, Option<JobFacts>)> {
+    events
+        .iter()
+        .filter_map(|envelope| match &envelope.event {
+            Event::JobNotice { source_seq, facts, .. } => {
+                let source = events.iter().find(|source| source.seq == *source_seq);
+                let source = source.expect("the source event of the notice");
+                Some((facts.as_deref().cloned(), JobFacts::of(&source.event)))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
 /// Each `job_notice_held` of `events`: the job and the reason.
 fn held(events: &[EventEnvelope]) -> Vec<(String, HeldReason)> {
     events
@@ -366,6 +382,14 @@ async fn job_notice_wakes_idle_conversation() {
         |event| matches!(event, Event::TurnStarted { turn_id, .. } if *turn_id == wake),
     );
     assert!(ended < noticed && noticed < started, "{ended} < {noticed} < {started}");
+    // The end carries the first line of the command, and the notice the facts of its row.
+    let [(notice, source)] = facts(&events).try_into().unwrap();
+    assert_eq!(notice, source);
+    let Some(JobFacts::Ended { command, exit_code, .. }) = notice else {
+        panic!("the facts of a job's end: {notice:?}");
+    };
+    let line = blocked(&fifo, "echo 'panic: out of cheese'; exit 3");
+    assert_eq!((command.as_deref(), exit_code), (Some(line.as_str()), Some(3)));
     // The provider saw the wake turn's first message: the preamble and the notice, and
     // no prompt.
     let firsts = model.firsts();
@@ -444,6 +468,12 @@ async fn watch_match_wakes_model() {
     assert_eq!((turn, job_id.as_str(), kind, woke), (wake, "j1", NoticeKind::Watch, true));
     assert!(text.contains("state=\"running\" watch=\"matched\""), "{text}");
     assert!(text.contains("matched: listening on port 3000\nnotices left: 2\n"), "{text}");
+    let [(notice, source)] = facts(&events).try_into().unwrap();
+    assert_eq!(notice, source);
+    let Some(JobFacts::Matched { line, lines, .. }) = notice else {
+        panic!("the facts of a match: {notice:?}");
+    };
+    assert_eq!((line.as_str(), lines), ("listening on port 3000", 1));
     let firsts = model.firsts();
     assert_eq!(firsts[1][1..], [text], "the wake turn's first message holds the match");
     // NOTE: the job still runs; it ends at efrd's stop, which wakes nobody.
@@ -727,6 +757,10 @@ async fn restart_notice_does_not_wake() {
     let taken: Vec<(TurnId, bool)> =
         notices(&events).into_iter().map(|(turn, _, _, woke, _)| (turn, woke)).collect();
     assert_eq!(taken, [(last, false)]);
+    // The notice that rides in the prompt's turn carries the row of the job's end.
+    let [(notice, source)] = facts(&events).try_into().unwrap();
+    assert!(matches!(notice, Some(JobFacts::Ended { .. })), "{notice:?}");
+    assert_eq!(notice, source);
     let firsts = model.firsts();
     let [_, after] = firsts.try_into().unwrap();
     assert_eq!(after[1], "what happened to the job?");

@@ -691,11 +691,12 @@ async fn restart_reads_leftover_result() {
     };
     std::fs::write(call_dir.join(efr_sandbox::RESULT_FILE), result.to_json().unwrap()).unwrap();
     scene.table.recover().await.unwrap();
-    let Event::JobEnded { survivors, surface_changes, quarantined, launcher_lost, .. } =
+    let Event::JobEnded { survivors, surface_changes, quarantined, launcher_lost, command, .. } =
         scene.ended(1).await
     else {
         unreachable!()
     };
+    assert_eq!(command.as_deref(), Some("job 1"), "the end of the last efrd's job names it");
     assert_eq!(survivors, ["sudo"]);
     assert_eq!(surface_changes, [change]);
     assert!(quarantined);
@@ -713,6 +714,14 @@ async fn undelivered_notices_sent_at_start() {
     assert_eq!(notice.conversation, scene.conversation);
     assert_eq!(notice.input.kind, NoticeKind::Exited);
     assert!(!notice.input.wakes, "a notice of a restart never starts a turn");
+    let facts = notice.input.facts.as_deref();
+    assert!(
+        matches!(
+            facts,
+            Some(efr_protocol::JobFacts::Ended { command: Some(command), .. }) if command == "job 1"
+        ),
+        "the notice carries the row of the job's end: {facts:?}"
+    );
     assert!(
         notice.input.text.starts_with("<job id=\"j1\" state=\"stopped\""),
         "{}",

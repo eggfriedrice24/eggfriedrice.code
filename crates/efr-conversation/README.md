@@ -417,7 +417,10 @@ turns.
   turn that a prompt starts takes the waiting notices after its prompt, in its first
   message. A turn takes at most 10 notices and 32 KiB of their text; one more line
   names the rest (`N more job notices; call jobs to read them`). The turn records one
-  `job_notice` per notice in the batch of its `turn_started`, before it. While the
+  `job_notice` per notice in the batch of its `turn_started`, before it, with the
+  facts of the row of the notice's source event (`JobNoticeInput::facts`, which efrd
+  sets with `with_facts` from `JobFacts::of`; v0.0.17): a view of that turn never
+  sees the older source event. While the
   conversation is idle (no turn, compaction, undo or queued prompt), a notice starts a
   wake turn: its first message is the preamble and the notices, with no prompt (the
   first line of its preamble says that a job notice started the turn and that the user
