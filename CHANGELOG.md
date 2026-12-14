@@ -146,6 +146,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - A watch whose batch repeats the last reading spends no notice. efr reads two batches
   as the same when only their clock times and dates differ. The next notice tells the
   model how many batches repeated.
+- The reviewer gets one more ask after an answer that efr cannot read, as after an
+  empty reason. A category or a reason over efr's limit is cut, and the verdict holds.
+  `efr history --verbose` says why a model was skipped, such as `not JSON`, `wrong
+  members` or `too long`, not `parse error`.
 
 ### Fixed
 
@@ -192,6 +196,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr shell` no longer says that the hidden shell is free while a call of the turn
   runs in it.
 - `efr conversation delete` no longer names a terminal that is gone.
+- An exit row of `efr history -v` says `missing` for a socket, a device or a hidden
+  path that does not exist. Before, it said `exists`.
 
 ## [0.0.16] - 2026-12-09
 
