@@ -77,6 +77,7 @@ printenv ANTHROPIC_API_KEY | efr login anthropic
 - `,new` starts a new conversation, `,resume` finds an older one, and `efr conversation delete` deletes one.
 - `,mode`, `,model` and `,effort` choose the permission mode, the model and the effort for one terminal.
 - `efr diff` shows what the last turn changed, and `efr undo` takes it back.
+- `,last` shows the last turn in full, and `,copy` copies its answer to the clipboard.
 
 [Your first prompt](docs/start/first-prompt.md) tells more.
 

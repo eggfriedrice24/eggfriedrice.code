@@ -27,13 +27,13 @@ A reply has no line for its scope: the prompt line shows it. A line at the start
 the reply names each change of conversation, and only a change:
 
 ```text
-↪ back to "fix steer race" in app (2 h ago)
-↪ back to "nftables rules" at home (2 h ago)
-↪ new conversation for app (from home)
-↪ new conversation at home (from app)
-↪ new conversation for app (the last one was idle for 13 h)
-↪ new conversation for app ("fix the tests" moved to /dev/pts/7)
-↪ picked up "fix the proxy test" in app (25 min ago) · ,new starts fresh
+  ↪ back to "fix steer race" in app (2 h ago)
+  ↪ back to "nftables rules" at home (2 h ago)
+  ↪ new conversation for app (from home)
+  ↪ new conversation at home (from app)
+  ↪ new conversation for app (the last one was idle for 13 h)
+  ↪ new conversation for app ("fix the tests" moved to /dev/pts/7)
+  ↪ picked up "fix the proxy test" in app (25 min ago) · ,new starts fresh
 ```
 
 The mark is in the accent colour, the sentence in the text colour, and the part in
@@ -153,17 +153,18 @@ when these conditions are true:
 - No open terminal holds the conversation.
 - The conversation was active within `conversation.tty_idle_hours`.
 
-The hidden shell of the conversation starts in its last directory, and a line tells
-you:
+The hidden shell of the conversation starts in its last directory, and a row tells
+you (see [The pick-up row](#the-pick-up-row)):
 
 ```text
-↪ picked up "fix the proxy test" in app (25 min ago) · ,new starts fresh
+  ↪ picked up "fix the proxy test" in app (25 min ago) · ,new starts fresh
 ```
 
 A conversation is never open in two terminals. A terminal holds a conversation while
-its shell runs, or while it follows the conversation. The home conversation is never
-picked up. A conversation that no terminal held, such as one of
-an `efr send` in a script, is never picked up.
+its shell runs, or while it follows the conversation. A terminal that is gone, such
+as a closed window, holds nothing: efrd checks that its shell runs, or that its
+terminal device exists. The home conversation is never picked up. A conversation that
+no terminal held, such as one of an `efr send` in a script, is never picked up.
 
 A picked-up conversation keeps its permission mode, but at most `auto`. When the new
 terminal chose no mode, its first prompt runs in the conversation's mode, and the
@@ -175,6 +176,26 @@ then `auto`. `,mode full` brings full mode back. `,resume` brings it back only b
 that next prompt. Until the first prompt, the prompt corner of the new terminal shows
 the mode of `config.toml`. [Permission modes](modes.md#the-mode-of-a-conversation)
 tells more.
+
+### The pick-up row
+
+The pick-up row names the mode of the turn when it is not the mode that the corner of
+your prompt showed, such as when the conversation runs in `cautious` and the corner
+showed `auto`:
+
+```text
+  ↪ picked up "fix the proxy test" in app (25 min ago) · runs as cautious · ,new starts fresh
+```
+
+The mode is in the text colour. The plugin tells `efr` the mode of the corner for each
+command, in `EFR_SHOWN_MODE`. With no such value, such as in a script, the row names no
+mode. A turn in full mode that runs as `auto` names no mode on this row: the line under
+it says so.
+
+When the row does not fit the lane, it drops the age first, then the project, then
+` starts fresh` (`,new` stays). Last, it cuts the title in its middle, between whole
+words, such as `"fix the…test"`. In a narrow lane the line of full mode is short too:
+`this turn runs as auto: full needs ,mode full here`.
 
 `conversation.follow_project = false` keeps one conversation per terminal, in all
 scopes.
@@ -427,8 +448,37 @@ cut, each text of the model is whole, and the rows have no colour and no mark.
 - Without an id, and when this terminal has no conversation, it shows the newest of
   all, after a muted line that says so.
 - `--limit N` and `--cursor` page through a long conversation.
+- `--json` prints the daemon's answer for scripts, as it came, so a field of a newer
+  efrd stays. It goes with `--list`, `--last`, `--limit`, `--cursor` and an id, but
+  not with `--verbose`. With `--list` it prints the list of conversations. Else it
+  prints the page of events of the conversation, with `next_cursor`, and with `--last`
+  only the events of the last turn. With no conversation it prints an empty page,
+  `{"events":[]}`, so a script always reads JSON. The line that names the conversation
+  that efr picked goes to stderr.
 
 `efr history` only shows a conversation. It never moves it to this terminal.
+
+### Copy the last answer
+
+`,copy` copies the last answer of this terminal's conversation to the clipboard.
+`,copy <id>` copies the last answer of another one, and `efr copy` does the same by
+hand:
+
+```text
+~/p/app main ❯ ,copy
+copied the last answer (1.2 KB)
+```
+
+- efr copies plain text: no `●`, no Markdown marks such as `**` or backticks, and no
+  rows of work. A list item keeps its `- `. A citation mark stays as ` [1]`.
+- efr writes the text to the terminal (OSC 52), and the terminal puts it on the
+  clipboard. efr reads no key and never reads the clipboard.
+- In tmux the write needs `set -g set-clipboard on`. When it is off, in GNU screen and
+  on the Linux console, efr says
+  `efr: this terminal does not take clipboard writes (OSC 52); in tmux: set -g
+  set-clipboard on` and copies nothing.
+- When the last turn has no answer, efr says `efr: no answer to copy yet`.
+- In a pipe, `efr copy` prints the text, so `efr copy | wl-copy` works too.
 
 ### Each call in full
 
@@ -436,7 +486,9 @@ cut, each text of the model is whole, and the rows have no colour and no mark.
 [the turn view](turn-view.md#ctrlo-and-the-full-form). Nothing folds. It adds:
 
 - the whole command of each shell call, one command on each row, wrapped under its
-  text, and the last three lines of its output;
+  text, and the last three lines of its output, with a row that counts the earlier
+  lines, such as `… 212 earlier lines`;
+- the `sandbox:` row under a call that had a bus view or the network view;
 - the whole diff of each edit, also of a later edit of the same file;
 - each lane note whole;
 - a row for each thought of the model of 2 seconds or more, such as
@@ -514,7 +566,7 @@ sticky mode, run `,last` too.
 
 These commands act on the conversation of this terminal's last prompt, also after a
 `cd`: `efr history --verbose`, `,last`, `efr undo`, `efr diff`, `efr jobs`,
-`efr compact`, `efr context`, `efr away` and `,!`.
+`efr compact`, `efr context`, `efr away`, `,copy` and `,!`.
 
 ## The model's context
 

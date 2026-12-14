@@ -92,9 +92,12 @@ the command waits for an answer, type it and press Enter.
 - **A plain question**, such as `[Y/n]`, shows as you type it. The agent sees your
   answer if the program shows it.
 - **A prompt that asks no question**, such as `name > `, is a wait only while a
-  process of the command reads the terminal. efr knows this after 3 seconds of quiet
-  output. When the system does not let efrd see it, efr waits 10 seconds. A command
-  that prints part of a line and then works or sleeps does not wait for input.
+  process of the command reads the terminal. After 3 seconds of quiet output, efrd
+  looks once at the processes of the command. When the kernel does not let efrd see
+  them (a setting of your machine, such as Yama `ptrace_scope`), or when a process
+  waits on more than one input at a time, efr counts the row as a wait only after 10
+  seconds. A command that prints part of a line and then works or sleeps does not wait
+  for input.
 - **No prompt.** If a command prints nothing for 10 seconds and efr sees no prompt, a
   dim line offers `Ctrl+\`. Press it to type an input for the command. efr does not
   show this input as you type it. Before you press `Ctrl+\`, what you type goes to the

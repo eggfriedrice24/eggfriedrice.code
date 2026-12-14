@@ -271,6 +271,27 @@ b · ChatGPT plan · from the cache, fetched 2h 5m ago
 * the default · underlined: the default effort · ,model work/claude-sonnet-5 picks one
 ```
 
+The marks are bold, in the accent colour. The window and the efforts are muted; the
+default effort is underlined in the text colour.
+
+When this terminal has a `,model` pick, a second mark column shows: `+` marks the
+model of the pick. A model that is the default and the pick shows `*+`. The legend
+then has two rows:
+
+```text
+work · Claude API · from the backend, fetched 5m ago
+*  claude-opus-5-5    200k            efforts low medium high
+ + claude-sonnet-5    200k            efforts low medium high
+
+* the default of config.toml · + this terminal (,model) · underlined: the default effort
+,model work/claude-sonnet-5 picks one · ,model default clears the choice
+```
+
+The plugin tells `efr` the pick of the terminal in `EFR_TERMINAL_MODEL`, while the pick
+is set. A pick with an account, such as `work/claude-sonnet-5`, marks the row of that
+account. A bare id marks the first account that lists it. With no pick, `efr models`
+shows no `+` column and the legend of one row.
+
 An account that is signed out keeps its head with `signed out`, and its rows are dim.
 It stands inside its kind, in the order of `efr status`. `efr models --names` prints only what `,model` takes, one on each line: the ids, and
 with more than one account each model with its account.

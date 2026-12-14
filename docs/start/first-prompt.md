@@ -251,8 +251,10 @@ efr send "why does cargo test fail?"
 efr new "start a new conversation with this prompt"
 ```
 
-Both take `--mode`, `--model` and `--effort`. `efr send --steer <text>` steers the
-running turn. `efr --help` lists all the commands.
+Both take `--mode`, `--model` and `--effort`. `efr send --conversation <id>` sends the
+prompt to that conversation. The id can be its start, from 4 characters, as `efr
+search` and `efr history --list` show it. `efr send --steer <text>` steers the running
+turn. `efr --help` lists all the commands.
 
 ## When the first prompt fails
 
