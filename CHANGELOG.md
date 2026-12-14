@@ -153,6 +153,7 @@ into the GitHub release notes, and it stops when the section is missing.
 - The live view and `efr history` show the same end rows for a turn whose files only
   a job changed, and the same time for a call that the reviewer allowed.
 - `efr history` shows no undo hint for a turn that `efr undo` already reverted.
+- After Ctrl+Z and `fg` no old live zone stays on the screen.
 - A row of a big delete counts every file: `deleted 1 812 files`.
 - A read outside a project with the home directory as cwd shows its path from `~`.
 
