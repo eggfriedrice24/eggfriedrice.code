@@ -3,11 +3,12 @@
 Status: accepted, 2026-10-20. Amended by ADR 0029 (0.0.15): decision 1 changes. Full
 mode no longer decides as `auto`. It keeps its questions with a fixed list of policy
 rows, the write exits of the declared paths and the delete guard. Amended by ADR 0031
-(0.0.17): decisions 2, 3, 4 and 7 change. Full mode skips permissions: it asks no
+(0.0.17): decisions 2, 3, 4, 6 and 7 change. Full mode skips permissions: it asks no
 question and has no floors. It refuses only a delete of the whole tree of `/`, `~` or
 a dir above `~`, the user's `deny` and `ask` rules, the job rule and an input error. A
 terminal becomes full only through the `,mode full` path, which `,resume` of a full
-conversation also runs.
+conversation also runs. A change of `config.toml` that loosens permissions stays held
+also when efrd reads it after the full work ended.
 
 ## Context
 

@@ -1,6 +1,6 @@
 # 0031: Full mode skips permissions
 
-Status: accepted, 2026-12-13 (0.0.17). It amends ADR 0015 (decisions 2, 3, 4 and 7)
+Status: accepted, 2026-12-13 (0.0.17). It amends ADR 0015 (decisions 2, 3, 4, 6 and 7)
 and ADR 0029 (decision 10).
 
 ## Context
@@ -161,9 +161,12 @@ secret.
   a value. So is `cd build && rm -rf *` in `~`, because a `cd` can fail, and a `find`
   on `~` or `/` with no name test. The model then writes the path, and 3 refusals in a
   row stop the turn.
-- A config change of a full turn that loosens permissions never reaches a later turn
-  of `auto` or `cautious` without the user's own `efr config reload`. A process that
-  runs as the user can still run that command after the turn ends.
+- A change of `config.toml` by a full turn that loosens permissions never reaches a
+  later turn of `auto` or `cautious` without the user's own `efr config reload`. A
+  process that runs as the user can still run that command after the turn ends.
+- The hold reads only `config.toml`. A change of `projects.toml` by a full turn
+  applies at once, also when it adds a project, and a later `auto` turn can write the
+  new project.
 - `auto`, `cautious` and `manual` do not change, except that a refusal of the delete
   guard counts toward the 3 refusals in a row, its row names the tree, and an
   `outside` line of `auto` names the path of a target that efr found from the dir of
