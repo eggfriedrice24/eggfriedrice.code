@@ -1,6 +1,6 @@
 # Permission modes
 
-<!-- sources: README.md "The auto mode", "The full mode", "Use" (`,mode` bullet, approvals); docs/permissions.md "Permission modes", "How the engine decides", "Path classes", "The built-in rules", "Full mode"; docs/config.md [permissions]; shell/zsh/efr.plugin.zsh (`,mode`, EFR_MODE, efr_corner); crates/efr-daemon/src/prompt_file.rs; crates/efr-cli/src/turn_settings.rs; crates/efr-cli/src/commands/settings.rs; crates/efr-cli/src/format/sandbox.rs; crates/efr-permissions/src/policy.rs, full.rs; crates/efr-daemon/src/full.rs; docs/adr/0015-full-mode.md -->
+<!-- sources: README.md "The auto mode", "The full mode", "Use" (`,mode` bullet, approvals); docs/permissions.md "Permission modes", "How the engine decides", "Path classes", "The built-in rules", "Full mode"; docs/config.md [permissions]; shell/zsh/efr.plugin.zsh (`,mode`, EFR_MODE, efr_corner); crates/efr-daemon/src/prompt_file.rs; crates/efr-cli/src/turn_settings.rs; crates/efr-cli/src/commands/settings.rs; crates/efr-cli/src/format/sandbox.rs; crates/efr-permissions/src/policy.rs, full.rs; crates/efr-daemon/src/full.rs; docs/adr/0015-full-mode.md; docs/adr/0031-full-mode-skips-permissions.md -->
 
 Before a tool call of the agent runs, efr decides what to do with it. The call runs,
 it runs in the `auto` sandbox, it waits for your answer, or efr denies it. The
@@ -382,4 +382,6 @@ When you are away, after `,away` or 10 minutes with no input, a question waits o
 - [Permissions and rules](../permissions.md): the engine, the path classes and your
   own rules.
 - [config.toml reference](../config.md#permissions): the `[permissions]` keys.
-- [ADR 0015](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0015-full-mode.md): the decision for full mode.
+- [ADR 0015](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0015-full-mode.md): the first decision for full mode.
+- [ADR 0031](https://github.com/eggfriedrice24/eggfriedrice.code/blob/main/docs/adr/0031-full-mode-skips-permissions.md):
+  full mode skips permissions and refuses only a delete of `~` or `/`.
