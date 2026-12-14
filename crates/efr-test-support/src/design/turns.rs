@@ -29,6 +29,10 @@
 //!   the steer in the input row; the `steering_delivered` that the next model call sends
 //!   names no steer, so a player puts in the sequence numbers that it gave the steers.
 //!
+//! - [`ends_forced`] and [`ends_some_forced`]: the turns of LN8-Ends (B). Edits of
+//!   files that another program also changed, so the end shows the `--force` row: all
+//!   of them (6 s, `ctx 3%`), then 1 of 3, with `efr undo reverts 2` (11 s, `ctx 4%`).
+//!
 //! Each turn but [`long_cautious`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
@@ -38,9 +42,9 @@ use std::path::PathBuf;
 use efr_protocol::{
     ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
     EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource, FileChange,
-    FileChanges, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall, Origin,
-    OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply, Risk, RootFiles,
-    Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer, Verdict,
+    FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall,
+    Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply, Risk,
+    RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -620,6 +624,80 @@ fn push_allowed(n: u8) -> Event {
         decision: ApprovalDecision::Allow,
         origin: Origin::Shell,
     }
+}
+
+/// The prompt of the first turn of LN8-Ends (B).
+pub const ENDS_FORCED_PROMPT: &str = "add the steps of the release to notes.txt";
+
+/// The answer of the first turn of LN8-Ends (B).
+pub const ENDS_FORCED_ANSWER: &str = "The two steps are at the end of `notes.txt`.";
+
+/// The prompt of the second turn of LN8-Ends (B).
+pub const ENDS_SOME_FORCED_PROMPT: &str = "bump the version and note it";
+
+/// The answer of the second turn of LN8-Ends (B).
+pub const ENDS_SOME_FORCED_ANSWER: &str =
+    "The version is 0.0.17 in both files, and `notes.txt` has the line.";
+
+/// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of
+/// `notes.txt`, which another program also changed, so only `efr undo --force` reverts
+/// it. 6 s, `ctx 3%`.
+pub fn ends_forced() -> Vec<(i64, Event)> {
+    let notes = file("notes.txt", ChangeKind::Modified, 2, 0);
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "edit", edit_input("notes.txt"), false)),
+        (1_010, ended(1, End { changes: Some(changes_of(&[&notes])), ..End::default() })),
+        (5_000, answer(0, ENDS_FORCED_ANSWER)),
+        (6_000, turn_completed(6_000, Some(changes_of(&[&notes])), Some(forced_undo(1, 0)))),
+    ]
+}
+
+/// The second turn of LN8-Ends (frames 9, 10, 12, 13), in the project `~/p/app`: three
+/// edits, of which another program also changed `notes.txt`, so plain `efr undo`
+/// reverts 2 and the `--force` row names the third. No shell call. 11 s, `ctx 4%`.
+pub fn ends_some_forced() -> Vec<(i64, Event)> {
+    let main = file("src/main.rs", ChangeKind::Modified, 4, 1);
+    let lib = file("src/lib.rs", ChangeKind::Modified, 3, 1);
+    let notes = file("notes.txt", ChangeKind::Modified, 2, 0);
+    let edit = |n: u8, file: &FileChange| {
+        ended(n, End { changes: Some(changes_of(&[file])), ..End::default() })
+    };
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, started(1, "edit", edit_input("src/main.rs"), false)),
+        (1_010, edit(1, &main)),
+        (2_000, started(2, "edit", edit_input("src/lib.rs"), false)),
+        (2_010, edit(2, &lib)),
+        (3_000, started(3, "edit", edit_input("notes.txt"), false)),
+        (3_010, edit(3, &notes)),
+        (10_000, answer(0, ENDS_SOME_FORCED_ANSWER)),
+        (
+            11_000,
+            turn_completed(
+                8_000,
+                Some(changes_of(&[&main, &lib, &notes])),
+                Some(forced_undo(1, 2)),
+            ),
+        ),
+    ]
+}
+
+/// What undo can take back of a turn of LN8-Ends in `app`: `count` entries that need
+/// `--force`, the first `notes.txt`, and `plain` entries that plain undo reverts.
+fn forced_undo(count: u32, plain: u32) -> TurnUndoInfo {
+    let forced = ForcedFiles { count, first: "notes.txt".to_owned(), plain };
+    TurnUndoInfo {
+        undoable: true,
+        roots: vec![RootFiles::new("app", count + plain)],
+        forced: Some(Box::new(forced)),
+        ..TurnUndoInfo::default()
+    }
+}
+
+/// The changes of `files`.
+fn changes_of(files: &[&FileChange]) -> FileChanges {
+    FileChanges::from_files(files.iter().map(|&file| file.clone()).collect())
 }
 
 /// The file that the shell call of the second imv turn writes outside the sandbox.

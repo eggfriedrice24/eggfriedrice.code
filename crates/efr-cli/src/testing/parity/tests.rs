@@ -183,3 +183,53 @@ fn a_turn_of_refs_another_program_and_what_is_not_covered() {
     );
     assert_eq!(row(&rows[1], "not covered"), "  not covered: target/ (ignored, large)");
 }
+
+/// LN8-Ends 1 B: the one file of the turn needs `--force`.
+#[test]
+fn a_turn_whose_only_file_needs_force() {
+    let rows = same_rows(&turns::ends_forced());
+    assert_eq!(row(&rows[0], "1 file changed"), "  1 file changed  +2  notes.txt");
+    assert_eq!(
+        row(&rows[0], "also changed"),
+        "  also changed by another program \u{b7} efr undo --force reverts it"
+    );
+}
+
+/// LN8-Ends 2 B: 1 of 3 files needs `--force`, after three edits; the same with a shell
+/// call that changed one of the others gives the same rows.
+#[test]
+fn a_turn_with_one_file_of_three_that_needs_force() {
+    let edits = turns::ends_some_forced();
+    let rows = same_rows(&edits);
+    assert_eq!(
+        row(&rows[1], "3 files changed"),
+        "  3 files changed  +9 -2  main.rs (+2) \u{b7} efr undo reverts 2"
+    );
+    let mut shell = edits.clone();
+    for (_, event) in &mut shell {
+        if let Event::ToolCallStarted { call_id, tool, input, .. } = event
+            && *call_id == call(2)
+        {
+            *tool = "shell".to_owned();
+            *input = json!({ "command": "sed -i 's/0.0.16/0.0.17/' src/lib.rs" });
+        }
+    }
+    let with_shell = same_rows(&shell);
+    for (edits, shell) in rows.iter().zip(&with_shell) {
+        assert_eq!(row(edits, "3 files changed"), row(shell, "3 files changed"));
+        assert_eq!(row(edits, "1 also changed"), row(shell, "1 also changed"));
+    }
+}
+
+/// Both muted rows: the `--force` row first, then the row of another program.
+#[test]
+fn a_turn_with_both_muted_rows() {
+    let mut script = turns::ends_some_forced();
+    if let Some((_, Event::TurnCompleted { undo: Some(undo), .. })) = script.last_mut() {
+        undo.other_files = Some(OtherFiles { files: 2, first: "docs/shot.png".to_owned() });
+    }
+    let rows = same_rows(&script);
+    let forced = rows[0].iter().position(|row| row.starts_with("  1 also changed"));
+    let others = rows[0].iter().position(|row| row.starts_with("  2 files changed by another"));
+    assert!(forced.is_some_and(|forced| others == Some(forced + 1)), "{rows:#?}");
+}

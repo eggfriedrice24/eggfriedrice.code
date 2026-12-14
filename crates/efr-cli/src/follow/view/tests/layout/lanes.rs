@@ -61,6 +61,7 @@ fn frame_row(name: &str, start: &str) -> String {
 }
 
 mod changes;
+mod ends;
 mod errors;
 mod fold;
 mod full;

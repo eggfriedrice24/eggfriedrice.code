@@ -94,7 +94,9 @@ directories, a store and provider traffic from one place and never from the mach
   in `cautious`, where the user allows the push (`long-100-cautious`). `long()` is also
   the turn of `last-100-*` and `last-60-*` (`,last`,
   with `LONG_PROMPT`, its thought row, its output lines and the tokens of its done row),
-  `probe()` for `fold-cmd-probe`, and the commands and purposes of their shell calls
+  `probe()` for `fold-cmd-probe`, `ends_forced()` and `ends_some_forced()` for the two
+  turns of LN8-Ends (B), whose files another program also changed (all of them, then 1
+  of 3, `undo.forced`), and the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.

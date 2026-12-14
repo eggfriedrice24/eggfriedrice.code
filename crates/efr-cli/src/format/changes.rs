@@ -28,8 +28,8 @@ use std::path::PathBuf;
 
 use efr_config::DiffGroups;
 use efr_protocol::{
-    ChangeKind, Event, FileChange, FileChanges, OtherFiles, RefChange, RootFiles, SnapshotPhase,
-    TurnId, TurnUndoInfo,
+    ChangeKind, Event, FileChange, FileChanges, ForcedFiles, OtherFiles, RefChange, RootFiles,
+    SnapshotPhase, TurnId, TurnUndoInfo,
 };
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
@@ -392,11 +392,47 @@ impl TurnFiles {
     }
 }
 
+/// What the end of a turn says of a plain `efr undo` (decision D10 of plan r017 slice 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UndoHint {
+    /// Undo reverts all that the row names: `efr undo reverts them` on the changes row,
+    /// `efr undo reverts this turn` on the line of `efr undo`.
+    All,
+    /// Undo reverts this many entries of the changes row; the others need `--force`:
+    /// `efr undo reverts 2`.
+    Some(u32),
+}
+
+impl UndoHint {
+    /// The hint of the end of `undo`: when some entries need `--force`, the count of
+    /// those that plain undo reverts, for every kind of call, and none when it reverts
+    /// none; else [`UndoHint::All`] when `plain` holds (for the changes row: a shell
+    /// call changed a file), as before v0.0.17.
+    fn of(undo: &TurnUndoInfo, plain: bool) -> Option<UndoHint> {
+        match undo.forced.as_deref() {
+            Some(forced) if forced.count > 0 => {
+                (forced.plain > 0).then_some(UndoHint::Some(forced.plain))
+            }
+            _ => plain.then_some(UndoHint::All),
+        }
+    }
+
+    /// The words of the hint, with `all` for what plain undo reverts of the whole row:
+    /// `efr undo reverts them`, `efr undo reverts 2`.
+    fn words(self, all: &str) -> String {
+        match self {
+            UndoHint::All => format!("efr undo reverts {all}"),
+            UndoHint::Some(count) => format!("efr undo reverts {count}"),
+        }
+    }
+}
+
 /// The changes row at the end of a completed turn (the Lanes build), as pieces: `3 files
 /// changed  +11 -2  desktop.txt, mimeapps.list, ~/.config/imv/config · efr undo reverts
 /// them`.
 /// It joins [`turn_line`] and the hint of [`undo_line`]: the count in `text`, the
-/// counts in colour, then muted the names and, with `undo_hint`, the hint. One file
+/// counts in colour, then muted the names and the hint `hint` (`efr undo reverts them`,
+/// or `efr undo reverts 2` when the others need `--force`). One file
 /// shows its path; more show their names ([`shown_name`]: the base name of a file of
 /// the project, the whole path of a file outside it), in the order of the calls that
 /// changed them (`order`; a path not in it comes last), at most [`LINE_FILES`] and then
@@ -408,7 +444,7 @@ impl TurnFiles {
 pub(crate) fn turn_row(
     changes: &FileChanges,
     order: &TurnFiles,
-    undo_hint: bool,
+    hint: Option<UndoHint>,
     room: usize,
     options: &RenderOptions,
 ) -> Vec<Painted> {
@@ -419,9 +455,9 @@ pub(crate) fn turn_row(
     let glyphs = options.glyphs();
     let method = options.width_method();
     let counted = total_pieces(&files_changed(count), changes.added, changes.removed);
-    let hint = undo_hint.then(|| {
+    let hint = hint.map(|hint| {
         let them = if count == 1 { "it" } else { "them" };
-        (format!(" {} efr undo reverts {them}", glyphs.separator), Tone::Dim)
+        (format!(" {} {}", glyphs.separator, hint.words(them)), Tone::Dim)
     });
     let mut names = match changes.files.as_slice() {
         [one] if count == 1 => vec![path(one, glyphs)],
@@ -533,24 +569,28 @@ pub(crate) fn lists_files(completed: bool, changes: Option<&FileChanges>) -> boo
 /// a file gets the changes row ([`turn_row`]), with the undo hint when undo can take the
 /// turn back and a shell call changed a file. Another turn that undo can take back gets
 /// the line of `efr undo` ([`undo_line`]), and one that it cannot the count of its files
-/// ([`count_line`]): the rows of the calls above name them. For a turn that undo can
-/// take back the muted row of the files of another program and the `not covered:` row
-/// follow.
+/// ([`count_line`]): the rows of the calls above name them. When some entries need
+/// `--force`, the hint counts the others for every kind of call, and goes when there
+/// are none ([`UndoHint::of`], decision D10). For a turn that undo can take back the
+/// muted rows follow: the `--force` row ([`forced_row`]), the row of the files of
+/// another program, then the `not covered:` row.
 pub(crate) fn end_rows(facts: &EndFacts<'_>, room: usize, options: &RenderOptions) -> EndRows {
     let undo = facts.undo.filter(|undo| undo.undoable);
     let changed = match (facts.changes, undo) {
         (Some(changes), _) if lists_files(facts.completed, Some(changes)) => {
-            let hint = undo.is_some() && facts.order.shell_changed();
+            let hint = undo.and_then(|undo| UndoHint::of(undo, facts.order.shell_changed()));
             turn_row(changes, facts.order, hint, room, options)
         }
         (changes, Some(undo)) => undo_line(changes, undo, room, options),
         (changes, None) => changes.map(count_line).unwrap_or_default(),
     };
-    let muted = undo
+    let forced = undo
+        .and_then(|undo| undo.forced.as_deref())
+        .and_then(|forced| forced_row(forced, room, options));
+    let others = undo
         .and_then(|undo| undo.other_files.as_ref())
-        .map(|others| other_files_row(others, room, options))
-        .into_iter()
-        .collect();
+        .map(|others| other_files_row(others, room, options));
+    let muted = forced.into_iter().chain(others).collect();
     let not_covered =
         undo.and_then(|undo| not_covered_line(facts.not_covered, undo.not_covered_more));
     EndRows { changed: Some(changed).filter(|row| !row.is_empty()), muted, not_covered }
@@ -572,9 +612,6 @@ pub(crate) fn plain(pieces: &[Painted]) -> String {
     pieces.iter().map(|(text, _)| text.as_str()).collect()
 }
 
-/// The hint at the end of the line of an `auto` turn that `efr undo` can take back.
-pub(crate) const UNDO_HINT: &str = "efr undo reverts this turn";
-
 /// The most names of the `not covered:` line; the rest are counted.
 const NOT_COVERED_NAMES: usize = 5;
 
@@ -587,7 +624,8 @@ fn files(count: usize) -> String {
 /// `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`
 /// (TM-Endings 17): the count in `text`, the counts in colour, then muted the roots
 /// that hold the files and the files outside the roots that efr copied first, and the
-/// hint. When the line is wider than `room`, the place goes: `changed 213 files  +2 -1
+/// hint (`efr undo reverts 2` when the others need `--force`, none when all do;
+/// [`UndoHint::of`]). When the line is wider than `room`, the place goes: `changed 213 files  +2 -1
 /// efr undo reverts this turn` (LN8-Refusals 3 at 60). For a turn that only moved refs,
 /// the row of [`refs_row`] in `room` columns. Empty when the turn changed no file or ref
 /// that undo covers, or undo cannot take the turn back now. The count leaves out the
@@ -630,11 +668,13 @@ pub(crate) fn undo_line(
             (pieces, place)
         }
     };
+    let hint = UndoHint::of(undo, true).map(|hint| hint.words("this turn"));
     let row = |place: &str| {
-        let tail = if place.is_empty() {
-            UNDO_HINT.to_owned()
-        } else {
-            format!("{place} {separator} {UNDO_HINT}")
+        let tail = match (place.is_empty(), &hint) {
+            (true, None) => return pieces.clone(),
+            (true, Some(hint)) => hint.clone(),
+            (false, None) => place.to_owned(),
+            (false, Some(hint)) => format!("{place} {separator} {hint}"),
         };
         let mut row = pieces.clone();
         row.push(("  ".to_owned(), Tone::Plain));
@@ -736,6 +776,39 @@ pub(crate) fn other_files_row(others: &OtherFiles, room: usize, options: &Render
     } else {
         format!("{head} {tail}")
     }
+}
+
+/// The muted row of the entries of the changes row that only `efr undo --force`
+/// reverts, because another program or a job also changed them (LN8-Ends): `also
+/// changed by another program · efr undo --force reverts it` when it is all of them,
+/// else the count and the first path, `1 also changed by another program · notes.txt ·
+/// efr undo --force reverts it`. When the row is wider than `room` columns, the path
+/// goes, then the words after `--force`. `None` when no entry needs `--force`.
+pub(crate) fn forced_row(
+    forced: &ForcedFiles,
+    room: usize,
+    options: &RenderOptions,
+) -> Option<String> {
+    if forced.count == 0 {
+        return None;
+    }
+    let separator = options.glyphs().separator;
+    let them = if forced.count == 1 { "it" } else { "them" };
+    let force = "efr undo --force";
+    let (head, path) = if forced.plain == 0 {
+        ("also changed by another program".to_owned(), None)
+    } else {
+        let head = format!("{} also changed by another program", forced.count);
+        (head, Some(one_line(&forced.first)))
+    };
+    let named =
+        path.map(|path| format!("{head} {separator} {path} {separator} {force} reverts {them}"));
+    let rows = [named, Some(format!("{head} {separator} {force} reverts {them}"))];
+    let method = options.width_method();
+    rows.into_iter()
+        .flatten()
+        .find(|row| text_width(row, method) <= room)
+        .or_else(|| Some(format!("{head} {separator} {force}")))
 }
 
 /// The line of what `efr undo` cannot bring back, such as `not covered: target/

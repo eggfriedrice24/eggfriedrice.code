@@ -4,8 +4,8 @@ use efr_render::{ColourMode, RenderOptions};
 use pretty_assertions::assert_eq;
 
 use super::{
-    DiffParts, TurnFiles, call_fact, cut_fact, diff_parts, more_lines, short_path, stat, turn_line,
-    turn_row,
+    DiffParts, TurnFiles, UndoHint, call_fact, cut_fact, diff_parts, more_lines, short_path, stat,
+    turn_line, turn_row,
 };
 use crate::format::{Painted, Tone};
 use crate::testing::readable;
@@ -20,6 +20,11 @@ fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
         binary: false,
         uncounted: false,
     }
+}
+
+/// The hint of a row that plain undo reverts whole, when `hint` holds.
+fn all(hint: bool) -> Option<UndoHint> {
+    hint.then_some(UndoHint::All)
 }
 
 fn changes(files: Vec<FileChange>, more: u32) -> FileChanges {
@@ -245,7 +250,7 @@ fn the_changes_row_names_files_in_the_order_of_the_calls() {
     order.add(&FileChanges::default(), true);
     assert!(!order.shell_changed());
     assert_eq!(order.place("packages/desktop.txt"), 0);
-    let row = |hint, room| text(&turn_row(&files, &order, hint, room, &options()));
+    let row = |hint: bool, room| text(&turn_row(&files, &order, all(hint), room, &options()));
     // A file outside the project shows its whole path, cut in its middle when the row
     // does not fit, its file name whole.
     assert_eq!(
@@ -272,16 +277,17 @@ fn the_changes_row_names_files_in_the_order_of_the_calls() {
     // One file shows its path; the rest of a long list is counted.
     let one = changes(vec![file("src/a.rs", ChangeKind::Modified, 5, 0)], 0);
     assert_eq!(
-        text(&turn_row(&one, &TurnFiles::default(), true, 98, &options())),
+        text(&turn_row(&one, &TurnFiles::default(), all(true), 98, &options())),
         "1 file changed  +5  src/a.rs \u{b7} efr undo reverts it"
     );
     let more = FileChanges { more: 4, ..changes(vec![file("a/x.rs", ChangeKind::Added, 1, 0)], 0) };
     assert_eq!(
-        text(&turn_row(&more, &TurnFiles::default(), false, 98, &options())),
+        text(&turn_row(&more, &TurnFiles::default(), None, 98, &options())),
         "5 files changed  +1  x.rs (+4 more)"
     );
     assert!(
-        turn_row(&FileChanges::default(), &TurnFiles::default(), true, 98, &options()).is_empty()
+        turn_row(&FileChanges::default(), &TurnFiles::default(), all(true), 98, &options())
+            .is_empty()
     );
     // A shell call that changed a file sets the hint.
     let mut shell = TurnFiles::default();
@@ -305,7 +311,7 @@ fn the_changes_row_keeps_the_first_names_that_fit() {
         order.add(&changes(vec![one.clone()], 0), false);
     }
     let files = changes(three, 0);
-    let row = |files: &FileChanges, room| text(&turn_row(files, &order, false, room, &options()));
+    let row = |files: &FileChanges, room| text(&turn_row(files, &order, None, room, &options()));
     assert_eq!(row(&files, 98), "3 files changed  +9 -2  main.rs, lib.rs, notes.txt");
     assert_eq!(row(&files, 45), "3 files changed  +9 -2  main.rs, lib.rs (+1)");
     assert_eq!(row(&files, 40), "3 files changed  +9 -2  main.rs (+2)");
@@ -467,6 +473,120 @@ fn the_row_of_another_programs_files_names_the_first_while_it_fits() {
     let hostile = efr_protocol::OtherFiles { files: 1, first: "a\u{1b}[2J".to_owned() };
     let row = super::other_files_row(&hostile, 80, &options());
     assert!(row.contains("a\u{241b}[2J"), "{row}");
+}
+
+fn forced(count: u32, first: &str, plain: u32) -> efr_protocol::ForcedFiles {
+    efr_protocol::ForcedFiles { count, first: first.to_owned(), plain }
+}
+
+/// LN8-Ends 1 and 2 (B) and T3 of plan r017 slice 2: the `--force` row names the count
+/// and the first path when plain undo reverts the other entries, and loses the path,
+/// then the words after `--force`, when it does not fit.
+#[test]
+fn the_force_row_names_the_paths_that_only_a_forced_undo_reverts() {
+    let row = |forced, room| super::forced_row(&forced, room, &options());
+    assert_eq!(row(forced(0, "", 3), 98), None);
+    assert_eq!(
+        row(forced(1, "notes.txt", 0), 98).as_deref(),
+        Some("also changed by another program \u{b7} efr undo --force reverts it")
+    );
+    assert_eq!(
+        row(forced(1, "notes.txt", 0), 58).as_deref(),
+        Some("also changed by another program \u{b7} efr undo --force")
+    );
+    assert_eq!(
+        row(forced(2, "notes.txt", 0), 98).as_deref(),
+        Some("also changed by another program \u{b7} efr undo --force reverts them")
+    );
+    assert_eq!(
+        row(forced(1, "notes.txt", 2), 98).as_deref(),
+        Some(
+            "1 also changed by another program \u{b7} notes.txt \u{b7} efr undo --force reverts it"
+        )
+    );
+    assert_eq!(
+        row(forced(2, "src/lib.rs", 1), 98).as_deref(),
+        Some(
+            "2 also changed by another program \u{b7} src/lib.rs \u{b7} efr undo --force reverts \
+             them"
+        )
+    );
+    assert_eq!(
+        row(forced(1, "notes.txt", 2), 58).as_deref(),
+        Some("1 also changed by another program \u{b7} efr undo --force")
+    );
+    let hostile = super::forced_row(&forced(1, "a\u{1b}[2J", 1), 98, &options());
+    assert!(hostile.is_some_and(|row| row.contains("a\u{241b}[2J")));
+}
+
+/// Decision D10: with no entry that needs `--force` the hint of the changes row needs a
+/// shell call; with some, it counts the others for every kind of call; with all, it goes.
+/// The line of `efr undo` follows the same rule.
+#[test]
+fn the_undo_hint_counts_what_plain_undo_reverts() {
+    let mut order = TurnFiles::default();
+    let three = changes(
+        vec![
+            file("src/main.rs", ChangeKind::Modified, 4, 1),
+            file("src/lib.rs", ChangeKind::Modified, 3, 1),
+            file("notes.txt", ChangeKind::Modified, 2, 0),
+        ],
+        0,
+    );
+    order.add(&three, false);
+    let not_covered: Vec<String> = Vec::new();
+    let rows = |completed, info: &efr_protocol::TurnUndoInfo, room| {
+        let facts = super::EndFacts {
+            completed,
+            changes: Some(&three),
+            undo: Some(info),
+            order: &order,
+            not_covered: &not_covered,
+        };
+        let rows = super::end_rows(&facts, room, &options());
+        (rows.changed.map(|row| text(&row)).unwrap_or_default(), rows.muted)
+    };
+    let plain = undo(&[("app", 3)], 0);
+    assert_eq!(rows(true, &plain, 98).0, "3 files changed  +9 -2  main.rs, lib.rs, notes.txt");
+    let some = efr_protocol::TurnUndoInfo {
+        forced: Some(Box::new(forced(1, "notes.txt", 2))),
+        ..plain.clone()
+    };
+    assert_eq!(
+        rows(true, &some, 98),
+        (
+            "3 files changed  +9 -2  main.rs, lib.rs, notes.txt \u{b7} efr undo reverts 2"
+                .to_owned(),
+            vec![
+                "1 also changed by another program \u{b7} notes.txt \u{b7} efr undo --force \
+                 reverts it"
+                    .to_owned()
+            ]
+        )
+    );
+    assert_eq!(
+        rows(true, &some, 58).0,
+        "3 files changed  +9 -2  main.rs (+2) \u{b7} efr undo reverts 2"
+    );
+    assert_eq!(
+        rows(false, &some, 98).0,
+        "changed 3 files  +9 -2  in app \u{b7} efr undo reverts 2"
+    );
+    let all = efr_protocol::TurnUndoInfo {
+        forced: Some(Box::new(forced(3, "src/main.rs", 0))),
+        other_files: Some(efr_protocol::OtherFiles { files: 1, first: "docs/shot.png".to_owned() }),
+        ..plain
+    };
+    let (row, muted) = rows(true, &all, 98);
+    assert_eq!(row, "3 files changed  +9 -2  main.rs, lib.rs, notes.txt");
+    assert_eq!(
+        muted,
+        [
+            "also changed by another program \u{b7} efr undo --force reverts them",
+            "1 file changed by another program \u{b7} docs/shot.png \u{b7} efr undo leaves it",
+        ]
+    );
+    assert_eq!(rows(false, &all, 98).0, "changed 3 files  +9 -2  in app");
 }
 
 #[test]

@@ -989,7 +989,15 @@ Replies:
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
   failure or an interrupt. Another turn keeps the line of its files. A completed turn
   with a changes row shows the changes row in place of the first of these lines
-  (`format::changes::lists_files`); the `not covered:` line stays. Below the changes row (or the
+  (`format::changes::lists_files`); the `not covered:` line stays. When some entries of
+  the changes row need `efr undo --force`, because another program or a job also
+  changed them (`undo.forced`, LN8-Ends), the hint counts the others for every kind of
+  call, `efr undo reverts 2`, and goes when there are none (`changes::UndoHint`, the
+  same for the undo line), and the first muted row below names them:
+  `also changed by another program · efr undo --force reverts it` when it is all of
+  them, else `1 also changed by another program · notes.txt · efr undo --force reverts
+  it`. When the row does not fit, the path goes, then `reverts it`
+  (`format::changes::forced_row`). Below the changes row (or the
   undo line) a muted row names the files that changed in the turn's roots with no call
   of the turn (`undo.other_files`, LN7-Ends): `1 file changed by another program ·
   docs/shot.png · efr undo leaves it`, or `2 files changed by another program · <first
