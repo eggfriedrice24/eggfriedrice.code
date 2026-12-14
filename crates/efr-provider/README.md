@@ -110,7 +110,10 @@ Modules:
   `label` (the one text that every provider writes around an attachment: an
   `<attachment>` tag with the id, the name, the type, the size, the path and the
   origin, each value on one line with `"`, `<`, `>` and `&` as `_`; for a file that
-  does not go as content, the line that says so; `Label::alone` is the label with no
+  does not go as content, the line that says so, with the `reason` of the attachment
+  and its `reason_limit` when it has one (`[efr: not sent as content: the PDF is over 5
+  MiB. Open the file at the path.]`; with no reason the line of 0.0.16, byte for
+  byte); `Label::alone` is the label with no
   content, and `LABEL_CLOSE` its end), `AttachmentPart::sent_media_type` (the type of
   the bytes that a model gets), `block_parts` and `block_parts_mut` (the one walk of
   the parts of a block: an attachment block or the attachments of a tool result),

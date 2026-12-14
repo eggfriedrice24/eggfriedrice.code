@@ -1,6 +1,7 @@
 # 0026: Attachments: a reference in the history, bytes in efrd, a copy in `$SCRATCH`
 
-Status: accepted, 2026-11-19.
+Status: accepted, 2026-11-19. Amended in 0.0.17: decision 4 puts the reason of a file
+that goes as a path on the wire, on the row and in the label.
 
 ## Context
 
@@ -61,6 +62,17 @@ A file in a conversation is different from text in four ways:
    only up to 5 MiB and 100 pages and with no password. A file that fails a check gets
    no blob and goes as a path, and its row says `as a path`. A broken image has the
    kind `other`, because its header is not to be trusted.
+
+   From 0.0.17 the reason goes on the wire. The event of the attachment and the
+   `UploadInfo` of its upload get `reason` (`broken_image`, `too_many_pixels`,
+   `image_too_large`, `animated`, `pdf_locked`, `pdf_too_large`, `pdf_too_many_pages`
+   or `pdf_pages_unknown`) and, for a PDF over a limit, `reason_limit`: the bytes or
+   the pages that the intake used. The limits stay in `efr-provider`, and an old event
+   keeps the number of its day. The row of the prompt says why after `as a path`, such
+   as `as a path · over 5 MiB`, with each file on its own row then, and a broken image
+   shows the kind word `image`. The label tells the model why, such as `[efr: not sent
+   as content: the image is broken. Open the file at the path.]`. An event with no
+   reason gives the row and the label of 0.0.16. The phone app ignores the reason.
 
 5. **The budget and the recovery keep a conversation alive.** Before each model call,
    a request holds at most 90 images, 100 MB of base64 and attachments of at most half

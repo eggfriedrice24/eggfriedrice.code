@@ -8,8 +8,9 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use efr_protocol::{
     AttachmentDiscard, AttachmentDiscardResult, AttachmentId, AttachmentOrigin, AttachmentPut,
-    AttachmentPutResult, Base64Bytes, CHUNK_BYTES, ErrorCode, Event, MAX_OPEN_UPLOADS, Method,
-    MissingUploads, PromptSend, PromptSendResult, ShellContext, TurnSettings, UploadId,
+    AttachmentPutResult, AttachmentReason, Base64Bytes, CHUNK_BYTES, ErrorCode, Event,
+    MAX_OPEN_UPLOADS, Method, MissingUploads, PromptSend, PromptSendResult, ShellContext,
+    TurnSettings, UploadId,
 };
 use efr_test_daemon::{
     Client, ClientError, MessagesAnswer, MessagesServer, PairedPhone, ResponsesAnswer,
@@ -210,6 +211,41 @@ async fn an_image_a_pdf_and_a_csv_reach_claude_as_an_image_a_document_and_a_labe
     assert!(csv.contains(USERS_FILE), "{content:#}");
     assert!(csv.contains(&daemon.cwd().join("table.csv").display().to_string()), "{csv}");
     assert!(!content.to_string().contains("shot,1"), "the CSV goes as a path only");
+    daemon.stop().await.unwrap();
+}
+
+/// A PDF with a password goes as a path: its upload, its event and its label say why.
+#[tokio::test]
+async fn a_locked_pdf_says_why_it_goes_as_a_path_from_its_upload_to_the_model() {
+    let server = MessagesServer::start().await;
+    let mut model = claude(true);
+    model["capabilities"]["pdf_input"] = json!({"supported": true});
+    server.set_models(vec![model]);
+    server.push(MessagesAnswer::text("Locked."));
+    let daemon = TestDaemon::builder().messages(&server).start().await.unwrap();
+    let client = daemon.client_for_tty(TTY).await.unwrap();
+
+    let locked =
+        String::from_utf8_lossy(REPORT_PDF).replace("/Root 1 0 R", "/Root 1 0 R /Encrypt 4 0 R");
+    let put: AttachmentPutResult =
+        client.call(put_whole(&daemon, 1, "contract.pdf", locked.as_bytes())).await.unwrap();
+    let info = put.upload.expect("finished");
+    assert_eq!((info.reason, info.reason_limit), (Some(AttachmentReason::PdfLocked), None));
+    let sent: PromptSendResult =
+        client.call(prompt(&daemon, 1, "open it", vec![upload(1)], true)).await.unwrap();
+    let events = ended(&daemon, &client, &sent).await;
+    let attachments = events.iter().find_map(|event| match event {
+        Event::PromptQueued { attachments, .. } => Some(attachments.clone()),
+        _ => None,
+    });
+    let [attachment] = attachments.unwrap().try_into().unwrap();
+    assert_eq!((attachment.sent, attachment.reason), (None, Some(AttachmentReason::PdfLocked)));
+    let content = server.received()[0].body["messages"][0]["content"].clone();
+    let texts: Vec<&str> =
+        content.as_array().unwrap().iter().filter_map(|block| block["text"].as_str()).collect();
+    let why = "[efr: not sent as content: the PDF has a password. Open the file at the path.]";
+    assert!(label_of(&texts, "contract.pdf").contains(why), "{content:#}");
+    drop(client);
     daemon.stop().await.unwrap();
 }
 

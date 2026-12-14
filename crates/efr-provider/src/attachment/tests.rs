@@ -1,9 +1,11 @@
-use efr_protocol::{Attachment, AttachmentId, AttachmentKind, AttachmentOrigin, SentForm};
+use efr_protocol::{
+    Attachment, AttachmentId, AttachmentKind, AttachmentOrigin, AttachmentReason, SentForm,
+};
 use pretty_assertions::assert_eq;
 
 use super::{
     AttachmentPart, EncodedBytes, IMAGE_MAX_TOKENS, LABEL_CLOSE, MAX_DATA_BYTES, MAX_IMAGE_BLOCKS,
-    attachment_tokens, fit, label,
+    PDF_MAX_BYTES, PDF_MAX_PAGES, attachment_tokens, fit, label,
 };
 use crate::{ContentBlock, Message, Role};
 
@@ -130,6 +132,74 @@ fn a_text_file_of_a_path_points_at_the_users_file_and_names_the_copy() {
              [efr: not sent as content. The user's file is at the path. The copy is the file \
              as it was when the prompt was sent.]"
         )
+    );
+}
+
+/// The label of a file that goes as a path says why, with the limit on its event; with
+/// no reason, or a reason that this build does not know, the line is the one of an
+/// older efrd, byte for byte.
+#[test]
+fn the_label_of_a_file_that_goes_as_a_path_says_why() {
+    let note = |attachment: &Attachment| {
+        let open = label(attachment, false).open;
+        open.split_once('\n').map(|(_, note)| note.to_owned()).unwrap_or_default()
+    };
+    let with = |reason, limit| Attachment {
+        sent: None,
+        reason: Some(reason),
+        reason_limit: limit,
+        ..pdf(2, None, 18_000_000)
+    };
+    let pages = Some(u64::from(PDF_MAX_PAGES));
+    let cases = [
+        (with(AttachmentReason::BrokenImage, None), "the image is broken"),
+        (with(AttachmentReason::TooManyPixels, None), "the image has too many pixels"),
+        (with(AttachmentReason::ImageTooLarge, None), "the image is too large"),
+        (with(AttachmentReason::Animated, None), "the image is animated"),
+        (with(AttachmentReason::PdfLocked, None), "the PDF has a password"),
+        (with(AttachmentReason::PdfTooLarge, Some(PDF_MAX_BYTES)), "the PDF is over 5 MiB"),
+        (with(AttachmentReason::PdfTooLarge, None), "the PDF is too large"),
+        (with(AttachmentReason::PdfTooManyPages, pages), "the PDF has over 100 pages"),
+        (with(AttachmentReason::PdfTooManyPages, None), "the PDF has too many pages"),
+        (with(AttachmentReason::PdfPagesUnknown, None), "efr cannot count the pages of the PDF"),
+    ];
+    for (attachment, why) in cases {
+        assert_eq!(
+            note(&attachment),
+            format!("[efr: not sent as content: {why}. Open the file at the path.]")
+        );
+    }
+    let plain = "[efr: not sent as content. Open the file at the path.]";
+    assert_eq!(note(&with(AttachmentReason::Unknown, None)), plain);
+    assert_eq!(note(&Attachment { sent: None, ..pdf(2, None, 18_000_000) }), plain);
+    // NOTE: a broken image of an `@path` has the kind `other`, so the model works on
+    // the user's file.
+    let broken = Attachment {
+        kind: AttachmentKind::Other,
+        sent: None,
+        reason: Some(AttachmentReason::BrokenImage),
+        ..image(1, 1, 1)
+    };
+    assert_eq!(
+        note(&broken),
+        "[efr: not sent as content: the image is broken. The user's file is at the path. \
+         The copy is the file as it was when the prompt was sent.]"
+    );
+}
+
+/// The chip and the label take the limit of the intake from the event: with the limits
+/// of this build they say the numbers of these constants.
+#[test]
+fn the_words_of_a_limit_follow_the_constants_of_the_limits() {
+    let mib = PDF_MAX_BYTES / (1024 * 1024);
+    assert_eq!(PDF_MAX_BYTES % (1024 * 1024), 0, "the limit is whole MiB");
+    assert_eq!(
+        AttachmentReason::PdfTooLarge.words(Some(PDF_MAX_BYTES)),
+        Some(format!("over {mib} MiB"))
+    );
+    assert_eq!(
+        AttachmentReason::PdfTooManyPages.words(Some(u64::from(PDF_MAX_PAGES))),
+        Some(format!("over {PDF_MAX_PAGES} pages"))
     );
 }
 

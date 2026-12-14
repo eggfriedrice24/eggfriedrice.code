@@ -10,7 +10,7 @@
 use std::fmt;
 use std::sync::Arc;
 
-use efr_protocol::{Attachment, AttachmentId, AttachmentKind, AttachmentOrigin};
+use efr_protocol::{Attachment, AttachmentId, AttachmentKind, AttachmentOrigin, AttachmentReason};
 use efr_stdx::text::{byte_size, one_line};
 use serde::{Deserialize, Serialize};
 
@@ -136,9 +136,14 @@ pub const LABEL_CLOSE: &str = "</attachment>";
 ///
 /// ```text
 /// <attachment id="a1" name="shot.png" type="image/png" size="1920x1080, 2.1 MB" path="..." from="...">
-/// ...the image or the document, or the line that it is not sent as content
+/// ...the image or the document, or the line that it is not sent as content and why
 /// </attachment>
 /// ```
+///
+/// The line names the `reason` of the attachment, with its `reason_limit`, such as
+/// `[efr: not sent as content: the PDF is over 5 MiB. Open the file at the path.]`.
+/// With no reason it is the line of an older efrd, byte for byte, so the history of an
+/// older event gives the same request.
 ///
 /// `path` is the file that the model opens: the copy, or the file of a tool read. For a
 /// text file or another file of an `@path`, the model must work on the user's file, so
@@ -174,17 +179,50 @@ pub fn label(attachment: &Attachment, as_content: bool) -> Label {
     open.push('>');
     if !as_content {
         open.push('\n');
-        open.push_str(if users_file.is_some() { USERS_FILE_NOTE } else { NOT_SENT_NOTE });
+        open.push_str(NOT_SENT);
+        if let Some(why) = not_sent_because(attachment) {
+            open.push_str(": ");
+            open.push_str(&why);
+        }
+        open.push_str(". ");
+        open.push_str(if users_file.is_some() { USERS_FILE } else { OPEN_THE_PATH });
     }
     Label { open }
 }
 
-/// The line of a label whose attachment does not go as content.
-const NOT_SENT_NOTE: &str = "[efr: not sent as content. Open the file at the path.]";
+/// The start of the line of a label whose attachment does not go as content. The
+/// reason, when the attachment has one, comes after it: `[efr: not sent as content: the
+/// image is broken. Open the file at the path.]`.
+const NOT_SENT: &str = "[efr: not sent as content";
 
-/// The line of a label of a text file or another file of an `@path`.
-const USERS_FILE_NOTE: &str = "[efr: not sent as content. The user's file is at the path. \
-                               The copy is the file as it was when the prompt was sent.]";
+/// The end of the line of a label whose attachment does not go as content.
+const OPEN_THE_PATH: &str = "Open the file at the path.]";
+
+/// The end of the line of a label of a text file or another file of an `@path`.
+const USERS_FILE: &str =
+    "The user's file is at the path. The copy is the file as it was when the prompt was sent.]";
+
+/// Why `attachment` does not go as content, for the model: `the image is broken`, `the
+/// PDF is over 5 MiB`, with the limit on its event. `None` with no reason, as for an
+/// event of an older efrd, and for a reason that this build does not know.
+fn not_sent_because(attachment: &Attachment) -> Option<String> {
+    let reason = attachment.reason?;
+    let words = || reason.words(attachment.reason_limit);
+    let why = match reason {
+        AttachmentReason::BrokenImage => "the image is broken",
+        AttachmentReason::TooManyPixels => "the image has too many pixels",
+        AttachmentReason::ImageTooLarge => "the image is too large",
+        AttachmentReason::Animated => "the image is animated",
+        AttachmentReason::PdfLocked => "the PDF has a password",
+        AttachmentReason::PdfTooLarge => return words().map(|words| format!("the PDF is {words}")),
+        AttachmentReason::PdfTooManyPages => {
+            return words().map(|words| format!("the PDF has {words}"));
+        }
+        AttachmentReason::PdfPagesUnknown => "efr cannot count the pages of the PDF",
+        _ => return None,
+    };
+    Some(why.to_owned())
+}
 
 /// Appends ` name="value"` with `value` on one line and with no character that could
 /// end the member or the tag.
