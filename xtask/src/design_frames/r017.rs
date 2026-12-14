@@ -1,7 +1,9 @@
 //! The Lanes boards of round 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2):
 //! the frames that stay, by number and caption, and the corrections G1 to G5 and G7 of
 //! the plan of slice 2 (section 6.2), with G12, which puts the `↪` row of LN8-Pickup in
-//! the lane. G6 corrects a board of round 5, in [`super::correct_lanes`].
+//! the lane, and G13, which wraps the title and the rows of the quarantine card in
+//! LN8-Floor as every card does. G6 corrects a board of round 5, in
+//! [`super::correct_lanes`].
 //!
 //! A board draws today's look and the options that lost next to the one that won, so
 //! only the frames of [`KEPT`] stay. Each kept frame names its caption: when a board is
@@ -336,7 +338,41 @@ pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Resul
         ("LN7-Calls", 23..=25) => replace_text(rows, " \u{b7} 3m 2s", " \u{b7} 3m 02s")?,
         // G12: the `↪` row of a pick-up stands in the lane (D24).
         ("LN8-Pickup", 3..=14) => pickup_in_lane(rows, cols)?,
+        // G13: a text row of a card goes on two columns further in (TM-Questions 11),
+        // and the title goes on after its last word that fits.
+        ("LN8-Floor", 7 | 8) => card_text_goes_on(rows)?,
+        ("LN8-Floor", 9) => {
+            card_text_goes_on(rows)?;
+            replace_text(
+                rows,
+                "keep the git settings and the new folder that",
+                "keep the git settings and the new folder that the last",
+            )?;
+            replace_text(rows, "the last command made", "command made")?;
+        }
         _ => {}
+    }
+    Ok(())
+}
+
+/// The end of the row of a new folder in the card of LN8-Floor 1 at 60 columns, which
+/// goes on in the next row.
+const GOES_ON: &str = "moved to quarantine";
+
+/// G13: the row that a text row of the quarantine card goes on in stands 2 columns
+/// further in than the rows of the card, at column 6, as the card writes every text row
+/// that goes on (TM-Questions 11). The board draws it at column 4. In LN8-Floor 9 the
+/// title also goes on after its last word that fits (`... folder that the last`, then
+/// `command made`), as the card cuts every title; the board cuts it 2 words earlier.
+fn card_text_goes_on(rows: &mut [Json]) -> anyhow::Result<()> {
+    let mut found = false;
+    for row in rows.iter_mut().filter(|row| text_of(row) == format!("    {GOES_ON}")) {
+        let indent = segs_mut(row).next().context("a row has no segments")?;
+        indent["t"] = json!("      ");
+        found = true;
+    }
+    if !found {
+        bail!("no card row that goes on with {GOES_ON:?}");
     }
     Ok(())
 }

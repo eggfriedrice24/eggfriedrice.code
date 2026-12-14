@@ -844,6 +844,9 @@ struct Transcript<'a> {
     /// Each question of the model that has no end yet, with its options, for the rows
     /// of its answer.
     questions: HashMap<QuestionId, (String, Vec<QuestionOption>)>,
+    /// What each quarantine question that has no answer yet asks about, for the line of
+    /// its answer.
+    surfaces: HashMap<QuestionId, sandbox::SurfaceSubject>,
     /// The steps of web search of the current group and its report.
     web: Box<WebSteps>,
     /// The attachments of each prompt on the page, until its turn starts: its chip row
@@ -958,6 +961,7 @@ impl<'a> Transcript<'a> {
             jobs: HashMap::new(),
             asked: HashMap::new(),
             questions: HashMap::new(),
+            surfaces: HashMap::new(),
             web: Box::default(),
             chips: HashMap::new(),
             known: attach::Known::default(),
@@ -1374,9 +1378,7 @@ impl<'a> Transcript<'a> {
                 {
                     // NOTE: under the row, the facts of the end that the row leaves out.
                     let details = jobs::end_details(event).into_iter();
-                    let changed = surface_changes
-                        .iter()
-                        .map(|change| sandbox::surface_change(change, self.home).trim().to_owned());
+                    let changed = sandbox::surface_rows(surface_changes, false, self.home);
                     let lines: Vec<String> =
                         details.chain(changed).map(|line| format!("  {line}")).collect();
                     self.dim_lines(&lines);
@@ -1703,16 +1705,15 @@ impl<'a> Transcript<'a> {
                     self.dim_lines(&rows);
                 }
             }
-            Event::SurfaceQuestionRequested { changes, .. } => {
-                let changes: Vec<String> = changes
-                    .iter()
-                    .map(|change| sandbox::surface_change(change, self.home).trim().to_owned())
-                    .collect();
-                self.note(&format!("{}: {}", sandbox::SURFACE_QUESTION, changes.join(", ")));
+            Event::SurfaceQuestionRequested { question_id, changes, .. } => {
+                let subject = sandbox::SurfaceSubject::of(changes);
+                self.note(&sandbox::surface_question(&subject, changes, self.home));
+                self.surfaces.insert(*question_id, subject);
             }
-            Event::SurfaceQuestionAnswered { keep, origin, .. } => {
+            Event::SurfaceQuestionAnswered { question_id, keep, origin, .. } => {
+                let subject = self.surfaces.remove(question_id).unwrap_or_default();
                 let origin = origin.map(format::origin);
-                self.note(&sandbox::surface_answered(*keep, origin));
+                self.note(&sandbox::surface_answered(&subject, *keep, origin));
             }
             Event::TurnSurfaceReport { files, .. } => {
                 self.dim_lines(&sandbox::surface_report(files));

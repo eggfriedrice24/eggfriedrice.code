@@ -536,3 +536,37 @@ fn the_fallback_row_of_a_carried_full_mode() {
         Some("  this turn runs as auto: full needs ,mode full here")
     );
 }
+
+/// D25 (LN8-Floor 1): the quarantine question has one title for git settings, a new
+/// folder or both. The view writes it in the `?` row that stays after the answer, and
+/// `efr history` in the line of the question; the answer names the same subject.
+#[test]
+fn the_quarantine_question_of_each_kind() {
+    use crate::format::sandbox::surface_title;
+    use turns::FloorKinds;
+
+    let answers = [
+        (FloorKinds::Git, "the git settings stay in quarantine"),
+        (FloorKinds::Folder, "the new folder stays in quarantine"),
+        (FloorKinds::Both, "the git settings and the new folder stay in quarantine"),
+    ];
+    for (kinds, answer) in answers {
+        let script = turns::floor_question(kinds);
+        let title = surface_title(&turns::floor_changes(kinds));
+        for cols in WIDTHS {
+            let played = Played { turn: turn(), home: HOME, cols, full: false };
+            // NOTE: at 60 columns the terminal wraps the `?` row of both kinds.
+            let view = played.view_lines(&script);
+            assert!(view.concat().contains(&format!("? {title}\u{203a} ")), "{view:#?}");
+            if cols < 100 {
+                // NOTE: a note of `efr history` is cut to its row at 60 columns.
+                continue;
+            }
+            let history = played.history_rows(&script);
+            let asked = format!("  question: {title}: ");
+            assert!(history.iter().any(|row| row.starts_with(&asked)), "{history:#?}");
+            let answered = format!("  {answer}, from the shell");
+            assert!(history.contains(&answered), "{history:#?}");
+        }
+    }
+}

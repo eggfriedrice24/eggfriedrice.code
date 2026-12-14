@@ -8,8 +8,8 @@ expression: "format!(\"{plain}---\\n{verbose}\")"
   auto is not available here; this turn runs as cautious: Landlock ABI 6
   ✗ $ cargo add serde  exit 101
   network: blocked index.crates.io:443 (not on the allow list)
-  question: the last command changed git settings that run programs: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
-  no answer; the git change stays in quarantine
+  question: keep the git settings that the last command changed: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
+  no answer; the git settings stay in quarantine
   efr: this turn changed files that run code later outside the sandbox:
     .cargo/config.toml (build.rustc-wrapper)
     check them before you run the project yourself
@@ -31,8 +31,8 @@ efr history --verbose adds the whole commands, the output lines, the diffs and t
     refusals in a row: 1
     user messages: 1
   exit allowed by the user
-  question: the last command changed git settings that run programs: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
-  no answer; the git change stays in quarantine
+  question: keep the git settings that the last command changed: ~/project/.git/commondir (core.fsmonitor); moved to quarantine
+  no answer; the git settings stay in quarantine
   efr: this turn changed files that run code later outside the sandbox:
     .cargo/config.toml (build.rustc-wrapper)
     check them before you run the project yourself

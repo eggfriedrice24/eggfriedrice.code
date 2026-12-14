@@ -393,6 +393,10 @@ fn the_boards_of_rounds_7_and_8_load_with_the_corrections_of_slice_2() {
         texts("LN8-Pickup", 10)[1],
         "  \u{21aa} picked up \"fix the proxy test\" \u{b7} ,new starts fresh"
     );
+    // G13: the row that a text row of a card goes on in stands 2 columns further in,
+    // and a title goes on after its last word that fits.
+    assert!(texts("LN8-Floor", 7).contains(&"      moved to quarantine".to_owned()));
+    assert!(texts("LN8-Floor", 9).contains(&"    command made".to_owned()));
     // Today's look and the options that lost are not there.
     for (board, number) in [("LN7-Calls", 1), ("LN7-Calls", 22), ("LN8-Refusals", 30)] {
         assert!(Frame::load(board, number).is_err(), "{board} {number}");

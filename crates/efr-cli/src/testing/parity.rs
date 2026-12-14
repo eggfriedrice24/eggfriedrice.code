@@ -68,6 +68,12 @@ pub(crate) struct Played<'a> {
 impl Played<'_> {
     /// The rows of work that a terminal keeps at the end of `script` in the view.
     pub(crate) fn view_rows(&self, script: &[(i64, Event)]) -> Vec<String> {
+        lane_rows(self.view_lines(script).iter().map(String::as_str))
+    }
+
+    /// Every row that a terminal keeps at the end of `script` in the view, also those at
+    /// column 0, such as the `?` row of a question.
+    pub(crate) fn view_lines(&self, script: &[(i64, Event)]) -> Vec<String> {
         let look =
             Look { motion: false, summary: true, progress: false, bell: false, full: self.full };
         let size = Size { cols: self.cols, rows: 60 };
@@ -81,7 +87,7 @@ impl Played<'_> {
             view.envelope(&envelope, size, true);
             grid.write(&view.frame(size, envelope.at));
         }
-        lane_rows(grid.lines().iter().map(String::as_str))
+        grid.lines().iter().map(|line| bare(line).trim_end().to_owned()).collect()
     }
 
     /// The rows of work of `script` in the transcript of `efr history`.

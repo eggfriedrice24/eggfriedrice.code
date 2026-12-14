@@ -221,6 +221,30 @@ fn g12_the_pick_up_row_stands_in_the_lane() {
 }
 
 #[test]
+fn g13_the_row_that_a_card_row_goes_on_in_stands_two_columns_further_in() {
+    let rows = [
+        (" ?  ", "keep the git settings and the new folder that"),
+        ("    ", "the last command made"),
+        ("    ", "~/.config/autostart (a program in it runs at login);"),
+        ("    ", "moved to quarantine"),
+    ];
+    let mut json = frame("LN8-Floor", 9, 60, &rows);
+    correct("LN8-Floor", 9, &mut json).unwrap();
+    assert_eq!(
+        texts(&json),
+        [
+            " ?  keep the git settings and the new folder that the last",
+            "    command made",
+            "    ~/.config/autostart (a program in it runs at login);",
+            "      moved to quarantine"
+        ]
+    );
+    // NOTE: a card that does not go on is a board that changed.
+    let mut whole = frame("LN8-Floor", 7, 60, &rows[2..3]);
+    assert!(correct("LN8-Floor", 7, &mut whole).is_err());
+}
+
+#[test]
 fn g7_a_time_over_a_minute_has_two_digits_of_seconds() {
     let mut json = frame("LN7-Calls", 24, 60, &[("  ", "exit 101"), ("", " \u{b7} 3m 2s")]);
     correct("LN7-Calls", 24, &mut json).unwrap();

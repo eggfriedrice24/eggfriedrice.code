@@ -12,10 +12,10 @@ use std::path::Path;
 
 use efr_protocol::{
     AdminSandboxCheckResult, BlockReason, Blocked, BusKind, BusProxyOff, BusRefusal, ChainStep,
-    CheckOutcome, DesktopKind, ExitInfo, ExitKind, ExitRecord, ExitSource, Grant, JudgeKind,
-    Launch, Mode, ModeFallback, PathClassName, PauseReason, Presence, PresenceSource, ProgramFact,
-    ReportedFile, Risk, SandboxExplainResult, SandboxStatus, Scope, SurfaceChange, TargetFact,
-    Verdict,
+    CheckOutcome, DesktopKind, ExitInfo, ExitKind, ExitRecord, ExitSource, FLOOR_CREATED, Grant,
+    JudgeKind, Launch, Mode, ModeFallback, PathClassName, PauseReason, Presence, PresenceSource,
+    ProgramFact, ReportedFile, Risk, SandboxExplainResult, SandboxStatus, Scope, SurfaceChange,
+    TargetFact, Verdict,
 };
 
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
@@ -205,12 +205,88 @@ fn and_list(names: &[String]) -> String {
     }
 }
 
-/// The quarantine question in one line, for `efr history`.
-pub(crate) const SURFACE_QUESTION: &str =
-    "question: the last command changed git settings that run programs";
+/// What the quarantine question asks about (LN8-Floor 1): the git settings, the new
+/// protected paths, or both, in words for its title and for the line of its answer in
+/// `efr history`. The view and `efr history` build both from it, so they say the same.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SurfaceSubject {
+    /// The subject, such as `the git settings`, `the new folder` or `the git settings
+    /// and the 2 new folders`.
+    words: String,
+    /// The subject is more than one thing: `the git settings stay`, not `stays`.
+    plural: bool,
+    /// The last command only changed git settings: the title says `changed`, not `made`.
+    changed: bool,
+}
 
-/// The title of the quarantine question's card.
-const SURFACE_TITLE: &str = "keep the git settings that the last command changed";
+impl SurfaceSubject {
+    /// The subject of the question about `changes`. A [`FLOOR_CREATED`] change is a new
+    /// folder when it is a directory, a new file when it is none but says what it does,
+    /// and else a new protected path, because an older efrd sets neither member (T5).
+    /// Every other change is a git setting.
+    pub(crate) fn of(changes: &[SurfaceChange]) -> SurfaceSubject {
+        let mut git = changes.is_empty();
+        let mut floors = [0_usize; FLOOR_NOUNS.len()];
+        for change in changes {
+            if change.rule == FLOOR_CREATED {
+                floors[floor_noun(change)] += 1;
+            } else {
+                git = true;
+            }
+        }
+        let mut parts = Vec::new();
+        if git {
+            parts.push(GIT_SETTINGS.to_owned());
+        }
+        for (noun, count) in FLOOR_NOUNS.iter().zip(floors) {
+            match count {
+                0 => {}
+                1 => parts.push(format!("the new {noun}")),
+                count => parts.push(format!("the {} new {noun}s", super::grouped(count))),
+            }
+        }
+        let changed = git && parts.len() == 1;
+        let plural = git || parts.len() > 1 || floors.iter().any(|&count| count > 1);
+        SurfaceSubject { words: and_list(&parts), plural, changed }
+    }
+
+    /// The title of the card of the question, which also leads its line in `efr history`:
+    /// `keep the git settings that the last command changed`, `keep the new folder that
+    /// the last command made`, `keep the git settings and the new folder that the last
+    /// command made`.
+    pub(crate) fn title(&self) -> String {
+        let verb = if self.changed { "changed" } else { "made" };
+        format!("keep {} that the last command {verb}", self.words)
+    }
+}
+
+impl Default for SurfaceSubject {
+    /// The subject of a question whose request is not on the page: `the change`.
+    fn default() -> SurfaceSubject {
+        SurfaceSubject { words: "the change".to_owned(), plural: false, changed: true }
+    }
+}
+
+/// The subject of a question about git settings.
+const GIT_SETTINGS: &str = "the git settings";
+
+/// The nouns of a new protected path in the title of the question, in its order.
+const FLOOR_NOUNS: [&str; 3] = ["folder", "file", "protected path"];
+
+/// The index in [`FLOOR_NOUNS`] of the noun of the new protected path of `change`.
+fn floor_noun(change: &SurfaceChange) -> usize {
+    match (change.dir, change.does) {
+        (true, _) => 0,
+        (false, Some(_)) => 1,
+        (false, None) => 2,
+    }
+}
+
+/// The title of the quarantine question about `changes`, for its card and for its line
+/// in `efr history` ([`SurfaceSubject::title`]).
+pub(crate) fn surface_title(changes: &[SurfaceChange]) -> String {
+    SurfaceSubject::of(changes).title()
+}
 
 /// `path` with the home directory written as `~`, safe to print.
 pub(crate) fn tilde(path: &Path, home: Option<&Path>) -> String {
@@ -957,8 +1033,10 @@ fn program_name(program: &ProgramFact, home: Option<&Path>) -> (String, Option<S
     (text, Some(format!(" ({UNTRUSTED}; {})", marks.join(", "))))
 }
 
-/// The card of the quarantine question: the git settings that the last call changed,
-/// each on its own row.
+/// The card of the quarantine question: the git settings that the last call changed and
+/// the new protected paths that it made, each on its own row, under the title of
+/// [`surface_title`] (LN8-Floor 1). The row of a new protected path says what the path
+/// does: `~/.config/autostart (a program in it runs at login)`.
 pub(crate) fn surface_card(changes: &[SurfaceChange], home: Option<&Path>) -> Card {
     // NOTE: TM-Questions 12: the path and what changed in text, what efr did muted.
     let rows = changes
@@ -970,7 +1048,7 @@ pub(crate) fn surface_card(changes: &[SurfaceChange], home: Option<&Path>) -> Ca
             ])
         })
         .collect();
-    Card { title: SURFACE_TITLE.to_owned(), rows }
+    Card { title: surface_title(changes), rows }
 }
 
 /// A change of the surface guard by its path and what changed:
@@ -1851,19 +1929,33 @@ pub(crate) fn needs_line(input: &serde_json::Value) -> Option<String> {
     (!parts.is_empty()).then(|| format!("  needs: {}", parts.join(", ")))
 }
 
-/// One change of the quarantine question, such as `  .git/commondir (core.fsmonitor);
-/// moved to quarantine`.
-pub(crate) fn surface_change(change: &SurfaceChange, home: Option<&Path>) -> String {
-    format!("  {}{}", surface_named(change, home), surface_fate(change))
+/// The quarantine question about `changes` in one line, for `efr history`: the title of
+/// its card, then each change as a row of the card says it, such as `question: keep the
+/// new folder that the last command made: ~/.config/autostart (a program in it runs at
+/// login); moved to quarantine`.
+pub(crate) fn surface_question(
+    subject: &SurfaceSubject,
+    changes: &[SurfaceChange],
+    home: Option<&Path>,
+) -> String {
+    let changes = surface_rows(changes, false, home).join(", ");
+    format!("question: {}: {changes}", subject.title())
 }
 
-/// The note after the quarantine question was answered, expired or interrupted.
-pub(crate) fn surface_answered(keep: bool, origin: Option<&str>) -> String {
+/// The note after the quarantine question about `subject` was answered, expired or
+/// interrupted, such as `no answer; the new folder stays in quarantine`.
+pub(crate) fn surface_answered(
+    subject: &SurfaceSubject,
+    keep: bool,
+    origin: Option<&str>,
+) -> String {
+    let words = &subject.words;
+    let (was, stays) = if subject.plural { ("were", "stay") } else { ("was", "stays") };
     match (keep, origin) {
-        (true, Some(origin)) => format!("the git change was kept, from {origin}"),
-        (true, None) => "the git change was kept".to_owned(),
-        (false, Some(origin)) => format!("the git change stays in quarantine, from {origin}"),
-        (false, None) => "no answer; the git change stays in quarantine".to_owned(),
+        (true, Some(origin)) => format!("{words} {was} kept, from {origin}"),
+        (true, None) => format!("{words} {was} kept"),
+        (false, Some(origin)) => format!("{words} {stays} in quarantine, from {origin}"),
+        (false, None) => format!("no answer; {words} {stays} in quarantine"),
     }
 }
 

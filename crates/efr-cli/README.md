@@ -1163,7 +1163,16 @@ Replies:
 - The quarantine question (`surface_question_requested`) is not an approval: its card
   (` ?  keep the git settings that the last command changed`) names the git settings
   that the last call changed and the launcher moved to quarantine, and its keys are
-  `y keep   n leave in quarantine`. Its answer line is `✓ kept` or `✗ left in
+  `y keep   n leave in quarantine`. A new protected path that the call made gets its
+  kind in the title, `keep the new folder that the last command made` (`the 2 new
+  folders`, `the new file`, `the new protected path` when efrd does not say what it
+  does; both kinds: `keep the git settings and the new folder that the last command
+  made`), and its row names what it does, `~/.config/autostart (a program in it runs
+  at login); moved to quarantine` (LN8-Floor 1). One builder,
+  `format::sandbox::SurfaceSubject`, gives the title of the card, the `?` row after the
+  answer and the line of the question and of its answer in `efr history` (`question:
+  keep the new folder that the last command made: ...`, `no answer; the new folder
+  stays in quarantine`). Its answer line is `✓ kept` or `✗ left in
   quarantine`. The answer goes with `sandbox.surface_respond` and the question's own
   `QuestionId`; nobody answering leaves the change in quarantine. At the end of an
   `auto` turn, the files that run code later outside the sandbox

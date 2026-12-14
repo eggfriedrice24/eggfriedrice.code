@@ -51,6 +51,9 @@
 //!   the notices of those jobs ride. 6 s, `ctx 9%`.
 //! - [`floor_job`] and [`floor_turn`]: the job that the surface guard stopped in
 //!   LN8-Floor 2, and the turn of the next prompt where its notice rides. 4 s, `ctx 2%`.
+//! - [`floor_question`]: the turn of LN8-Floor 1 A with the reviewer off: a call makes
+//!   `~/.config/autostart`, the quarantine question asks, and the user leaves it in
+//!   quarantine. 22 s, `ctx 3%`.
 //! - [`background_job`]: the b1 turn of the real run of slice 1 (M3), where a
 //!   background job ends while the short answer streams, or after it.
 //! - [`wake`]: the turn of LN7-Wake that the notice of job j1 starts, on
@@ -987,9 +990,10 @@ pub enum FloorKinds {
     Both,
 }
 
-/// The end of job j3, `./install.sh`, which the surface guard stopped after 3 s for
-/// `kinds`, with each change moved to quarantine (LN8-Floor 2).
-pub fn floor_job(kinds: FloorKinds) -> Event {
+/// The changes that the surface guard found for `kinds` in LN8-Floor, each moved to
+/// quarantine: a git setting in `~/dots/.git/config`, the new folder
+/// `~/.config/autostart`, whose programs run at login, or both.
+pub fn floor_changes(kinds: FloorKinds) -> Vec<SurfaceChange> {
     let change = |path: String, rule: &str| SurfaceChange {
         path: PathBuf::from(path),
         rule: rule.to_owned(),
@@ -1000,17 +1004,75 @@ pub fn floor_job(kinds: FloorKinds) -> Event {
     };
     let git = || change(format!("{HOME}/dots/.git/config"), "config_code_key");
     let folder = || change(format!("{HOME}/.config/autostart"), FLOOR_CREATED);
-    let changes = match kinds {
+    match kinds {
         FloorKinds::Git => vec![git()],
         FloorKinds::Folder => vec![folder()],
         FloorKinds::Both => vec![git(), folder()],
-    };
+    }
+}
+
+/// The end of job j3, `./install.sh`, which the surface guard stopped after 3 s for
+/// `kinds`, with each change moved to quarantine (LN8-Floor 2).
+pub fn floor_job(kinds: FloorKinds) -> Event {
     let mut event = job_end(3, JobState::Stopped, None, Some(JobStopBy::Guard), 3, "./install.sh");
     if let Event::JobEnded { surface_changes, quarantined, .. } = &mut event {
-        *surface_changes = changes;
+        *surface_changes = floor_changes(kinds);
         *quarantined = true;
     }
     event
+}
+
+/// The command of the call of LN8-Floor 1 A, which makes `~/.config/autostart`.
+pub const FLOOR_MKDIR: &str =
+    "mkdir -p ~/.config/autostart && cp syncthing-start.desktop ~/.config/autostart/";
+
+/// The answer of the turn of LN8-Floor 1 A after the user left the folder in
+/// quarantine.
+pub const FLOOR_LEFT: &str =
+    "The autostart entry stays in quarantine; syncthing does not start at login.";
+
+/// The turn of LN8-Floor 1 A (frames 10 and 11), in the project `~/dots` with the
+/// reviewer off: [`FLOOR_MKDIR`] makes the new folder of [`floor_changes`] for `kinds`,
+/// the surface guard moves it to quarantine and asks, the user answers `n` here, then
+/// [`FLOOR_LEFT`]. 22 s, `ctx 3%`.
+pub fn floor_question(kinds: FloorKinds) -> Vec<(i64, Event)> {
+    let question: QuestionId = parse("019a9b1c-3d00-7a10-8b20-0000000f0001");
+    let changes = floor_changes(kinds);
+    vec![
+        (0, turn_started("dots")),
+        (1_000, started(1, "shell", json!({ "command": FLOOR_MKDIR }), true)),
+        (1_200, completed(1, 0, false)),
+        (
+            1_210,
+            Event::SandboxSurfaceChanged {
+                turn_id: turn(),
+                call_id: call(1),
+                changes: changes.clone(),
+                quarantined: true,
+                asks: true,
+            },
+        ),
+        (
+            1_220,
+            Event::SurfaceQuestionRequested {
+                turn_id: turn(),
+                call_id: call(1),
+                question_id: question,
+                changes,
+            },
+        ),
+        (
+            15_000,
+            Event::SurfaceQuestionAnswered {
+                turn_id: turn(),
+                question_id: question,
+                keep: false,
+                origin: Some(Origin::Shell),
+            },
+        ),
+        (21_000, answer(0, FLOOR_LEFT)),
+        (22_000, turn_completed(6_000, None, None)),
+    ]
 }
 
 /// The turn of LN8-Floor 2 for `kinds` (frames 13 to 19), in the project `~/dots`: the

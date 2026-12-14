@@ -3,23 +3,25 @@ use std::path::{Path, PathBuf};
 use efr_protocol::{
     ActionFacts, AdminSandboxCheckResult, BlockReason, Blocked, BusKind, BusRefusal, CacheMode,
     ChainStep, CheckOutcome, DesktopKind, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
-    GitCounts, Grant, HostFact, JudgeKind, Judgement, Launch, Mode, ModeFallback, NeedFact,
-    NetworkMode, PathClassName, PauseReason, Presence, PresenceSource, ProgramFact, ReportedFile,
-    Risk, SandboxCheck, SandboxExplainResult, SandboxPathRole, SandboxStatus, Scope, SurfaceChange,
-    TargetFact, UserAuthorization, Verdict,
+    FLOOR_CREATED, GitCounts, Grant, HostFact, JudgeKind, Judgement, Launch, Mode, ModeFallback,
+    NeedFact, NetworkMode, PathClassName, PathDoes, PauseReason, Presence, PresenceSource,
+    ProgramFact, ReportedFile, Risk, SandboxCheck, SandboxExplainResult, SandboxPathRole,
+    SandboxStatus, Scope, SurfaceChange, TargetFact, UserAuthorization, Verdict,
 };
 use efr_render::RenderOptions;
 use pretty_assertions::assert_eq;
 
 use super::{
-    Launched, Requested, TraceNetwork, Views, background_stopped, blocked, blocked_joined,
-    blocked_lines, bus_refused_lines, cache_freed, call_trace, check, contained_trace, exit_card,
-    exit_heading, exit_judged, exit_lines, exit_parts, exit_record, exit_summary, explain,
-    fallback_note, fallback_warning, full_let_through, home_changed, judge_details, network_words,
-    no_answer_row, paused, presence_changed, reviewed, reviewer_row, reviewing, setup_failed,
-    surface_answered, surface_change, surface_report, surface_rows, survivors, tilde,
+    Launched, Requested, SurfaceSubject, TraceNetwork, Views, background_stopped, blocked,
+    blocked_joined, blocked_lines, bus_refused_lines, cache_freed, call_trace, check,
+    contained_trace, exit_card, exit_heading, exit_judged, exit_lines, exit_parts, exit_record,
+    exit_summary, explain, fallback_note, fallback_warning, full_let_through, home_changed,
+    judge_details, network_words, no_answer_row, paused, presence_changed, reviewed, reviewer_row,
+    reviewing, setup_failed, surface_answered, surface_card, surface_question, surface_report,
+    surface_rows, surface_title, survivors, tilde,
 };
 use crate::format::Tone;
+use crate::format::card::Row;
 
 const HOME: &str = "/home/u";
 
@@ -665,9 +667,11 @@ fn the_quarantine_lines_name_each_change_and_what_efr_did() {
         does: None,
         dir: false,
     };
+    let git = SurfaceSubject::of(std::slice::from_ref(&quarantined));
     assert_eq!(
-        surface_change(&quarantined, home()),
-        "  ~/p/app/.git/commondir (core.fsmonitor); moved to quarantine"
+        surface_question(&git, std::slice::from_ref(&quarantined), home()),
+        "question: keep the git settings that the last command changed: \
+         ~/p/app/.git/commondir (core.fsmonitor); moved to quarantine"
     );
     let both = [quarantined, reported];
     assert_eq!(
@@ -683,10 +687,152 @@ fn the_quarantine_lines_name_each_change_and_what_efr_did() {
     );
     assert_eq!(surface_rows(&both[..1], true, home()), Vec::<String>::new());
     assert_eq!(
-        surface_answered(true, Some("the phone")),
-        "the git change was kept, from the phone"
+        surface_answered(&git, true, Some("the phone")),
+        "the git settings were kept, from the phone"
     );
-    assert_eq!(surface_answered(false, None), "no answer; the git change stays in quarantine");
+    assert_eq!(
+        surface_answered(&git, false, None),
+        "no answer; the git settings stay in quarantine"
+    );
+}
+
+/// A change of the surface guard for the tests of the quarantine question: a new
+/// protected path at `path` (`does` and `dir` as given), or a git setting at `path` when
+/// `floor` is false.
+fn guarded(path: &str, floor: bool, does: Option<PathDoes>, dir: bool) -> SurfaceChange {
+    SurfaceChange {
+        path: PathBuf::from(path),
+        rule: if floor { FLOOR_CREATED } else { "config_code_key" }.to_owned(),
+        key: (!floor).then(|| "core.fsmonitor".to_owned()),
+        quarantined: true,
+        does,
+        dir,
+    }
+}
+
+/// `~/.config/autostart`, a new folder whose programs run at login (LN8-Floor 1).
+fn autostart() -> SurfaceChange {
+    guarded("/home/u/.config/autostart", true, Some(PathDoes::Autostart), true)
+}
+
+/// LN8-Floor 1 and T5: the title of the quarantine question names what the last command
+/// changed or made: git settings as before, a new folder, a new file, a count of each,
+/// both kinds; a new protected path that does not say what it does is no folder and no
+/// file. The line of the answer in `efr history` names the same subject.
+#[test]
+fn the_title_of_the_quarantine_question_names_what_the_command_made() {
+    let git = || guarded("/home/u/dots/.git/config", false, None, false);
+    let file = || guarded("/home/u/.zshenv", true, Some(PathDoes::ShellStartup), false);
+    let unknown = || guarded("/home/u/.config/systemd/user", true, None, false);
+    let cases = [
+        (vec![git()], "keep the git settings that the last command changed"),
+        (vec![autostart()], "keep the new folder that the last command made"),
+        (vec![autostart(), autostart()], "keep the 2 new folders that the last command made"),
+        (vec![file()], "keep the new file that the last command made"),
+        (vec![unknown()], "keep the new protected path that the last command made"),
+        (
+            vec![git(), autostart()],
+            "keep the git settings and the new folder that the last command made",
+        ),
+        (
+            vec![autostart(), git(), file(), file()],
+            "keep the git settings, the new folder and the 2 new files that the last command \
+             made",
+        ),
+        (Vec::new(), "keep the git settings that the last command changed"),
+    ];
+    for (changes, title) in cases {
+        assert_eq!(surface_title(&changes), title);
+        assert_eq!(SurfaceSubject::of(&changes).title(), title);
+        assert_eq!(surface_card(&changes, home()).title, title);
+    }
+    let answered = |changes: &[SurfaceChange], keep| {
+        surface_answered(&SurfaceSubject::of(changes), keep, None)
+    };
+    assert_eq!(answered(&[autostart()], false), "no answer; the new folder stays in quarantine");
+    assert_eq!(answered(&[autostart()], true), "the new folder was kept");
+    assert_eq!(answered(&[autostart(), autostart()], true), "the 2 new folders were kept");
+    assert_eq!(
+        answered(&[git(), autostart()], true),
+        "the git settings and the new folder were kept"
+    );
+    assert_eq!(
+        surface_answered(&SurfaceSubject::default(), false, Some("the phone")),
+        "the change stays in quarantine, from the phone"
+    );
+    assert_eq!(
+        surface_question(&SurfaceSubject::of(&[autostart()]), &[autostart()], home()),
+        "question: keep the new folder that the last command made: ~/.config/autostart (a \
+         program in it runs at login); moved to quarantine"
+    );
+}
+
+/// T5: the row of a new protected path in the card says what the path does, in the words
+/// of each kind; an unknown kind and a change with no `does` say `a new protected path`.
+#[test]
+fn each_kind_of_a_new_protected_path_gives_its_words_in_the_card() {
+    let kinds = [
+        (Some(PathDoes::Autostart), "a program in it runs at login"),
+        (Some(PathDoes::ShellStartup), "your shell runs it at each start"),
+        (Some(PathDoes::PathDir), "programs in it are on your PATH"),
+        (Some(PathDoes::ToolConfig), "a tool runs code from it"),
+        (Some(PathDoes::Unknown), "a new protected path"),
+        (None, "a new protected path"),
+    ];
+    for (does, words) in kinds {
+        let card = surface_card(&[guarded("/home/u/.local/bin", true, does, true)], home());
+        let want = vec![
+            (format!("~/.local/bin ({words})"), Tone::Plain),
+            ("; moved to quarantine".to_owned(), Tone::Dim),
+        ];
+        assert_eq!(card.rows, [Row::Text(want)], "{does:?}");
+    }
+}
+
+/// LN8-Floor 1 (frames 1 to 9): the card of the quarantine question, cell by cell from
+/// its title to its keys, for git settings, a new folder and both kinds, at 100 and 60
+/// columns, in truecolor and without colour. The ASCII card is the card without colour:
+/// its badge is `?` too. At 60 columns the title and a row go on in the next row.
+#[test]
+fn the_card_of_a_new_protected_folder_is_ln8_floor_1() {
+    use efr_render::Glyphs;
+    use efr_test_support::design::{Depth, Frame, assert_rows};
+
+    use crate::format::card::{Footer, KEEP_KEYS};
+    use crate::testing::design_options;
+
+    // NOTE: the board names the git files from the project, as TM-Questions 12 does;
+    // the card shows the path that the event gives.
+    let git = || guarded(".git/config", false, None, false);
+    let hook = SurfaceChange {
+        path: PathBuf::from(".git/hooks/pre-commit"),
+        rule: "hook_planted".to_owned(),
+        key: None,
+        ..git()
+    };
+    let frames = [
+        (1, vec![git(), hook.clone()]),
+        (2, vec![autostart()]),
+        (3, vec![autostart()]),
+        (5, vec![git(), autostart()]),
+        (6, vec![git(), hook]),
+        (7, vec![autostart()]),
+        (8, vec![autostart()]),
+        (9, vec![git(), autostart()]),
+    ];
+    for (number, changes) in frames {
+        let frame = Frame::load("LN8-Floor", number).unwrap();
+        let card = surface_card(&changes, home());
+        let range = frame.row("?  keep").unwrap()..=frame.row("y keep").unwrap();
+        let options = design_options(frame.depth, frame.cols);
+        let real = card.render(Some(&Footer::Keys(KEEP_KEYS)), &options);
+        assert_rows(&frame, range.clone(), &real, frame.depth);
+        if frame.depth == Depth::NoColor {
+            let ascii =
+                card.render(Some(&Footer::Keys(KEEP_KEYS)), &options.with_glyphs(&Glyphs::ASCII));
+            assert_rows(&frame, range, &ascii, Depth::NoColor);
+        }
+    }
 }
 
 /// A floor that a call made below a write grant (efr's r017 plan, A10) names itself in

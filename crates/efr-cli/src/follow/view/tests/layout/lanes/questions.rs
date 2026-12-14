@@ -186,3 +186,19 @@ fn the_question_of_a_plain_approval_names_the_call() {
         rows.iter().map(String::as_str).filter(|row| row.starts_with("? ")).collect();
     assert_eq!(questions, turns::PLAIN_ASKS, "{rows:#?}");
 }
+
+/// LN8-Floor 1 A, answered (frames 10 and 11): the quarantine question about a new
+/// folder and its answer stay as two rows, `? keep the new folder that the last command
+/// made` and `› leave in quarantine`, cell by cell at 100 and 60 columns.
+#[test]
+fn the_answered_quarantine_question_names_the_new_folder() {
+    for number in [10, 11] {
+        let frame = Frame::load("LN8-Floor", number).unwrap();
+        let script = turns::floor_question(turns::FloorKinds::Folder);
+        let rows = screen(script, super::frame_options(&frame), frame.cols);
+        let start = "? keep the new folder";
+        let first = frame.row(start).unwrap();
+        let real = block(&rows, start, 2, frame.cols);
+        assert_rows(&frame, first..first + 2, &real, frame.depth);
+    }
+}

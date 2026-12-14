@@ -79,8 +79,11 @@ directories, a store and provider traffic from one place and never from the mach
   lane, where the view writes it (as LN7-Wake draws its `↪` row), so at 60 columns the
   row with no mode part drops `in app` too, the ASCII row (its mark `=>` is one cell
   wider) cuts its title at its words, `"fix the...test"`, and no blank row stands
-  between it (or the fallback row under it) and the first call. The phone board
-  AP-Floor is not exported.
+  between it (or the fallback row under it) and the first call. G13 wraps the
+  quarantine card of LN8-Floor 7 to 9 as every card wraps: the row that a text row
+  goes on in (`moved to quarantine`) stands at column 6, 2 columns further in than the
+  rows of the card (TM-Questions 11), and in frame 9 the title goes on after its last
+  word that fits (`... that the last`, then `command made`). The phone board AP-Floor is not exported.
   `fixtures/design/lanes/<name>.txt` are plain
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
@@ -130,7 +133,10 @@ directories, a store and provider traffic from one place and never from the mach
   `notices_turn()` for the turn of LN7-Notices "At the next prompt", where the notices
   of those jobs ride with their facts, `floor_job(kinds)` and `floor_turn(kinds)` for
   the job j3 that the surface guard stopped in LN8-Floor 2 (`FloorKinds::Git`,
-  `Folder` or `Both`) and the turn where its notice rides, `background_job(answer,
+  `Folder` or `Both`, whose changes `floor_changes(kinds)` gives) and the turn where
+  its notice rides, `floor_question(kinds)` for the turn of LN8-Floor 1 A, where the
+  quarantine question about those changes asks and the user leaves them in quarantine
+  (`FLOOR_MKDIR`, `FLOOR_LEFT`), `background_job(answer,
   split)` for the b1 turn of the real run of slice 1 (a background job that ends
   before the answer or while it streams), `wake(conversation, answer)` for the turn of
   LN7-Wake that the notice of job j1 starts (a read of its output in the scratch dir
