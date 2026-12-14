@@ -88,7 +88,9 @@ The real efr daemon, in-process, for the integration tests of `efr-daemon` and
   keeps each spec and each job's `env` in its own dir. `dbus-proxy --dir D -- PROGRAM`
   is the bus filter's wrapper without its Landlock domain: it changes to `D`, moves
   efrd's sync pipe from stdout to fd 3, and runs the program. Marker files there make it fail,
-  ignore SIGTERM, stop itself, write no result or name a survivor. A test passes its
+  ignore SIGTERM, stop itself, write no result or name a survivor. `FakeLauncher::surface`
+  makes its next result report the surface changes that the test gives, as the guard of
+  `efr-sbx` reports a new protected path. A test passes its
   path to `sandbox_launcher`; there is no second launcher seam.
 - `fake_forwarder`: `FakeForwarder`, the forwarder of a job's port forwards
   (`efr-sbx forward`) as a test plays it, because the fake launcher starts none. It

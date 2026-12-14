@@ -23,7 +23,7 @@ use efr_test_daemon::{
 use pretty_assertions::assert_eq;
 
 /// `efr` with only the variables that point it at `daemon`.
-fn efr(daemon: &TestDaemon) -> Command {
+pub(crate) fn efr(daemon: &TestDaemon) -> Command {
     let dirs = daemon.dirs().dirs();
     let mut command = Command::new(env!("CARGO_BIN_EXE_efr"));
     command
@@ -38,11 +38,11 @@ fn efr(daemon: &TestDaemon) -> Command {
 }
 
 /// Runs `command` off the runtime's workers, which must keep serving the daemon.
-async fn run(mut command: Command) -> Output {
+pub(crate) async fn run(mut command: Command) -> Output {
     tokio::task::spawn_blocking(move || command.output().unwrap()).await.unwrap()
 }
 
-fn text(bytes: &[u8]) -> String {
+pub(crate) fn text(bytes: &[u8]) -> String {
     String::from_utf8(bytes.to_vec()).unwrap()
 }
 
@@ -566,7 +566,7 @@ async fn on_a_terminal_undo_asks_and_takes_the_turn_back_only_on_y() {
 }
 
 /// A sandbox that the probe found ready, so a turn in `auto` runs as `auto`.
-fn ready() -> efr_protocol::SandboxStatus {
+pub(crate) fn ready() -> efr_protocol::SandboxStatus {
     efr_protocol::SandboxStatus {
         available: true,
         reason: None,

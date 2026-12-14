@@ -29,7 +29,9 @@
 //! Files in the fake's dir change what it does: `fail` (the setup fails),
 //! `ignore-term` (a job ignores SIGTERM, so efrd must kill it), `stop-self` (a job's
 //! launcher stops itself with SIGSTOP once it started), `no-result` (it writes no
-//! `result.json`), `survivors` (the result names one survivor, once), `hold-start` (a
+//! `result.json`), `survivors` (the result names one survivor, once), `surface` (the
+//! result reports its JSON list as the surface changes, once; [`FakeLauncher::surface`]),
+//! `hold-start` (a
 //! job's launcher writes `held` in the fake's dir after the start byte and waits until
 //! the file is gone before it writes `started`).
 
@@ -67,6 +69,7 @@ result() {
     if [ -e "$fake/no-result" ]; then exit "$1"; fi
     extra=''
     if [ -e "$fake/survivors" ]; then rm -f "$fake/survivors"; extra=',"survivors":["fake-survivor"]'; fi
+    if [ -e "$fake/surface" ]; then extra="$extra,\"surface_changes\":$(cat "$fake/surface")"; rm -f "$fake/surface"; fi
     printf '{"started":true,"exit_code":%s%s,"summary":{"confined":true%s}}' "$1" "$2" "$extra" > "$dir/result.tmp"
     mv "$dir/result.tmp" "$dir/result.json"
 }
@@ -166,5 +169,11 @@ impl FakeLauncher {
     /// Creates the marker file `name` in the fake's dir, such as `ignore-term`.
     pub fn set(&self, name: &str) -> std::io::Result<()> {
         std::fs::write(self.dir.join(name), b"")
+    }
+
+    /// Makes the next result that the fake writes report `changes` as the surface
+    /// changes of its call or job, as the guard of `efr-sbx` reports them.
+    pub fn surface(&self, changes: &[efr_protocol::SurfaceChange]) -> std::io::Result<()> {
+        std::fs::write(self.dir.join("surface"), serde_json::to_vec(changes)?)
     }
 }

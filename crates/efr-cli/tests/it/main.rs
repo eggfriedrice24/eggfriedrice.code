@@ -5,7 +5,8 @@
 //! search --picker`, the command of each key of the picker, and `,resume` up to its
 //! first rows. `glyphs` checks that no source file writes a glyph of the table as a
 //! literal. `notice` runs the hidden `efr notice` on a pseudo-terminal and in a pipe.
-//! `stop` sends Ctrl+Z (SIGTSTP) to an `efr` that follows no turn.
+//! `stop` sends Ctrl+Z (SIGTSTP) to an `efr` that follows no turn. `members` takes each
+//! wire member of 0.0.17 from a `TestDaemon` to the row that `efr` prints.
 //! `fake_daemon` holds the connection of the fake daemon that `binary`, `notice`,
 //! `picker`, `search_cost` and `perf` share.
 //! nextest names a test `efr-cli::it <module>::<test>`; `-E 'test(/^plugin::/)'`
@@ -18,6 +19,7 @@
 mod binary;
 mod fake_daemon;
 mod glyphs;
+mod members;
 mod notice;
 mod perf;
 mod picker;

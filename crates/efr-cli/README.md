@@ -2370,6 +2370,16 @@ its deadline of 1 s with the plain text.
 `TestDaemon`, in the test's process: the `efr --help` snapshot, `efr status`, and an
 `efr send` round trip whose model is a local Responses server.
 
+`tests/it/members.rs` takes each wire member of 0.0.17 from efrd to its row: a
+`TestDaemon` with the fake launcher of `efr-test-daemon` makes the event in a real
+scenario, and the built `efr` prints the row in a pipe or on a pseudo-terminal of 100,
+60 or 40 columns. It covers the command of a job's end, the facts of a job notice, the
+limit of a held notice, the reason of an attachment and its limit, the kind of a
+refusal, the paths that only a forced undo reverts, what a new protected folder does,
+the call that the hidden shell runs, an interrupted call with what it changed, and the
+`projects.toml` entry of the config hold. The tests whose call runs in the hidden
+shell need `EFR_TEST_ZSH=1`.
+
 Nothing touches the network, the real home, config or runtime directory, and nothing
 under test sleeps on real time: only `Wait` sleeps between its polls, and its limit
 decides only when a failing test stops waiting.
