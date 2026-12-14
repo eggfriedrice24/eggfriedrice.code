@@ -96,7 +96,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr undo` takes back each file of a turn that changed more than 5000 files. Before,
   the files after the first 5000 needed `--force`.
 - `efr undo` skips a file that a call and another program both changed during the
-  turn, and a file that only a background job of the turn changed. Its row says
+  turn, and a file that only a background job of the turn changed. This is also true
+  for a file that another program saved right before a file tool of the turn edits it. Its row says
   `changed by a job or another program; --force reverts it`, and `efr undo` without
   `--force` counts it as a path that only `--force` acts on. `--force` reverts it, and
   the undo trash keeps its bytes.
