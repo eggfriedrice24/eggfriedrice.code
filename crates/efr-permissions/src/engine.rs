@@ -1,5 +1,6 @@
 //! `Engine::decide`: requirements in, one decision out.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -1158,8 +1159,13 @@ impl Judge<'_> {
             return (effect, cause);
         }
         let mut strictest = (effect, cause);
+        // NOTE: a set, not a scan of `known` for each command: a line of many commands
+        // in full mode, where each line is read so, took a time that grew with the
+        // square of its commands.
+        let known: HashSet<&[String]> =
+            known.iter().map(|command| command.words.as_slice()).collect();
         for words in exits::rule_commands(line) {
-            if known.iter().any(|command| command.words == words) {
+            if known.contains(words.as_slice()) {
                 continue;
             }
             let part =
