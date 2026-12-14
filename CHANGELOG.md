@@ -105,6 +105,10 @@ into the GitHub release notes, and it stops when the section is missing.
   changed, such as `interrupted · 2s · deleted 212 files`. The changes row and the
   end row follow. When the end of the turn does not come within 3 s, or at a second
   Ctrl+C, efr shows the row without what it changed and ends as before.
+- Job notices are rows in the lane with a mark of how the job ended. The time reads
+  `4m 12s`.
+- In the live view the row of a job stands before or after an answer, never inside
+  it.
 
 ### Fixed
 
