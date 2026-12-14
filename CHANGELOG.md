@@ -92,6 +92,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history -v` says `home copy before a call` for a copy of a directory in the
   home directory.
 - The row of a call that failed in under 0.1 s shows no time.
+- The status row says `reviewer checks`, and the allow row starts with `reviewer
+  allowed`. At 60 columns it keeps the path that efr opened.
+- The `sandbox:` row of a call with a bus view or a network view stands under the
+  call, names the view, and shows in `efr history -v` too.
 
 ### Fixed
 
