@@ -1,7 +1,9 @@
 //! The CLI's lines about background jobs (efr's auto spec, sections 3.18 and 14.8): the
-//! start and the end of a job, a line that matched its `watch` pattern, a notice that
-//! did not start a turn, a port that efr forwards or not (with the URL as an OSC 8
-//! link on a terminal), the mark of a turn that a job notice started, the question of
+//! start of a job, the rows in the lane of a job event (LN7-Notices, LN8-Floor 2: its
+//! end, a line that matched its `watch` pattern, a notice that did not start a turn, a
+//! port that efr forwards or not, with the URL as an OSC 8 link on a terminal), built
+//! by one function ([`notice_row`]) from the facts of the protocol (`JobFacts`) for the
+//! view, `efr history` and `efr jobs stop`, the mark of a turn that a job notice started, the question of
 //! the stop key, the question and the notes of the background key (Ctrl+B) and the
 //! start of a job that the user moved from a running call, and the rows of `efr jobs
 //! list` (with the forwarded ports of a running job, its memory and CPU time from its
@@ -16,16 +18,19 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use efr_protocol::{
-    Blocked, Event, ExitInfo, ForwardOutcome, HeldReason, JobCgroup, JobId, JobInfo, JobState,
-    JobStopBy, SurfaceChange,
+    Event, ExitInfo, ForwardOutcome, GuardForm, JobCgroup, JobFacts, JobId, JobInfo, JobState,
+    JobStopBy, JobWords, OUTPUT_HINT, STILL_RUNS, command_line, refused_tries,
 };
-use efr_render::{Glyphs, RenderOptions, WidthMethod};
-use efr_stdx::text::byte_size;
+use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
+use efr_stdx::text::{byte_size, elapsed};
 use jiff::Timestamp;
 use unicode_width::UnicodeWidthStr as _;
 
 use super::status::{separator, short_ago, short_until};
-use super::{Tone, cut, lines, one_line, paint, sandbox, size};
+use super::{
+    Pieces, Tone, cut, cut_pieces, fits, lines, one_line, paint, pieces_width, sandbox, size,
+    words_cut, wrap_dim,
+};
 
 /// The words of the line of a turn that a job notice started, not the user, after the
 /// mark of a switch of conversation (`↪`): the view and `efr history` show it where a
@@ -163,185 +168,231 @@ pub(crate) fn not_moved(reason: &str) -> String {
     format!("the command was not moved: {}", one_line(reason))
 }
 
-/// The facts of a job's end, from its `job_ended` or from its [`JobInfo`].
-#[derive(Debug, Clone, Default)]
-pub(crate) struct Ended<'a> {
-    pub(crate) state: Option<JobState>,
-    pub(crate) exit_code: Option<i32>,
-    pub(crate) stopped_by: Option<JobStopBy>,
-    pub(crate) output_bytes: u64,
-    pub(crate) ran_secs: u64,
-    pub(crate) surface_changes: &'a [SurfaceChange],
-    pub(crate) quarantined: bool,
-    pub(crate) survivors: &'a [String],
-    pub(crate) launcher_lost: bool,
-    pub(crate) output_truncated: bool,
-    /// The connections that efr's proxy refused while the job ran, and the count of
-    /// the rest (phase D2).
-    pub(crate) blocked: &'a [Blocked],
-    pub(crate) blocked_more: u32,
-    /// How often the kernel found no route for a send of the job: the sandbox refused
-    /// it the network outside the proxy (v0.0.15).
-    pub(crate) no_route: u32,
-}
-
-impl<'a> Ended<'a> {
-    /// The end that `event` records, with its job; `None` for any other event.
-    pub(crate) fn of(event: &'a Event) -> Option<(&'a JobId, Ended<'a>)> {
-        let Event::JobEnded {
-            job_id,
-            state,
-            exit_code,
-            stopped_by,
-            output_bytes,
-            ran_secs,
-            surface_changes,
-            quarantined,
-            survivors,
-            launcher_lost,
-            output_truncated,
-            blocked,
-            blocked_more,
-            no_route,
-            ..
-        } = event
-        else {
-            return None;
-        };
-        let ended = Ended {
-            state: Some(*state),
-            exit_code: *exit_code,
-            stopped_by: *stopped_by,
-            output_bytes: *output_bytes,
-            ran_secs: *ran_secs,
-            surface_changes,
-            quarantined: *quarantined,
-            survivors,
-            launcher_lost: *launcher_lost,
-            output_truncated: *output_truncated,
-            blocked,
-            blocked_more: *blocked_more,
-            no_route: *no_route,
-        };
-        Some((job_id, ended))
-    }
-
-    /// The end of `job` as `jobs.list` or `jobs.stop` answers it. The facts that only
-    /// the `job_ended` holds (the survivors, a lost launcher) are not known.
-    pub(crate) fn from_info(job: &JobInfo) -> Ended<'static> {
-        let ran = job.ended_at.map_or(0, |end| seconds_between(job.started_at, end));
-        Ended {
-            state: Some(job.state),
-            exit_code: job.exit_code,
-            stopped_by: job.stopped_by,
-            output_bytes: job.output_bytes,
-            ran_secs: ran,
-            ..Ended::default()
-        }
-    }
-
-    /// True when processes of the job may still run.
-    pub(crate) fn leaves_processes(&self) -> bool {
-        self.launcher_lost || !self.survivors.is_empty()
+/// The facts of the end of `job` as `jobs.list` or `jobs.stop` answers it, for a log
+/// that holds no `job_ended` of it: what only that event holds (the changes that the
+/// guard found, processes that may still run) is not known.
+pub(crate) fn info_facts(job: &JobInfo) -> JobFacts {
+    JobFacts::Ended {
+        job_id: job.id.clone(),
+        state: job.state,
+        exit_code: job.exit_code,
+        stopped_by: job.stopped_by,
+        ran_secs: job.ended_at.map_or(0, |end| seconds_between(job.started_at, end)),
+        command: Some(command_line(&job.command)),
+        surface_changes: Vec::new(),
+        quarantined: false,
+        still_runs: false,
     }
 }
 
-/// The line of a job's end, such as `job j3 stopped by you after 92 minutes; 1.2 MB
-/// output`, `job j3 ended with exit 3 after 1 minute; 2.0 KB output` or `job j3 stopped
-/// because efrd restarted`, with what the user must know about it after `; `.
-pub(crate) fn ended(job_id: &JobId, end: &Ended<'_>) -> String {
-    let (what, timed) = match (end.state, end.stopped_by) {
-        (_, Some(JobStopBy::DaemonRestart)) => ("stopped because efrd restarted".to_owned(), false),
-        (_, Some(JobStopBy::DaemonStop)) => ("stopped because efrd stopped".to_owned(), false),
-        (_, Some(JobStopBy::Guard)) => {
-            let what = if end.quarantined {
-                "stopped: it changed git settings (quarantined)"
-            } else {
-                "stopped: it changed git settings"
-            };
-            (what.to_owned(), false)
+/// True for the facts of the end of a job whose processes may still run.
+pub(crate) fn still_runs(facts: &JobFacts) -> bool {
+    matches!(facts, JobFacts::Ended { still_runs: true, .. })
+}
+
+/// The mark of the row of a job event and its tone (LN7-Notices, LN8-Floor 2): `✓` in
+/// `success` for a job that ended well, a bold `✗` in `error` for a command that failed,
+/// `■` for an end by a stop or a limit (in `warning` when the surface guard stopped the
+/// job, else `muted`), `↳` for matched lines and `·` for the rest (T10): a held notice,
+/// a send that the sandbox refused.
+fn notice_mark(facts: &JobFacts, glyphs: &Glyphs) -> (&'static str, Tone) {
+    match facts {
+        JobFacts::Ended { stopped_by: Some(JobStopBy::Guard), .. } => {
+            (glyphs.interrupted, Tone::Attention)
         }
-        (_, Some(JobStopBy::FullOff)) => ("stopped: full mode was turned off".to_owned(), false),
-        (Some(JobState::TimedOut), _) | (_, Some(JobStopBy::TimeLimit)) => {
-            ("timed out".to_owned(), true)
-        }
-        (_, Some(JobStopBy::User)) => ("stopped by you".to_owned(), true),
-        (_, Some(JobStopBy::Model)) => ("stopped by the model".to_owned(), true),
-        (Some(JobState::Exited), _) => match end.exit_code {
-            Some(code) => (format!("ended with exit {code}"), true),
-            None => ("ended".to_owned(), true),
-        },
-        (Some(JobState::Failed), _) => match end.exit_code {
-            Some(code) => (format!("failed with exit {code}"), true),
-            None => ("failed".to_owned(), true),
-        },
-        (Some(JobState::Stopped), _) => ("stopped".to_owned(), true),
-        (Some(JobState::Running), _) => ("runs".to_owned(), false),
-        _ => ("ended".to_owned(), true),
+        facts if facts.failed() => (glyphs.failed, Tone::FailureBold),
+        facts if facts.stopped() => (glyphs.interrupted, Tone::Dim),
+        JobFacts::Ended { .. } => (glyphs.ok, Tone::Success),
+        JobFacts::Matched { .. } => (glyphs.waiting, Tone::Dim),
+        _ => (glyphs.denied, Tone::Dim),
+    }
+}
+
+/// The rows of the job event of `facts` in the lane (LN7-Notices, LN8-Floor 2), painted,
+/// each with its newline, for the options of the lane (`format::lane_options`): the
+/// mark of [`notice_mark`] and the words of [`JobFacts::words`], with the running time
+/// as `4m 12s` and a path below `home` as `~/...`. The row stays whole when it fits
+/// ([`super::lane_fit`]); else it gives way part by part in [`super::lane_room`]:
+///
+/// - the end of a job: ` · efr jobs` goes first, then the end of the command is cut
+///   after a whole word (the command goes when not even its first word fits), then
+///   `(quarantined)` goes, then the guard keeps only the names (`git settings and
+///   ~/.config/autostart`);
+/// - a held notice: its reason goes to a detail row under its text, in its short words;
+/// - matched lines: the end of the line is cut after a whole word, where a `/` also ends
+///   a word (`FAIL src/…`);
+/// - a refused send wraps at its words.
+///
+/// Off a terminal the row is whole. Empty for a kind that this build does not know.
+pub(crate) fn notice_row(facts: &JobFacts, home: Option<&Path>, options: &RenderOptions) -> String {
+    let words = facts.words(elapsed, home);
+    if words.head.is_empty() {
+        return String::new();
+    }
+    let glyphs = options.glyphs();
+    let method = options.width_method();
+    let (fit, room) = (super::lane_fit(options), super::lane_room(options));
+    let (mark, tone) = notice_mark(facts, glyphs);
+    // NOTE: a muted mark is one muted run with its text, as the boards draw it.
+    let gap = if tone == Tone::Dim { Tone::Dim } else { Tone::Plain };
+    let lead: Pieces = vec![(mark.to_owned(), tone), (" ".to_owned(), gap)];
+    let taken = pieces_width(&lead, method);
+    let head = one_line(&words.head);
+    let sep = format!(" {} ", glyphs.separator);
+    let row = |rest: Pieces| -> String {
+        let mut pieces = lead.clone();
+        pieces.extend(rest);
+        super::own_line(&pieces, options)
     };
-    let mut line = format!("job {job_id} {what}");
-    if timed {
-        let _ = write!(line, " after {}; {} output", minutes(end.ran_secs), size(end.output_bytes));
+    match facts {
+        JobFacts::Ended { .. } => row(ended_pieces(&words, &head, &sep, taken, options)),
+        JobFacts::Held { reason, limit, limit_of, .. } => {
+            let whole = format!("{head}{sep}{}", words.reason.unwrap_or_default());
+            if fits(&whole, fit.saturating_sub(taken), method) {
+                return row(vec![(whole, Tone::Dim)]);
+            }
+            let mut out = row(vec![(head, Tone::Dim)]);
+            let short = reason.words(*limit, *limit_of, true);
+            dim_under(&mut out, wrap_dim(&short, taken, options), taken, options);
+            out
+        }
+        JobFacts::Matched { .. } => {
+            let shown = match head.split_once(": ") {
+                // NOTE: the count before the line stays; only the line is cut, after a
+                // whole word, else where the room ends.
+                Some((count, line)) if !fits(&head, fit.saturating_sub(taken), method) => {
+                    let left = room.saturating_sub(taken + text_width(count, method) + 2);
+                    let line = words_cut(line, left, glyphs.more, method, true)
+                        .unwrap_or_else(|| cut(line, left, glyphs.more, method));
+                    format!("{count}: {line}")
+                }
+                _ => head,
+            };
+            row(vec![(shown, Tone::Dim)])
+        }
+        _ => wrapped(&lead, &head, options),
     }
-    if !end.surface_changes.is_empty() && end.stopped_by != Some(JobStopBy::Guard) {
-        line.push_str(if end.quarantined {
-            "; it changed git settings (quarantined)"
-        } else {
-            "; it changed git settings"
-        });
+}
+
+/// `lead` and the muted `text` after it, wrapped at its words in the lane of `options`
+/// ([`wrap_dim`]).
+fn wrapped(lead: &Pieces, text: &str, options: &RenderOptions) -> String {
+    let taken = pieces_width(lead, options.width_method());
+    let mut rows = wrap_dim(text, taken, options).into_iter();
+    let mut pieces = lead.clone();
+    pieces.push((rows.next().unwrap_or_default(), Tone::Dim));
+    let mut out = super::own_line(&pieces, options);
+    // NOTE: each next row of `wrap_dim` keeps its own indent from the mark.
+    dim_under(&mut out, rows, 0, options);
+    out
+}
+
+/// Writes each of `rows` muted onto `out`, `taken` columns in: under the text of a job
+/// row, after its mark.
+fn dim_under(
+    out: &mut String,
+    rows: impl IntoIterator<Item = String>,
+    taken: usize,
+    options: &RenderOptions,
+) {
+    for text in rows {
+        let _ = writeln!(out, "{}{}", " ".repeat(taken), paint(&text, Tone::Dim, options));
     }
-    if end.launcher_lost {
-        line.push_str("; its launcher was lost, and its processes may still run");
+}
+
+/// The pieces of the row of a job's end after its mark, which takes `taken` columns,
+/// fit to the lane of `options` by the rule of [`notice_row`]: `head` and `sep` are the
+/// head of `words` and the separator between its parts, safe to print.
+fn ended_pieces(
+    words: &JobWords,
+    head: &str,
+    sep: &str,
+    taken: usize,
+    options: &RenderOptions,
+) -> Pieces {
+    let glyphs = options.glyphs();
+    let method = options.width_method();
+    let fit = super::lane_fit(options).saturating_sub(taken);
+    let room = super::lane_room(options).saturating_sub(taken);
+    let command = words.command.as_deref().map(one_line);
+    let pieces = |output: bool, command: Option<&str>, form: GuardForm| -> Pieces {
+        let mut pieces = vec![(head.to_owned(), Tone::Dim)];
+        if let Some(code) = words.exit {
+            pieces.push(("  ".to_owned(), Tone::Dim));
+            pieces.push((format!("exit {code}"), Tone::Failure));
+        }
+        if let Some(guard) = &words.guard {
+            let before = if guard.stopped { " " } else { sep };
+            pieces.push((format!("{before}{}", one_line(&guard.words(form))), Tone::Dim));
+        }
+        let parts = [command, words.still_runs.then_some(STILL_RUNS)];
+        let parts = parts.into_iter().chain([output.then_some(OUTPUT_HINT)]).flatten();
+        pieces.extend(parts.map(|part| (format!("{sep}{part}"), Tone::Dim)));
+        pieces
+    };
+    let fits = |pieces: &Pieces| pieces_width(pieces, method) <= fit;
+    for output in [words.output, false] {
+        let whole = pieces(output, command.as_deref(), GuardForm::Whole);
+        if fits(&whole) {
+            return whole;
+        }
     }
-    match end.survivors.len() {
+    if let Some(command) = &command {
+        let rest = pieces_width(&pieces(false, None, GuardForm::Whole), method);
+        let left = room.saturating_sub(rest + text_width(sep, method));
+        if let Some(cut) = words_cut(command, left, glyphs.more, method, false) {
+            return pieces(false, Some(&cut), GuardForm::Whole);
+        }
+    }
+    for form in [GuardForm::Whole, GuardForm::Bare, GuardForm::Short] {
+        let shown = pieces(false, None, form);
+        if fits(&shown) {
+            return shown;
+        }
+    }
+    cut_pieces(&pieces(false, None, GuardForm::Short), room, glyphs.more, method)
+}
+
+/// The facts of the end of a job that its row leaves out, for `efr history -v`: the
+/// size of its output, a lost launcher and the processes that may still run, an output
+/// that efr could not write whole, and the network that efr refused it, such as `1.2 MB
+/// output; network: blocked other.test:443 (not on the allow list; 3 times)`. `None`
+/// for another event.
+pub(crate) fn end_details(event: &Event) -> Option<String> {
+    let Event::JobEnded {
+        output_bytes,
+        survivors,
+        launcher_lost,
+        output_truncated,
+        blocked,
+        blocked_more,
+        no_route,
+        ..
+    } = event
+    else {
+        return None;
+    };
+    let mut line = format!("{} output", size(*output_bytes));
+    if *launcher_lost {
+        line.push_str("; its launcher was lost");
+    }
+    match survivors.len() {
         0 => {}
         1 => line.push_str("; 1 process of the job may still run"),
         count => {
             let _ = write!(line, "; {count} processes of the job may still run");
         }
     }
-    if end.output_truncated {
+    if *output_truncated {
         line.push_str("; efr could not write all of its output to the file");
     }
-    if let Some(refused) = sandbox::blocked_joined(end.blocked, end.blocked_more) {
+    if let Some(refused) = sandbox::blocked_joined(blocked, *blocked_more) {
         let _ = write!(line, "; {refused}");
     }
-    if end.no_route > 0 {
-        let _ = write!(line, "; {}", no_route_words(end.no_route));
+    if *no_route > 0 {
+        let _ = write!(line, "; {}", refused_tries(*no_route));
     }
-    line
-}
-
-/// What the sandbox refused a job's sends that found no route, in the words of a row:
-/// `the sandbox refused 5 tries to reach the network`.
-fn no_route_words(no_route: u32) -> String {
-    let tries = if no_route == 1 { "1 try".to_owned() } else { format!("{no_route} tries") };
-    format!("the sandbox refused {tries} to reach the network")
-}
-
-/// The row of a `job_refused` event (efr's r014 plan, 3.4 and 5.2): the row of a job
-/// notice with the words of the refused network, such as `job j3: 40 s after its start,
-/// the sandbox refused 5 tries to reach the network; it still runs`.
-pub(crate) fn refused(job_id: &JobId, after_secs: u64, no_route: u32) -> String {
-    format!(
-        "job {job_id}: {after_secs} s after its start, {}; it still runs",
-        no_route_words(no_route)
-    )
-}
-
-/// The line of a batch of output lines that matched a job's `watch` pattern within one
-/// second (TM-Endings 0.0.12, frame 1): `job j3 matched: <line>` for one line, else
-/// `job j3 matched 20 lines (19 not shown): <first line>`. `more` counts the lines of
-/// the event after the first, and `dropped` those that it left out. The count stands
-/// before the line, so a cut of a long line never takes it. On one line and safe to
-/// print.
-pub(crate) fn matched(job_id: &JobId, line: &str, more: usize, dropped: u32) -> String {
-    let hidden = u64::try_from(more).unwrap_or(u64::MAX).saturating_add(dropped.into());
-    if hidden == 0 {
-        return format!("job {job_id} matched: {}", one_line(line));
-    }
-    let lines = hidden.saturating_add(1);
-    format!("job {job_id} matched {lines} lines ({hidden} not shown): {}", one_line(line))
+    Some(line)
 }
 
 /// The URL of a port that efr forwards for a job: `http://localhost:8765`.
@@ -437,88 +488,53 @@ pub(crate) fn ports(job: &JobInfo) -> Option<String> {
     Some(format!("{word} {}", ports.join(", ")))
 }
 
-/// Why a job notice did not start a turn, in the words of the view.
-pub(crate) fn held_reason(reason: HeldReason) -> &'static str {
-    match reason {
-        HeldReason::NotAuto => "the conversation is not in auto",
-        HeldReason::WakeLimit => "wake limit reached",
-        HeldReason::WakeTurnJob => "job of a wake turn",
-        HeldReason::DaemonRestart => "efrd restarted",
-        HeldReason::WakesOff => "jobs.max_wakes_per_hour is 0",
-        _ => "for a reason that this efr does not know",
-    }
-}
-
-/// The line of a notice that did not start a turn: `job j3: no wake turn (wake limit
-/// reached); the notice waits for your next prompt`.
-pub(crate) fn held(job_id: &JobId, reason: HeldReason) -> String {
-    format!(
-        "job {job_id}: no wake turn ({}); the notice waits for your next prompt",
-        held_reason(reason)
-    )
-}
-
-/// The note of a notice that rides in a turn that a prompt started.
+/// The note of a notice that rides in a turn that a prompt started, from an efrd before
+/// v0.0.17, whose `job_notice` carries no facts of its source event.
 pub(crate) fn notice_rides(job_id: &JobId) -> String {
     format!("the model also reads a notice of job {job_id}; it is not your input")
 }
 
-/// A row of a job event of the conversation, on one line and safe to print.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) struct JobRow {
-    /// The words of the row.
-    pub(crate) text: String,
-    /// True for the row of a batch of matched lines: a terminal shows it on one row,
-    /// with the cut mark at the end (TM-Endings 0.0.12, frame 1). False for a row that
-    /// wraps.
-    pub(crate) one_row: bool,
-}
-
-impl JobRow {
-    /// The row as a screen shows it: a row of matched lines cut to `columns`, the room
-    /// and the way to count widths of a terminal, with the cut mark of `glyphs`; else
-    /// the full text.
-    pub(crate) fn shown(&self, columns: Option<(usize, WidthMethod)>, glyphs: &Glyphs) -> String {
-        match columns {
-            Some((room, method)) if self.one_row => {
-                cut(&self.text, room.max(1), glyphs.more, method)
-            }
-            _ => self.text.clone(),
-        }
-    }
-}
-
-/// The rows of a job event of the conversation, which belongs to no turn: the end of a
-/// job (after the row of the matched lines that waited at the end, when there are
-/// some), a batch of matched lines, a notice that did not start a turn, the network that
-/// the sandbox refused a running job, a port that efr forwards or not. Empty for any
-/// other event.
-pub(crate) fn conversation_rows(event: &Event) -> Vec<JobRow> {
-    let wraps = |text: String| JobRow { text, one_row: false };
+/// The rows in the lane of a job event of the conversation, which belongs to no turn
+/// ([`notice_row`]): the end of a job (after the row of the batch of matched lines that
+/// waited at its end, when there is one), a batch of matched lines, a notice that did
+/// not start a turn, a send that the sandbox refused a running job, and a port that efr
+/// forwards or not (`·`, with today's words, T10). The URL of a forwarded port is a
+/// link. Empty for any other event, also for a `job_notice`, which belongs to its turn.
+pub(crate) fn event_rows(event: &Event, home: Option<&Path>, options: &RenderOptions) -> String {
     match event {
-        Event::JobEnded { matched: batch, matched_dropped, .. } => {
-            let Some((job_id, end)) = Ended::of(event) else { return Vec::new() };
-            let mut rows = Vec::with_capacity(2);
+        Event::JobEnded { job_id, matched: batch, matched_dropped, .. } => {
+            let mut out = String::new();
             if let Some((first, more)) = batch.split_first() {
-                let text = matched(job_id, first, more.len(), *matched_dropped);
-                rows.push(JobRow { text, one_row: true });
+                let facts = JobFacts::matched(job_id, first, more.len(), *matched_dropped);
+                out.push_str(&notice_row(&facts, home, options));
             }
-            rows.push(wraps(ended(job_id, &end)));
-            rows
+            if let Some(facts) = JobFacts::of(event) {
+                out.push_str(&notice_row(&facts, home, options));
+            }
+            out
         }
-        Event::JobWatchMatched { job_id, line, more, dropped, .. } => {
-            vec![JobRow { text: matched(job_id, line, more.len(), *dropped), one_row: true }]
-        }
-        Event::JobNoticeHeld { job_id, reason, .. } => vec![wraps(held(job_id, *reason))],
-        Event::JobRefused { job_id, after_secs, no_route } => {
-            vec![wraps(refused(job_id, *after_secs, *no_route))]
+        Event::JobWatchMatched { .. } | Event::JobNoticeHeld { .. } | Event::JobRefused { .. } => {
+            JobFacts::of(event).map(|facts| notice_row(&facts, home, options)).unwrap_or_default()
         }
         Event::JobPortForwarded { job_id, listen, port, outcome, by_job, reason } => {
             let text = forward(job_id, listen, *port, *outcome, by_job.as_ref(), reason.as_deref());
-            vec![wraps(text)]
+            let lead = vec![(format!("{} ", options.glyphs().denied), Tone::Dim)];
+            linked(&wrapped(&lead, &text, options), link_of(event).as_deref(), options)
         }
-        _ => Vec::new(),
+        _ => String::new(),
     }
+}
+
+/// True for an event that [`event_rows`] writes rows for.
+pub(crate) fn is_row_event(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::JobEnded { .. }
+            | Event::JobWatchMatched { .. }
+            | Event::JobNoticeHeld { .. }
+            | Event::JobRefused { .. }
+            | Event::JobPortForwarded { .. }
+    )
 }
 
 /// The last `count` lines of a job's tail with text in them, each safe to print.
@@ -539,20 +555,29 @@ pub(crate) struct ListRow<'a> {
     pub(crate) job: &'a JobInfo,
     /// The title of the job's conversation, for `--all`.
     pub(crate) conversation: Option<String>,
-    /// Processes of the job may still run: its `job_ended` named survivors or a lost
-    /// launcher.
-    pub(crate) leftover: bool,
+    /// The facts of the job's `job_ended`, when the log of its conversation holds it:
+    /// processes of the job that may still run, what the surface guard found.
+    pub(crate) end: Option<&'a JobFacts>,
 }
 
 /// The state of `job` in a word or two, for a row of `efr jobs list`, with its tone: a
-/// failed exit in `error`, a running job in `success`, the rest `muted`.
-fn state_words(job: &JobInfo) -> (String, Tone) {
+/// failed exit in `error`, a running job in `success`, the rest `muted`. A stop by the
+/// surface guard names what it found from `end`, the facts of the job's end, such as
+/// `stopped (~/.config/autostart)`, with `home` as `~`.
+fn state_words(job: &JobInfo, end: Option<&JobFacts>, home: Option<&Path>) -> (String, Tone) {
     let muted = |words: &str| (words.to_owned(), Tone::Dim);
     match (job.state, job.stopped_by) {
         (JobState::Running, _) => ("running".to_owned(), Tone::Success),
         (_, Some(JobStopBy::DaemonRestart)) => muted("stopped (efrd restarted)"),
         (_, Some(JobStopBy::DaemonStop)) => muted("stopped (efrd stopped)"),
-        (_, Some(JobStopBy::Guard)) => ("stopped (git settings)".to_owned(), Tone::Attention),
+        (_, Some(JobStopBy::Guard)) => {
+            let found = end.and_then(|end| end.words(elapsed, home).guard);
+            let words = found.map_or_else(
+                || "a protected change".to_owned(),
+                |found| one_line(&found.words(GuardForm::Short)),
+            );
+            (format!("stopped ({words})"), Tone::Attention)
+        }
         (_, Some(JobStopBy::FullOff)) => muted("stopped (full mode off)"),
         (JobState::TimedOut, _) | (_, Some(JobStopBy::TimeLimit)) => muted("timed out"),
         (_, Some(JobStopBy::User)) => muted("stopped by you"),
@@ -606,11 +631,13 @@ const WHEN_COLUMNS: usize = 16;
 /// you)`, its memory and CPU time. A mark that needs care, such as a command that
 /// waits for input or processes that may still run, is in `warning`. With `--all`
 /// (`all`) the conversation's title comes first, and no last line follows; else a
-/// muted last line says how to stop a running job and list every conversation.
+/// muted last line says how to stop a running job and list every conversation. A path
+/// below `home` in the state of a job reads `~/...`.
 pub(crate) fn list(
     rows: &[ListRow<'_>],
     now: Timestamp,
     all: bool,
+    home: Option<&Path>,
     options: &RenderOptions,
 ) -> String {
     struct Cells {
@@ -634,7 +661,7 @@ pub(crate) fn list(
                 ));
             }
             lead.push((row.job.id.to_string(), Tone::Text));
-            lead.push(state_words(row.job));
+            lead.push(state_words(row.job, row.end, home));
             lead.push((when(row.job, now), Tone::Text));
             lead.push((byte_size(row.job.output_bytes), Tone::Text));
             lead.push((command(&row.job.command, COMMAND_COLUMNS, options.glyphs()), Tone::Text));
@@ -653,7 +680,7 @@ pub(crate) fn list(
             {
                 marks.push((format!("({words})"), Tone::Dim));
             }
-            if row.leftover {
+            if row.end.is_some_and(still_runs) {
                 marks.push(("(its processes may still run)".to_owned(), Tone::Attention));
             }
             Cells { lead, marks }

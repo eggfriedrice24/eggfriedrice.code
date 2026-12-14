@@ -1,30 +1,41 @@
 use std::path::Path;
 
 use efr_protocol::{
-    BlockReason, Blocked, Event, ForwardOutcome, HeldReason, JobId, JobState, JobStopBy,
-    PortForward, Seq, SurfaceChange,
+    BlockReason, Blocked, Event, ForwardOutcome, HeldReason, JobFacts, JobId, JobState, JobStopBy,
+    PortForward, Seq, SurfaceChange, WakeLimitOf,
 };
-use efr_render::{Glyphs, RenderOptions, WidthMethod};
+use efr_render::{ColourMode, Glyphs, RenderOptions};
 use efr_test_support::design::{Depth, Frame, assert_rows};
 use pretty_assertions::assert_eq;
 
 use super::{
-    Ended, JobRow, ListRow, conversation_rows, ended, held, link_of, linked, list, matched,
-    minutes, move_exit, move_risk, moved_exits, not_moved, output_name, ports, started, tail_lines,
+    ListRow, end_details, event_rows, link_of, linked, list, minutes, move_exit, move_risk,
+    moved_exits, not_moved, notice_row, output_name, ports, started, tail_lines,
 };
-use crate::format::{Tone, paint};
-use crate::testing::{design_options, job, now};
+use crate::format::{LANE, Tone, lane_options, lane_rows, paint};
+use crate::testing::{bare, design_options, job, now};
 
 fn j3() -> JobId {
     JobId::nth(3)
 }
 
-/// The text of the one row of a job event that has one row; `None` for an event with
-/// no row.
+/// The home directory of the user of the rows here.
+const HOME: &str = "/home/u";
+
+/// The rows of a job event off a terminal, where a row is never cut: its text, with its
+/// mark.
 fn conversation_line(event: &Event) -> Option<String> {
-    let mut rows = conversation_rows(event);
-    assert!(rows.len() <= 1, "{rows:?}");
-    rows.pop().map(|row| row.text)
+    let plain = RenderOptions::new(100).with_terminal(false);
+    let rows = event_rows(event, Some(Path::new(HOME)), &plain);
+    (!rows.is_empty()).then(|| rows.trim_end().to_owned())
+}
+
+/// The rows of a job event in the lane of a terminal of `cols` columns without colour,
+/// each without the spaces at its end.
+fn lane_text(event: &Event, cols: u16, glyphs: &'static Glyphs) -> Vec<String> {
+    let options = RenderOptions::new(cols).with_colour(ColourMode::None).with_glyphs(glyphs);
+    let rows = event_rows(event, Some(Path::new(HOME)), &lane_options(&options));
+    lane_rows(&rows, LANE).lines().map(|row| bare(row).trim_end().to_owned()).collect()
 }
 
 /// The `job_ended` of job 3 with these facts; the rest empty.
@@ -138,50 +149,82 @@ fn efr_jobs_is_the_design() {
     let frame = Frame::load("TM-Commands", 3).unwrap();
     let jobs = four_jobs();
     let rows: Vec<ListRow<'_>> =
-        jobs.iter().map(|job| ListRow { job, conversation: None, leftover: false }).collect();
+        jobs.iter().map(|job| ListRow { job, conversation: None, end: None }).collect();
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
-        assert_rows(&frame, 1..=7, &list(&rows, now(), false, &options), depth);
+        assert_rows(&frame, 1..=7, &list(&rows, now(), false, None, &options), depth);
     }
 }
 
+/// Each end has its mark and its words (LN7-Notices, T10): `✓` for an end that went
+/// well, `✗` and `· efr jobs` for a command that failed, `■` for a stop or a limit. The
+/// time reads as the status row counts it (E3).
 #[test]
-fn each_end_has_its_line() {
-    let line = |event: Event| conversation_line(&event).unwrap();
-    assert_eq!(
-        line(job_ended(JobState::Stopped, None, Some(JobStopBy::User))),
-        "job j3 stopped by you after 92 minutes; 1.2 MB output"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Stopped, None, Some(JobStopBy::Model))),
-        "job j3 stopped by the model after 92 minutes; 1.2 MB output"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Exited, Some(3), None)),
-        "job j3 ended with exit 3 after 92 minutes; 1.2 MB output"
-    );
-    assert_eq!(
-        line(job_ended(JobState::TimedOut, None, Some(JobStopBy::TimeLimit))),
-        "job j3 timed out after 92 minutes; 1.2 MB output"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Stopped, None, Some(JobStopBy::DaemonRestart))),
-        "job j3 stopped because efrd restarted"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Stopped, None, Some(JobStopBy::DaemonStop))),
-        "job j3 stopped because efrd stopped"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Failed, None, None)),
-        "job j3 failed after 92 minutes; 1.2 MB output"
-    );
-    assert_eq!(
-        line(job_ended(JobState::Stopped, None, Some(JobStopBy::FullOff))),
-        "job j3 stopped: full mode was turned off"
-    );
+fn each_end_has_its_row() {
+    let row = |state, exit_code, stopped_by| {
+        let mut event = job_ended(state, exit_code, stopped_by);
+        if let Event::JobEnded { command, .. } = &mut event {
+            *command = Some("npm run dev".to_owned());
+        }
+        conversation_line(&event).unwrap()
+    };
+    let cases = [
+        (JobState::Stopped, None, Some(JobStopBy::User), "\u{25a0} job j3 stopped by you"),
+        (JobState::Stopped, None, Some(JobStopBy::Model), "\u{25a0} job j3 stopped by the model"),
+        (JobState::Exited, Some(0), None, "\u{2713} job j3 ended after 1h 32m 05s"),
+        (JobState::Exited, Some(3), None, "\u{2717} job j3 ended after 1h 32m 05s  exit 3"),
+        (
+            JobState::TimedOut,
+            None,
+            Some(JobStopBy::TimeLimit),
+            "\u{25a0} job j3 timed out after 1h 32m 05s",
+        ),
+        (
+            JobState::Stopped,
+            None,
+            Some(JobStopBy::DaemonRestart),
+            "\u{25a0} job j3 stopped because efrd restarted",
+        ),
+        (
+            JobState::Stopped,
+            None,
+            Some(JobStopBy::DaemonStop),
+            "\u{25a0} job j3 stopped because efrd stopped",
+        ),
+        (JobState::Failed, None, None, "\u{2717} job j3 failed to start or run"),
+        (
+            JobState::Stopped,
+            None,
+            Some(JobStopBy::FullOff),
+            "\u{25a0} job j3 stopped: full mode was turned off",
+        ),
+    ];
+    for (state, exit_code, stopped_by, start) in cases {
+        let failed = exit_code.is_some_and(|code| code != 0) || state == JobState::Failed;
+        let end = if failed { " \u{b7} efr jobs" } else { "" };
+        assert_eq!(row(state, exit_code, stopped_by), format!("{start} \u{b7} npm run dev{end}"));
+    }
 }
 
+/// E3: the time of a job row reads `1m 59s` at 119 s and `2m 00s` at 120 s, as the
+/// status row counts it, not `1 minute`.
+#[test]
+fn the_time_of_a_job_row_is_in_minutes_and_seconds() {
+    for (secs, words) in [(42, "42s"), (119, "1m 59s"), (120, "2m 00s"), (252, "4m 12s")] {
+        let mut event = job_ended(JobState::Exited, Some(0), None);
+        if let Event::JobEnded { ran_secs, .. } = &mut event {
+            *ran_secs = secs;
+        }
+        assert_eq!(
+            conversation_line(&event).unwrap(),
+            format!("\u{2713} job j3 ended after {words}")
+        );
+    }
+}
+
+/// The surface guard's stop names what the job changed in the row; a lost launcher and
+/// processes that may still run say so in the row too, and `efr history -v` names the
+/// rest of the facts of the end under it.
 #[test]
 fn a_guard_stop_a_lost_launcher_survivors_and_a_cut_output_are_named() {
     let change = SurfaceChange {
@@ -192,36 +235,43 @@ fn a_guard_stop_a_lost_launcher_survivors_and_a_cut_output_are_named() {
         does: None,
         dir: false,
     };
-    let survivors = vec!["sleep".to_owned(), "node".to_owned()];
-    let end = Ended {
-        state: Some(JobState::Stopped),
-        stopped_by: Some(JobStopBy::Guard),
-        surface_changes: std::slice::from_ref(&change),
-        quarantined: true,
-        survivors: &survivors,
-        launcher_lost: true,
-        output_truncated: true,
-        ..Ended::default()
-    };
+    let mut event = job_ended(JobState::Stopped, None, Some(JobStopBy::Guard));
+    if let Event::JobEnded {
+        surface_changes,
+        quarantined,
+        survivors,
+        launcher_lost,
+        output_truncated,
+        ..
+    } = &mut event
+    {
+        *surface_changes = vec![change.clone()];
+        *quarantined = true;
+        *survivors = vec!["sleep".to_owned(), "node".to_owned()];
+        *launcher_lost = true;
+        *output_truncated = true;
+    }
     assert_eq!(
-        ended(&j3(), &end),
-        "job j3 stopped: it changed git settings (quarantined); its launcher was lost, and \
-         its processes may still run; 2 processes of the job may still run; efr could not \
-         write all of its output to the file"
+        conversation_line(&event).unwrap(),
+        "\u{25a0} job j3 stopped: it changed git settings (quarantined) \u{b7} processes of the \
+         job may still run"
     );
-    let one = ["sleep".to_owned()];
-    let end = Ended {
-        state: Some(JobState::Exited),
-        exit_code: Some(0),
-        survivors: &one,
-        surface_changes: std::slice::from_ref(&change),
-        ..Ended::default()
-    };
     assert_eq!(
-        ended(&j3(), &end),
-        "job j3 ended with exit 0 after 0 seconds; 0 B output; it changed git settings; 1 \
-         process of the job may still run"
+        end_details(&event).unwrap(),
+        "1.2 MB output; its launcher was lost; 2 processes of the job may still run; efr could \
+         not write all of its output to the file"
     );
+    let mut event = job_ended(JobState::Exited, Some(0), None);
+    if let Event::JobEnded { surface_changes, survivors, .. } = &mut event {
+        *surface_changes = vec![change];
+        *survivors = vec!["sleep".to_owned()];
+    }
+    assert_eq!(
+        conversation_line(&event).unwrap(),
+        "\u{2713} job j3 ended after 1h 32m 05s \u{b7} it changed git settings \u{b7} processes \
+         of the job may still run"
+    );
+    assert_eq!(end_details(&event).unwrap(), "1.2 MB output; 1 process of the job may still run");
 }
 
 /// The `job_ended` of job 3 that exited 0, with these refusals of the proxy.
@@ -242,23 +292,27 @@ fn job_end_lists_blocked() {
         refused("other.test", BlockReason::NotAllowed, 3),
         refused("x.test", BlockReason::NotTls, 1),
     ];
+    // NOTE: the row of the end names no refused connection: `efr history -v` names them
+    // under it.
     assert_eq!(
-        conversation_line(&refused_job(blocked, 4)).unwrap(),
-        "job j3 ended with exit 0 after 92 minutes; 1.2 MB output; network: blocked \
-         other.test:443 (not on the allow list; 3 times), x.test:443 (not TLS) and 4 more"
+        end_details(&refused_job(blocked, 4)).unwrap(),
+        "1.2 MB output; network: blocked other.test:443 (not on the allow list; 3 times), \
+         x.test:443 (not TLS) and 4 more"
     );
+    assert_eq!(
+        end_details(&refused_job(Vec::new(), 1)).unwrap(),
+        "1.2 MB output; network: 1 refused"
+    );
+    assert_eq!(end_details(&refused_job(Vec::new(), 0)).unwrap(), "1.2 MB output");
     assert_eq!(
         conversation_line(&refused_job(Vec::new(), 1)).unwrap(),
-        "job j3 ended with exit 0 after 92 minutes; 1.2 MB output; network: 1 refused"
+        "\u{2713} job j3 ended after 1h 32m 05s"
     );
-    assert_eq!(
-        conversation_line(&refused_job(Vec::new(), 0)).unwrap(),
-        "job j3 ended with exit 0 after 92 minutes; 1.2 MB output"
-    );
+    assert_eq!(end_details(&Event::JobRefused { job_id: j3(), after_secs: 1, no_route: 1 }), None);
 }
 
-/// The sends of a job that found no route (efr's r014 plan, 3.4): in its end row, and as
-/// the row of the `job_refused` notice, which reuses the row of a job notice.
+/// The sends of a job that found no route (efr's r014 plan, 3.4): under its end row in
+/// `efr history -v`, and as the `·` row of the `job_refused` notice (T10).
 #[test]
 fn the_network_that_the_sandbox_refused_a_job_shows_in_its_rows() {
     let mut event = job_ended(JobState::Exited, Some(1), None);
@@ -266,23 +320,28 @@ fn the_network_that_the_sandbox_refused_a_job_shows_in_its_rows() {
         *no_route = 3;
     }
     assert_eq!(
-        conversation_line(&event).unwrap(),
-        "job j3 ended with exit 1 after 92 minutes; 1.2 MB output; the sandbox refused 3 tries \
-         to reach the network"
+        end_details(&event).unwrap(),
+        "1.2 MB output; the sandbox refused 3 tries to reach the network"
     );
     let refused = Event::JobRefused { job_id: j3(), after_secs: 40, no_route: 1 };
     assert_eq!(
         conversation_line(&refused).unwrap(),
-        "job j3: 40 s after its start, the sandbox refused 1 try to reach the network; it still \
-         runs"
+        "\u{b7} job j3: 40 s after its start, the sandbox refused 1 try to reach the network; it \
+         still runs"
+    );
+    // At 60 columns the row wraps at its words, each next row under its text.
+    assert_eq!(
+        lane_text(&refused, 60, &Glyphs::UNICODE),
+        [
+            "  \u{b7} job j3: 40 s after its start, the sandbox refused 1 try",
+            "    to reach the network; it still runs",
+        ]
     );
 }
 
 #[test]
 fn watch_line_goes_through_one_line() {
     let line = "ready\u{1b}[2J on \u{202e}port 3000\n\tnext";
-    let shown = matched(&j3(), line, 0, 0);
-    assert_eq!(shown, "job j3 matched: ready\u{241b}[2J on \u{fffd}port 3000  next");
     let event = Event::JobWatchMatched {
         job_id: j3(),
         line: line.to_owned(),
@@ -291,7 +350,10 @@ fn watch_line_goes_through_one_line() {
         wakes_left: 1,
         no_route: 0,
     };
-    assert_eq!(conversation_line(&event).unwrap(), shown);
+    assert_eq!(
+        conversation_line(&event).unwrap(),
+        "\u{21b3} job j3 matched: ready\u{241b}[2J on \u{fffd}port 3000  next"
+    );
 }
 
 #[test]
@@ -306,19 +368,22 @@ fn a_watch_batch_counts_its_lines_before_the_first_one() {
     };
     assert_eq!(
         conversation_line(&batch(0, 0)).unwrap(),
-        "job j3 matched: error[E0425]: cannot find value `tx`"
+        "\u{21b3} job j3 matched: error[E0425]: cannot find value `tx`"
     );
     assert_eq!(
         conversation_line(&batch(19, 0)).unwrap(),
-        "job j3 matched 20 lines (19 not shown): error[E0425]: cannot find value `tx`"
+        "\u{21b3} job j3 matched 20 lines (19 not shown): error[E0425]: cannot find value `tx`"
     );
     assert_eq!(
         conversation_line(&batch(19, 4980)).unwrap(),
-        "job j3 matched 5000 lines (4999 not shown): error[E0425]: cannot find value `tx`"
+        "\u{21b3} job j3 matched 5000 lines (4999 not shown): error[E0425]: cannot find value \
+         `tx`"
     );
+    // NOTE: the count stops at the largest number of the wire.
     assert_eq!(
-        matched(&j3(), "x", 0, u32::MAX),
-        "job j3 matched 4294967296 lines (4294967295 not shown): x"
+        conversation_line(&batch(0, u32::MAX)).unwrap(),
+        "\u{21b3} job j3 matched 4294967295 lines (4294967294 not shown): error[E0425]: cannot \
+         find value `tx`"
     );
 }
 
@@ -330,32 +395,36 @@ fn the_batch_that_waited_at_the_end_shows_before_the_end() {
         *matched_dropped = 3;
     }
     assert_eq!(
-        conversation_rows(&event),
-        [
-            JobRow {
-                text: "job j3 matched 5 lines (4 not shown): FAIL tests/a.rs".to_owned(),
-                one_row: true,
-            },
-            JobRow {
-                text: "job j3 ended with exit 1 after 92 minutes; 1.2 MB output".to_owned(),
-                one_row: false,
-            },
-        ]
+        conversation_line(&event).unwrap(),
+        "\u{21b3} job j3 matched 5 lines (4 not shown): FAIL tests/a.rs\n\
+         \u{2717} job j3 ended after 1h 32m 05s  exit 1 \u{b7} efr jobs"
     );
 }
 
+/// A row of matched lines is one row on a terminal: the end of the line is cut after a
+/// whole word, where a `/` also ends a word, and the count before it stays. A line with
+/// no break at all is cut where the room ends. Off a terminal the row is whole.
 #[test]
 fn a_terminal_cuts_a_row_of_matched_lines_to_one_row() {
-    let long = format!("job j3 matched: {}", "x".repeat(200));
-    let row = JobRow { text: long.clone(), one_row: true };
-    let unicode = Glyphs::UNICODE;
-    let shown = row.shown(Some((40, WidthMethod::default())), &unicode);
-    assert_eq!(shown.chars().count(), 40, "{shown}");
-    assert!(shown.starts_with("job j3 matched: xxx"), "{shown}");
-    assert!(shown.ends_with('\u{2026}'), "{shown}");
-    assert_eq!(row.shown(None, &unicode), long, "piped output stays whole");
-    let wraps = JobRow { text: long.clone(), one_row: false };
-    assert_eq!(wraps.shown(Some((40, WidthMethod::default())), &unicode), long);
+    let matched = |line: &str| Event::JobWatchMatched {
+        job_id: j3(),
+        line: line.to_owned(),
+        more: Vec::new(),
+        dropped: 0,
+        wakes_left: 1,
+        no_route: 0,
+    };
+    let rows =
+        lane_text(&matched("FAIL src/app.test.ts and src/other.test.ts"), 40, &Glyphs::UNICODE);
+    assert_eq!(rows, ["  \u{21b3} job j3 matched: FAIL src/\u{2026}"]);
+    let long = matched(&"x".repeat(200));
+    let rows = lane_text(&long, 40, &Glyphs::UNICODE);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert!(rows[0].starts_with("  \u{21b3} job j3 matched: xxx"), "{rows:?}");
+    assert!(rows[0].ends_with('\u{2026}'), "{rows:?}");
+    assert!(rows[0].chars().count() < 40, "a cut row never ends in the last column: {rows:?}");
+    let piped = conversation_line(&long).unwrap();
+    assert!(piped.ends_with(&"x".repeat(200)), "piped output stays whole");
 }
 
 /// With ASCII glyphs a cut row of matched lines, the command of a job and the title of
@@ -363,10 +432,17 @@ fn a_terminal_cuts_a_row_of_matched_lines_to_one_row() {
 #[test]
 fn ascii_glyphs_cut_the_rows_of_a_job_with_three_dots() {
     let ascii = Glyphs::ASCII;
-    let row = JobRow { text: format!("job j3 matched: {}", "x".repeat(200)), one_row: true };
-    let shown = row.shown(Some((40, WidthMethod::default())), &ascii);
-    assert!(shown.is_ascii() && shown.ends_with("..."), "{shown}");
-    assert_eq!(shown.chars().count(), 40, "{shown}");
+    let event = Event::JobWatchMatched {
+        job_id: j3(),
+        line: "x".repeat(200),
+        more: Vec::new(),
+        dropped: 0,
+        wakes_left: 1,
+        no_route: 0,
+    };
+    let rows = lane_text(&event, 40, &Glyphs::ASCII);
+    assert!(rows[0].is_ascii() && rows[0].ends_with("..."), "{rows:?}");
+    assert!(rows[0].starts_with("  | job j3 matched: "), "{rows:?}");
     let long = format!("npm run dev -- {}", "--flag ".repeat(20));
     let cut = super::command(&long, 30, &ascii);
     assert!(cut.is_ascii() && cut.ends_with("..."), "{cut}");
@@ -375,22 +451,61 @@ fn ascii_glyphs_cut_the_rows_of_a_job_with_three_dots() {
     assert!(title.is_ascii() && title.ends_with("...)"), "{title}");
 }
 
+/// The `job_notice_held` of job 7 for `reason`, with `limit` and `limit_of`.
+fn held(reason: HeldReason, limit: Option<u32>, limit_of: Option<WakeLimitOf>) -> Event {
+    Event::JobNoticeHeld { job_id: JobId::nth(7), source_seq: Seq::new(9), reason, limit, limit_of }
+}
+
+/// A held notice says what waits and why, with the limit that held it (E1): one row
+/// that fits, else its reason in short words on a detail row under its text (LN7-Notices
+/// 10 and 14). A limit of 1 says `turn` (T12); a held notice of an older efrd has no
+/// number (T11); a daemon limit of 0 names its key (T15).
 #[test]
 fn a_held_notice_says_why_no_turn_started() {
-    assert_eq!(
-        held(&j3(), HeldReason::NotAuto),
-        "job j3: no wake turn (the conversation is not in auto); the notice waits for your \
-         next prompt"
-    );
-    let event = Event::JobNoticeHeld {
-        job_id: j3(),
-        source_seq: Seq::new(9),
-        reason: HeldReason::WakeLimit,
-        limit: None,
-        limit_of: None,
-    };
-    assert!(conversation_line(&event).unwrap().contains("(wake limit reached)"));
-    assert!(held(&j3(), HeldReason::WakeTurnJob).contains("(job of a wake turn)"));
+    let wait = "\u{b7} job j7 waits for your next prompt";
+    let cases = [
+        (
+            held(HeldReason::WakeLimit, Some(12), Some(WakeLimitOf::Daemon)),
+            "the hourly limit of all conversations (12) is reached",
+            "the hourly limit of all conversations is reached",
+        ),
+        (
+            held(HeldReason::WakeLimit, Some(6), Some(WakeLimitOf::Conversation)),
+            "this conversation reached its 6 notice turns this hour",
+            "this conversation reached 6 notice turns this hour",
+        ),
+        (
+            held(HeldReason::WakeLimit, Some(1), Some(WakeLimitOf::Conversation)),
+            "this conversation reached its 1 notice turn this hour",
+            "this conversation reached 1 notice turn this hour",
+        ),
+        (
+            held(HeldReason::WakeLimit, None, None),
+            "the hourly limit of notice turns is reached",
+            "the hourly limit of notice turns is reached",
+        ),
+        (
+            held(HeldReason::WakesOff, Some(0), Some(WakeLimitOf::Daemon)),
+            "jobs.max_wakes_per_hour_daemon is 0",
+            "jobs.max_wakes_per_hour_daemon is 0",
+        ),
+        (
+            held(HeldReason::NotAuto, None, None),
+            "the conversation is not in auto",
+            "the conversation is not in auto",
+        ),
+    ];
+    for (event, long, short) in &cases {
+        assert_eq!(conversation_line(event).unwrap(), format!("{wait} \u{b7} {long}"));
+        let rows = lane_text(event, 60, &Glyphs::UNICODE);
+        if rows.len() == 1 {
+            assert_eq!(rows, [format!("  {wait} \u{b7} {long}")]);
+        } else {
+            assert_eq!(rows, [format!("  {wait}"), format!("    {short}")]);
+        }
+    }
+    let rows = lane_text(&cases[0].0, 60, &Glyphs::UNICODE);
+    assert_eq!(rows.len(), 2, "the shared limit at 60 takes a detail row: {rows:?}");
 }
 
 #[test]
@@ -411,25 +526,26 @@ fn the_list_has_a_row_per_job_in_columns() {
     ended.exit_code = Some(0);
     ended.ended_at = Some(now() - jiff::SignedDuration::from_mins(5));
     ended.output_bytes = 34_000;
+    let mut facts = super::info_facts(&ended);
+    if let JobFacts::Ended { still_runs, .. } = &mut facts {
+        *still_runs = true;
+    }
     let rows = [
-        ListRow { job: &running, conversation: None, leftover: false },
-        ListRow { job: &ended, conversation: None, leftover: true },
+        ListRow { job: &running, conversation: None, end: None },
+        ListRow { job: &ended, conversation: None, end: Some(&facts) },
     ];
     let plain = RenderOptions::new(100).with_terminal(false);
     assert_eq!(
-        list(&rows, now(), false, &plain),
+        list(&rows, now(), false, None, &plain),
         "job  state    when              output  command\n\
          j2   running  ends in 3h        0 B     npm run dev \u{2026}\n\
          j1   exit 0   ended 5m ago      34 KB   cargo build  (its processes may still run)\n\
          \n\
          efr jobs stop j2 \u{b7} efr jobs --all lists every conversation\n"
     );
-    let rows = [ListRow {
-        job: &running,
-        conversation: Some("fix the build".to_owned()),
-        leftover: false,
-    }];
-    let all = list(&rows, now(), true, &plain);
+    let rows =
+        [ListRow { job: &running, conversation: Some("fix the build".to_owned()), end: None }];
+    let all = list(&rows, now(), true, None, &plain);
     assert!(all.starts_with("conversation   job  state    when"), "{all}");
     assert!(all.contains("\nfix the build  j2   running  ends in 3h "), "{all}");
     assert!(!all.contains("efr jobs"), "no last line with --all: {all}");
@@ -505,7 +621,7 @@ fn a_forward_line_is_safe_to_print() {
     let line = conversation_line(&event).unwrap();
     assert_eq!(
         line,
-        "job j1 listens on 127.0.0.1\u{241b}[2J:6379; not forwarded: efr does not forward port \
+        "\u{b7} job j1 listens on 127.0.0.1\u{241b}[2J:6379; not forwarded: efr does not forward port \
          6379 (a service port \u{fffd}x)"
     );
 }
@@ -558,11 +674,11 @@ fn a_running_job_lists_its_forwarded_ports() {
     ended.ended_at = Some(now() - jiff::SignedDuration::from_mins(5));
     assert_eq!(ports(&ended), None, "an ended job forwards nothing");
     let rows = [
-        ListRow { job: &running, conversation: None, leftover: false },
-        ListRow { job: &ended, conversation: None, leftover: false },
+        ListRow { job: &running, conversation: None, end: None },
+        ListRow { job: &ended, conversation: None, end: None },
     ];
     let plain = RenderOptions::new(100).with_terminal(false);
-    let listed = list(&rows, now(), false, &plain);
+    let listed = list(&rows, now(), false, None, &plain);
     assert!(
         listed.contains(
             "\nj2   running         ends in 3h        0 B     python3 -m http.server 8765  (ports \
@@ -624,8 +740,8 @@ fn the_texts_of_the_background_key() {
 
 /// The row of `job` in a plain list: no colour, no head, no last line.
 fn row_of(job: &efr_protocol::JobInfo) -> String {
-    let rows = [ListRow { job, conversation: None, leftover: false }];
-    let listed = list(&rows, now(), false, &RenderOptions::new(100).with_terminal(false));
+    let rows = [ListRow { job, conversation: None, end: None }];
+    let listed = list(&rows, now(), false, None, &RenderOptions::new(100).with_terminal(false));
     listed.lines().nth(1).unwrap_or_default().to_owned()
 }
 
@@ -679,4 +795,113 @@ fn the_list_shows_the_cgroup_of_a_running_job() {
     job.cgroup = Some(efr_protocol::JobCgroup { memory_bytes: Some(1), ..Default::default() });
     job.state = JobState::Exited;
     assert!(!row_of(&job).contains("memory"));
+}
+
+/// The options of `frame` in the lane, with the ASCII glyphs of a frame that names them.
+fn frame_lane(frame: &Frame) -> RenderOptions {
+    let mut options = design_options(frame.depth, frame.cols);
+    if frame.caption.as_deref().is_some_and(|caption| caption.contains("ASCII")) {
+        options = options.with_glyphs(&Glyphs::ASCII);
+    }
+    lane_options(&options)
+}
+
+/// `rows` of job rows in the lane, as a terminal shows them.
+fn laned(rows: &str) -> String {
+    lane_rows(rows, LANE)
+}
+
+/// LN7-Notices "At the next prompt" (frames 3 to 7, with G4): the rows of the jobs that
+/// ride in the turn, cell by cell at 100 and 60 columns, without colour and in ASCII.
+/// At 60 ` · efr jobs` goes first, then the command is cut after a whole word, and the
+/// matched line after a whole word or a `/`.
+#[test]
+fn the_job_rows_of_a_turn_are_ln7_notices() {
+    let home = Some(Path::new(HOME));
+    for number in 3..=7 {
+        let frame = Frame::load("LN7-Notices", number).unwrap();
+        let options = frame_lane(&frame);
+        let rows: String = efr_test_support::design::turns::notice_events()
+            .iter()
+            .map(|event| JobFacts::of(event).unwrap())
+            .map(|facts| notice_row(&facts, home, &options))
+            .collect();
+        let at = frame.row("\u{2713} job j3").or_else(|_| frame.row("+ job j3")).unwrap();
+        assert_rows(&frame, at..at + 5, &laned(&rows), frame.depth);
+    }
+}
+
+/// LN7-Notices "At a waiting prompt" (frames 8 to 11) and "The limit of this
+/// conversation" (frames 12 to 15): the end of j3 and the held notice of j7, which names
+/// the limit that held it, one row at 100 columns and a detail row at 60.
+#[test]
+fn a_held_notice_is_ln7_notices() {
+    let home = Some(Path::new(HOME));
+    let ended = &efr_test_support::design::turns::notice_events()[0];
+    for number in 8..=15 {
+        let frame = Frame::load("LN7-Notices", number).unwrap();
+        let options = frame_lane(&frame);
+        let (limit_of, events) = if number <= 11 {
+            (WakeLimitOf::Daemon, vec![ended.clone()])
+        } else {
+            (WakeLimitOf::Conversation, Vec::new())
+        };
+        let held = efr_test_support::design::turns::held_notice(limit_of);
+        let rows: String =
+            events.iter().chain([&held]).map(|event| event_rows(event, home, &options)).collect();
+        let last = frame.rows.len() - 1;
+        assert_rows(&frame, 1..last, &laned(&rows), frame.depth);
+    }
+}
+
+/// LN8-Floor 2 (frames 13 to 19): the row of a job that the surface guard stopped names
+/// what it found, the new folder by its path. At 60 columns the command goes first, then
+/// `(quarantined)`, and both kinds keep only their names.
+#[test]
+fn the_row_of_a_stopped_job_names_the_new_protected_path() {
+    use efr_test_support::design::turns::{FloorKinds, floor_job};
+    let home = Some(Path::new(HOME));
+    let frames = [
+        (13, FloorKinds::Git),
+        (14, FloorKinds::Folder),
+        (15, FloorKinds::Folder),
+        (16, FloorKinds::Both),
+        (17, FloorKinds::Git),
+        (18, FloorKinds::Folder),
+        (19, FloorKinds::Folder),
+    ];
+    for (number, kinds) in frames {
+        let frame = Frame::load("LN8-Floor", number).unwrap();
+        let options = frame_lane(&frame);
+        let rows = event_rows(&floor_job(kinds), home, &options);
+        let at = frame.row("\u{25a0} job j3").or_else(|_| frame.row("# job j3")).unwrap();
+        assert_rows(&frame, at..=at, &laned(&rows), frame.depth);
+    }
+    // Both kinds at 60 columns, which no frame draws: the names only.
+    let options = lane_options(&RenderOptions::new(60).with_colour(ColourMode::None));
+    let rows = event_rows(&floor_job(FloorKinds::Both), home, &options);
+    assert_eq!(bare(&rows), "\u{25a0} job j3 stopped: git settings and ~/.config/autostart\n");
+}
+
+/// The state of a job that the surface guard stopped in `efr jobs list` names what it
+/// found, from the facts of its end; with no facts, a protected change.
+#[test]
+fn the_list_names_what_the_guard_found() {
+    use efr_test_support::design::turns::{FloorKinds, floor_job};
+    let mut stopped = job(3, "./install.sh");
+    stopped.state = JobState::Stopped;
+    stopped.stopped_by = Some(JobStopBy::Guard);
+    stopped.ended_at = Some(now());
+    let plain = RenderOptions::new(100).with_terminal(false);
+    let state = |end: Option<&JobFacts>| {
+        let rows = [ListRow { job: &stopped, conversation: None, end }];
+        let home = Some(Path::new(HOME));
+        list(&rows, now(), false, home, &plain).lines().nth(1).unwrap().to_owned()
+    };
+    let folder = JobFacts::of(&floor_job(FloorKinds::Folder)).unwrap();
+    let row = state(Some(&folder));
+    assert!(row.contains("stopped (~/.config/autostart)"), "{row}");
+    let both = JobFacts::of(&floor_job(FloorKinds::Both)).unwrap();
+    assert!(state(Some(&both)).contains("stopped (git settings and "), "{}", state(Some(&both)));
+    assert!(state(None).contains("stopped (a protected change)"), "{}", state(None));
 }

@@ -782,38 +782,6 @@ fn each_end_of_the_model_s_question_is_its_two_rows() {
     }
 }
 
-/// A watch batch on a terminal is one muted row, with the count before its first line
-/// and that line cut to the row (TM-Endings 0.0.12, frame 1: fixtures 27, 28 and 29).
-#[test]
-fn a_watch_batch_is_one_muted_row_endings_27_28_29() {
-    let batch = |line: &str, more: usize, dropped: u32| Event::JobWatchMatched {
-        job_id: JobId::nth(3),
-        line: line.to_owned(),
-        more: vec!["next".to_owned(); more],
-        dropped,
-        wakes_left: 2,
-        no_route: 0,
-    };
-    let slow = "WARN slow query (812 ms): SELECT * FROM events WHERE created_at > now() - \
-                interval '1 day' ORDER BY seq";
-    let cases = [
-        (27, batch("Deploy finished: https://app.example.dev is live", 0, 0)),
-        (28, batch("error[E0425]: cannot find value `tx` in this scope", 19, 0)),
-        (29, batch(slow, 19, 4980)),
-    ];
-    for (number, event) in cases {
-        let frame = Frame::load("Endings", number).unwrap();
-        let mut play = Play::new(Depth::TrueColor, frame.cols);
-        play.event(10, event);
-        let shown = play.committed();
-        let texts: Vec<String> =
-            cells(&shown).iter().map(efr_test_support::design::CellRow::text).collect();
-        let at =
-            texts.iter().position(|row| row.trim_start().starts_with("job j3 matched")).unwrap();
-        check(&frame, 0..1, &rows(&shown, at..at + 1), Depth::TrueColor, all);
-    }
-}
-
 fn diffs_turn(depth: Depth, cols: u16) -> Play {
     let mut play = Play::new(depth, cols);
     play.event(5, message(0, "I drain the channel before the end check:\n"));

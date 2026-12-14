@@ -458,3 +458,35 @@ fn an_interrupted_call() {
     let stopped = "  \u{25a0} $ rm -rf dist\u{2026}s/.cache  interrupted \u{b7} deleted 212 files";
     assert_eq!(row(&rows[1], "\u{25a0} $ rm -rf"), stopped);
 }
+
+/// D3 (LN7-Notices): both write the rows of the end of a job, of matched lines, of a
+/// held notice and of a refused send where their events stand, cut the same way at 60
+/// columns.
+#[test]
+fn the_rows_of_job_events() {
+    let mut script = vec![(0, turn_started())];
+    script.extend(turns::notice_events().into_iter().zip(1..).map(|(event, n)| (n * 100, event)));
+    script.push((700, turns::held_notice(efr_protocol::WakeLimitOf::Daemon)));
+    let refused =
+        Event::JobRefused { job_id: efr_protocol::JobId::nth(8), after_secs: 40, no_route: 2 };
+    script.push((800, refused));
+    script.push(completed(None, TurnUndoInfo::default()));
+    let rows = same_rows(&script);
+    assert_eq!(
+        row(&rows[0], "\u{2717} job j4"),
+        "  \u{2717} job j4 ended after 42s  exit 101 \u{b7} cargo test --workspace \u{b7} efr jobs"
+    );
+    assert_eq!(
+        row(&rows[1], "\u{2717} job j4"),
+        "  \u{2717} job j4 ended after 42s  exit 101 \u{b7} cargo test\u{2026}"
+    );
+    assert_eq!(row(&rows[1], "\u{b7} job j7"), "  \u{b7} job j7 waits for your next prompt");
+    assert_eq!(
+        row(&rows[1], "the hourly limit"),
+        "    the hourly limit of all conversations is reached"
+    );
+    assert!(
+        row(&rows[0], "\u{b7} job j8")
+            .ends_with("the sandbox refused 2 tries to reach the network; it still runs")
+    );
+}

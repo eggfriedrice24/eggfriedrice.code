@@ -1530,7 +1530,7 @@ async fn view_stop_key_stops_job() {
         let mut stopped = job(3, "npm run dev");
         stopped.state = JobState::Stopped;
         conn.reply(id, &JobsStopResult { job: stopped }).await;
-        shows(&seen, "job j3 stopped by you after 1 minute").await;
+        shows(&seen, "job j3 stopped by you").await;
         // The keys are the row's again, and its text stayed.
         keys.type_bytes(b"!").await;
         shows(&seen, "\u{203a} draft!").await;

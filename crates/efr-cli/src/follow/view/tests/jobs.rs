@@ -63,17 +63,14 @@ fn view_job_end_outside_turn() {
     let mut view = terminal_view();
     let (out, _, end) = feed(&mut view, &[job_ended(Some(JobStopBy::User), &[])], true);
     assert_eq!(end, None, "a job's end ends no turn");
-    // A line wider than the screen is one line, whole: the terminal wraps it.
-    assert!(
-        bare(&out).contains("job j3 stopped by you after 92 minutes; 1.2 MB output\n"),
-        "{out:?}"
-    );
+    // The row of a job stands in the lane, muted with its mark.
+    assert!(bare(&out).contains("\n  \u{25a0} job j3 stopped by you\n"), "{out:?}");
 
-    // Off a terminal the line goes to stderr, and stdout keeps the reply alone.
+    // Off a terminal the row goes to stderr, and stdout keeps the reply alone.
     let mut view = raw_view();
     let (out, err, _) = feed(&mut view, &[job_ended(None, &[])], true);
     assert_eq!(out, "");
-    assert_eq!(err, "job j3 ended with exit 0 after 92 minutes; 1.2 MB output\n");
+    assert_eq!(err, "\u{2713} job j3 ended after 1h 32m 00s\n");
 }
 
 #[test]
@@ -82,8 +79,7 @@ fn survivors_named_in_view() {
     let (_, err, _) = feed(&mut view, &[job_ended(Some(JobStopBy::Model), &["node", "sh"])], true);
     assert_eq!(
         err,
-        "job j3 stopped by the model after 92 minutes; 1.2 MB output; 2 processes of the job \
-         may still run\n"
+        "\u{25a0} job j3 stopped by the model \u{b7} processes of the job may still run\n"
     );
 }
 
@@ -106,10 +102,10 @@ fn held_notice_reason_in_view() {
     assert_eq!(
         lines,
         [
-            "job j3: no wake turn (the conversation is not in auto); the notice waits for your \
-             next prompt",
-            "job j3: no wake turn (wake limit reached); the notice waits for your next prompt",
-            "job j3: no wake turn (job of a wake turn); the notice waits for your next prompt",
+            "\u{b7} job j3 waits for your next prompt \u{b7} the conversation is not in auto",
+            "\u{b7} job j3 waits for your next prompt \u{b7} the hourly limit of notice turns is \
+             reached",
+            "\u{b7} job j3 waits for your next prompt \u{b7} job of a wake turn",
         ]
     );
 }
@@ -126,7 +122,7 @@ fn watch_line_shows_on_one_line() {
         no_route: 0,
     };
     let (_, err, _) = feed(&mut view, &[matched], true);
-    assert_eq!(err, "job j3 matched: error\u{241b}[31m in \u{fffd}main.rs\n");
+    assert_eq!(err, "\u{21b3} job j3 matched: error\u{241b}[31m in \u{fffd}main.rs\n");
 }
 
 /// The `job_port_forwarded` of job 1 for `127.0.0.1:<port>` with `outcome`.
@@ -152,13 +148,13 @@ fn forward_line_outside_turn() {
     assert_eq!(out, "");
     assert_eq!(
         err,
-        "job j1 listens on 127.0.0.1:8765 -> http://localhost:8765\n\
-         job j1 listens on 127.0.0.1:6379; not forwarded: efr does not forward port 6379 (a \
-         service port)\n"
+        "\u{b7} job j1 listens on 127.0.0.1:8765 -> http://localhost:8765\n\
+         \u{b7} job j1 listens on 127.0.0.1:6379; not forwarded: efr does not forward port 6379 \
+         (a service port)\n"
     );
 
-    // On a terminal the URL is an OSC 8 link, also when the line is wider than the
-    // screen; a refusal links nothing.
+    // On a terminal the URL is an OSC 8 link, also when the row wraps at its words
+    // before it; a refusal links nothing.
     let mut view = terminal_view();
     let (out, _, _) = feed(&mut view, &[port_event(8765, ForwardOutcome::Forwarded)], true);
     assert!(
@@ -168,7 +164,9 @@ fn forward_line_outside_turn() {
         "{out:?}"
     );
     assert!(
-        bare(&out).contains("job j1 listens on 127.0.0.1:8765 -> http://localhost:8765\n"),
+        bare(&out).contains(
+            "\n  \u{b7} job j1 listens on 127.0.0.1:8765 ->\n    http://localhost:8765\n"
+        ),
         "{out:?}"
     );
     let mut view = terminal_view();

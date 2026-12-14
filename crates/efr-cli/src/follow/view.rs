@@ -1805,26 +1805,10 @@ impl TurnView {
         // NOTE: a job outlives its turn, so its end, a matched line, a notice that did
         // not start a turn and a port of it belong to the conversation; they show while
         // the view follows any turn of it.
-        let job_rows = jobs::conversation_rows(event);
+        let job_rows =
+            jobs::event_rows(event, self.home.as_deref(), &self.options_of(Block::Row, size));
         if !job_rows.is_empty() {
-            let url = jobs::link_of(event);
-            return self.rendered_after(
-                String::new(),
-                |options| {
-                    let columns = format::columns(options);
-                    let mut out = String::new();
-                    for row in &job_rows {
-                        let text = row.shown(columns, options.glyphs());
-                        out.push_str(&jobs::linked(
-                            &rows(&text, Tone::Dim, options),
-                            url.as_deref(),
-                            options,
-                        ));
-                    }
-                    out
-                },
-                size,
-            );
+            return self.job_rows(&job_rows, size);
         }
         // NOTE: a command left running in the hidden shell belongs to the conversation
         // too, and the shell takes no other call until it ends.
@@ -2425,6 +2409,12 @@ impl TurnView {
     /// as why the reviewer paused or where a backup is.
     fn whole_note(&mut self, text: &str, size: Size) -> Step {
         self.rendered_after(String::new(), |options| rows(text, Tone::Dim, options), size)
+    }
+
+    /// The rows of a job event (`format::jobs::notice_row`), made in the options of the
+    /// lane: rows of work in the lane on a terminal, on stderr otherwise.
+    fn job_rows(&mut self, rows: &str, _size: Size) -> Step {
+        self.placed(Block::Row, rows)
     }
 
     /// A note written after `before`, the end of a message: muted and cut to the

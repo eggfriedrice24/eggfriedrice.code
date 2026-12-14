@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 use serde_json::json;
 
-use super::JobFacts;
+use super::{GuardForm, GuardFound, JobFacts};
 use crate::{FLOOR_CREATED, HeldReason, JobId, JobState, JobStopBy, SurfaceChange, WakeLimitOf};
 
 /// The running time as `efr_stdx::text::elapsed` writes it, for the cases here.
@@ -137,6 +137,60 @@ fn a_stop_by_the_surface_guard_names_what_the_job_made(
         still_runs: false,
     };
     assert_eq!(plain(&facts), want);
+}
+
+/// The forms of the words of the guard, from the most to the least (LN8-Floor 2 at 100
+/// and 60 columns).
+#[test]
+fn the_words_of_the_guard_have_a_bare_and_a_short_form() {
+    let found = |git: bool, made: &[&str]| GuardFound {
+        git,
+        made: made.iter().map(|path| (*path).to_owned()).collect(),
+        quarantined: true,
+        stopped: true,
+    };
+    let folder = found(false, &["~/.config/autostart"]);
+    assert_eq!(folder.words(GuardForm::Whole), "it made ~/.config/autostart (quarantined)");
+    assert_eq!(folder.words(GuardForm::Bare), "it made ~/.config/autostart");
+    assert_eq!(folder.words(GuardForm::Short), "~/.config/autostart");
+    let git = found(true, &[]);
+    assert_eq!(git.words(GuardForm::Whole), "it changed git settings (quarantined)");
+    assert_eq!(git.words(GuardForm::Bare), "it changed git settings");
+    assert_eq!(git.words(GuardForm::Short), "git settings");
+    let both = found(true, &["~/.config/autostart"]);
+    assert_eq!(
+        both.words(GuardForm::Whole),
+        "it changed git settings and made ~/.config/autostart"
+    );
+    assert_eq!(both.words(GuardForm::Short), "git settings and ~/.config/autostart");
+}
+
+/// A job that ended by itself and changed git settings still says so, as a part of its
+/// own; the parts of the words keep the exit status and the command apart.
+#[test]
+fn an_end_that_changed_git_settings_names_them_in_a_part_of_its_own() {
+    let facts = JobFacts::Ended {
+        job_id: JobId::nth(3),
+        state: JobState::Exited,
+        exit_code: Some(2),
+        stopped_by: None,
+        ran_secs: 42,
+        command: Some("./setup.sh".into()),
+        surface_changes: vec![change("/home/u/p/app/.git/config", "config_code_key")],
+        quarantined: true,
+        still_runs: false,
+    };
+    assert_eq!(
+        plain(&facts),
+        "job j3 ended after 42s  exit 2 \u{b7} it changed git settings (quarantined) \u{b7} \
+         ./setup.sh \u{b7} efr jobs"
+    );
+    let words = facts.words(elapsed, None);
+    assert_eq!(words.head, "job j3 ended after 42s");
+    assert_eq!(words.exit, Some(2));
+    assert_eq!(words.command.as_deref(), Some("./setup.sh"));
+    assert!(words.output && !words.still_runs);
+    assert_eq!(words.joined("-"), plain(&facts).replace('\u{b7}', "-"));
 }
 
 #[rstest]

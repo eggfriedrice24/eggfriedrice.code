@@ -568,7 +568,8 @@ impl Group<'_> {
 /// turns come in the order they started. A prompt that never started on the page
 /// (taken back, cancelled, or still waiting) comes where it was in the queue: after
 /// the turns whose prompts were queued before it. An event of no turn is a group of
-/// its own at its place.
+/// its own at its place, but the event of a job row that comes while a turn runs joins
+/// that turn, so its row stands where the view showed it (M3 of r017 slice 2).
 ///
 /// NOTE: the log is in event order, so the events of a turn and the prompts queued
 /// while it ran interleave. A transcript in that order shows a queued prompt in the
@@ -576,13 +577,16 @@ impl Group<'_> {
 fn in_turn_order(page: &[EventEnvelope]) -> Vec<Vec<&EventEnvelope>> {
     let mut groups: Vec<Group<'_>> = Vec::new();
     let mut by_turn: HashMap<TurnId, usize> = HashMap::new();
+    // The group of the turn that runs at this point of the page.
+    let mut running: Option<usize> = None;
     for envelope in page {
-        let at = match envelope.event.turn_id() {
-            Some(turn) => *by_turn.entry(turn).or_insert_with(|| {
+        let at = match (envelope.event.turn_id(), running) {
+            (Some(turn), _) => *by_turn.entry(turn).or_insert_with(|| {
                 groups.push(Group { events: Vec::new(), queued: None, started: None });
                 groups.len() - 1
             }),
-            None => {
+            (None, Some(turn)) if jobs::is_row_event(&envelope.event) => turn,
+            (None, _) => {
                 let seq = Some(envelope.seq);
                 groups.push(Group { events: Vec::new(), queued: seq, started: seq });
                 groups.len() - 1
@@ -593,8 +597,17 @@ fn in_turn_order(page: &[EventEnvelope]) -> Vec<Vec<&EventEnvelope>> {
             Event::PromptQueued { .. } if group.queued.is_none() => {
                 group.queued = Some(envelope.seq);
             }
-            Event::TurnStarted { .. } if group.started.is_none() => {
-                group.started = Some(envelope.seq);
+            Event::TurnStarted { .. } => {
+                group.started = group.started.or(Some(envelope.seq));
+                running = Some(at);
+            }
+            Event::TurnCompleted { .. }
+            | Event::TurnInterrupted { .. }
+            | Event::TurnFailed { .. }
+            | Event::TurnCancelled { .. }
+                if running == Some(at) =>
+            {
+                running = None;
             }
             _ => {}
         }
@@ -1201,32 +1214,19 @@ impl<'a> Transcript<'a> {
             | Event::JobNoticeHeld { .. }
             | Event::JobRefused { .. }
             | Event::JobPortForwarded { .. }) => {
-                let url = jobs::link_of(event);
-                // NOTE: a row of matched lines takes the room after the indent.
-                let columns = format::columns(self.options)
-                    .map(|(width, method)| (width.saturating_sub(INDENT.len()), method));
-                for row in jobs::conversation_rows(event) {
-                    self.out.push_str(self.spacing.before(Block::Row));
-                    let shown = row.shown(columns, self.options.glyphs());
-                    let painted = format::paint(&shown, Tone::Dim, self.options);
-                    let _ = writeln!(
-                        self.out,
-                        "{INDENT}{}",
-                        jobs::linked(&painted, url.as_deref(), self.options)
-                    );
-                }
+                let rows = jobs::event_rows(event, self.home, &self.inner);
+                self.job_rows(&rows);
                 if let Event::JobEnded { tail, surface_changes, .. } = event
                     && self.verbose
                 {
-                    let changed: Vec<String> = surface_changes
+                    // NOTE: under the row, the facts of the end that the row leaves out.
+                    let details = jobs::end_details(event).into_iter();
+                    let changed = surface_changes
                         .iter()
-                        .map(|change| {
-                            format!("  {}", sandbox::surface_change(change, self.home).trim())
-                        })
-                        .collect();
-                    if !changed.is_empty() {
-                        self.dim_lines(&changed);
-                    }
+                        .map(|change| sandbox::surface_change(change, self.home).trim().to_owned());
+                    let lines: Vec<String> =
+                        details.chain(changed).map(|line| format!("  {line}")).collect();
+                    self.dim_lines(&lines);
                     self.indented(tail);
                 }
             }
@@ -2156,6 +2156,16 @@ impl<'a> Transcript<'a> {
     fn note(&mut self, text: &str) {
         self.out.push_str(self.spacing.before(Block::Row));
         self.out.push_str(&format::lane_rows(&render_trace(text, &self.inner), format::LANE));
+    }
+
+    /// The rows of a job event (`format::jobs::notice_row`), made in the options of the
+    /// lane, as rows of the turn under its prompt.
+    fn job_rows(&mut self, rows: &str) {
+        if rows.is_empty() {
+            return;
+        }
+        self.out.push_str(self.spacing.before(Block::Row));
+        self.out.push_str(&format::lane_rows(rows, format::LANE));
     }
 
     /// Dim rows that keep their indentation and all their words, unlike a note, which

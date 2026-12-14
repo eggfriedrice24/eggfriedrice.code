@@ -189,8 +189,9 @@ async fn efr_jobs_stop_shows_the_end_and_the_last_lines() {
     let [stop] = ran.stops.try_into().unwrap();
     assert_eq!((stop.conversation_id, stop.job_id), (Some(conversation()), JobId::nth(3)));
     let lines: Vec<&str> = ran.stdout.lines().collect();
-    assert_eq!(lines[0], "job j3 stopped by you after 2 minutes; 2.0 KB output");
-    assert_eq!(lines.len(), 11, "the line and the last 10 lines: {}", ran.stdout);
+    // NOTE: the test's locale is not UTF-8, so the mark is the ASCII one.
+    assert_eq!(lines[0], "# job j3 stopped by you");
+    assert_eq!(lines.len(), 11, "the row and the last 10 lines: {}", ran.stdout);
     assert_eq!(lines[1], "  \u{2502} line 4");
     assert_eq!(
         lines[10], "  \u{2502} bad \u{fffd}gnp.exe",

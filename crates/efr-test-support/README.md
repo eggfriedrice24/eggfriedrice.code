@@ -119,7 +119,13 @@ directories, a store and provider traffic from one place and never from the mach
   delete of 318 files and a build), `stopped_clean()` for the turn of LN8-Refusals 3 A
   in `full` (an interrupt stops `STOPPED_DELETE` after it deleted `STOPPED_FILES`, 212,
   files; its end has `interrupted`, and `turn_interrupted` names the files in
-  `stopped_call`), and the commands
+  `stopped_call`), `notice_events()` and `held_notice(limit_of)` for the job events of
+  LN7-Notices (the ends of j3, j4 and j2, the matched lines of j5 and j6, and the held
+  notice of j7 by the limit of all conversations, 12, or of this one, 6),
+  `notices_turn()` for the turn of LN7-Notices "At the next prompt", where the notices
+  of those jobs ride with their facts, `floor_job(kinds)` and `floor_turn(kinds)` for
+  the job j3 that the surface guard stopped in LN8-Floor 2 (`FloorKinds::Git`,
+  `Folder` or `Both`) and the turn where its notice rides, and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()`, `clean_home()`, `refused_deletes()`, `rebuild()` and

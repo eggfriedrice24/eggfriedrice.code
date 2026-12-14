@@ -46,6 +46,11 @@
 //!   delete of 318 files, a build, then the answer. 49 s, `ctx 5%`.
 //! - [`stopped_clean`]: the turn of LN8-Refusals 3 A in `full`: a read, an edit, then a
 //!   delete that an interrupt stops after it deleted 212 files. 9 s, `ctx 4%`.
+//! - [`notice_events`] and [`held_notice`]: the job events of LN7-Notices, which belong
+//!   to no turn; [`notices_turn`]: the turn of LN7-Notices "At the next prompt", where
+//!   the notices of those jobs ride. 6 s, `ctx 9%`.
+//! - [`floor_job`] and [`floor_turn`]: the job that the surface guard stopped in
+//!   LN8-Floor 2, and the turn of the next prompt where its notice rides. 4 s, `ctx 2%`.
 //!
 //! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`] and
 //! [`stopped_clean`] runs in `auto`, in a project. The scripts hold the events that the build
@@ -58,10 +63,11 @@ use std::path::PathBuf;
 use efr_protocol::{
     ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
     DeleteForm, EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
-    FileChange, FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode,
-    MovedCall, Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption,
-    QuestionReply, RefusalKind, Risk, RootFiles, Scope, StoppedCall, TargetFact, TurnId,
-    TurnUndoInfo, Usage, UserAnswer, Verdict,
+    FLOOR_CREATED, FileChange, FileChanges, ForcedFiles, Grant, HeldReason, JobFacts, JobId,
+    JobInfo, JobState, JobStopBy, JudgeKind, Launch, Mode, MovedCall, NoticeKind, Origin,
+    OverriddenSettings, PathClassName, PathDoes, QuestionId, QuestionOption, QuestionReply,
+    RefusalKind, Risk, RootFiles, Scope, StoppedCall, SurfaceChange, TargetFact, TurnId,
+    TurnUndoInfo, Usage, UserAnswer, Verdict, WakeLimitOf,
 };
 use serde_json::{Value, json};
 
@@ -895,6 +901,183 @@ pub fn stopped_clean() -> Vec<(i64, Event)> {
             },
         ),
     ]
+}
+
+/// The prompt of the turn of LN7-Notices "At the next prompt".
+pub const NOTICES_PROMPT: &str = ", did the build pass?";
+
+/// The answer of the turn of LN7-Notices "At the next prompt".
+pub const NOTICES_ANSWER: &str =
+    "No. `cargo test --workspace` failed in `efr-store`: 2 tests lost their temp dir.";
+
+/// The job events of LN7-Notices "At the next prompt", as efrd sent them before the
+/// prompt: job j3 ended well after 4m 12s (`npm run build`), j4 failed with exit 101
+/// after 42 s (`cargo test --workspace`), the user stopped j2 (`npm run dev`), j5 matched
+/// one line and j6 a batch of 20 lines. They belong to no turn.
+pub fn notice_events() -> Vec<Event> {
+    let matched = |n: u32, line: &str, more: usize, dropped: u32| Event::JobWatchMatched {
+        job_id: JobId::nth(n),
+        line: line.to_owned(),
+        more: vec!["FAIL src/b.test.ts".to_owned(); more],
+        dropped,
+        wakes_left: 2,
+        no_route: 0,
+    };
+    vec![
+        job_end(3, JobState::Exited, Some(0), None, 252, "npm run build"),
+        job_end(4, JobState::Exited, Some(101), None, 42, "cargo test --workspace"),
+        job_end(2, JobState::Stopped, None, Some(JobStopBy::User), 600, "npm run dev"),
+        matched(5, "error: worker 2 exited", 0, 0),
+        matched(6, "FAIL src/app.test.ts", 1, 18),
+    ]
+}
+
+/// The notice of job 7 that waits for the next prompt, held by `limit_of`: the hourly
+/// limit of all conversations (12) or of this conversation (6), as LN7-Notices "At a
+/// waiting prompt" and "The limit of this conversation" draw them.
+pub fn held_notice(limit_of: WakeLimitOf) -> Event {
+    let limit = if limit_of == WakeLimitOf::Daemon { 12 } else { 6 };
+    Event::JobNoticeHeld {
+        job_id: JobId::nth(7),
+        source_seq: efr_protocol::Seq::new(9),
+        reason: HeldReason::WakeLimit,
+        limit: Some(limit),
+        limit_of: Some(limit_of),
+    }
+}
+
+/// The turn of LN7-Notices "At the next prompt" (frames 3 to 7), in the project
+/// `~/p/app`: the notices of [`notice_events`] ride in the turn of the prompt, each with
+/// the facts of its source event; a read of the output of j4, then [`NOTICES_ANSWER`].
+/// 6 s, `ctx 9%`.
+pub fn notices_turn() -> Vec<(i64, Event)> {
+    let mut script = vec![(0, turn_started("p/app"))];
+    script.extend(notice_events().iter().zip(1..).map(|(event, at)| (at * 10, riding(event))));
+    script.extend(read_job_output(4, 6));
+    script.push((5_000, answer(0, NOTICES_ANSWER)));
+    script.push((6_000, turn_completed(18_000, None, None)));
+    script
+}
+
+/// The prompt of the turn of LN8-Floor 2.
+pub const FLOOR_PROMPT: &str = ", did the installer finish?";
+
+/// The answer of the turn of LN8-Floor 2 for a job that made `made`.
+pub fn floor_answer(made: &str) -> String {
+    format!("No. efr stopped it when it {made}, and moved that to quarantine.")
+}
+
+/// The kinds of change that the surface guard found in the job of LN8-Floor 2.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FloorKinds {
+    /// Git settings only, as before.
+    Git,
+    /// The new folder `~/.config/autostart`.
+    Folder,
+    /// Both.
+    Both,
+}
+
+/// The end of job j3, `./install.sh`, which the surface guard stopped after 3 s for
+/// `kinds`, with each change moved to quarantine (LN8-Floor 2).
+pub fn floor_job(kinds: FloorKinds) -> Event {
+    let change = |path: String, rule: &str| SurfaceChange {
+        path: PathBuf::from(path),
+        rule: rule.to_owned(),
+        key: None,
+        quarantined: true,
+        does: (rule == FLOOR_CREATED).then_some(PathDoes::Autostart),
+        dir: rule == FLOOR_CREATED,
+    };
+    let git = || change(format!("{HOME}/dots/.git/config"), "config_code_key");
+    let folder = || change(format!("{HOME}/.config/autostart"), FLOOR_CREATED);
+    let changes = match kinds {
+        FloorKinds::Git => vec![git()],
+        FloorKinds::Folder => vec![folder()],
+        FloorKinds::Both => vec![git(), folder()],
+    };
+    let mut event = job_end(3, JobState::Stopped, None, Some(JobStopBy::Guard), 3, "./install.sh");
+    if let Event::JobEnded { surface_changes, quarantined, .. } = &mut event {
+        *surface_changes = changes;
+        *quarantined = true;
+    }
+    event
+}
+
+/// The turn of LN8-Floor 2 for `kinds` (frames 13 to 19), in the project `~/dots`: the
+/// notice of [`floor_job`] rides in the turn of the prompt, a read of the output of j3,
+/// then the answer. 4 s, `ctx 2%`.
+pub fn floor_turn(kinds: FloorKinds) -> Vec<(i64, Event)> {
+    let made = match kinds {
+        FloorKinds::Git => "changed git settings",
+        FloorKinds::Folder => "made `~/.config/autostart`",
+        FloorKinds::Both => "changed git settings and made `~/.config/autostart`",
+    };
+    let mut script = vec![(0, turn_started("dots")), (10, riding(&floor_job(kinds)))];
+    script.extend(read_job_output(3, 4));
+    script.push((3_000, answer(0, &floor_answer(made))));
+    script.push((4_000, turn_completed(4_000, None, None)));
+    script
+}
+
+/// The `job_notice` of the job of `source` that rides in the turn of a prompt, with the
+/// facts of `source`.
+fn riding(source: &Event) -> Event {
+    let Some((job_id, facts)) =
+        JobFacts::of(source).and_then(|facts| Some((facts.job_id()?.clone(), facts)))
+    else {
+        unreachable!("the scripts give a job event of a known kind")
+    };
+    Event::JobNotice {
+        conversation_id: parse("019a9b1c-3d00-7a10-8b20-0000000000c1"),
+        turn_id: turn(),
+        job_id,
+        notice_kind: NoticeKind::Exited,
+        woke: false,
+        source_seq: efr_protocol::Seq::new(4),
+        not_user_input: true,
+        text: String::new(),
+        facts: Some(Box::new(facts)),
+    }
+}
+
+/// A read of the output file of job `job` as call `n`, which ends well.
+fn read_job_output(job: u32, n: u8) -> [(i64, Event); 2] {
+    let path = format!("{HOME}/.local/share/efr/scratch/jobs/j{job}.out");
+    [(1_000, started(n, "read_file", json!({ "path": path }), false)), (1_100, passed(n, ""))]
+}
+
+/// The end of job `n` in `state`, after `ran_secs`, with its `command`.
+fn job_end(
+    n: u32,
+    state: JobState,
+    exit_code: Option<i32>,
+    stopped_by: Option<JobStopBy>,
+    ran_secs: u64,
+    command: &str,
+) -> Event {
+    Event::JobEnded {
+        job_id: JobId::nth(n),
+        state,
+        exit_code,
+        stopped_by,
+        output_bytes: 2_000,
+        ran_secs,
+        tail: String::new(),
+        matched: Vec::new(),
+        matched_dropped: 0,
+        surface_changes: Vec::new(),
+        quarantined: false,
+        survivors: Vec::new(),
+        launcher_lost: false,
+        output_truncated: false,
+        blocked: Vec::new(),
+        blocked_more: 0,
+        bus_refused: Vec::new(),
+        bus_refused_more: 0,
+        no_route: 0,
+        command: Some(command.to_owned()),
+    }
 }
 
 /// The end of call `n`, a delete that efr refused as `kind`, with its whole words.

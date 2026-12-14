@@ -2075,7 +2075,10 @@ fn wake_turn_marked_in_history() {
             .contains("job j1 started \u{b7} output $SCRATCH/jobs/j1.out \u{b7} ends in 180 min\n"),
         "{plain}"
     );
-    assert!(plain.contains("job j1 ended with exit 2 after 1 minute; 2.0 KB output\n"), "{plain}");
+    assert!(
+        plain.contains("  \u{2717} job j1 ended after 1m 01s  exit 2 \u{b7} efr jobs\n"),
+        "{plain}"
+    );
     assert_eq!(
         plain.matches("\u{21aa} a job notice started this turn (not your input)\n").count(),
         1,

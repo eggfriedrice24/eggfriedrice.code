@@ -11,28 +11,32 @@
 //! a mark when processes of the job may still run.
 //!
 //! `efr jobs stop <id>` stops a job of the same conversation. efrd answers when the job
-//! ended, so the command then shows how it ended and the last lines of its output. The
-//! facts that only the job's `job_ended` holds (its tail, its survivors, a lost
-//! launcher) come from the newest page of the conversation's log. An unknown job is the
-//! daemon's `not_found` (exit 1).
+//! ended, so the command then shows the row of its end, as a turn shows it, and the last
+//! lines of its output. The facts that only the job's `job_ended` holds (its tail, its
+//! survivors, a lost launcher, what the surface guard found) come from the newest page
+//! of the conversation's log; `efr jobs list` names from them what the guard found in
+//! the state of a job that it stopped. An unknown job is the daemon's `not_found` (exit
+//! 1).
 //!
 //! A command and a tail come from a program: they go through `format::jobs`, which
 //! makes control and format characters visible.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
+use std::path::Path;
 
 use efr_protocol::{
     ConversationHistory, ConversationHistoryResult, ConversationId, ConversationsList,
-    ConversationsListResult, Event, JobId, JobsList, JobsListResult, JobsStop, JobsStopResult,
-    Method, Origin,
+    ConversationsListResult, Event, JobFacts, JobId, JobsList, JobsListResult, JobsStop,
+    JobsStopResult, Method, Origin,
 };
+use efr_render::RenderOptions;
 use efr_transport::client::Client;
 
 use crate::cli::{JobsArgs, JobsCommand, JobsListArgs, JobsStopArgs};
 use crate::commands::history::{Picked, choose};
 use crate::context::Context;
 use crate::error::CliError;
-use crate::format::jobs::{self as job_lines, Ended, ListRow};
+use crate::format::jobs::{self as job_lines, ListRow};
 use crate::live::effective_width;
 use crate::output::Output;
 
@@ -100,14 +104,15 @@ async fn list(ctx: &Context, out: &mut Output, args: &JobsListArgs) -> Result<()
         return out.out(none);
     }
     let titles = if args.all { titles(&client).await? } else { HashMap::new() };
-    // NOTE: only the job's end names its survivors and a lost launcher.
-    let mut leftover = HashSet::new();
+    // NOTE: only the job's end names its survivors, a lost launcher and what the guard
+    // found.
+    let mut ends: HashMap<JobId, JobFacts> = HashMap::new();
     if let Some(conversation) = conversation_id {
         for event in job_ends(&client, conversation).await {
-            if let Some((job_id, end)) = Ended::of(&event)
-                && end.leaves_processes()
+            if let Some(facts) = JobFacts::of(&event)
+                && let Some(job_id) = facts.job_id()
             {
-                leftover.insert(job_id.clone());
+                ends.insert(job_id.clone(), facts);
             }
         }
     }
@@ -122,11 +127,11 @@ async fn list(ctx: &Context, out: &mut Output, args: &JobsListArgs) -> Result<()
                     .cloned()
                     .unwrap_or_else(|| job.conversation_id.to_string())
             }),
-            leftover: leftover.contains(&job.id),
+            end: ends.get(&job.id),
         })
         .collect();
     let options = ctx.render_options(effective_width(ctx.screen.size()));
-    out.out(&job_lines::list(&rows, ctx.clock.now(), args.all, &options))
+    out.out(&job_lines::list(&rows, ctx.clock.now(), args.all, ctx.home.as_deref(), &options))
 }
 
 /// The title of each listed conversation, `(untitled)` for one with none.
@@ -159,7 +164,8 @@ async fn stop(ctx: &Context, out: &mut Output, args: &JobsStopArgs) -> Result<()
     let stopped: JobsStopResult = client.call(method).await?;
     let ends = job_ends(&client, conversation_id).await;
     let ended = ends.iter().rev().find(|event| ended_job(event) == Some(&stopped.job.id));
-    out.out(&stop_report(&stopped, ended))
+    let options = ctx.render_options(effective_width(ctx.screen.size()));
+    out.out(&stop_report(&stopped, ended, ctx.home.as_deref(), &options))
 }
 
 /// The job that a `job_ended` names.
@@ -170,16 +176,18 @@ fn ended_job(event: &Event) -> Option<&JobId> {
     }
 }
 
-/// What `efr jobs stop` prints: the line of the job's end, then the last lines of its
-/// output, each after `  │ `, from its `job_ended` when the log holds it.
-pub(crate) fn stop_report(stopped: &JobsStopResult, ended: Option<&Event>) -> String {
-    let job_id = &stopped.job.id;
-    let (line, tail) = match ended.and_then(Ended::of) {
-        Some((_, end)) => (job_lines::ended(job_id, &end), ended_tail(ended)),
-        None => (job_lines::ended(job_id, &Ended::from_info(&stopped.job)), Vec::new()),
-    };
-    let mut out = format!("{line}\n");
-    for row in tail {
+/// What `efr jobs stop` prints: the row of the job's end, as a job row of a turn shows
+/// it (`format::jobs::notice_row`), then the last lines of its output, each after `  │ `,
+/// from its `job_ended` when the log holds it.
+pub(crate) fn stop_report(
+    stopped: &JobsStopResult,
+    ended: Option<&Event>,
+    home: Option<&Path>,
+    options: &RenderOptions,
+) -> String {
+    let facts = ended.and_then(JobFacts::of).unwrap_or_else(|| job_lines::info_facts(&stopped.job));
+    let mut out = job_lines::notice_row(&facts, home, options);
+    for row in ended_tail(ended) {
         out.push_str("  \u{2502} ");
         out.push_str(&row);
         out.push('\n');

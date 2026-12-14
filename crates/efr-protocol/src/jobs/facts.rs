@@ -122,12 +122,7 @@ impl JobFacts {
                 still_runs: *launcher_lost || !survivors.is_empty(),
             }),
             Event::JobWatchMatched { job_id, line, more, dropped, .. } => {
-                let more = u32::try_from(more.len()).unwrap_or(u32::MAX);
-                Some(JobFacts::Matched {
-                    job_id: job_id.clone(),
-                    line: line.clone(),
-                    lines: more.saturating_add(*dropped).saturating_add(1),
-                })
+                Some(JobFacts::matched(job_id, line, more.len(), *dropped))
             }
             Event::JobRefused { job_id, after_secs, no_route } => Some(JobFacts::Refused {
                 job_id: job_id.clone(),
@@ -142,6 +137,18 @@ impl JobFacts {
             }),
             Event::JobNotice { facts, .. } => facts.as_deref().cloned(),
             _ => None,
+        }
+    }
+
+    /// The facts of a batch of matched lines of job `job_id`: its first line `line`,
+    /// `more` lines after it in the event and `dropped` lines that it left out, as
+    /// `job_watch_matched` and the batch at the end of `job_ended` carry them.
+    pub fn matched(job_id: &JobId, line: &str, more: usize, dropped: u32) -> JobFacts {
+        let more = u32::try_from(more).unwrap_or(u32::MAX);
+        JobFacts::Matched {
+            job_id: job_id.clone(),
+            line: line.to_owned(),
+            lines: more.saturating_add(dropped).saturating_add(1),
         }
     }
 
@@ -174,10 +181,19 @@ impl JobFacts {
     /// The plain text of the row, with no mark, such as `job j3 ended after 4m 12s ·
     /// npm run build`, `job j4 ended after 42s  exit 101 · cargo test --workspace · efr
     /// jobs` or `job j7 waits for your next prompt · the hourly limit of all
-    /// conversations (12) is reached`. `elapsed` writes a running time, as
-    /// `efr_stdx::text::elapsed` does: this crate reaches no other crate. A path below
-    /// `home` reads `~/...`. Empty for a kind that this build does not know.
+    /// conversations (12) is reached`: the parts of [`words`](Self::words), whole.
+    /// `elapsed` writes a running time, as `efr_stdx::text::elapsed` does: this crate
+    /// reaches no other crate. A path below `home` reads `~/...`. Empty for a kind that
+    /// this build does not know.
     pub fn plain(&self, elapsed: impl Fn(Duration) -> String, home: Option<&Path>) -> String {
+        self.words(elapsed, home).joined("\u{b7}")
+    }
+
+    /// The words of the row in their parts, for a client that fits the row to its width
+    /// part by part (LN7-Notices, LN8-Floor 2). `elapsed` and `home` as for
+    /// [`plain`](Self::plain). A part that comes from a program, the line of a match or
+    /// the command, is as the job wrote it: a client makes it safe to print.
+    pub fn words(&self, elapsed: impl Fn(Duration) -> String, home: Option<&Path>) -> JobWords {
         match self {
             JobFacts::Ended {
                 job_id,
@@ -191,43 +207,178 @@ impl JobFacts {
                 still_runs,
             } => {
                 let ran = elapsed(Duration::from_secs(*ran_secs));
-                let end = end_words(*state, *exit_code, *stopped_by, &ran);
-                let mut text = format!("job {job_id} {end}");
-                if *stopped_by == Some(JobStopBy::Guard) {
-                    text.push_str(&guard_words(surface_changes, *quarantined, home));
+                let failed = failed(*state, *exit_code, *stopped_by);
+                let stopped = *stopped_by == Some(JobStopBy::Guard);
+                let guard = (stopped || !surface_changes.is_empty())
+                    .then(|| GuardFound::of(surface_changes, *quarantined, stopped, home));
+                JobWords {
+                    head: format!("job {job_id} {}", end_words(*state, *stopped_by, &ran)),
+                    exit: exit_code
+                        .filter(|code| failed && *code != 0 && *state != JobState::Failed),
+                    guard,
+                    command: command.clone(),
+                    still_runs: *still_runs,
+                    output: failed,
+                    ..JobWords::default()
                 }
-                if let Some(command) = command {
-                    text.push_str(&format!(" \u{b7} {command}"));
-                }
-                if *still_runs {
-                    text.push_str(" \u{b7} processes of the job may still run");
-                }
-                if failed(*state, *exit_code, *stopped_by) {
-                    text.push_str(" \u{b7} efr jobs");
-                }
-                text
             }
-            JobFacts::Matched { job_id, line, lines } => match lines {
-                0 | 1 => format!("job {job_id} matched: {line}"),
-                lines => {
-                    format!("job {job_id} matched {lines} lines ({} not shown): {line}", lines - 1)
-                }
-            },
+            JobFacts::Matched { job_id, line, lines } => {
+                let head = match lines {
+                    0 | 1 => format!("job {job_id} matched: {line}"),
+                    lines => format!(
+                        "job {job_id} matched {lines} lines ({} not shown): {line}",
+                        lines - 1
+                    ),
+                };
+                JobWords { head, ..JobWords::default() }
+            }
             JobFacts::Refused { job_id, after_secs, no_route } => {
-                let tries =
-                    if *no_route == 1 { "1 try".to_owned() } else { format!("{no_route} tries") };
-                format!(
-                    "job {job_id}: {after_secs} s after its start, the sandbox refused {tries} \
-                     to reach the network; it still runs"
-                )
+                let refused = refused_tries(*no_route);
+                let head = format!(
+                    "job {job_id}: {after_secs} s after its start, {refused}; it still runs"
+                );
+                JobWords { head, ..JobWords::default() }
             }
-            JobFacts::Held { job_id, reason, limit, limit_of } => format!(
-                "job {job_id} waits for your next prompt \u{b7} {}",
-                reason.words(*limit, *limit_of, false)
-            ),
-            JobFacts::Unknown => String::new(),
+            JobFacts::Held { job_id, reason, limit, limit_of } => JobWords {
+                head: format!("job {job_id} waits for your next prompt"),
+                reason: Some(reason.words(*limit, *limit_of, false)),
+                ..JobWords::default()
+            },
+            JobFacts::Unknown => JobWords::default(),
         }
     }
+}
+
+/// The words of the row of a job event in their parts, in the order of the row
+/// ([`JobFacts::words`]). [`joined`](Self::joined) writes them whole; a client that fits
+/// a row to its width drops or cuts a part by its own rule, such as the end of the
+/// command at a narrow width.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct JobWords {
+    /// What happened, such as `job j3 ended after 4m 12s`, `job j2 stopped by you`,
+    /// `job j3 stopped:`, `job j6 matched 20 lines (19 not shown): FAIL src/app.test.ts`
+    /// or `job j7 waits for your next prompt`. Empty for a kind that this build does
+    /// not know.
+    pub head: String,
+    /// The exit status of a command that failed, written `exit 101` after the head and
+    /// two spaces.
+    pub exit: Option<i32>,
+    /// What the surface guard found that the job changed: after the head and a space
+    /// when the guard stopped the job, else as a part of its own.
+    pub guard: Option<GuardFound>,
+    /// Why a held notice waits, such as `the hourly limit of all conversations (12) is
+    /// reached` ([`HeldReason::words`]).
+    pub reason: Option<String>,
+    /// The first line of the job's command.
+    pub command: Option<String>,
+    /// Processes of the job may still run: the part [`STILL_RUNS`].
+    pub still_runs: bool,
+    /// The command failed: the part [`OUTPUT_HINT`] says where its output is.
+    pub output: bool,
+}
+
+/// The part of a job row whose processes may still run.
+pub const STILL_RUNS: &str = "processes of the job may still run";
+
+/// The last part of the row of a job whose command failed: the command that shows its
+/// output.
+pub const OUTPUT_HINT: &str = "efr jobs";
+
+impl JobWords {
+    /// The parts after the head and its exit status, in order, with `separator` (such as
+    /// `·`) between them and a space at each side of it. The words of the guard follow
+    /// the head with a space when the guard stopped the job.
+    pub fn joined(&self, separator: &str) -> String {
+        let mut text = self.head.clone();
+        if let Some(code) = self.exit {
+            text.push_str(&format!("  exit {code}"));
+        }
+        let sep = format!(" {separator} ");
+        if let Some(guard) = &self.guard {
+            text.push_str(if guard.stopped { " " } else { sep.as_str() });
+            text.push_str(&guard.words(GuardForm::Whole));
+        }
+        let parts = [self.reason.as_deref(), self.command.as_deref()].into_iter().flatten();
+        let flags = [(self.still_runs, STILL_RUNS), (self.output, OUTPUT_HINT)];
+        let parts = parts.chain(flags.into_iter().filter_map(|(on, part)| on.then_some(part)));
+        for part in parts {
+            text.push_str(&sep);
+            text.push_str(part);
+        }
+        text
+    }
+}
+
+/// What the surface guard found that a job changed (LN8-Floor 2): git settings, the
+/// new protected paths that it made, or both.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GuardFound {
+    /// The job changed git settings (or another protected file that is not a new path).
+    pub git: bool,
+    /// The new protected paths that the job made, `~/...` below the home directory.
+    pub made: Vec<String>,
+    /// At least one of the changes went to quarantine.
+    pub quarantined: bool,
+    /// The guard stopped the job: its words follow `stopped:`.
+    pub stopped: bool,
+}
+
+/// How much of the words of [`GuardFound`] a row keeps, from the most to the least.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuardForm {
+    /// `it made ~/.config/autostart (quarantined)`, `it changed git settings
+    /// (quarantined)`, `it changed git settings and made ~/.config/autostart`.
+    Whole,
+    /// With no `(quarantined)`.
+    Bare,
+    /// The names only: `git settings`, `~/.config/autostart`, `git settings and
+    /// ~/.config/autostart`.
+    Short,
+}
+
+impl GuardFound {
+    /// What `changes` hold, with each path below `home` as `~/...`; `stopped` when the
+    /// guard stopped the job. With no change it names git settings, the guard's first
+    /// kind.
+    fn of(
+        changes: &[SurfaceChange],
+        quarantined: bool,
+        stopped: bool,
+        home: Option<&Path>,
+    ) -> GuardFound {
+        let made: Vec<String> = changes
+            .iter()
+            .filter(|change| change.rule == FLOOR_CREATED)
+            .map(|change| tilde(&change.path, home))
+            .collect();
+        let git = made.len() < changes.len() || changes.is_empty();
+        GuardFound { git, made, quarantined, stopped }
+    }
+
+    /// The words in `form`, as LN8-Floor 2 draws them: `it made ~/.config/autostart
+    /// (quarantined)`, `it changed git settings (quarantined)`, and for both kinds `it
+    /// changed git settings and made ~/.config/autostart` with no parenthesis, or
+    /// `git settings and ~/.config/autostart` in the short form.
+    pub fn words(&self, form: GuardForm) -> String {
+        let made = self.made.join(", ");
+        let quarantined =
+            if self.quarantined && form == GuardForm::Whole { " (quarantined)" } else { "" };
+        match (self.git, made.is_empty(), form) {
+            (true, false, GuardForm::Short) => format!("git settings and {made}"),
+            (false, false, GuardForm::Short) => made,
+            (_, true, GuardForm::Short) => "git settings".to_owned(),
+            (true, false, _) => format!("it changed git settings and made {made}"),
+            (false, false, _) => format!("it made {made}{quarantined}"),
+            (_, true, _) => format!("it changed git settings{quarantined}"),
+        }
+    }
+}
+
+/// What the sandbox refused a job's sends that found no route (`no_route` of
+/// `job_refused` and `job_ended`): `the sandbox refused 5 tries to reach the network`.
+pub fn refused_tries(no_route: u32) -> String {
+    let tries = if no_route == 1 { "1 try".to_owned() } else { format!("{no_route} tries") };
+    format!("the sandbox refused {tries} to reach the network")
 }
 
 /// True for the end of a job whose command failed: an exit code other than 0, or a
@@ -236,14 +387,10 @@ fn failed(state: JobState, exit_code: Option<i32>, stopped_by: Option<JobStopBy>
     stopped_by.is_none() && (state == JobState::Failed || exit_code.is_some_and(|code| code != 0))
 }
 
-/// How a job ended, after `job jN `: `ended after 4m 12s`, `ended after 42s  exit 101`,
-/// `stopped by you`, `timed out after 8h 00m 00s`. `ran` is the running time as text.
-fn end_words(
-    state: JobState,
-    exit_code: Option<i32>,
-    stopped_by: Option<JobStopBy>,
-    ran: &str,
-) -> String {
+/// How a job ended, after `job jN `: `ended after 4m 12s`, `stopped by you`, `timed out
+/// after 8h 00m 00s`. `ran` is the running time as text. The exit status of a failed
+/// command is a part of its own ([`JobWords::exit`]).
+fn end_words(state: JobState, stopped_by: Option<JobStopBy>, ran: &str) -> String {
     match (state, stopped_by) {
         (JobState::TimedOut, _) | (_, Some(JobStopBy::TimeLimit)) => {
             format!("timed out after {ran}")
@@ -256,28 +403,7 @@ fn end_words(
         (_, Some(JobStopBy::FullOff)) => "stopped: full mode was turned off".to_owned(),
         (_, Some(_)) | (JobState::Stopped, None) => "stopped".to_owned(),
         (JobState::Failed, None) => "failed to start or run".to_owned(),
-        (_, None) => match exit_code {
-            Some(code) if code != 0 => format!("ended after {ran}  exit {code}"),
-            _ => format!("ended after {ran}"),
-        },
-    }
-}
-
-/// What a job that the surface guard stopped changed, after `stopped:`: ` it changed
-/// git settings (quarantined)`, ` it made ~/.config/autostart (quarantined)`, or both
-/// with no parenthesis, as LN8-Floor draws them. A path below `home` reads `~/...`.
-fn guard_words(changes: &[SurfaceChange], quarantined: bool, home: Option<&Path>) -> String {
-    let made: Vec<String> = changes
-        .iter()
-        .filter(|change| change.rule == FLOOR_CREATED)
-        .map(|change| tilde(&change.path, home))
-        .collect();
-    let git = made.len() < changes.len() || changes.is_empty();
-    let quarantined = if quarantined { " (quarantined)" } else { "" };
-    match (git, made.is_empty()) {
-        (true, false) => format!(" it changed git settings and made {}", made.join(", ")),
-        (false, false) => format!(" it made {}{quarantined}", made.join(", ")),
-        (_, true) => format!(" it changed git settings{quarantined}"),
+        (_, None) => format!("ended after {ran}"),
     }
 }
 

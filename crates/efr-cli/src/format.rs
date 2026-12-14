@@ -754,12 +754,31 @@ pub(crate) fn lane_options(options: &RenderOptions) -> RenderOptions {
 /// it, such as `$ which rex; systemctl --user…`; whole when it fits. The spaces before
 /// the cut go. When not even the first word fits, the cut of [`cut`].
 pub(crate) fn cut_words(text: &str, room: usize, more: &str, method: WidthMethod) -> String {
+    words_cut(text, room, more, method, false).unwrap_or_else(|| cut(text, room, more, method))
+}
+
+/// `text` cut after the last whole word that fits in `room` columns with `more` after
+/// it, as [`cut_words`] cuts it; with `paths`, a `/` also ends a word, so a path keeps
+/// its first directories, such as `FAIL src/…` (LN7-Notices 5). Whole when it fits;
+/// `None` when not even the first word fits.
+pub(crate) fn words_cut(
+    text: &str,
+    room: usize,
+    more: &str,
+    method: WidthMethod,
+    paths: bool,
+) -> Option<String> {
     if fits(text, room, method) {
-        return text.to_owned();
+        return Some(text.to_owned());
     }
     let left = room.saturating_sub(text_width(more, method));
+    let ends = text.char_indices().filter_map(|(at, c)| match c {
+        ' ' => Some(at),
+        '/' if paths => Some(at + 1),
+        _ => None,
+    });
     let mut end = None;
-    for (at, _) in text.match_indices(' ') {
+    for at in ends {
         let words = text[..at].trim_end();
         if words.is_empty() {
             continue;
@@ -769,10 +788,7 @@ pub(crate) fn cut_words(text: &str, room: usize, more: &str, method: WidthMethod
         }
         end = Some(words);
     }
-    match end {
-        Some(words) => format!("{words}{more}"),
-        None => cut(text, room, more, method),
-    }
+    end.map(|words| format!("{words}{more}"))
 }
 
 /// `text` cut in the middle to `room` columns: its start, `more`, then its last
