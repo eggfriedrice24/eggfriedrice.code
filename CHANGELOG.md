@@ -172,6 +172,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - A read outside a project with the home directory as cwd shows its path from `~`.
 - A paste of an image that Ghostty sends no data for says so. Before, efr said that
   the clipboard had no image and no text.
+- A job that wrote in a project and ended in its turn is named in the not-covered row:
+  `(job j1 wrote in it)`. Before, the row said `(a call did not finish)`.
+- The undo preview leaves out ignored files of another program, such as the output of
+  a build. It now lists the files that the muted row of the turn counts.
 
 ## [0.0.16] - 2026-12-09
 
