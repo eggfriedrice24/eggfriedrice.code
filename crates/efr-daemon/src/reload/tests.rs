@@ -7,8 +7,9 @@ use efr_permissions::{
 };
 use efr_protocol::{
     AdminConfigReload, AdminConfigReloadResult, AdminStatus, AdminStatusResult, CacheMode,
-    CommandId, ConfigFileError, HeldConfig, Method, Mode, NetworkMode, Origin, PromptSend,
-    PromptSendResult, RootSource, SandboxStatus, Scope, ShellContext, TurnId, TurnSettings,
+    CommandId, ConfigFileError, HELD_PROJECTS, HeldConfig, Method, Mode, NetworkMode, Origin,
+    ProjectId, PromptSend, PromptSendResult, RootSource, SandboxStatus, Scope, ShellContext,
+    TurnId, TurnSettings,
 };
 use efr_scope::Registry;
 use efr_stdx::time::Clock;
@@ -837,7 +838,7 @@ async fn stale_allow_rule_is_disabled_not_fatal() {
     let mut registry = Registry::empty();
     for (n, name) in [(1_u128, "site"), (2, "blog")] {
         std::fs::create_dir_all(home.join("code").join(name)).unwrap();
-        let id = efr_protocol::ProjectId::from_uuid(uuid::Uuid::from_u128(n));
+        let id = ProjectId::from_uuid(uuid::Uuid::from_u128(n));
         registry.register(id, home.join("code").join(name), None).unwrap();
     }
     registry.save(&Registry::path_in(dirs.dirs().config())).unwrap();
@@ -1034,7 +1035,8 @@ async fn project_add_does_not_apply_a_held_change() {
 
     assert!(!added.reload.applied, "{:?}", added.reload);
     assert!(daemon.settings.borrow().permissions.rules.rules().is_empty());
-    assert_eq!(held(&daemon.socket).await, held_of(&["permissions.rules"]));
+    // NOTE: the new project adds a root while a change is held, so it is held too (D26).
+    assert_eq!(held(&daemon.socket).await, held_of(&["permissions.rules", HELD_PROJECTS]));
     drop(client);
     daemon.stop().await;
 }
@@ -1301,5 +1303,231 @@ async fn reload_steps_install_before_full_off() {
     assert!(!reloads.request("file").await.unwrap().applied, "the rule is held");
     assert!(!daemon.settings.borrow().undo.enabled, "undo off is installed");
     assert!(full.is_off(), "and full mode goes off after it");
+    daemon.stop().await;
+}
+
+/// The id of the project of `dir`, a directory below the home of the registry tests.
+fn project(dir: &str) -> ProjectId {
+    let n = match dir {
+        "p/app" => 1,
+        "p/new" => 2,
+        _ => 3,
+    };
+    ProjectId::from_uuid(uuid::Uuid::from_u128(n))
+}
+
+/// Writes `projects.toml` of `dirs` with a project for each directory of `dirs_below`,
+/// named as its last part, and makes the directories.
+fn register(dirs: &TestDirs, dirs_below: &[&str]) {
+    let mut registry = Registry::empty();
+    for dir in dirs_below {
+        let root = dirs.home().join(dir);
+        std::fs::create_dir_all(&root).unwrap();
+        let name = root.file_name().unwrap().to_str().unwrap().to_owned();
+        registry.register(project(dir), root, Some(name)).unwrap();
+    }
+    registry.save(&Registry::path_in(dirs.dirs().config())).unwrap();
+}
+
+/// The root of `id` in the engine that runs.
+fn engine_root(daemon: &Running, id: ProjectId) -> Option<PathBuf> {
+    daemon.engine.borrow().locations().project_root(&id).map(Path::to_path_buf)
+}
+
+/// The names of `projects.list` and the text of `projects.tsv`.
+async fn listed(daemon: &Running, dirs: &TestDirs) -> (Vec<String>, String) {
+    let (mut client, _) = RawClient::hello(&daemon.socket, None).await;
+    let list: efr_protocol::ProjectsListResult =
+        client.call(Method::ProjectsList(efr_protocol::ProjectsList {})).await.unwrap();
+    let names = list.projects.into_iter().filter_map(|project| project.name).collect();
+    let tsv = crate::projects_file::path(dirs.dirs().runtime());
+    (names, std::fs::read_to_string(tsv).unwrap_or_default())
+}
+
+/// The name of the project that a prompt from `dir` below the home goes to.
+async fn routed_name(daemon: &Running, dirs: &TestDirs, dir: &str, n: u128) -> Option<String> {
+    let (mut terminal, _) = RawClient::hello(&daemon.socket, Some(TTY)).await;
+    let mut context = ShellContext::new(dirs.home().join(dir));
+    context.tty = Some(TTY.to_owned());
+    let sent: PromptSendResult = terminal
+        .call(Method::PromptSend(PromptSend {
+            command_id: CommandId::from_uuid(uuid::Uuid::from_u128(n)),
+            conversation_id: None,
+            new_conversation: false,
+            text: "hi".to_owned(),
+            context: Some(context),
+            last_command: None,
+            recent_commands: Vec::new(),
+            settings: TurnSettings::default(),
+            attachments: Vec::new(),
+        }))
+        .await
+        .unwrap();
+    sent.route.and_then(|route| route.scope.name)
+}
+
+#[tokio::test]
+async fn a_project_added_during_full_work_is_held_for_every_reader() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    register(&dirs, &["p/app"]);
+    assert!(reloads.request("file").await.unwrap().applied, "no full work runs yet");
+    full.begin_turn(turn(2));
+
+    register(&dirs, &["p/app", "p/new"]);
+    let result = reloads.request("file").await.unwrap();
+
+    assert!(!result.applied);
+    let sentence = HeldConfig { loosens: vec![HELD_PROJECTS.to_owned()] }.sentence();
+    assert_eq!(result.error.unwrap().message, sentence);
+    assert_eq!(held(&daemon.socket).await, held_of(&[HELD_PROJECTS]));
+    assert!(engine_root(&daemon, project("p/app")).is_some());
+    assert_eq!(engine_root(&daemon, project("p/new")), None, "the engine keeps its locations");
+    let (names, tsv) = listed(&daemon, &dirs).await;
+    assert_eq!(names, ["app"]);
+    assert!(tsv.contains("p/app\tapp") && !tsv.contains("p/new"), "{tsv}");
+    assert_eq!(routed_name(&daemon, &dirs, "p/new", 1).await, None, "routing keeps the old list");
+    assert_eq!(routed_name(&daemon, &dirs, "p/app", 2).await.as_deref(), Some("app"));
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_held_project_applies_with_efr_config_reload_after_the_work() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    full.begin_turn(turn(2));
+    register(&dirs, &["p/new"]);
+    assert!(!reloads.request("file").await.unwrap().applied);
+
+    let refused = reload(&daemon.socket).await;
+    full.end_turn(turn(2), clock.now());
+    let sticky = reloads.request("SIGHUP").await.unwrap();
+    let applied = reload(&daemon.socket).await;
+
+    assert_eq!(refused.error.unwrap().message, super::HELD_WHILE_FULL);
+    assert!(!sticky.applied, "the hold is sticky");
+    assert!(applied.applied, "{applied:?}");
+    assert_eq!(held(&daemon.socket).await, None);
+    assert!(engine_root(&daemon, project("p/new")).is_some());
+    assert_eq!(listed(&daemon, &dirs).await.0, ["new"]);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_removed_or_renamed_project_applies_during_full_work_and_while_held() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    register(&dirs, &["p/app", "p/lib"]);
+    assert!(reloads.request("file").await.unwrap().applied);
+    full.begin_turn(turn(2));
+    std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
+    assert!(!reloads.request("file").await.unwrap().applied, "a rule is held");
+
+    let mut registry = Registry::empty();
+    registry.register(project("p/app"), dirs.home().join("p/app"), Some("web".into())).unwrap();
+    registry.save(&Registry::path_in(dirs.dirs().config())).unwrap();
+    let result = reloads.request("file").await.unwrap();
+
+    assert!(!result.applied, "the rule stays held");
+    assert_eq!(held(&daemon.socket).await, held_of(&["permissions.rules"]));
+    assert_eq!(engine_root(&daemon, project("p/lib")), None, "the removed project is gone");
+    assert_eq!(listed(&daemon, &dirs).await.0, ["web"]);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn both_files_are_named_when_both_loosen() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    full.begin_turn(turn(2));
+    std::fs::write(config_file(&dirs), ALLOW_RULE).unwrap();
+    register(&dirs, &["p/new"]);
+
+    let result = reloads.request("file").await.unwrap();
+
+    let both = held_of(&["permissions.rules", HELD_PROJECTS]);
+    assert_eq!(held(&daemon.socket).await, both);
+    let message = result.error.unwrap().message;
+    assert_eq!(message, both.unwrap().sentence());
+    assert!(message.starts_with("config.toml and projects.toml changed"), "{message}");
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn project_add_during_full_work_is_held_and_its_answer_says_so() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, _reloads, full) = holding(&dirs, &clock).await;
+    full.begin_turn(turn(2));
+    let root = dirs.home().join("p/new");
+    std::fs::create_dir_all(&root).unwrap();
+
+    let (mut client, _) = RawClient::hello(&daemon.socket, None).await;
+    let added: efr_protocol::AdminProjectAddResult = client
+        .call(Method::AdminProjectAdd(efr_protocol::AdminProjectAdd {
+            path: root,
+            name: None,
+            git_root: false,
+        }))
+        .await
+        .unwrap();
+
+    assert!(!added.reload.applied, "{:?}", added.reload);
+    let sentence = HeldConfig { loosens: vec![HELD_PROJECTS.to_owned()] }.sentence();
+    assert_eq!(added.reload.error.unwrap().message, sentence);
+    assert_eq!(engine_root(&daemon, added.project.id), None);
+    assert_eq!(listed(&daemon, &dirs).await.0, Vec::<String>::new());
+    drop(client);
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_held_project_stays_held_after_a_restart() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    register(&dirs, &["p/app"]);
+    assert!(reloads.request("file").await.unwrap().applied);
+    full.begin_turn(turn(2));
+    register(&dirs, &["p/app", "p/new"]);
+    assert!(!reloads.request("file").await.unwrap().applied);
+    let kept = dirs.dirs().state().join(super::kept::KEPT_PROJECTS);
+    assert!(kept.is_file(), "the running projects are kept while the change is held");
+    daemon.stop().await;
+
+    let (daemon, _reloads, _full) = restarted(&dirs, &clock).await;
+    assert_eq!(held(&daemon.socket).await, held_of(&[HELD_PROJECTS]));
+    assert_eq!(engine_root(&daemon, project("p/new")), None, "still held");
+    let (names, tsv) = listed(&daemon, &dirs).await;
+    assert_eq!(names, ["app"]);
+    assert!(!tsv.contains("p/new"), "{tsv}");
+
+    assert!(reload(&daemon.socket).await.applied);
+    assert!(engine_root(&daemon, project("p/new")).is_some());
+    assert!(!kept.exists(), "no change is held, so nothing is kept");
+    daemon.stop().await;
+}
+
+#[tokio::test]
+async fn a_restart_with_the_project_taken_out_ends_the_hold() {
+    let dirs = TestDirs::new().unwrap();
+    let clock = TestClock::new();
+    let (daemon, reloads, full) = holding(&dirs, &clock).await;
+    register(&dirs, &["p/app"]);
+    assert!(reloads.request("file").await.unwrap().applied);
+    full.begin_turn(turn(2));
+    register(&dirs, &["p/app", "p/new"]);
+    assert!(!reloads.request("file").await.unwrap().applied);
+    daemon.stop().await;
+
+    register(&dirs, &["p/app"]);
+    let (daemon, _reloads, _full) = restarted(&dirs, &clock).await;
+
+    assert_eq!(held(&daemon.socket).await, None);
+    assert!(!dirs.dirs().state().join(super::kept::KEPT_PROJECTS).exists());
     daemon.stop().await;
 }

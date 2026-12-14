@@ -553,13 +553,22 @@ async fn reload(ctx: &Context) -> Result<(AdminConfigReloadResult, bool), CliErr
     let client = ctx.connect(Origin::Cli, None).await?;
     let result: AdminConfigReloadResult =
         client.call(Method::AdminConfigReload(AdminConfigReload {})).await?;
+    let held = held(&client, &result).await;
+    Ok((result, held))
+}
+
+/// True when the daemon did not apply the reload `result` because the config hold keeps
+/// a change back: of `config.toml`, of `projects.toml` or of both.
+pub(crate) async fn held(
+    client: &efr_transport::client::Client,
+    result: &AdminConfigReloadResult,
+) -> bool {
     // NOTE: a held change comes back as an error with no key and no place. The daemon
     // keeps a file with an error as its reload error, and a held one as `held` with no
     // reload error, so its status tells the two apart.
     let unplaced =
         result.error.as_ref().is_some_and(|error| error.key.is_none() && error.line.is_none());
-    let held = !result.applied && unplaced && held_now(&client).await;
-    Ok((result, held))
+    !result.applied && unplaced && held_now(client).await
 }
 
 /// True when the daemon's status says that it holds a valid file.

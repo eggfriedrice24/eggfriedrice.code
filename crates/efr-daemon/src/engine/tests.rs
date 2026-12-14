@@ -9,13 +9,13 @@ use efr_protocol::{Mode, Origin, ProjectId, Scope};
 use efr_scope::{Home, Registry};
 use pretty_assertions::assert_eq;
 
-use crate::engine::{EngineParts, Probed, build, load_registry, protected_config};
+use crate::engine::{EngineParts, Probed, build, protected_config};
+use crate::registry::ProjectRegistry;
 
 fn parts(home: &Home, secrets: PathBuf) -> EngineParts {
     EngineParts {
         home: home.clone(),
         secrets,
-        registry: home.path().join(".config/efr/projects.toml"),
         config: home.path().join(".config/efr"),
         host: crate::sandbox::HostFacts::default(),
         runtime: home.path().join(".run/efr"),
@@ -51,7 +51,7 @@ async fn the_secret_paths_of_the_config_classify_as_secrets() {
         vec![PathBuf::from("~/.config/rclone/rclone.conf"), PathBuf::from("/srv/vault")];
 
     let engine = parts(&home, home.path().join("secrets"))
-        .engine(&settings, Probed::default())
+        .engine(&settings, Probed::default(), &Registry::empty())
         .await
         .unwrap();
 
@@ -74,7 +74,7 @@ async fn each_mode_decides_by_its_built_in_rules_then_the_users() {
     settings.permissions.rules = Policy::new(vec![rule.clone()]).unwrap();
 
     let engine = parts(&home, home.path().join("secrets"))
-        .engine(&settings, Probed::default())
+        .engine(&settings, Probed::default(), &Registry::empty())
         .await
         .unwrap();
 
@@ -94,7 +94,10 @@ async fn no_rule_of_the_users_opens_the_daemons_own_secrets() {
     settings.permissions.rules = Policy::new(vec![every_secret]).unwrap();
     let secrets = home.path().join(".local/share/efr/secrets");
 
-    let engine = parts(&home, secrets.clone()).engine(&settings, Probed::default()).await.unwrap();
+    let engine = parts(&home, secrets.clone())
+        .engine(&settings, Probed::default(), &Registry::empty())
+        .await
+        .unwrap();
 
     let read = |path: PathBuf| Requirements::none().with_read(path);
     let key = read(home.path().join(".ssh/id_ed25519"));
@@ -108,7 +111,8 @@ async fn no_tool_writes_efrs_own_programs_and_roots_but_scratch_and_trash_stay_o
     let (_root, home) = home();
     let mut parts = parts(&home, home.path().join(".local/share/efr/secrets"));
     parts.host.binaries = vec![home.path().join(".local/bin/efrd")];
-    let engine = parts.engine(&Settings::default(), Probed::default()).await.unwrap();
+    let engine =
+        parts.engine(&Settings::default(), Probed::default(), &Registry::empty()).await.unwrap();
 
     let write = |path: PathBuf| Requirements::none().with_write(path);
     let data = home.path().join(".local/share/efr");
@@ -143,7 +147,8 @@ async fn only_the_user_approves_the_socket_of_the_environments_ssh_agent() {
         ("GPG_AGENT_INFO".to_owned(), "/run/user/1000/pgp.sock:0:1".to_owned()),
     ];
     parts.host = crate::sandbox::HostFacts::from_env(&env.into_iter().collect(), None);
-    let engine = parts.engine(&Settings::default(), Probed::default()).await.unwrap();
+    let engine =
+        parts.engine(&Settings::default(), Probed::default(), &Registry::empty()).await.unwrap();
     for (socket, user_only) in [
         ("/run/user/1000/vault.sock", true),
         ("/run/user/1000/pgp.sock", true),
@@ -173,7 +178,7 @@ async fn only_the_user_approves_the_socket_of_the_environments_ssh_agent() {
 async fn the_engine_marks_caches_and_efrs_trash_as_rebuildable() {
     let (_root, home) = home();
     let engine = parts(&home, home.path().join("secrets"))
-        .engine(&Settings::default(), Probed::default())
+        .engine(&Settings::default(), Probed::default(), &Registry::empty())
         .await
         .unwrap();
     let rebuild = |path: PathBuf| {
@@ -191,12 +196,12 @@ async fn a_registered_project_is_writable_and_a_missing_registry_registers_none(
     std::fs::create_dir_all(&app).unwrap();
     let id = ProjectId::from_uuid(uuid::Uuid::from_u128(7));
     let registry_path = home.path().join("projects.toml");
-    assert!(load_registry(&registry_path).await.projects().is_empty());
+    assert!(Registry::load(&registry_path).unwrap().projects().is_empty());
     let mut registry = Registry::empty();
     registry.register(id, &app, None).unwrap();
     registry.save(&registry_path).unwrap();
 
-    let projects = load_registry(&registry_path).await;
+    let projects = Registry::load(&registry_path).unwrap();
     let engine = build(
         &home,
         &home.path().join("secrets"),
@@ -274,7 +279,7 @@ async fn no_tool_writes_the_config_or_the_file_behind_its_link_in_any_mode_but_f
             .unwrap();
 
     let engine = parts(&home, home.path().join("secrets"))
-        .engine(&settings, Probed::default())
+        .engine(&settings, Probed::default(), &Registry::empty())
         .await
         .unwrap();
 
@@ -324,12 +329,12 @@ async fn the_file_that_efr_config_set_writes_is_sealed_and_the_writer_still_writ
     // The engine protects what the writer wrote, behind the link or created new.
     let settings = Settings::default();
     let engine = parts(&home, home.path().join("secrets"))
-        .engine(&settings, Probed::default())
+        .engine(&settings, Probed::default(), &Registry::empty())
         .await
         .unwrap();
     let mut created = parts(&home, home.path().join("secrets"));
     created.config.clone_from(&other);
-    let created = created.engine(&settings, Probed::default()).await.unwrap();
+    let created = created.engine(&settings, Probed::default(), &Registry::empty()).await.unwrap();
     for mode in Mode::ALL {
         // NOTE: full mode has no floor on efr's own files (efr's r017 plan, D5).
         let sealed = if mode == Mode::Full { Effect::Allow } else { Effect::Deny };
@@ -349,7 +354,7 @@ async fn the_auto_support_follows_snapshot_and_undo_and_not_ask_destructive() {
         let mut settings = Settings::default();
         change(&mut settings);
         let engine = parts(&home, home.path().join("secrets"))
-            .engine(&settings, Probed::default())
+            .engine(&settings, Probed::default(), &Registry::empty())
             .await
             .unwrap();
         let support = *engine.support();
@@ -399,10 +404,10 @@ async fn engine_mount_view_follows_probed() {
     let (_root, home) = home();
     let parts = parts(&home, home.path().join("secrets"));
     let settings = Settings::default();
-    let off = parts.engine(&settings, Probed::default()).await.unwrap();
+    let off = parts.engine(&settings, Probed::default(), &Registry::empty()).await.unwrap();
     assert!(!off.support().mount_view, "no mount view before efrd checked its namespace");
     let probed = Probed { mount_view: true, ..Probed::default() };
-    let on = parts.engine(&settings, probed).await.unwrap();
+    let on = parts.engine(&settings, probed, &Registry::empty()).await.unwrap();
     assert!(on.support().mount_view);
     assert_eq!(on.locations(), off.locations(), "the probe changes only the support");
 }
@@ -415,7 +420,7 @@ async fn engine_netview_needs_setting_and_probe() {
     let mut off = Settings::default();
     off.network.netview = false;
     let netview = async |settings: &Settings, probed: Probed| {
-        parts.engine(settings, probed).await.unwrap().support().netview
+        parts.engine(settings, probed, &Registry::empty()).await.unwrap().support().netview
     };
     assert!(netview(&Settings::default(), probed.clone()).await, "the key and the self-test");
     assert!(!netview(&Settings::default(), Probed::default()).await, "no passed self-test");
@@ -431,7 +436,7 @@ async fn engine_bus_proxy_needs_setting_and_self_test() {
     let mut on = Settings::default();
     on.dbus.proxy = true;
     let bus_proxy = async |settings: &Settings, probed: Probed| {
-        parts.engine(settings, probed).await.unwrap().support().bus_proxy
+        parts.engine(settings, probed, &Registry::empty()).await.unwrap().support().bus_proxy
     };
     assert!(bus_proxy(&on, passed.clone()).await, "the key and the self-test");
     assert!(!bus_proxy(&on, Probed::default()).await, "no passed self-test");
@@ -447,7 +452,7 @@ async fn network_mode_none_keeps_phase1() {
     let probed = Probed { proxy: true, ..Probed::default() };
     let mut settings = Settings::default();
     settings.network.mode = efr_protocol::NetworkMode::None;
-    let engine = parts.engine(&settings, probed).await.unwrap();
+    let engine = parts.engine(&settings, probed, &Registry::empty()).await.unwrap();
     assert_eq!(engine.support().egress, efr_permissions::Egress::None, "network.mode = none");
     let decided = decide(
         &engine,
@@ -466,10 +471,10 @@ async fn failed_proxy_self_test_falls_back_to_none() {
     let parts = parts(&home, home.path().join("secrets"));
     let mut settings = Settings::default();
     settings.network.mode = efr_protocol::NetworkMode::Proxy;
-    let failed = parts.engine(&settings, Probed::default()).await.unwrap();
+    let failed = parts.engine(&settings, Probed::default(), &Registry::empty()).await.unwrap();
     assert_eq!(failed.support().egress, efr_permissions::Egress::None, "no route-less proxy");
     let passed = Probed { proxy: true, ..Probed::default() };
-    let on = parts.engine(&settings, passed).await.unwrap();
+    let on = parts.engine(&settings, passed, &Registry::empty()).await.unwrap();
     assert_eq!(on.support().egress, efr_permissions::Egress::Proxy);
     assert_eq!(on.locations(), failed.locations(), "the probe changes only the support");
 }
@@ -484,7 +489,7 @@ async fn engine_hosts_follow_the_settings_and_the_mirrors() {
     let mirror =
         efr_permissions::MirrorHost { host: "mirror.test".to_owned(), port: 443, http: false };
     let probed = Probed { mirrors: std::sync::Arc::from(vec![mirror]), ..Probed::default() };
-    let engine = parts.engine(&settings, probed).await.unwrap();
+    let engine = parts.engine(&settings, probed, &Registry::empty()).await.unwrap();
     assert!(engine.hosts().allows("extra.test", 443));
     assert!(engine.hosts().allows("mirror.test", 443), "@pacman-mirrors holds the read hosts");
     assert!(engine.hosts().denies("denied.test"));
@@ -519,7 +524,7 @@ async fn df_routine_after_mount_view() {
         host: crate::sandbox::HostFacts::default(),
         source: None,
         seams: Seams::default(),
-        registry: root.path().join("projects.toml"),
+        registry: ProjectRegistry::of_file(root.path().join("projects.toml")),
         writer: store.writer().clone(),
         clock: Arc::clone(&clock),
         rng: Arc::new(TestRng::new(5)),
@@ -530,7 +535,7 @@ async fn df_routine_after_mount_view() {
     assert!(service.mount_view(), "the test runs in the mount namespace of its parent");
     let parts = parts(&home, home.path().join("secrets"));
     let settings = Settings::default();
-    let engine = parts.engine(&settings, Probed::of(&service)).await.unwrap();
+    let engine = parts.engine(&settings, Probed::of(&service), &Registry::empty()).await.unwrap();
     assert!(engine.support().mount_view);
 
     // NOTE: the call declares the mount view (efr's r014 plan, 2.2).
@@ -560,6 +565,6 @@ async fn df_routine_after_mount_view() {
         (decision.effect(), kinds)
     };
     assert_eq!(df(&engine), (Effect::Contain, vec![]), "the view is no exit");
-    let before = parts.engine(&settings, Probed::default()).await.unwrap();
+    let before = parts.engine(&settings, Probed::default(), &Registry::empty()).await.unwrap();
     assert_eq!(df(&before), (Effect::Deny, vec![]), "without the mount view, the need is an error");
 }

@@ -9,7 +9,10 @@
 //! new project from the next tool call on. The model reaches them only by running
 //! `efr` in its shell, which no built-in rule of any mode allows, so that asks unless
 //! a rule of the user's allows it. The reload after a change also writes the projects
-//! again for the zsh plugin's scope marker (`projects_file.rs`).
+//! again for the zsh plugin's scope marker (`projects_file.rs`). A change that adds a
+//! project while full work runs is written, but the config hold keeps it back like a
+//! hand edit (`registry.rs`): the reload in the answer says so, and `projects.list`
+//! shows the projects that run.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
@@ -18,7 +21,7 @@ use efr_protocol::{
     AdminProjectAdd, AdminProjectIcon, AdminProjectRemove, AdminProjectRename, ProjectId,
     ProjectInfo,
 };
-use efr_scope::{Discovery, Project, Registry, RegistryEdit, ScopeError, check_icon};
+use efr_scope::{Discovery, Project, RegistryEdit, ScopeError, check_icon};
 use efr_stdx::id::uuid_v7;
 
 use crate::DaemonError;
@@ -38,13 +41,10 @@ pub(crate) fn info(project: &Project) -> ProjectInfo {
     }
 }
 
-/// Every registered project, as the file holds it now.
+/// Every registered project, as efrd uses them now: while the config hold keeps a change
+/// of the file back, the projects that run (`registry.rs`).
 pub(crate) async fn list(state: &State) -> Result<Vec<ProjectInfo>, DaemonError> {
-    let file = state.engine_parts.registry.clone();
-    let registry = blocking("projects.list", move || {
-        Registry::load(&file).map_err(|source| DaemonError::Registry { source })
-    })
-    .await?;
+    let registry = state.registry.read().await?;
     Ok(registry.projects().iter().map(info).collect())
 }
 
@@ -60,7 +60,7 @@ pub(crate) async fn add(
         .filter(|name| !name.trim().is_empty())
         .or_else(|| root.file_name().and_then(|name| name.to_str()).map(str::to_owned));
     let id = ProjectId::from_uuid(uuid_v7(&*state.clock, &*state.rng));
-    let file = state.engine_parts.registry.clone();
+    let file = state.registry.file().to_path_buf();
     let lock = std::sync::Arc::clone(&state.registry_writes);
     let added = blocking("admin.project_add", move || {
         change(&file, &lock, |edit| {
@@ -127,7 +127,7 @@ async fn change_project(
         return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
     }
     let found = if git_root { Some(root_of(state, &path, true).await?) } else { None };
-    let file = state.engine_parts.registry.clone();
+    let file = state.registry.file().to_path_buf();
     let lock = std::sync::Arc::clone(&state.registry_writes);
     blocking(task, move || {
         let roots: Vec<PathBuf> = match found {
@@ -162,7 +162,7 @@ pub(crate) async fn remove(
     if !path.is_absolute() {
         return Err(DaemonError::InvalidParams { reason: "the path must be absolute" });
     }
-    let file = state.engine_parts.registry.clone();
+    let file = state.registry.file().to_path_buf();
     let lock = std::sync::Arc::clone(&state.registry_writes);
     let removed = blocking("admin.project_remove", move || {
         // NOTE: the root is registered with links resolved, and the user may name it

@@ -591,7 +591,12 @@ pub(crate) fn reloaded(
         ),
         (_, true) => "config.toml reloaded; new turns use it\n".to_owned(),
         (Some(error), false) if held => {
-            format!("config.toml is held; the old settings stay: {}\n", one_line(&error.message))
+            // NOTE: the hold can keep `projects.toml` too, so the line names no file;
+            // `efr status` names it.
+            format!(
+                "the change is held; the old settings and projects stay: {}\n",
+                one_line(&error.message)
+            )
         }
         (Some(error), false) => {
             format!("config.toml has an error; the old settings stay: {}\n", config_error(error))

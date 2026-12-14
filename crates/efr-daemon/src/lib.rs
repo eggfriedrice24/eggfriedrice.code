@@ -58,6 +58,7 @@ mod ptys;
 mod push;
 mod receipts;
 mod reconcile;
+mod registry;
 mod reload;
 mod remote;
 mod repo_hint;

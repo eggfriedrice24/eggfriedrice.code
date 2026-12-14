@@ -1,10 +1,12 @@
+use std::sync::Arc;
+
 use efr_protocol::{ProjectId, Scope};
-use efr_scope::{Basis, Git, Home};
+use efr_scope::{Basis, Git, Home, Registry};
 use efr_stdx::id::uuid_v7;
 use efr_test_support::{TestClock, TestDirs, TestRng};
 use pretty_assertions::assert_eq;
 
-use super::{GitScopeResolver, ScopeResolver};
+use super::{GitScopeResolver, ProjectsSource, ScopeResolver};
 
 fn resolver(dirs: &TestDirs) -> GitScopeResolver {
     let home = Home::new(dirs.home()).expect("home");
@@ -39,6 +41,34 @@ async fn a_directory_in_a_registered_project_is_that_project_read_every_turn() {
     assert_eq!(before.scope, Scope::Machine);
     assert_eq!(after.scope, Scope::Project(id));
     assert_eq!(after.basis, Basis::Registered);
+}
+
+/// A source that gives one registry, whatever the file holds.
+#[derive(Debug)]
+struct Fixed(Registry);
+
+#[async_trait::async_trait]
+impl ProjectsSource for Fixed {
+    async fn registry(&self) -> Registry {
+        self.0.clone()
+    }
+}
+
+#[tokio::test]
+async fn a_source_of_projects_decides_the_scope_and_not_the_file() {
+    let dirs = TestDirs::new().expect("directories");
+    let project = dirs.create_dir("home/project/src").expect("project");
+    let file = dirs.dirs().config().join("projects.toml");
+    let id = ProjectId::from_uuid(uuid_v7(&TestClock::new(), &TestRng::new(4)));
+    let mut registry = Registry::empty();
+    registry.register(id, dirs.home().join("project"), None).expect("register");
+    registry.save(&file).expect("registry");
+
+    let held = resolver(&dirs).with_projects(Arc::new(Fixed(Registry::empty())));
+    let given = resolver(&dirs).with_projects(Arc::new(Fixed(registry)));
+
+    assert_eq!(held.resolve(&project).await.scope, Scope::Machine);
+    assert_eq!(given.resolve(&project).await.scope, Scope::Project(id));
 }
 
 #[tokio::test]

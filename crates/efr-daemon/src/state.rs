@@ -29,6 +29,7 @@ use crate::presence::PresenceTable;
 use crate::proc_view::ProcView;
 use crate::providers::Providers;
 use crate::ptys::Ptys;
+use crate::registry::ProjectRegistry;
 use crate::reload::Reloads;
 use crate::remote::Remote;
 use crate::repo_hint::RepoHints;
@@ -51,8 +52,11 @@ pub(crate) struct State {
     /// receiver; a reload that changes `[permissions]`, or what the engine protects,
     /// sends a new one.
     pub(crate) engine: watch::Sender<Arc<Engine>>,
-    /// What the engine is built from besides the settings.
+    /// What the engine is built from besides the settings and the projects.
     pub(crate) engine_parts: EngineParts,
+    /// The project registry that every part of efrd reads, with the change of the file
+    /// that the config hold keeps back.
+    pub(crate) registry: ProjectRegistry,
     /// How the daemon runs git, for the root of a project that `admin.project_add`
     /// finds from a directory.
     pub(crate) git: Git,

@@ -13,6 +13,7 @@ use efr_test_support::{TestClock, TestRng, TestStore};
 use pretty_assertions::assert_eq;
 
 use super::{Entry, parse_entries, remote_url, remotes};
+use crate::registry::ProjectRegistry;
 use crate::sandbox::{HostFacts, SandboxService, Seams, ServiceParts};
 
 fn url(host: &str, port: u16, ssh: bool, credentials: bool) -> RemoteUrl {
@@ -153,7 +154,7 @@ async fn world() -> World {
         host: HostFacts::default(),
         source: None,
         seams: Seams::default(),
-        registry: dirs.config().join("projects.toml"),
+        registry: ProjectRegistry::of_file(dirs.config().join("projects.toml")),
         writer: store.writer().clone(),
         clock: Arc::clone(&clock),
         rng: Arc::new(TestRng::new(4)),

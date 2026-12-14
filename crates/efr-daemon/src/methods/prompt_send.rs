@@ -674,21 +674,22 @@ async fn summary(
     search::shown_summary(state, conversation_id).await
 }
 
-/// The project registry as the file holds it now, and `pwd` with its links resolved,
-/// read on the blocking pool; the key needs no git run. A registry that cannot be read
-/// counts as empty, so the prompt goes outside projects, and the next turn reports it.
-/// A registry that differs from the zsh plugin's copy (`projects_file.rs`), after a
-/// hand edit of `projects.toml`, is written there again, and so is the default mode of
-/// its prompt corner (`prompt_file.rs`), such as after the runtime root was cleared.
+/// The project registry that efrd uses now (`registry.rs`, which keeps a held change of
+/// the file out), and `pwd` with its links resolved, read on the blocking pool; the key
+/// needs no git run. A registry that cannot be read counts as empty, so the prompt goes
+/// outside projects, and the next turn reports it. A registry that differs from the zsh
+/// plugin's copy (`projects_file.rs`), after a hand edit of `projects.toml`, is written
+/// there again, and so is the default mode of its prompt corner (`prompt_file.rs`), such
+/// as after the runtime root was cleared.
 pub(crate) async fn read_place(state: &State, pwd: Option<PathBuf>) -> (Registry, Option<PathBuf>) {
-    let file = state.engine_parts.registry.clone();
+    let source = state.registry.clone();
     let projects = crate::projects_file::path(state.dirs.runtime());
     let prompt = crate::prompt_file::path(state.dirs.runtime());
     let settings = Arc::clone(&state.settings.borrow());
     let refused = crate::reload::full_refused(&settings, state.runs_as_root);
     let home = state.sandbox.home().path().to_path_buf();
     let read = tokio::task::spawn_blocking(move || {
-        let registry = Registry::load(&file);
+        let registry = source.read_now();
         let written = registry.as_ref().ok().map(|registry| {
             crate::projects_file::sync(&projects, &crate::projects_file::text(registry))
         });

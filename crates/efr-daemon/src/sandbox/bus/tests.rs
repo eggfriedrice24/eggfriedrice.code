@@ -25,6 +25,7 @@ use pretty_assertions::assert_eq;
 use super::fake::FakeBus;
 use super::{BusUpstream, NO_SESSION_BUS, NO_SYSTEM_BUS};
 use crate::error::BusProxyProblem;
+use crate::registry::ProjectRegistry;
 use crate::sandbox::{HostFacts, JobInput, PrepareInput, SandboxService, Seams, ServiceParts};
 use crate::{DaemonError, Deps};
 
@@ -870,7 +871,7 @@ fn parts(
         host,
         source: Some(fake.launcher.clone()),
         seams,
-        registry: dirs.config().join("projects.toml"),
+        registry: ProjectRegistry::of_file(dirs.config().join("projects.toml")),
         writer: store.writer().clone(),
         clock: Arc::clone(&clock),
         rng: Arc::new(TestRng::new(3)),

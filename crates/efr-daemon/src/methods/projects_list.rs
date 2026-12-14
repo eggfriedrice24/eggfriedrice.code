@@ -13,7 +13,7 @@ pub(crate) async fn handle(
     responder: &Responder,
 ) -> Result<(), DaemonError> {
     let projects = projects::list(state).await?;
-    let result = ProjectsListResult { file: state.engine_parts.registry.clone(), projects };
+    let result = ProjectsListResult { file: state.registry.file().to_path_buf(), projects };
     responder.item(&result).await?;
     Ok(())
 }

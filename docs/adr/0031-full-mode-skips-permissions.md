@@ -77,7 +77,16 @@ home dir or of `/`. A model writes it by accident in a few known forms.
    efrd saw while full work ran stays held until the user runs `efr config reload`.
    The end of the full work never loads it, also when the work ended before the file
    watcher's quiet time did. A change that turns full mode off or down still applies
-   at once. The rest of ADR 0015 decision 6 does not change.
+   at once. The rest of ADR 0015 decision 6 does not change. The hold also covers
+   `projects.toml`: a registry that adds a root to the projects that run (a
+   new project, or a project that moved or got a wider root) loosens, also when `efr
+   project add` made it. Its entry in the held keys is `projects.toml`, and one
+   sentence names the file that changed. A removed project, a new name or a new icon
+   applies at once. While the change is held, every part of efrd that reads the
+   registry (the engine, routing, `efr project list`, the projects of the prompt
+   corner, the scope of a turn, search) gets the projects that run, from one place.
+   efrd keeps them in `held-projects.toml` in its state dir, so a restart keeps the
+   hold.
 8. **3 refusals in a row stop the turn.** A refusal of the delete guard counts toward
    the 3 refusals in a row that stop a turn, in `auto` and in full mode. The row of a
    refused delete says what the line deletes: `refused · deletes ~ (your home
@@ -161,12 +170,10 @@ secret.
   a value. So is `cd build && rm -rf *` in `~`, because a `cd` can fail, and a `find`
   on `~` or `/` with no name test. The model then writes the path, and 3 refusals in a
   row stop the turn.
-- A change of `config.toml` by a full turn that loosens permissions never reaches a
-  later turn of `auto` or `cautious` without the user's own `efr config reload`. A
-  process that runs as the user can still run that command after the turn ends.
-- The hold reads only `config.toml`. A change of `projects.toml` by a full turn
-  applies at once, also when it adds a project, and a later `auto` turn can write the
-  new project.
+- A change of `config.toml` or `projects.toml` by a full turn that loosens
+  permissions never reaches a later turn of `auto` or `cautious` without the user's
+  own `efr config reload`. A process that runs as the user can still run that command
+  after the turn ends.
 - `auto`, `cautious` and `manual` do not change, except that a refusal of the delete
   guard counts toward the 3 refusals in a row, its row names the tree, and an
   `outside` line of `auto` names the path of a target that efr found from the dir of

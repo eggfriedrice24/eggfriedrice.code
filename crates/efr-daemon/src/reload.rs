@@ -4,9 +4,10 @@
 //! (`systemctl --user reload efrd`), the file watcher ([`watcher`]), the settings tool
 //! after it wrote the file (`tools/settings_tool.rs`), and `admin.project_add`,
 //! `admin.project_rename`, `admin.project_icon` and `admin.project_remove` after they
-//! wrote the project registry. Each reload first writes the registered projects again for the zsh
-//! plugin's scope marker (`projects_file.rs`), from `projects.toml` alone, so a hand
-//! edit of that file shows in the prompt corner even when `config.toml` has an error.
+//! wrote the project registry. Each reload also writes the registered projects again for
+//! the zsh plugin's scope marker (`projects_file.rs`), from the registry that efrd uses
+//! (`registry.rs`), so a hand edit of `projects.toml` shows in the prompt corner even
+//! when `config.toml` has an error, and a held one does not.
 //! A reload parses and checks the whole file with `efr-config`. A file with an error
 //! changes nothing: the old settings stay, the error is kept for `admin.status`, and
 //! each terminal with a recent conversation gets a notice. A valid file is laid over the
@@ -40,7 +41,12 @@
 //! can write `config.toml`. While full work runs ([`crate::full::FullTurns`]), a reload
 //! whose new settings loosen permissions ([`crate::loosens::loosening`]) is held: the
 //! old settings stay, one WARN goes to the log, terminals hear it once, and
-//! `admin.status` names the keys that loosen (`ConfigStatus::held`). A change that the
+//! `admin.status` names the keys that loosen (`ConfigStatus::held`). A change of
+//! `projects.toml` that adds a root to the registry that runs, such as a new project,
+//! loosens too: its entry is `projects.toml` ([`HELD_PROJECTS`]), and while it is held
+//! every reader of efrd gets the registry that runs (`registry.rs`, D26 of efr's r017
+//! slice 2 plan). A registry that only takes projects away or renames them applies,
+//! also while a change is held. A change that the
 //! file watcher saw while full work ran is held also when the work ended before the
 //! watcher's quiet time did ([`FILE_DURING_FULL`]): the end of the full work never
 //! loads it (efr's r017 plan, 10.3 answer 2). The hold is sticky:
@@ -48,8 +54,8 @@
 //! against the running settings. Only `admin.config_reload`, which the user's own
 //! `efr config reload` sends, applies a held change, and only when no full work runs;
 //! while it runs, that reload is refused with a text that says so. While a change is
-//! held, the running settings are kept in the state dir ([`kept`]), so a restart of
-//! efrd starts with them and the change stays held. A reload whose
+//! held, the running settings and projects are kept in the state dir ([`kept`]), so a
+//! restart of efrd starts with them and the change stays held. A reload whose
 //! settings loosen nothing applies as before and ends the hold. A held reload still
 //! applies the keys that turn full mode off or down (the gate off, a lower default mode,
 //! undo or the snapshots off), so the user can stop a full turn while a change is held.
@@ -87,9 +93,10 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use efr_config::{CONFIG_FILE, ConfigError, FileState, Reloaded, Settings};
 use efr_permissions::{Egress, Engine};
 use efr_protocol::{
-    AdminConfigReloadResult, BusProxyOff, ConfigFileError, ConfigStatus, HeldConfig, Mode,
-    NetworkMode, SandboxStatus,
+    AdminConfigReloadResult, BusProxyOff, ConfigFileError, ConfigStatus, HELD_PROJECTS, HeldConfig,
+    Mode, NetworkMode, SandboxStatus,
 };
+use efr_scope::Registry;
 use jiff::SignedDuration;
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_util::sync::CancellationToken;
@@ -334,7 +341,8 @@ async fn rebuild_now(state: &State) -> bool {
     let settings = Arc::clone(&state.settings.borrow());
     let current = Arc::clone(&state.engine.borrow());
     state.sandbox.proxy().warn_fallback(&settings, &state.sandbox.current());
-    match state.engine_parts.engine(&settings, Probed::of(&state.sandbox)).await {
+    let projects = state.registry.running();
+    match state.engine_parts.engine(&settings, Probed::of(&state.sandbox), &projects).await {
         Ok(engine)
             if engine.support() != current.support() || engine.hosts() != current.hosts() =>
         {
@@ -419,11 +427,12 @@ pub(crate) async fn follow_mirrors(
 /// Reads the config file again and applies it, then says how that went.
 #[tracing::instrument(skip_all, fields(trigger = trigger))]
 async fn reload_now(state: &State, trigger: &'static str) -> AdminConfigReloadResult {
-    crate::projects_file::refresh(state.engine_parts.registry.clone(), state.dirs.runtime()).await;
     let outcome = match read(state).await {
         Ok(next) => apply(state, next, trigger).await,
         Err(error) => Err(error.file_error()),
     };
+    // NOTE: after the apply, so the file shows what the hold decided (D26).
+    crate::projects_file::refresh(&state.registry, state.dirs.runtime()).await;
     let previous = state.reloads.last();
     let (now, result) = match outcome {
         Ok(Applied::Done { restart_needed, warnings }) => {
@@ -469,12 +478,12 @@ async fn reload_now(state: &State, trigger: &'static str) -> AdminConfigReloadRe
         }
     };
     *state.reloads.lock() = now.clone();
-    // NOTE: the settings that run while a change is held are kept on disk, so a restart
-    // of efrd does not apply the change (`kept`).
+    // NOTE: the settings and the projects that run while a change is held are kept on
+    // disk, so a restart of efrd does not apply the change (`kept`).
     match (&previous.held, &now.held) {
         (_, Some(_)) => {
             let running = Arc::clone(&state.settings.borrow());
-            kept::write(state.dirs.state(), &running).await;
+            kept::write(state.dirs.state(), &running, &state.registry.running()).await;
         }
         (Some(_), None) => kept::remove(state.dirs.state()).await,
         (None, None) => {}
@@ -520,10 +529,13 @@ async fn read(state: &State) -> Result<Settings, ConfigError> {
     }
 }
 
-/// Lays `next` over the running settings and hands each applier its new value, unless
-/// the config hold keeps it back for a reload of `trigger`; a held reload still applies
-/// what turns full mode off or down ([`full_lowered`]). Returns the keys that wait for a
-/// restart and the warnings, or what the hold kept, or why nothing was applied.
+/// Lays `next` over the running settings and hands each applier its new value with the
+/// projects of the registry file, unless the config hold keeps it back for a reload of
+/// `trigger`; a held reload still applies what turns full mode off or down
+/// ([`full_lowered`]) and a registry that adds no root. A registry that adds a root
+/// loosens as a key does, with the entry [`HELD_PROJECTS`] (D26). Returns the keys that
+/// wait for a restart and the warnings, or what the hold kept, or why nothing was
+/// applied.
 async fn apply(
     state: &State,
     next: Settings,
@@ -535,10 +547,15 @@ async fn apply(
     // NOTE: before anything is built or sent, so a held change changes nothing but what
     // turns full mode down.
     let held = state.reloads.last().held.is_some();
-    let loosening = crate::loosens::loosening(&running, &settings);
+    let projects = state.registry.change().await;
+    let mut loosening = crate::loosens::loosening(&running, &settings);
+    if projects.adds {
+        loosening.push(HELD_PROJECTS);
+    }
     let (loosens, refused) = match hold(trigger, loosening, state.full.running(), held) {
         Hold::Apply => {
-            let warnings = install(state, &running, settings).await?;
+            let warnings = install(state, &running, settings, &projects.file).await?;
+            state.registry.settle(projects.file, false);
             follow_full_gate(state);
             crate::prompt_file::refresh(state).await;
             return Ok(Applied::Done { restart_needed, warnings });
@@ -549,12 +566,16 @@ async fn apply(
     // NOTE: the hold keeps back what loosens, never a change that turns full mode off or
     // down, so the user can always stop a full turn from the file (DF16).
     let lowered = full_lowered(&running, &settings);
+    // NOTE: a registry that only takes projects away or renames them still applies.
+    let narrowed = !projects.adds && projects.file != projects.running;
+    let registry = projects.while_held();
     let mut warnings = Vec::new();
-    if lowered != *running {
-        warnings = install(state, &running, lowered).await?;
+    if lowered != *running || narrowed {
+        warnings = install(state, &running, lowered, &registry).await?;
         follow_full_gate(state);
         crate::prompt_file::refresh(state).await;
     }
+    state.registry.settle(registry, true);
     Ok(Applied::Held { loosens, refused, warnings })
 }
 
@@ -605,13 +626,15 @@ fn full_lowered(running: &Settings, next: &Settings) -> Settings {
     lowered
 }
 
-/// Hands each applier its value of `settings`, which replace `running`, and returns the
-/// warnings of the change for the reply (DV44). Everything that can fail runs before the
-/// first send, so a refused file changes nothing.
+/// Hands each applier its value of `settings`, which replace `running`, with the
+/// registered `projects` for the engine, and returns the warnings of the change for the
+/// reply (DV44). Everything that can fail runs before the first send, so a refused file
+/// changes nothing.
 async fn install(
     state: &State,
     running: &Settings,
     settings: Settings,
+    projects: &Registry,
 ) -> Result<Vec<String>, ConfigFileError> {
     if settings.log != running.log {
         crate::telemetry::parse(&settings.log).map_err(|error| refused(&error, Some("log")))?;
@@ -628,7 +651,8 @@ async fn install(
     // NOTE: a reload reads the pacman files again (DP4); the engine's list holds their
     // mirror hosts.
     state.sandbox.proxy().read_mirrors(true).await;
-    let engine = match state.engine_parts.engine(&settings, Probed::of(&state.sandbox)).await {
+    let probed = Probed::of(&state.sandbox);
+    let engine = match state.engine_parts.engine(&settings, probed, projects).await {
         // NOTE: an `a` answer changes only `sandbox.allow`, and the next call must see
         // its rule; a rule that a floor disables now, or no longer, counts too (DE28).
         Ok(engine)

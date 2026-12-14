@@ -58,6 +58,7 @@ use crate::presence::PresenceTable;
 use crate::proc_view::{ProcView, SystemProcView};
 use crate::providers::{ProviderFactory, ProviderParts, Providers};
 use crate::ptys::Ptys;
+use crate::registry::ProjectRegistry;
 use crate::reload::{self, Reloads};
 use crate::remote::Remote;
 use crate::repo_hint::RepoHints;
@@ -513,12 +514,28 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
         tracing::info!(reason, "background jobs end by their session only, with no cgroup");
     }
     // NOTE: a change that the config hold kept back before this start stays held
-    // (full mode, DF17), so a restart never applies it in silence.
-    let (config, held) = Box::pin(reload::kept::restore(dirs.state(), config)).await;
-    let settings = Arc::new(config);
+    // (full mode, DF17), so a restart never applies it in silence. So does a held change
+    // of the project registry (D26).
+    let registry_path = Registry::path_in(dirs.config());
+    // NOTE: taken apart at once: a struct that is moved out of in parts stays in the
+    // start future across every later await.
+    let reload::kept::Restored { settings, projects, held } =
+        Box::pin(reload::kept::restore(dirs.state(), config, &registry_path)).await;
+    let settings = Arc::new(settings);
     // NOTE: read once: a command of a full turn would run as root with no question, so
     // full mode is refused for the whole life of such an efrd (DF27).
     let runs_as_root = seams.runs_as_root().unwrap_or_else(|| rustix::process::geteuid().is_root());
+    // NOTE: the full work that runs, which the toolbox and the job table count and a
+    // reload and the project registry read (the config hold).
+    let full = FullTurns::default();
+    full.set_off(reload::full_refused(&settings, runs_as_root));
+    let registry = ProjectRegistry::new(
+        registry_path,
+        projects,
+        held.is_some(),
+        full.clone(),
+        Arc::clone(&clock),
+    );
     let remote_listen = seams.remote_listen();
     crate::full::warn_default(&settings, runs_as_root);
     let daemon_id = discovery::daemon_id(dirs.data(), &*clock, &*rng)?;
@@ -647,11 +664,9 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     providers.load_logins().await;
 
     let home = Home::new(home).map_err(|source| DaemonError::Home { source })?;
-    let registry_path = Registry::path_in(dirs.config());
     let engine_parts = EngineParts {
         home: home.clone(),
         secrets: secret_root,
-        registry: registry_path.clone(),
         config: dirs.config().to_path_buf(),
         host: host_facts.clone(),
         runtime: dirs.runtime().to_path_buf(),
@@ -661,7 +676,8 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     };
     // NOTE: the probe has not run yet, so this engine supports neither view. The
     // rebuild after the first probe below gives the views before the socket opens.
-    let engine = Arc::new(engine_parts.engine(&settings, Probed::default()).await?);
+    let engine =
+        Arc::new(engine_parts.engine(&settings, Probed::default(), &registry.running()).await?);
     // NOTE: a disabled always rule costs one warning and never stops efrd (DE44).
     crate::always::warn_disabled(&engine, None);
     for warning in crate::engine::delete_warnings(&settings) {
@@ -709,7 +725,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
         host: host_facts,
         source: exe.as_deref().and_then(launcher::find_source),
         seams,
-        registry: registry_path.clone(),
+        registry: registry.clone(),
         writer: writer.clone(),
         clock: Arc::clone(&clock),
         rng: Arc::clone(&rng),
@@ -725,7 +741,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     // NOTE: the engine follows what the first probe found before any request can read
     // it. A build that fails here keeps the engine of before, which supports less. The
     // proxy reads the list of the engine that efrd sends.
-    match engine_parts.engine(&settings, Probed::of(&sandbox)).await {
+    match engine_parts.engine(&settings, Probed::of(&sandbox), &registry.running()).await {
         Ok(probed) => {
             sandbox.proxy().set_hosts(probed.hosts());
             engine_sender.send_replace(Arc::new(probed));
@@ -736,10 +752,6 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     }
     // NOTE: the jobs that the last efrd left running end before anything can start a
     // new one, so a pid or a dir of the old job never meets a new one.
-    // NOTE: the full work that runs, which the toolbox and the job table count and a
-    // reload reads (the config hold).
-    let full = FullTurns::default();
-    full.set_off(reload::full_refused(&settings, runs_as_root));
     let (jobs, job_notices) = JobTable::new(JobParts {
         clock: Arc::clone(&clock),
         writer: writer.clone(),
@@ -802,7 +814,8 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     .with_job_answer_wait(job_seams.job_answer_wait())
     .with_full_turns(full.clone())
     .with_wake_starts(wake_starts(&readers, clock.now()).await);
-    let resolver = GitScopeResolver::new(home.clone(), git.clone()).with_registry(registry_path);
+    let resolver =
+        GitScopeResolver::new(home.clone(), git.clone()).with_projects(Arc::new(registry.clone()));
     let host = match host {
         Some(host) => host,
         None => tokio::task::spawn_blocking(host_info).await.unwrap_or_default(),
@@ -883,6 +896,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
         settings: settings_sender,
         engine: engine_sender,
         engine_parts,
+        registry,
         git,
         registry_writes: Arc::default(),
         log,
@@ -931,7 +945,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     state.uploads.sweep().await;
     // NOTE: written before the socket opens, so a shell that sees efrd also finds the
     // projects for its scope marker.
-    crate::projects_file::refresh(state.engine_parts.registry.clone(), state.dirs.runtime()).await;
+    crate::projects_file::refresh(&state.registry, state.dirs.runtime()).await;
     // NOTE: and the default mode for its prompt corner, from the same moment on.
     crate::prompt_file::refresh(&state).await;
     let peer_state = Arc::downgrade(&state);

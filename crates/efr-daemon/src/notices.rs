@@ -596,7 +596,7 @@ pub(crate) fn desktop_what(event: &Event, wake: Option<&Wake>) -> Option<Cow<'st
 pub(crate) async fn place_of(state: &State, scope: Option<&Scope>, cwd: Option<&Path>) -> String {
     let project = match scope {
         Some(Scope::Project(id)) => {
-            let registry = crate::engine::load_registry(&state.engine_parts.registry).await;
+            let registry = state.registry.current().await;
             crate::routing::name_of(&registry, id)
         }
         _ => None,

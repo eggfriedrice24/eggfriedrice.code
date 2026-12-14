@@ -135,8 +135,6 @@ pub(crate) struct EngineParts {
     pub(crate) home: Home,
     /// The daemon's own `secrets/` directory.
     pub(crate) secrets: PathBuf,
-    /// The project registry file.
-    pub(crate) registry: PathBuf,
     /// efr's config directory, which holds `config.toml` and the registry.
     pub(crate) config: PathBuf,
     /// The hidden shells' environment as the sandbox reads it.
@@ -152,25 +150,26 @@ pub(crate) struct EngineParts {
 }
 
 impl EngineParts {
-    /// Reads the project registry and the links in the config directory, and builds
-    /// the engine for `settings` and what the probe found.
+    /// Reads the links in the config directory, and builds the engine for `settings`,
+    /// the registered `projects` and what the probe found. The projects come from
+    /// [`crate::registry::ProjectRegistry`], never from the file.
     pub(crate) async fn engine(
         &self,
         settings: &Settings,
         probed: Probed,
+        projects: &Registry,
     ) -> Result<Engine, DaemonError> {
-        let projects = load_registry(&self.registry).await;
         let config = self.config.clone();
         let protected = tokio::task::spawn_blocking(move || protected_config(&config))
             .await
             .unwrap_or_else(|_| vec![self.config.clone()]);
-        let roots = write_roots(self.home.path(), settings, &projects);
+        let roots = write_roots(self.home.path(), settings, projects);
         let home = self.home.path().to_path_buf();
         let links = tokio::task::spawn_blocking(move || dotfile_links(&home, &roots))
             .await
             .unwrap_or_default();
         let facts = SandboxFacts { host: self.host.clone(), links, efr: self.efr() };
-        build(&self.home, &self.secrets, &protected, settings, &projects, &facts, probed)
+        build(&self.home, &self.secrets, &protected, settings, projects, &facts, probed)
     }
 
     /// efr's own roots and programs.
@@ -183,20 +182,6 @@ impl EngineParts {
             state: Some(self.state.clone()),
             binaries,
         }
-    }
-}
-
-/// The project registry at `path`, read off the async workers. A registry that cannot
-/// be read registers no project and costs a warning.
-pub(crate) async fn load_registry(path: &Path) -> Registry {
-    let path = path.to_path_buf();
-    match tokio::task::spawn_blocking(move || Registry::load(&path)).await {
-        Ok(Ok(registry)) => registry,
-        Ok(Err(error)) => {
-            tracing::warn!(error = %error, "the project registry could not be read; no project is registered");
-            Registry::empty()
-        }
-        Err(_) => Registry::empty(),
     }
 }
 

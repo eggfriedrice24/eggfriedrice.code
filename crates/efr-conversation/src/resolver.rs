@@ -2,6 +2,7 @@
 
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use async_trait::async_trait;
 use efr_protocol::Scope;
@@ -26,18 +27,27 @@ pub trait ScopeResolver: Send + Sync + fmt::Debug {
     }
 }
 
-/// The production resolver: `efr_scope::derive` over the project registry file, read
-/// again on every turn, and guarded git discovery.
+/// Where a resolver reads the registered projects, once per turn.
+#[async_trait]
+pub trait ProjectsSource: Send + Sync + fmt::Debug {
+    /// The registered projects that a turn uses now. A registry that cannot be read
+    /// registers no project.
+    async fn registry(&self) -> Registry;
+}
+
+/// The production resolver: `efr_scope::derive` over the project registry, read again
+/// on every turn, and guarded git discovery.
 #[derive(Debug, Clone)]
 pub struct GitScopeResolver {
     home: Home,
     git: Git,
-    registry: Option<PathBuf>,
+    registry: Option<Arc<dyn ProjectsSource>>,
 }
 
 impl GitScopeResolver {
     /// A resolver for the user whose home is `home`, running `git`, with no registered
-    /// projects until [`with_registry`](Self::with_registry) names the file.
+    /// projects until [`with_registry`](Self::with_registry) names the file or
+    /// [`with_projects`](Self::with_projects) names a source.
     pub fn new(home: Home, git: Git) -> Self {
         GitScopeResolver { home, git, registry: None }
     }
@@ -45,15 +55,34 @@ impl GitScopeResolver {
     /// Reads the registered projects from `path` (`projects.toml`) on every turn. A
     /// missing file is an empty registry.
     #[must_use]
-    pub fn with_registry(mut self, path: impl Into<PathBuf>) -> Self {
-        self.registry = Some(path.into());
+    pub fn with_registry(self, path: impl Into<PathBuf>) -> Self {
+        self.with_projects(Arc::new(RegistryFile(path.into())))
+    }
+
+    /// Reads the registered projects from `source` on every turn. The daemon passes the
+    /// registry that it uses, which can hold back a change of the file.
+    #[must_use]
+    pub fn with_projects(mut self, source: Arc<dyn ProjectsSource>) -> Self {
+        self.registry = Some(source);
         self
     }
 
     async fn registry(&self) -> Registry {
-        let Some(path) = self.registry.clone() else {
-            return Registry::empty();
-        };
+        match &self.registry {
+            Some(source) => source.registry().await,
+            None => Registry::empty(),
+        }
+    }
+}
+
+/// The registry file at a path, read as it is.
+#[derive(Debug)]
+struct RegistryFile(PathBuf);
+
+#[async_trait]
+impl ProjectsSource for RegistryFile {
+    async fn registry(&self) -> Registry {
+        let path = self.0.clone();
         match tokio::task::spawn_blocking(move || Registry::load(&path)).await {
             Ok(Ok(registry)) => registry,
             Ok(Err(error)) => {

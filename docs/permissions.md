@@ -1018,10 +1018,23 @@ efr config reload.`
   reads an event a moment after the write, so it also holds a change whose first
   event it reads up to 2 seconds after the last full work ended. A change that you
   make in your editor in those 2 seconds is held too: run `efr config reload`.
-- A limit: the hold reads only `config.toml`. A change of the project registry
-  `projects.toml` that a full turn makes applies at once, also when it adds a
-  project, which a later `auto` turn can write. Check `projects.toml` after a full
-  turn that you did not watch.
+- The hold also covers the project registry `projects.toml`, because `auto` writes
+  freely in a project. A change that adds a project, or that moves a project or gives
+  it a wider root, is held as a loosening key is. `efr status` and `efr config reload`
+  then say: `projects.toml changed while a full turn ran, and the change adds a
+  project. If you did not make this change, take it out of the file. Then run efr
+  config reload.` When both files loosen, one sentence names both.
+- While a change of `projects.toml` is held, efr uses the projects that ran before
+  it everywhere: the permissions, the route of a prompt, the scope of a turn, `efr
+  project list` and the prompt corner. `efr config show` and the file itself show the
+  change. A change that removes a project, or that gives it a new name or icon, applies
+  at once.
+- `efr project add` while a full turn runs writes the file, but the hold keeps the
+  project back, and the command prints the same sentence. Run `efr config reload`
+  after the turn.
+- While a change of `projects.toml` is held, efrd keeps the projects that run in
+  `held-projects.toml` in its state dir, next to `held-config.toml`, so a restart
+  keeps the hold.
 
 ### What you see
 

@@ -126,7 +126,7 @@ pub use notice::{
     notice_text_refused,
 };
 pub use presence::{AlwaysPresent, PRESENCE_CHECK, PresenceReader};
-pub use resolver::{GitScopeResolver, ScopeResolver};
+pub use resolver::{GitScopeResolver, ProjectsSource, ScopeResolver};
 pub use router::{OneProvider, ProviderRouter, context_window};
 pub use scratch::{MARKER as SCRATCH_MARKER, marked_scratch_dirs, scratch_dirs};
 pub use toolbox::{

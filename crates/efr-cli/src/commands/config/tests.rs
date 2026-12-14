@@ -526,7 +526,10 @@ async fn a_held_reload_says_the_old_settings_stay_and_why_and_an_error_stays_an_
     let (((first, held, _), (second, error, _)), ()) = tokio::join!(run, script);
 
     assert_eq!(first, Exit::Invalid);
-    assert_eq!(held, format!("config.toml is held; the old settings stay: {held_text}\n"));
+    assert_eq!(
+        held,
+        format!("the change is held; the old settings and projects stay: {held_text}\n")
+    );
     assert_eq!(second, Exit::Invalid);
     assert_eq!(
         error,

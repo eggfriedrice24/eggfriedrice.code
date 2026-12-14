@@ -21,6 +21,10 @@
 //! - `list` prints one line per project: its name and its root, after a column of
 //!   icons when a project has one.
 //! - `remove PATH` takes the project with that root out.
+//!
+//! A change that adds a project while a full turn runs is written, but efrd holds it
+//! as it holds a hand edit of the file: the command prints efrd's sentence of the hold
+//! on stderr, and `efr config reload` applies the change after the turn.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -32,7 +36,7 @@ use efr_protocol::{
     ProjectsListResult,
 };
 use efr_render::RenderOptions;
-use efr_transport::client::ClientError;
+use efr_transport::client::{Client, ClientError};
 use unicode_width::UnicodeWidthStr as _;
 
 use crate::cli::ProjectCommand;
@@ -68,7 +72,7 @@ pub(crate) async fn run(
             let added: AdminProjectAddResult = client.call(Method::AdminProjectAdd(params)).await?;
             let options = ctx.render_options(effective_width(ctx.screen.size()));
             out.out(&changed_line("added", &added.project, ctx.home.as_deref(), &options))?;
-            reload_outcome(out, &added.reload);
+            reload_outcome(&client, out, &added.reload).await;
             Ok(())
         }
         ProjectCommand::Rename { name, path } => {
@@ -79,7 +83,7 @@ pub(crate) async fn run(
                 client.call(Method::AdminProjectRename(params)).await?;
             let options = ctx.render_options(effective_width(ctx.screen.size()));
             out.out(&changed_line("renamed", &renamed.project, ctx.home.as_deref(), &options))?;
-            reload_outcome(out, &renamed.reload);
+            reload_outcome(&client, out, &renamed.reload).await;
             Ok(())
         }
         ProjectCommand::Icon { icon, path, clear } => {
@@ -91,7 +95,7 @@ pub(crate) async fn run(
                 client.call(Method::AdminProjectIcon(params)).await.map_err(icon_refusal)?;
             let options = ctx.render_options(effective_width(ctx.screen.size()));
             out.out(&icon_line(&set.project, ctx.home.as_deref(), &options))?;
-            reload_outcome(out, &set.reload);
+            reload_outcome(&client, out, &set.reload).await;
             Ok(())
         }
         ProjectCommand::Remove { path } => {
@@ -101,7 +105,7 @@ pub(crate) async fn run(
                 client.call(Method::AdminProjectRemove(AdminProjectRemove { path })).await?;
             let options = ctx.render_options(effective_width(ctx.screen.size()));
             out.out(&changed_line("removed", &removed.project, ctx.home.as_deref(), &options))?;
-            reload_outcome(out, &removed.reload);
+            reload_outcome(&client, out, &removed.reload).await;
             Ok(())
         }
     }
@@ -194,9 +198,17 @@ fn named(project: &ProjectInfo, home: Option<&Path>, options: &RenderOptions) ->
 }
 
 /// Says on stderr when the reload after a change did not apply, so the engine still
-/// has the old projects. The change itself is written, so it is no failure.
-fn reload_outcome(out: &mut Output, reload: &AdminConfigReloadResult) {
+/// has the old projects. The change itself is written, so it is no failure. A change
+/// that the config hold keeps back, such as a new project while a full turn runs, says
+/// the daemon's sentence of the hold, which names the file.
+async fn reload_outcome(client: &Client, out: &mut Output, reload: &AdminConfigReloadResult) {
     if reload.applied {
+        return;
+    }
+    if let Some(error) = &reload.error
+        && super::config::held(client, reload).await
+    {
+        out.err(&format!("efr: {}\n", format::one_line(&error.message)));
         return;
     }
     let reason = match &reload.error {

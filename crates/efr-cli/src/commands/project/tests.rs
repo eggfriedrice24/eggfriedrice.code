@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use efr_protocol::{
     AdminConfigReloadResult, AdminProjectAdd, AdminProjectAddResult, AdminProjectIcon,
     AdminProjectIconResult, AdminProjectRemove, AdminProjectRemoveResult, AdminProjectRename,
-    AdminProjectRenameResult, ConfigFileError, ErrorBody, ErrorCode, Method, Origin, ProjectInfo,
-    ProjectsListResult,
+    AdminProjectRenameResult, ConfigFileError, ErrorBody, ErrorCode, HELD_PROJECTS, HeldConfig,
+    Method, Origin, ProjectInfo, ProjectsListResult,
 };
 use pretty_assertions::assert_eq;
 
@@ -155,6 +155,64 @@ async fn add_with_a_path_registers_it_against_the_current_directory_with_its_nam
         stderr.starts_with("efr: config.toml has an error, so the permissions keep the old projects until a reload succeeds: unknown field `idle_minuets`"),
         "{stderr}"
     );
+}
+
+#[tokio::test]
+async fn add_while_a_full_turn_runs_says_the_sentence_of_the_hold() {
+    let env = TestEnv::new();
+    let ctx = env.context();
+    let sentence = HeldConfig { loosens: vec![HELD_PROJECTS.to_owned()] }.sentence();
+    let answer = AdminProjectAddResult {
+        project: ProjectInfo { root: "/home/user/site".into(), name: Some("site".into()), ..app() },
+        file: "/home/user/.config/efr/projects.toml".into(),
+        reload: AdminConfigReloadResult {
+            applied: false,
+            error: Some(ConfigFileError {
+                message: sentence.clone(),
+                line: None,
+                column: None,
+                key: None,
+            }),
+            restart_needed: Vec::new(),
+            warnings: Vec::new(),
+        },
+    };
+    // NOTE: only the fields that a status must have, and the held change.
+    let status = serde_json::json!({
+        "daemon_id": "019a9b1c-3d00-7a10-8b20-000000000007",
+        "version": "0.1.0",
+        "protocol": efr_protocol::PROTOCOL_VERSION,
+        "pid": 7,
+        "started_at": "2026-12-14T10:00:00Z",
+        "screen_backend": "vt100",
+        "conversations": 0,
+        "shells": 0,
+        "providers": [],
+        "config": {
+            "path": "/home/user/.config/efr/config.toml",
+            "exists": true,
+            "held": { "loosens": [HELD_PROJECTS] },
+        },
+    });
+    let daemon = env.listen();
+    let (mut out, captured) = capture();
+    let script = async {
+        let mut conn = daemon.accept().await;
+        let (id, method) = conn.request().await;
+        assert!(matches!(method, Method::AdminProjectAdd(_)), "{}", method.name());
+        conn.reply(id, &answer).await;
+        let (id, method) = conn.request().await;
+        assert!(matches!(method, Method::AdminStatus(_)), "{}", method.name());
+        conn.reply(id, &status).await;
+        conn.until_closed().await;
+    };
+    let line = command(&["project", "add", "../site", "--name", "site"]);
+
+    let (exit, ()) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+
+    assert_eq!(exit, Exit::Success, "the registry was written");
+    assert_eq!(captured.stdout(), "added the project site  ~/site\n");
+    assert_eq!(captured.stderr(), format!("efr: {sentence}\n"));
 }
 
 #[tokio::test]

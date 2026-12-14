@@ -1328,7 +1328,7 @@ async fn sandbox_on(
         host,
         source,
         seams: crate::sandbox::Seams::default(),
-        registry: dirs.config().join("projects.toml"),
+        registry: crate::registry::ProjectRegistry::of_file(dirs.config().join("projects.toml")),
         writer: store.writer().clone(),
         clock: clock.shared(),
         rng: Arc::new(TestRng::new(3)),

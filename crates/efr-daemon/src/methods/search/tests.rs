@@ -176,10 +176,11 @@ async fn bench_search_registry_read() {
         );
     }
     std::fs::write(&path, text).unwrap();
+    let source = crate::registry::ProjectRegistry::of_file(path);
     let mut times = Vec::new();
     for _ in 0..200 {
         let started = Instant::now();
-        let registry = crate::engine::load_registry(&path).await;
+        let registry = source.current().await;
         times.push(started.elapsed());
         assert_eq!(registry.projects().len(), 30);
     }

@@ -38,7 +38,6 @@ use tokio::sync::broadcast::error::{RecvError, TryRecvError};
 use tokio_util::sync::CancellationToken;
 
 use crate::DaemonError;
-use crate::engine::load_registry;
 use crate::methods::conversation_subscribe::AbortOnDrop;
 use crate::methods::page_size;
 use crate::methods::recent_rows::recent_rows;
@@ -100,7 +99,7 @@ async fn wire_rows(
     // NOTE: only a project's name needs the registry, so a list without projects
     // never reads the file.
     let registry = if stored.iter().any(|row| matches!(row.route, RouteScope::Project(_))) {
-        load_registry(&state.engine_parts.registry).await
+        state.registry.current().await
     } else {
         Registry::empty()
     };

@@ -284,6 +284,10 @@ Everything else runs, also what the other modes never allow:
   change that loosens permissions. The change stays held after the turn ends, until
   you run `efr config reload` yourself. `efr status` shows `config held` and the keys
   that loosen. A change that turns full mode off or down applies at once.
+- It holds a change of `projects.toml` that adds a project, or that moves a project
+  or gives it a wider root, in the same way. `efr status` names `projects.toml`, and
+  until you run `efr config reload`, efr uses the old projects. `efr config show` and
+  the file show the change. `efr project add` while a full turn runs is held too.
 
 efr does not read a script or a program that a line starts, such as a build step or
 `python3 -c`. Such a program can do what you can do: delete your home directory, read

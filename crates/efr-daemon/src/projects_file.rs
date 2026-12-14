@@ -10,6 +10,8 @@
 //! `admin.project_remove`, at `efr config reload` and SIGHUP, and when the file watcher
 //! sees a hand edit of `projects.toml`), and at a prompt whose registry read differs
 //! from the file. The plugin reads it again only when its time or its size changed.
+//! The projects come from the registry that efrd uses (`registry.rs`): while the config
+//! hold keeps a change of `projects.toml` back, the file keeps the projects that run.
 //!
 //! A root with a tab, a newline or a carriage return cannot be one field of a line, so
 //! it is left out: the plugin then says home there, and efrd's route of the prompt
@@ -23,6 +25,7 @@ use std::path::{Path, PathBuf};
 use efr_protocol::RouteScope;
 use efr_scope::{Registry, check_icon};
 
+use crate::registry::ProjectRegistry;
 use crate::routing;
 
 /// The file's name in the runtime root.
@@ -79,13 +82,15 @@ pub(crate) fn sync(path: &Path, text: &[u8]) -> Result<bool, efr_stdx::StdxError
     Ok(true)
 }
 
-/// Writes the file of the runtime root `runtime` for the registry file `registry`, as
-/// it holds it now. A registry that cannot be read leaves the file as it is; a failed
-/// write is logged, because the marker only shows what efrd routes by.
-pub(crate) async fn refresh(registry: PathBuf, runtime: &Path) {
+/// Writes the file of the runtime root `runtime` for the registry that efrd uses now
+/// (`registry`, which keeps a held change out). A registry that cannot be read leaves
+/// the file as it is; a failed write is logged, because the marker only shows what efrd
+/// routes by.
+pub(crate) async fn refresh(registry: &ProjectRegistry, runtime: &Path) {
     let file = path(runtime);
+    let registry = registry.clone();
     let written = tokio::task::spawn_blocking(move || {
-        let registry = Registry::load(&registry).ok()?;
+        let registry = registry.read_now().ok()?;
         Some(sync(&file, &text(&registry)))
     })
     .await;

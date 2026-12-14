@@ -538,7 +538,9 @@ turns.
 
 A turn reads one snapshot of the conversation through the store's readers, derives the
 scope from the user's working directory (`ScopeResolver`, `GitScopeResolver` over
-`efr_scope::derive` with the registry file read every turn), records `turn_started`
+`efr_scope::derive` with the registry read every turn: the file, or a `ProjectsSource`
+such as the daemon's registry, which can hold back a change of the file), records
+`turn_started`
 (and `scope_changed` when the user moved), makes sure `$SCRATCH` exists, and builds the
 request below. When the user's directory differs from the one of the newest earlier
 `turn_started`, the turn first calls `Toolbox::move_shell`, so the hidden shell goes

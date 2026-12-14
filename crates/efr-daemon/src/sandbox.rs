@@ -48,9 +48,9 @@ use efr_tools::ProbeAsk;
 use tokio::sync::{Semaphore, watch};
 
 use crate::DaemonError;
-use crate::engine::load_registry;
 use crate::jobs::forward::Forwards;
 use crate::jobs::forward::reach::{self, ReachCall};
+use crate::registry::ProjectRegistry;
 use crate::trusted_programs::TrustedPrograms;
 
 pub(crate) mod bus;
@@ -109,8 +109,8 @@ pub(crate) struct ServiceParts {
     /// The installed launcher; `None` when none was found.
     pub(crate) source: Option<PathBuf>,
     pub(crate) seams: Seams,
-    /// The project registry file.
-    pub(crate) registry: PathBuf,
+    /// The project registry that efrd uses.
+    pub(crate) registry: ProjectRegistry,
     pub(crate) writer: WriterHandle,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) rng: Arc<dyn Rng>,
@@ -133,7 +133,7 @@ struct Inner {
     copy: PathBuf,
     source: Option<PathBuf>,
     seams: Seams,
-    registry: PathBuf,
+    registry: ProjectRegistry,
     status: watch::Sender<SandboxStatus>,
     /// The last probe's report, for `admin.sandbox_check`.
     last: Mutex<Option<ProbeReport>>,
@@ -854,7 +854,7 @@ impl SandboxService {
     /// roots: the probe checks that no program of the sandbox lies in one.
     async fn write_roots(&self, settings: &Settings) -> Vec<PathBuf> {
         let home = self.inner.home.path();
-        let registry = load_registry(&self.inner.registry).await;
+        let registry = self.inner.registry.current().await;
         let mut roots: Vec<PathBuf> = registry
             .projects()
             .iter()
@@ -1091,9 +1091,11 @@ impl SandboxService {
         }
     }
 
-    /// The registered project roots.
+    /// The registered project roots, of the registry that efrd uses.
     pub(crate) async fn projects(&self) -> Vec<PathBuf> {
-        load_registry(&self.inner.registry)
+        self.inner
+            .registry
+            .current()
             .await
             .projects()
             .iter()

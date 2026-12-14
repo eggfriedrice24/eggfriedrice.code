@@ -99,9 +99,10 @@ task for a reload: `admin.config_reload` (`efr config reload`), `admin.project_a
 `admin.project_rename`, `admin.project_icon` and `admin.project_remove` after their
 write, SIGHUP
 (`systemctl --user reload efrd`, through `ExecReload` in the unit), the file watcher,
-and the settings tool after it wrote the file. Each reload first writes
-`<runtime root>/projects.tsv` again from `projects.toml` alone, so a hand edit of the
-registry shows in the prompt corner even when `config.toml` has an error. The watcher (`reload/watcher.rs`) is the daemon's own, on inotify through
+and the settings tool after it wrote the file. Each reload also writes
+`<runtime root>/projects.tsv` again from the registry that efrd uses (`registry.rs`),
+so a hand edit of the registry shows in the prompt corner even when `config.toml` has
+an error, and a held one does not. The watcher (`reload/watcher.rs`) is the daemon's own, on inotify through
 rustix's safe API and tokio's `AsyncFd` (non-blocking, close-on-exec; efrd runs on
 Linux only). It watches the config root and, when `config.toml` is a symbolic link,
 the directory of its resolved target, and asks only for creates, closes after a write,
@@ -189,6 +190,29 @@ While a change is held, `reload::kept` keeps the running settings in
 `held-config.toml` in the state dir; `start` reads it, and while `config.toml` still
 loosens against it, efrd starts with the kept settings and the change stays held
 (`held_change_stays_held_after_a_restart`). The file goes when no change is held.
+
+The hold covers `projects.toml` too (D26 of efr's r017 slice 2 plan), because a
+project is a write root of `auto`. `registry::ProjectRegistry` (in `State::registry`)
+is the one reader of the registry file: it keeps the registry that runs, the one of
+the start or of the last reload that applied the file. A reload compares the file with
+it (`registry::adds_root`): a file with a root that the running registry does not have
+(a new project, a moved project, a wider root) loosens, with the entry
+`efr_protocol::HELD_PROJECTS` among the held keys, and `hold` decides as for a key. A
+held registry keeps the projects that run; a registry that only removes or renames
+projects applies, also while a change is held. Every reader takes the registry from
+`ProjectRegistry`: the engine (`EngineParts::engine` takes the projects as an
+argument; a reload and a rebuild pass the ones that run), routing (`read_place`),
+`projects.list`, `projects.tsv`, the sandbox (`SandboxService::projects` and the
+probe's write roots), the scope of a turn (`efr_conversation::ProjectsSource` for
+`GitScopeResolver`), the notices, search and watch. A read of a file that adds a root
+gives the registry that runs while a change is held, and while full work runs or ran
+in the last `FULL_END_GRACE`, so no reader sees the change before the reload holds it.
+`registry::tests::no_other_file_of_efrd_reads_the_registry_file` checks that no other
+source file of efrd reads the file. While a change is held, `reload::kept` also keeps
+the running registry in `held-projects.toml`, and `start` runs with it while the file
+still adds a root to it (`a_held_project_stays_held_after_a_restart`).
+`admin.project_add` while full work runs writes the file, and its reload is held with
+the sentence that names `projects.toml`.
 `engine::delete_warnings` gives two warnings about deletes in `auto` (efr's r014 plan,
 5.5): `ASK_DESTRUCTIVE_IGNORED` while `sandbox.ask_destructive` is `always`, which no
 longer changes `AutoSupport::undo` and no longer counts as a loosening, and `UNDO_OFF`

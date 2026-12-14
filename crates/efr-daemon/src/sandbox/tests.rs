@@ -25,6 +25,7 @@ use super::{
     HostFacts, JobInput, MOUNT_VIEW_FAILED, NOT_PROBED, PrepareInput, ProbeAsk, SandboxService,
     Seams, ServiceParts, path_variables,
 };
+use crate::registry::ProjectRegistry;
 
 /// efrd copies only a drop-in file that root owns: a test cannot make one, so this
 /// checks that the user's own file, a dir and a missing dir give no copy.
@@ -160,7 +161,7 @@ impl Fixture {
             },
             source: Some(self.root.join("lib/efr-sbx")),
             seams: Seams::default(),
-            registry: self.dirs.config().join("projects.toml"),
+            registry: ProjectRegistry::of_file(self.dirs.config().join("projects.toml")),
             writer: self.store.writer().clone(),
             clock: Arc::clone(&clock),
             rng: Arc::new(TestRng::new(3)),

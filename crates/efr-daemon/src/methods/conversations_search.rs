@@ -23,7 +23,6 @@ use efr_store::search::{self, FoundRow};
 use efr_transport::Responder;
 
 use crate::DaemonError;
-use crate::engine::load_registry;
 use crate::methods::page_size;
 use crate::methods::prompt_send::read_place;
 use crate::methods::recent_rows::recent_rows;
@@ -187,7 +186,7 @@ async fn found(
     // NOTE: only a project's name needs the registry: one read of the file, with no
     // write of the plugin's copy and no resolve of a directory.
     let registry = if stored.values().any(|row| matches!(row.route, RouteScope::Project(_))) {
-        load_registry(&state.engine_parts.registry).await
+        state.registry.current().await
     } else {
         Registry::empty()
     };
