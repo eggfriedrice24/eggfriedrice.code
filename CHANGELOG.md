@@ -109,6 +109,11 @@ into the GitHub release notes, and it stops when the section is missing.
   `4m 12s`.
 - In the live view the row of a job stands before or after an answer, never inside
   it.
+- The turn of a job notice shows above a waiting prompt in the form of a turn, with
+  rendered Markdown, not as one cut line. Its first row names the jobs and the title
+  of the conversation: `↪ job j1 (CPU monitor): a job notice started this turn (not
+  your input)`. A long answer shows its first rows and `… 5 more rows · ,last shows
+  all`.
 
 ### Fixed
 
@@ -133,6 +138,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr history` shows the row of what `efr undo` does not cover, such as `not covered:
   tools (job j1 runs)`, below the changes row too. Before, only the live view showed it
   there.
+- `efr history` shows the reason of a failed turn and its fix under the failed row, as
+  the live view does, such as `efr login anthropic` for an expired login.
 - A long dim line of `efr history -v` and `,last`, such as a reason of the reviewer,
   and the sandbox line of the full view no longer fill the last column of the window
   when they wrap.
