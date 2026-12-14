@@ -420,11 +420,19 @@ pub(crate) struct Bases<'a> {
 /// when it is below that, else as it is. A scratch dir comes first, so a turn whose
 /// directory is in `$SCRATCH` still names its files there as `$SCRATCH/...`. A turn
 /// that runs in the home directory names a path from `~`, as `~/p/app/README`, and not
-/// as `p/app/README` (D13 of plan r017 slice 2).
+/// as `p/app/README` (D13 of plan r017 slice 2), also for a relative input: such a path
+/// is below the turn's directory, so the home directory is its base. A relative path
+/// with `.` or `..` stays as it is.
 pub(crate) fn short_path(path: &str, bases: &Bases<'_>) -> String {
     let whole = Path::new(path);
     if !whole.is_absolute() {
-        return path.to_owned();
+        let at_home = bases.cwd.is_some() && bases.cwd == bases.home;
+        let plain = whole.components().all(|part| matches!(part, Component::Normal(_)));
+        return if at_home && plain && !path.is_empty() {
+            format!("~/{path}")
+        } else {
+            path.to_owned()
+        };
     }
     if let Some(rest) = bases.scratch.and_then(|scratch| scratch.rest(whole)).and_then(Path::to_str)
     {

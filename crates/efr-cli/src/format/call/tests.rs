@@ -316,6 +316,11 @@ fn a_turn_in_the_home_directory_names_a_path_from_home() {
     assert_eq!(written(readme, None, Some("/home/user/")), "~/p/app/README");
     assert_eq!(written(readme, None, Some("/home/user/p/app")), "README");
     assert_eq!(written(readme, None, Some("/home/user/p")), "app/README");
+    // A relative input is below the turn's directory, so the home directory is its base.
+    assert_eq!(written("p/app/README", None, Some("/home/user")), "~/p/app/README");
+    assert_eq!(written("p/app/README", None, Some("/home/user/p")), "p/app/README");
+    assert_eq!(written("../x/README", None, Some("/home/user")), "../x/README");
+    assert_eq!(written("./README", None, Some("/home/user")), "./README");
     let own = ScratchDir::new(Path::new(SCRATCH_ROOT), conversation()).unwrap();
     let plan = format!("{OWN_SCRATCH}/plan.md");
     assert_eq!(written(&plan, Some(&own), Some("/home/user")), "$SCRATCH/plan.md");

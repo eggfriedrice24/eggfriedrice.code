@@ -269,21 +269,24 @@ fn the_time_of_a_call_starts_at_the_reviewers_allow() {
     }
 }
 
-/// D13: a turn that runs in the home directory names the path of a read from `~`.
+/// D13: a turn that runs in the home directory names the path of a read from `~`, for
+/// an absolute and for a relative input.
 #[test]
 fn a_read_of_a_turn_in_the_home_directory() {
-    let mut start = turn_started();
-    if let Event::TurnStarted { cwd, .. } = &mut start {
-        *cwd = PathBuf::from(HOME);
-    }
-    let script = vec![
-        (0, start),
-        (100, started(1, "read_file", json!({ "path": format!("{HOME}/p/app/README") }))),
-        (200, ended(1, None, None)),
-        completed(None, TurnUndoInfo::default()),
-    ];
-    for rows in same_rows(&script) {
-        assert_eq!(row(&rows, "\u{2713} read"), "  \u{2713} read ~/p/app/README");
+    for path in [format!("{HOME}/p/app/README"), "p/app/README".to_owned()] {
+        let mut start = turn_started();
+        if let Event::TurnStarted { cwd, .. } = &mut start {
+            *cwd = PathBuf::from(HOME);
+        }
+        let script = vec![
+            (0, start),
+            (100, started(1, "read_file", json!({ "path": path }))),
+            (200, ended(1, None, None)),
+            completed(None, TurnUndoInfo::default()),
+        ];
+        for rows in same_rows(&script) {
+            assert_eq!(row(&rows, "\u{2713} read"), "  \u{2713} read ~/p/app/README", "{path}");
+        }
     }
 }
 
