@@ -38,7 +38,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use efr_protocol::{ConversationId, Event, RouteScope};
+use efr_protocol::{ConversationId, RouteScope};
 use efr_provider::{Provider, Warmup};
 use efr_stdx::time::Clock;
 
@@ -269,15 +269,11 @@ async fn newest_pick(
     state: &State,
     conversation_id: ConversationId,
 ) -> Option<(String, Option<String>)> {
-    // NOTE: by kind, so a long turn with many events after its start still counts.
-    let newest = state
+    let settings = state
         .readers
-        .with(move |conn| efr_store::events::newest_of_kind(conn, conversation_id, "turn_started"))
+        .with(move |conn| efr_store::events::newest_turn_settings(conn, conversation_id))
         .await
         .ok()??;
-    let Event::TurnStarted { settings: Some(settings), .. } = newest.event else {
-        return None;
-    };
     settings.overridden.model.then_some((settings.model, settings.provider))
 }
 

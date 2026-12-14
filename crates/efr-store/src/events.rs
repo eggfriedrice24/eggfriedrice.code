@@ -9,7 +9,7 @@
 
 use std::collections::HashSet;
 
-use efr_protocol::{ConversationId, Event, EventEnvelope, Seq, TurnId};
+use efr_protocol::{ConversationId, EffectiveSettings, Event, EventEnvelope, Seq, TurnId};
 use rusqlite::{Connection, Row, params};
 
 use crate::{StoreError, sql};
@@ -218,6 +218,20 @@ pub fn newest_of_kind(
         params![conversation_id.to_string(), kind],
     )?;
     Ok(page.pop())
+}
+
+/// The settings of the newest turn of one conversation, as its `turn_started` recorded
+/// them, however many events came after it; `None` before its first turn and for a
+/// turn recorded before turn settings.
+pub fn newest_turn_settings(
+    conn: &Connection,
+    conversation_id: ConversationId,
+) -> Result<Option<EffectiveSettings>, StoreError> {
+    let newest = newest_of_kind(conn, conversation_id, "turn_started")?;
+    Ok(newest.and_then(|envelope| match envelope.event {
+        Event::TurnStarted { settings, .. } => settings,
+        _ => None,
+    }))
 }
 
 /// The sequence number of the newest event, or [`Seq::ZERO`] for an empty log: the

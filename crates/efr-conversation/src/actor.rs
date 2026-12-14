@@ -767,21 +767,14 @@ impl ConversationActor {
             return None;
         }
         let conversation_id = self.conversation_id();
-        // NOTE: by kind, so a long turn with many events after its start still counts.
         let newest = self
             .shared
             .deps
             .readers
-            .with(move |conn| {
-                efr_store::events::newest_of_kind(conn, conversation_id, "turn_started")
-            })
+            .with(move |conn| efr_store::events::newest_turn_settings(conn, conversation_id))
             .await;
         match newest {
-            Ok(Some(envelope)) => match envelope.event {
-                Event::TurnStarted { settings, .. } => settings?.mode_pick,
-                _ => None,
-            },
-            Ok(None) => None,
+            Ok(settings) => settings?.mode_pick,
             Err(error) => {
                 tracing::warn!(error = %error, "the mode pick of the newest turn could not be read");
                 None

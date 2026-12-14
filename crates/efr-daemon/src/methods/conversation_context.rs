@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use efr_protocol::{ConversationContext, ConversationId, EffectiveSettings, Event};
+use efr_protocol::{ConversationContext, ConversationId, EffectiveSettings};
 use efr_transport::Responder;
 
 use crate::DaemonError;
@@ -61,19 +61,13 @@ pub(crate) async fn newest_settings(
     state: &State,
     conversation_id: ConversationId,
 ) -> Option<EffectiveSettings> {
-    // NOTE: by kind, so a long turn with many events after its start still counts.
     let read = state
         .readers
-        .with(move |conn| efr_store::events::newest_of_kind(conn, conversation_id, "turn_started"))
+        .with(move |conn| efr_store::events::newest_turn_settings(conn, conversation_id))
         .await;
     // NOTE: the error stops here, so it is logged here (CONVENTIONS, errors).
-    let newest = read
-        .inspect_err(|error| {
-            tracing::warn!(conversation_id = %conversation_id, error = %error, "the newest turn of the conversation could not be read");
-        })
-        .ok()??;
-    match newest.event {
-        Event::TurnStarted { settings, .. } => settings,
-        _ => None,
-    }
+    read.inspect_err(|error| {
+        tracing::warn!(conversation_id = %conversation_id, error = %error, "the newest turn of the conversation could not be read");
+    })
+    .ok()?
 }

@@ -412,3 +412,29 @@ async fn the_newest_event_of_a_kind_is_found_behind_any_number_of_others() {
     assert_eq!(text, "second");
     assert_eq!(none, None);
 }
+
+#[tokio::test]
+async fn the_newest_turn_settings_are_those_of_the_newest_turn_started() {
+    let (writer, _thread) = testing::memory_writer(TestClock::new());
+    let id = testing::conversation(1);
+    let settings = |model: &str| -> EffectiveSettings {
+        serde_json::from_value(json!({ "mode": "auto", "model": model })).unwrap()
+    };
+    let with = |turn: u64, model: &str| Event::TurnStarted {
+        turn_id: testing::turn(turn),
+        cwd: "/p".into(),
+        scope: efr_protocol::Scope::Path("/p".into()),
+        settings: Some(settings(model)),
+        unread_attachments: Vec::new(),
+    };
+    writer.append(Batch::new().event(id, testing::created(None))).await.unwrap();
+    let none = on_writer(&writer, move |conn| newest_turn_settings(conn, id)).await.unwrap();
+    assert_eq!(none, None, "no turn yet");
+    let batch = Batch::new().event(id, with(1, "old")).event(id, with(2, "new"));
+    writer.append(batch.event(id, prompt(3, "after"))).await.unwrap();
+    let newest = on_writer(&writer, move |conn| newest_turn_settings(conn, id)).await.unwrap();
+    assert_eq!(newest, Some(settings("new")));
+    writer.append(Batch::new().event(id, testing::started(4, "/p"))).await.unwrap();
+    let older = on_writer(&writer, move |conn| newest_turn_settings(conn, id)).await.unwrap();
+    assert_eq!(older, None, "a turn that recorded no settings");
+}
