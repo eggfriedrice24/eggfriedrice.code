@@ -8,12 +8,13 @@ use crate::{
     CallBackgroundResult, CatalogOrigin, CatalogStatus, ConfigFileError, ConfigStatus,
     ConversationId, ConversationSearchResult, ConversationSubscribe, ConversationSubscribeItem,
     ConversationsSearchResult, DevicePushSet, Draft, DraftPart, EffectiveSettings, FullModeStatus,
-    HeldConfig, InputRespond, InputWait, JobId, LateSteer, LoginKind, Mode, ModelInfo, ModelSource,
-    ModelsListResult, OverriddenSettings, PageCursor, ProjectInfo, PromptSend, PromptSendResult,
-    PromptWithdraw, ProviderStatus, PushTestResult, QuestionReply, RecentCommand, RootSource,
-    SCRATCH_WARNING_BYTES, ScratchUsage, SearchKind, SearchPartial, SecretText, Seq, ShellContext,
-    ShellStatusResult, TextRange, TurnInterrupt, TurnInterruptResult, TurnSettings, TurnSteer,
-    TurnSteerResult, UploadId, WithdrawTarget, is_expo_push_token,
+    HELD_PROJECTS, HeldConfig, InputRespond, InputWait, JobId, LateSteer, LoginKind, Mode,
+    ModelInfo, ModelSource, ModelsListResult, OverriddenSettings, PageCursor, ProjectInfo,
+    PromptSend, PromptSendResult, PromptWithdraw, ProviderStatus, PushTestResult, QuestionReply,
+    RecentCommand, RootSource, SCRATCH_WARNING_BYTES, ScratchUsage, SearchKind, SearchPartial,
+    SecretText, Seq, ShellContext, ShellStatusResult, TextRange, TurnInterrupt,
+    TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, UploadId, WithdrawTarget,
+    is_expo_push_token,
 };
 
 const CONVERSATION: &str = "019a9b1c-3d00-7a10-8b20-000000000001";
@@ -450,6 +451,32 @@ fn a_config_status_without_held_parses() {
     let mut held = old;
     held["held"] = json!({ "loosens": ["permissions.rules"] });
     assert_eq!(serde_json::to_value(&status).unwrap(), held);
+}
+
+#[rstest]
+#[case::config_keys(
+    &["permissions.rules", "permissions.allow_full"],
+    "config.toml changed while a full turn ran, and the change loosens permissions.rules, \
+     permissions.allow_full. If you did not make this change, take it out of the file. Then run \
+     efr config reload."
+)]
+#[case::the_registry(
+    &[HELD_PROJECTS],
+    "projects.toml changed while a full turn ran, and the change adds a project. If you did not \
+     make this change, take it out of the file. Then run efr config reload."
+)]
+#[case::both_files(
+    &["permissions.rules", HELD_PROJECTS],
+    "config.toml and projects.toml changed while a full turn ran: the change of config.toml \
+     loosens permissions.rules, and the change of projects.toml adds a project. If you did not \
+     make these changes, take them out of the files. Then run efr config reload."
+)]
+fn the_sentence_of_a_hold_names_the_file_that_changed(
+    #[case] loosens: &[&str],
+    #[case] want: &str,
+) {
+    let held = HeldConfig { loosens: loosens.iter().map(|key| (*key).to_owned()).collect() };
+    assert_eq!(held.sentence(), want);
 }
 
 #[test]

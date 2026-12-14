@@ -13,7 +13,7 @@ use std::path::Path;
 use efr_config::Settings;
 use efr_protocol::HeldConfig;
 
-use super::{full_lowered, held_text};
+use super::full_lowered;
 
 /// The file in the state dir that holds the running settings of a held change.
 pub(crate) const KEPT_FILE: &str = "held-config.toml";
@@ -82,7 +82,7 @@ pub(crate) async fn restore(state: &Path, file: Settings) -> (Settings, Option<H
         remove_file(&path);
         return (file, None);
     };
-    tracing::warn!(loosens = ?held.loosens, "{}", held_text(&held));
+    tracing::warn!(loosens = ?held.loosens, "{}", held.sentence());
     write(state, &settings).await;
     (settings, Some(held))
 }

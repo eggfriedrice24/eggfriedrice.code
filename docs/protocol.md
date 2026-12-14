@@ -1525,3 +1525,8 @@ No protocol version has shipped yet.
   that the hidden shell runs now. Its turn view answers it, so `efr shell` takes no
   keys for it. It is never set together with `busy`. Absent when no call runs, and
   from an older efrd. New fixture `shell_status_result_call.json`.
+- Version 1, additive (unreleased, v0.0.17): the `loosens` of the `held` of
+  `admin.status` can hold the entry `projects.toml`: a change of `projects.toml` that
+  adds a project or widens a root while a full turn runs, which efrd holds as it holds
+  a change of `config.toml`. The other entries stay config keys. A client shows the
+  sentence of the hold as efrd writes it, and it names each file that changed.

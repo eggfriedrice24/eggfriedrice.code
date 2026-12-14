@@ -9,7 +9,7 @@ use std::path::Path;
 use efr_protocol::{
     AccountLimits, AdminConfigReloadResult, AdminStatusResult, Attention, CatalogOrigin,
     CatalogStatus, ConfigFileError, ConfigStatus, ConversationStatus, ConversationsListResult,
-    FullModeStatus, HeldConfig, LoginKind, Mode, ProviderStatus, SandboxStatus, ScratchUsage,
+    FullModeStatus, LoginKind, Mode, ProviderStatus, SandboxStatus, ScratchUsage,
 };
 use efr_render::RenderOptions;
 use efr_stdx::text::span;
@@ -227,7 +227,7 @@ fn config_rows(rows: &mut Labelled<'_>, config: &ConfigStatus, home: Option<&Pat
         rows.row("restart needed", vec![(words, Tone::Attention)]);
     }
     if let Some(held) = &config.held {
-        rows.row("config held", vec![(held_text(held), Tone::Attention)]);
+        rows.row("config held", vec![(one_line(&held.sentence()), Tone::Attention)]);
     }
 }
 
@@ -544,17 +544,6 @@ pub(crate) fn full_mode_words(full: &FullModeStatus) -> String {
         (true, Some(refusal)) => format!("refused ({})", refusal.describe()),
         (true, None) => "allowed".to_owned(),
     }
-}
-
-/// A change of `config.toml` that efrd holds because it loosens permissions and came
-/// while full mode ran, with the keys that loosen and what to do.
-pub(crate) fn held_text(held: &HeldConfig) -> String {
-    let keys: Vec<String> = held.loosens.iter().map(|key| one_line(key)).collect();
-    format!(
-        "config.toml changed while a full turn ran, and the change loosens {}. If you did not \
-         make this change, take it out of the file. Then run efr config reload.",
-        keys.join(", ")
-    )
 }
 
 /// A config file's error as one line: the message, then its key and place.

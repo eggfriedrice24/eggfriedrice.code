@@ -208,16 +208,6 @@ pub(crate) fn hold(
     }
 }
 
-/// The text of a held change with the keys of `held` that loosen, for the log, the
-/// terminals and the result of the reload.
-pub(crate) fn held_text(held: &HeldConfig) -> String {
-    format!(
-        "config.toml changed while a full turn ran, and the change loosens {}. If you did \
-         not make this change, take it out of the file. Then run efr config reload.",
-        held.loosens.join(", ")
-    )
-}
-
 /// What [`apply`] did.
 enum Applied {
     /// The new settings apply; the keys that wait for a restart, and the warnings of
@@ -445,9 +435,9 @@ async fn reload_now(state: &State, trigger: &'static str) -> AdminConfigReloadRe
             let held =
                 HeldConfig { loosens: loosens.iter().map(|key| (*key).to_owned()).collect() };
             if previous.held.as_ref() != Some(&held) {
-                tracing::warn!(loosens = ?held.loosens, "{}", held_text(&held));
+                tracing::warn!(loosens = ?held.loosens, "{}", held.sentence());
             }
-            let message = if refused { HELD_WHILE_FULL.to_owned() } else { held_text(&held) };
+            let message = if refused { HELD_WHILE_FULL.to_owned() } else { held.sentence() };
             let error = ConfigFileError { message, line: None, column: None, key: None };
             let restart_needed = previous.restart_needed.clone();
             // NOTE: the file loads, so no error stays; the change waits as held.
@@ -795,7 +785,7 @@ pub(crate) fn notice(previous: &Outcome, now: &Outcome) -> Option<String> {
     if let Some(held) = &now.held
         && previous.held.as_ref() != Some(held)
     {
-        return Some(format!("efr: {}", held_text(held)));
+        return Some(format!("efr: {}", held.sentence()));
     }
     if let Some(error) = &now.error {
         if previous.error.as_ref() == Some(error) {

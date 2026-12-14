@@ -228,9 +228,54 @@ pub struct ConfigStatus {
     pub held: Option<HeldConfig>,
 }
 
-/// A change of `config.toml` that the daemon holds back.
+/// A change of `config.toml`, of `projects.toml` or of both that the daemon holds back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct HeldConfig {
     /// The config keys whose change loosens permissions, such as `permissions.rules`.
+    /// From v0.0.17 the entry [`HELD_PROJECTS`] says that a change of `projects.toml`
+    /// adds a project or widens a root.
     pub loosens: Vec<String>,
+}
+
+/// The entry of [`HeldConfig::loosens`] for a change of `projects.toml` that adds a
+/// project or widens a root (v0.0.17).
+pub const HELD_PROJECTS: &str = "projects.toml";
+
+impl HeldConfig {
+    /// The sentence of the hold, for the log, the terminals, `efr status` and the
+    /// result of a reload. It names the file that changed: `config.toml` with its keys
+    /// that loosen, `projects.toml`, or both. A client shows it as text that efrd
+    /// wrote, on one line.
+    ///
+    /// ```
+    /// use efr_protocol::{HELD_PROJECTS, HeldConfig};
+    ///
+    /// let held = HeldConfig { loosens: vec![HELD_PROJECTS.to_owned()] };
+    /// assert!(held.sentence().starts_with("projects.toml changed while a full turn ran"));
+    /// ```
+    pub fn sentence(&self) -> String {
+        let keys: Vec<&str> =
+            self.loosens.iter().map(String::as_str).filter(|key| *key != HELD_PROJECTS).collect();
+        let projects = keys.len() < self.loosens.len();
+        let changed = match (keys.is_empty(), projects) {
+            (true, true) => "projects.toml changed while a full turn ran, and the change adds a \
+                             project"
+                .to_owned(),
+            (false, true) => format!(
+                "config.toml and projects.toml changed while a full turn ran: the change of \
+                 config.toml loosens {}, and the change of projects.toml adds a project",
+                keys.join(", ")
+            ),
+            (_, false) => format!(
+                "config.toml changed while a full turn ran, and the change loosens {}",
+                keys.join(", ")
+            ),
+        };
+        let take = if keys.is_empty() || !projects {
+            "If you did not make this change, take it out of the file."
+        } else {
+            "If you did not make these changes, take them out of the files."
+        };
+        format!("{changed}. {take} Then run efr config reload.")
+    }
 }

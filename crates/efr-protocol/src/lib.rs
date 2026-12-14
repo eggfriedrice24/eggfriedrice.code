@@ -105,9 +105,9 @@ pub use methods::admin_push_test::{
 };
 pub use methods::admin_sandbox_check::{AdminSandboxCheck, AdminSandboxCheckResult};
 pub use methods::admin_status::{
-    AdminStatus, AdminStatusResult, ConfigStatus, DaemonRoots, FullModeStatus, HeldConfig,
-    LoginKind, ProviderStatus, RootDir, RootSource, SCRATCH_WARNING_BYTES, ScratchDirUsage,
-    ScratchUsage,
+    AdminStatus, AdminStatusResult, ConfigStatus, DaemonRoots, FullModeStatus, HELD_PROJECTS,
+    HeldConfig, LoginKind, ProviderStatus, RootDir, RootSource, SCRATCH_WARNING_BYTES,
+    ScratchDirUsage, ScratchUsage,
 };
 pub use methods::approval_respond::{ApprovalRespond, ApprovalRespondResult};
 pub use methods::attachment_discard::{AttachmentDiscard, AttachmentDiscardResult};
