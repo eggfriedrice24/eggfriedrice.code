@@ -100,8 +100,14 @@ struct PickedUp<'a> {
 
 /// The parts that a narrow lane drops from a pick-up row, in their order (LN8-Pickup,
 /// choice A of "Drop order at 60"): the age, then the place, which the corner names,
-/// then ` starts fresh` after `,new`.
-const PICKUP_DROPS: usize = 3;
+/// then ` starts fresh` after `,new`. Each constant is the count of the drops after
+/// which its part is gone.
+const DROPS_AGE: usize = 1;
+const DROPS_PLACE: usize = 2;
+const DROPS_STARTS_FRESH: usize = 3;
+
+/// The count of the drop steps of a pick-up row: all its parts that can go.
+const PICKUP_DROPS: usize = DROPS_STARTS_FRESH;
 
 impl PickedUp<'_> {
     /// The row without its first `dropped` parts of [`PICKUP_DROPS`], with `title` (in
@@ -109,12 +115,12 @@ impl PickedUp<'_> {
     fn pieces(&self, title: &str, dropped: usize, glyphs: &Glyphs) -> Pieces {
         let separator = format!(" {} ", glyphs.separator);
         let mut sentence = format!(" picked up {title}");
-        if dropped < 2 {
+        if dropped < DROPS_PLACE {
             sentence.push(' ');
             sentence.push_str(&self.place);
         }
         let mut line = vec![(glyphs.conversation.to_owned(), Tone::Accent), (sentence, Tone::Text)];
-        if dropped < 1 {
+        if dropped < DROPS_AGE {
             line.push((format!(" ({})", self.age), Tone::Dim));
         }
         if let Some(mode) = self.runs_as {
@@ -123,7 +129,7 @@ impl PickedUp<'_> {
         }
         line.push((separator, Tone::Dim));
         line.push((",new".to_owned(), Tone::Code));
-        if dropped < 3 {
+        if dropped < DROPS_STARTS_FRESH {
             line.push((" starts fresh".to_owned(), Tone::Dim));
         }
         line
