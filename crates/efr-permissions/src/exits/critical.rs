@@ -153,28 +153,25 @@ impl Guard<'_> {
     fn line(&mut self, line: &str, starts: &[Option<PathBuf>], depth: u8) {
         let segments = scan::scan(line);
         // NOTE: the segments of a line see longer and longer lists of the same `cd`s,
-        // so from one start the dirs grow by the new `cd`s alone. A line of 2,000 `cd`s
-        // read each list again for each segment and took 41 s in full mode.
-        let mut walk = match starts {
-            [start] => Some(DirWalk::new(start.clone())),
-            _ => None,
-        };
+        // so the dirs grow by the new `cd`s alone, and the dirs of a segment are the
+        // first ones of the walk. A line of 2,000 `cd`s read each list again for each
+        // segment and took 41 s in full mode.
+        let mut walk = DirWalk::new(starts);
+        let mut known: Vec<Option<usize>> = Vec::with_capacity(segments.len());
         for (at, segment) in segments.iter().enumerate() {
-            let read;
-            let dirs: &[Option<PathBuf>] = match (&mut walk, segment.cds.as_deref()) {
-                (Some(walk), Some(cds)) => walk.after(cds, self.locations, self.empty),
-                (_, cds) => {
-                    read = dirs(starts, cds, self.locations, self.empty);
-                    &read
-                }
-            };
+            let count =
+                segment.cds.as_deref().map(|cds| walk.after(cds, self.locations, self.empty));
+            known.push(count);
+            let dirs = walk.first(count);
             let part = shown(&segment.raw.join(" ")).into_owned();
             if segment.too_deep {
                 // NOTE: a delete may lie in the substitution that the split did not read.
                 self.unreadable(&part, part.clone());
                 continue;
             }
-            let producer = at.checked_sub(1).and_then(|before| segments.get(before));
+            let producer = at.checked_sub(1).and_then(|before| {
+                Some(Producer { segment: segments.get(before)?, dirs: walk.first(known[before]) })
+            });
             let commands = placed_commands(&segment.words);
             let mut moved: Option<Vec<Option<PathBuf>>> = None;
             for (index, (command, _)) in commands.iter().enumerate() {
@@ -189,7 +186,7 @@ impl Guard<'_> {
                     moved = Some(wrapper_dirs(&cd, from, self.locations, self.empty));
                 }
                 let dirs = moved.as_deref().unwrap_or(dirs);
-                let cx = Command { words: &words, starts, dirs, part: &part, depth, whole: true };
+                let cx = Command { words: &words, dirs, part: &part, depth, whole: true };
                 self.command(&cx, segment, via_xargs.then_some(producer));
             }
         }
@@ -197,7 +194,12 @@ impl Guard<'_> {
 
     /// Reads one simple command. `xargs` is `Some` when `xargs` runs it, with the
     /// command before it in the line, which may give `xargs` its input.
-    fn command(&mut self, cx: &Command<'_>, segment: &Segment, xargs: Option<Option<&Segment>>) {
+    fn command(
+        &mut self,
+        cx: &Command<'_>,
+        segment: &Segment,
+        xargs: Option<Option<Producer<'_>>>,
+    ) {
         let Some((first, args)) = cx.words.split_first() else { return };
         let program = base_name(first.text);
         // NOTE: a change of modes or owners removes nothing.
@@ -282,10 +284,10 @@ impl Guard<'_> {
     /// any other input and any other critical root is a target that efr cannot read.
     /// For a form that deletes only files (`plain`), only such a `find` counts, so
     /// `auto` gets no new refusal for the input of a plain `rm`.
-    fn xargs_input(&mut self, cx: &Command<'_>, producer: Option<&Segment>, plain: bool) {
+    fn xargs_input(&mut self, cx: &Command<'_>, producer: Option<Producer<'_>>, plain: bool) {
         let find = producer.and_then(|producer| {
-            let (command, _) = placed_commands(&producer.words).into_iter().next()?;
-            (program(command) == "find").then(|| (producer, with_raw(producer, command)))
+            let (command, _) = placed_commands(&producer.segment.words).into_iter().next()?;
+            (program(command) == "find").then(|| (producer, with_raw(producer.segment, command)))
         });
         let Some((producer, words)) = find else {
             if !plain {
@@ -296,7 +298,6 @@ impl Guard<'_> {
         let args = words.get(1..).unwrap_or_default();
         let marks =
             Marks { whole: cx.whole && !find_narrows(args, self.locations.home()), resolved: true };
-        let dirs = dirs(cx.starts, producer.cds.as_deref(), self.locations, self.empty);
         let mut unread = false;
         for word in find_roots_of(args) {
             let (text, _) = known_read(word);
@@ -304,7 +305,7 @@ impl Guard<'_> {
                 unread = true;
                 continue;
             }
-            for dir in &dirs {
+            for dir in producer.dirs {
                 let found = resolve(&text, dir.as_deref(), self.locations)
                     .map(|path| (self.why(&path, Reach::Tree), path));
                 match found {
@@ -491,8 +492,6 @@ impl Guard<'_> {
 #[derive(Clone, Copy)]
 struct Command<'c> {
     words: &'c [Word<'c>],
-    /// The dirs where its line may start.
-    starts: &'c [Option<PathBuf>],
     /// The dirs where it may run; `None` for one that efr does not know.
     dirs: &'c [Option<PathBuf>],
     /// The simple command of the line that holds it, for [`CriticalDelete::part`].
@@ -500,6 +499,14 @@ struct Command<'c> {
     depth: u8,
     /// False for a form that does not remove the whole tree ([`CriticalDelete::whole`]).
     whole: bool,
+}
+
+/// The segment before a command that `xargs` runs, which may give `xargs` its input.
+#[derive(Clone, Copy)]
+struct Producer<'p> {
+    segment: &'p Segment,
+    /// The dirs where it may run, as in [`Command::dirs`].
+    dirs: &'p [Option<PathBuf>],
 }
 
 /// The program of `command`, its base name.
@@ -553,36 +560,7 @@ fn wrapper_dir(segment: &Segment, command: &[String]) -> Option<CdTarget> {
     found
 }
 
-/// The dirs where a command after the `cd`s `cds` may run, for a line that starts in
-/// one of `starts`: each start, and the dir after each step of the `cd`s, because a
-/// `cd` can fail, run in a subshell or in a branch that does not run. `None` stands
-/// for a dir that efr does not know, and is the only dir when a `cd` goes where efr
-/// cannot read. With the `empty` reading such a `cd` goes to `~`.
-fn dirs(
-    starts: &[Option<PathBuf>],
-    cds: Option<&[CdTarget]>,
-    locations: &Locations,
-    empty: bool,
-) -> Vec<Option<PathBuf>> {
-    let Some(cds) = cds else { return vec![None] };
-    let mut found: Vec<Option<PathBuf>> = Vec::new();
-    let mut add = |dir: Option<PathBuf>| {
-        if !found.contains(&dir) {
-            found.push(dir);
-        }
-    };
-    for start in starts {
-        let mut dir = start.clone();
-        add(dir.clone());
-        for cd in cds {
-            dir = after_cd(cd, dir.as_deref(), locations, empty);
-            add(dir.clone());
-        }
-    }
-    found
-}
-
-/// The step of [`dirs`] after one `cd`: the dir where `cd` goes from `dir`, or `None`.
+/// The step of [`DirWalk`] after one `cd`: the dir where `cd` goes from `dir`, or `None`.
 /// With the `empty` reading, a `cd` that efr cannot read goes to `~`, as `cd $X` does
 /// when `X` is empty.
 fn after_cd(
@@ -624,46 +602,57 @@ fn wrapper_dirs(
         .collect()
 }
 
-/// [`dirs`] from one start for the segments of one line, in their order: each segment
-/// sees the `cd`s of the one before it and more, so the walk reads each `cd` once.
+/// The dirs where the segments of one line may run, in their order, for a line that
+/// starts in one of its starts: each start, and the dir after each step of the `cd`s
+/// before the segment, because a `cd` can fail, run in a subshell or in a branch that
+/// does not run. `None` stands for a dir that efr does not know, and is the only dir
+/// when a `cd` goes where efr cannot read. With the `empty` reading such a `cd` goes to
+/// `~`.
+///
+/// Each segment sees the `cd`s of the one before it and more, so the walk reads each
+/// `cd` once, and the dirs of a segment are the first ones of the walk ([`Self::first`]).
 struct DirWalk {
-    /// The dir after the `cd`s read so far.
-    dir: Option<PathBuf>,
+    /// The dir of each start after the `cd`s read so far.
+    dirs: Vec<Option<PathBuf>>,
     /// How many `cd`s it read.
     read: usize,
-    /// The dirs so far, each once, in the order of [`dirs`].
+    /// The dirs so far, each once, in the order that the walk found them.
     found: Vec<Option<PathBuf>>,
     /// The dirs of `found`, to add each once without a scan of the list.
     seen: HashSet<Option<PathBuf>>,
 }
 
 impl DirWalk {
-    fn new(start: Option<PathBuf>) -> Self {
-        DirWalk {
-            dir: start.clone(),
-            read: 0,
-            found: vec![start.clone()],
-            seen: HashSet::from([start]),
-        }
+    fn new(starts: &[Option<PathBuf>]) -> Self {
+        let mut seen = HashSet::new();
+        let found = starts.iter().filter(|start| seen.insert((*start).clone())).cloned().collect();
+        DirWalk { dirs: starts.to_vec(), read: 0, found, seen }
     }
 
-    /// The dirs of [`dirs`] for a segment after the `cd`s `cds`, which start with the
-    /// `cd`s that the walk read.
-    fn after(
-        &mut self,
-        cds: &[CdTarget],
-        locations: &Locations,
-        empty: bool,
-    ) -> &[Option<PathBuf>] {
+    /// Reads the `cd`s `cds` of a segment, which start with the `cd`s that the walk
+    /// read, and returns how many dirs of the walk the segment may run in.
+    fn after(&mut self, cds: &[CdTarget], locations: &Locations, empty: bool) -> usize {
         debug_assert!(self.read <= cds.len(), "a later segment sees fewer cds");
         for cd in &cds[self.read..] {
-            self.dir = after_cd(cd, self.dir.as_deref(), locations, empty);
-            if self.seen.insert(self.dir.clone()) {
-                self.found.push(self.dir.clone());
+            for dir in &mut self.dirs {
+                *dir = after_cd(cd, dir.as_deref(), locations, empty);
+                if self.seen.insert(dir.clone()) {
+                    self.found.push(dir.clone());
+                }
             }
         }
         self.read = cds.len();
-        &self.found
+        self.found.len()
+    }
+
+    /// The first `count` dirs of the walk, from [`Self::after`]; with no count, for a
+    /// segment whose `cd`s efr cannot read, only a dir that efr does not know.
+    fn first(&self, count: Option<usize>) -> &[Option<PathBuf>] {
+        const UNKNOWN: &[Option<PathBuf>] = &[None];
+        match count {
+            Some(count) => &self.found[..count],
+            None => UNKNOWN,
+        }
     }
 }
 

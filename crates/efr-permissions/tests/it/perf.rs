@@ -189,8 +189,10 @@ fn bench_perf_git_forms() {
 /// in a line that cannot be split (OQL9). Two more lines of `cd`s end in a delete for
 /// the delete guard (efr's r017 plan, 3.3): a pattern of the dir itself, which the
 /// guard resolves against every dir of the line, and a word with an expansion, which
-/// full mode also reads as the empty string.
-fn reading_lines(n: usize) -> [(&'static str, String); 7] {
+/// full mode also reads as the empty string. The last two lines of `cd`s end in a
+/// `find` whose names go to `xargs rm -rf`, and in a `sh -c` string with a `cd` and a
+/// delete, which the guard reads from every dir of the line.
+fn reading_lines(n: usize) -> [(&'static str, String); 9] {
     let mut options = String::from("systemctl");
     let mut cds = String::new();
     let mut opaque = String::from("git push $(echo");
@@ -206,6 +208,8 @@ fn reading_lines(n: usize) -> [(&'static str, String); 7] {
     options.push_str(" restart nginx");
     let here = format!("{cds}rm -rf *");
     let empty = format!("{cds}rm -rf $X/*");
+    let xargs = format!("{cds}find . | xargs rm -rf");
+    let nested = format!("{cds}sh -c 'cd sub; rm -rf *'");
     dir_forms.push_str("rm -rf *");
     wrapped.push_str("sudo systemctl restart nginx");
     cds.push_str("git push");
@@ -218,6 +222,8 @@ fn reading_lines(n: usize) -> [(&'static str, String); 7] {
         ("cds opaque", empty),
         ("builtin cd and env -C", dir_forms),
         ("rule behind sudo and if", wrapped),
+        ("cds and find to xargs", xargs),
+        ("cds and sh -c", nested),
     ]
 }
 
@@ -250,7 +256,9 @@ fn bench_perf_rule_readings() {
     // each segment's whole list of dirs for an `env -C`, so 10k `builtin cd` and
     // `env -C` pairs took 2.9 s (a slope of 2.0); and full mode scanned the commands
     // that the rules judged for each command of the line, so 10k `sudo` commands in
-    // `if` took 0.44 s (a slope of 1.9).
+    // `if` took 0.44 s (a slope of 1.9). The guard read the dirs of a `find` before
+    // `xargs`, and of a `sh -c` string, from the start of the line with a scan of its
+    // list for each dir.
     let rules = vec![
         Rule::new(Action::Execute, Resource::Any, Effect::Allow),
         Rule::new(
@@ -282,6 +290,10 @@ fn bench_perf_rule_readings() {
         (5, Mode::Auto, &[1_000, 10_000, 50_000]),
         (5, Mode::Full, &[1_000, 10_000, 50_000]),
         (6, Mode::Full, &[1_000, 10_000, 50_000]),
+        (7, Mode::Auto, &[1_000, 10_000, 50_000]),
+        (7, Mode::Full, &[1_000, 10_000, 50_000]),
+        (8, Mode::Auto, &[1_000, 10_000, 50_000]),
+        (8, Mode::Full, &[1_000, 10_000, 50_000]),
     ];
     for (at, mode, sizes) in ladders {
         let mut points = Vec::new();

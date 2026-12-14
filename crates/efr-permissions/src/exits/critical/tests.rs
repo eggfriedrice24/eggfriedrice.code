@@ -1,6 +1,7 @@
 //! The guard of full mode, on `critical_deletes` alone. No line here runs: each one is
 //! text that the guard reads.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use efr_protocol::ProjectId;
@@ -8,7 +9,7 @@ use pretty_assertions::assert_eq;
 use proptest::prelude::*;
 use rstest::rstest;
 
-use super::{DirWalk, critical_deletes, dirs, hard_refusals};
+use super::{DirWalk, after_cd, critical_deletes, hard_refusals};
 use crate::exits::scan::CdTarget;
 use crate::exits::{Approver, Envelope, ExitInput};
 use crate::network::HostList;
@@ -806,24 +807,43 @@ fn cd_target() -> impl Strategy<Value = CdTarget> {
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(4_096))]
 
-    /// The walk of a line's segments gives each segment the dirs that `dirs` gives for
-    /// its own list of `cd`s, in the same order.
+    /// The walk of a line's segments gives each segment, once each, the dirs of each
+    /// start and of each step of its own list of `cd`s from each start, and the dirs of
+    /// a segment before them all.
     #[test]
     fn the_walk_gives_each_segment_the_dirs_of_its_cds(
         cds in prop::collection::vec(cd_target(), 0..24),
         mut ends in prop::collection::vec(0_usize..25, 1..12),
-        start in prop::sample::select(vec![None, Some(APP), Some(HOME), Some("/srv")]),
+        starts in prop::collection::vec(
+            prop::sample::select(vec![None, Some(APP), Some(HOME), Some("/srv")]),
+            1..4,
+        ),
         empty in any::<bool>(),
     ) {
         let locations = machine();
-        let start = start.map(PathBuf::from);
+        let starts: Vec<Option<PathBuf>> =
+            starts.into_iter().map(|start| start.map(PathBuf::from)).collect();
         ends.iter_mut().for_each(|end| *end = (*end).min(cds.len()));
         ends.sort_unstable();
-        let mut walk = DirWalk::new(start.clone());
+        let mut walk = DirWalk::new(&starts);
+        let mut before: Vec<Option<PathBuf>> = Vec::new();
         for end in ends {
-            let walked = walk.after(&cds[..end], &locations, empty).to_vec();
-            let read = dirs(std::slice::from_ref(&start), Some(&cds[..end]), &locations, empty);
-            prop_assert_eq!(walked, read, "after {} cds", end);
+            let count = walk.after(&cds[..end], &locations, empty);
+            let walked = walk.first(Some(count)).to_vec();
+            let mut expected = HashSet::new();
+            for start in &starts {
+                let mut dir = start.clone();
+                expected.insert(dir.clone());
+                for cd in &cds[..end] {
+                    dir = after_cd(cd, dir.as_deref(), &locations, empty);
+                    expected.insert(dir.clone());
+                }
+            }
+            let once: HashSet<Option<PathBuf>> = walked.iter().cloned().collect();
+            prop_assert_eq!(once.len(), walked.len(), "a dir twice after {} cds", end);
+            prop_assert_eq!(once, expected, "after {} cds", end);
+            prop_assert!(walked.starts_with(&before), "after {} cds", end);
+            before = walked;
         }
     }
 }
