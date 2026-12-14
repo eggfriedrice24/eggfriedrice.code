@@ -5,8 +5,9 @@
 // fails it. The decoder of 0.0.12 (envelope.ts of v0.0.12) skips an event of a kind that
 // it does not know, and it also skips a known event whose members fail its schema. So a
 // changed event that failed here would not break the app, but the app would lose it:
-// a prompt with attachments would not show. This test decodes each result and event
-// that 0.0.13 and 0.0.17 changed, with the schemas of 0.0.12, and each must pass.
+// a prompt with attachments would not show. This test decodes each event that 0.0.13
+// and 0.0.17 changed, and each changed result of a method that the app of 0.0.12
+// calls, with the schemas of 0.0.12, and each must pass.
 import { describe, expect, it } from "vitest";
 
 import { isJsonObject } from "../../envelope";
@@ -31,7 +32,8 @@ const CHANGED_EVENTS = [
 
 /**
  * The events that 0.0.17 gave new members: the mode of the conversation, a prompt for
- * the config's mode, and the files of another program at the end of a turn.
+ * the config's mode, and at the end of a turn the files of another program and the
+ * names of the git refs that the turn moved (`ref_names` of `undo.roots`).
  */
 const CHANGED_IN_0_0_17 = [
   ["events/turn_started", "mode_pick"],
@@ -39,6 +41,9 @@ const CHANGED_IN_0_0_17 = [
   ["events/turn_completed", "other_files"],
   ["events/turn_failed", "other_files"],
   ["events/turn_interrupted", "other_files"],
+  ["events/turn_completed", "ref_names"],
+  ["events/turn_failed", "ref_names"],
+  ["events/turn_interrupted", "ref_names"],
 ] as const;
 
 /** The SHA-256 of each frozen file, as `git show v0.0.12:app/src/lib/protocol/<file>`. */
@@ -80,6 +85,13 @@ describe("the app of 0.0.12", () => {
       expect(JSON.stringify(eventSchema.parse(value))).not.toContain(`"${member}"`);
     },
   );
+
+  it("reads the prompt.send result of 0.0.17 and drops mode_pick", () => {
+    const schema = METHOD_RESULT_SCHEMAS["prompt.send"];
+    const value = protocolFixture("prompt_send_result");
+    expect(problem(schema, value)).toBeUndefined();
+    expect(JSON.stringify(schema.parse(value))).not.toContain('"mode_pick"');
+  });
 
   it("skips the withheld attachments as an event of a kind that it does not know", () => {
     const value = protocolFixture("events/attachments_withheld");

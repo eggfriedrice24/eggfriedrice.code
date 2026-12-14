@@ -992,7 +992,7 @@ describe("the members of safety and undo", () => {
   });
 
   it.each(["completed", "failed", "interrupted"] as const)(
-    "ends a turn that is %s and names the files of another program",
+    "ends a turn that is %s and keeps the files of another program in the decoded event",
     (outcome) => {
       const name = `turn_${outcome}`;
       expect(undoOf(name)?.other_files).toEqual({ files: 2, first: "docs/shot.png" });
