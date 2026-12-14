@@ -131,6 +131,16 @@
 # of its palette to prompt.tsv in its runtime root, and the plugin reads that file
 # again only when it changed. Before efrd ever ran, the corner shows the mode alone.
 #
+# While another terminal runs a turn in the same project, or outside projects in the
+# same folder, the corner says so in front: `another terminal runs a turn here · app ·
+# auto`, or `busy · app · auto` below 80 columns. efrd writes the running turns to
+# turns.tsv in its runtime root and wakes the waiting prompt when a turn starts or
+# ends, so the note comes and goes while you type, and the typed text stays. A terminal
+# shows the note only after its first prompt, because efrd makes its wake at that
+# prompt. Without the corner (or with `efr_corner export`), one row above the prompt
+# says so when the other turn starts: `  ⠼ another terminal runs a turn here ·
+# /dev/pts/4`; it stays in the scrollback.
+#
 # The scope of the next prompt shows before you send it: in the corner, in sticky mode
 # without the corner, through efr_prompt_info, a function that prints `app` or `⌂`
 # (`full app` in full mode) for your own prompt (`setopt prompt_subst;
@@ -303,10 +313,11 @@ typeset -ga _efr_saved_options
 #
 # A project's icon (see _efr_update_scope) shows only in a UTF-8 locale; in any other
 # locale the corner shows the project's name, as `⌂` becomes `~`. _efr_utf8 is 1 in a
-# UTF-8 locale.
+# UTF-8 locale. The row that says that another terminal runs a turn here starts with
+# a frame of efr's spinner, `⠼`, and `*` in any other locale (see _efr_update_busy).
 if [[ -o multibyte && ${LC_ALL:-${LC_CTYPE:-$LANG}} == *.[Uu][Tt][Ff](-|)8* ]]; then
   typeset -gi _efr_utf8=1
-  typeset -g _efr_home_mark='⌂' _efr_separator='·' _efr_more='…'
+  typeset -g _efr_home_mark='⌂' _efr_separator='·' _efr_more='…' _efr_busy_mark='⠼'
   typeset -ga _efr_other_sticky_words=('🤖' '◆' '›')
   if [[ $TERM == (linux|dumb) ]]; then
     typeset -g _efr_marker='◆'
@@ -316,6 +327,7 @@ if [[ -o multibyte && ${LC_ALL:-${LC_CTYPE:-$LANG}} == *.[Uu][Tt][Ff](-|)8* ]]; 
 else
   typeset -gi _efr_utf8=0
   typeset -g _efr_home_mark='~' _efr_marker='*' _efr_separator='-' _efr_more='...'
+  typeset -g _efr_busy_mark='*'
   typeset -ga _efr_other_sticky_words=()
 fi
 # NOTE: only a single word can stand where the marker stands and be an alias of `,`.
@@ -362,6 +374,15 @@ typeset -g _efr_scope_text=
 # _efr_scope_text. Only the corner and the variables of `efr_corner export` show the
 # icon; the marker, efr_scope, the status rows and every line of efr keep the name.
 typeset -g _efr_corner_scope=
+# The root of the registered project that holds $PWD, as the projects file has it, or
+# empty outside the projects (see _efr_update_scope).
+typeset -g _efr_scope_root=
+# The file of the running turns: its stamp that _efr_read_turns_file read last, and its
+# lines. The terminal of a turn that another terminal runs at the place of the next
+# prompt while the note says so, else empty (see _efr_update_busy); re-sourcing keeps
+# it, so the note does not come twice.
+typeset -g _efr_turns_seen _efr_busy=${_efr_busy-}
+typeset -ga _efr_turn_lines
 # The projects file's stamp that _efr_read_projects read last, and its projects: their
 # roots, names and icons (empty for none) in the order of the file, the deepest root
 # first.
@@ -1547,11 +1568,12 @@ _efr_read_projects() {
 # only whole components: ~/p/app holds ~/p/app/src but not ~/p/apple. The deepest root
 # wins. Sets _efr_corner_scope to the same, but to the project's icon when it has one
 # and the locale is UTF-8. Sets efr_scope to _efr_scope_text with each `%` doubled for
-# a prompt, and each `!` too while _efr_prompt_bang is 1.
+# a prompt, and each `!` too while _efr_prompt_bang is 1. Sets _efr_scope_root to the
+# root of that project, or to nothing.
 _efr_update_scope() {
   emulate -L zsh
   if ! _efr_read_projects; then
-    _efr_scope_text= _efr_corner_scope= efr_scope=
+    _efr_scope_text= _efr_corner_scope= efr_scope= _efr_scope_root=
     return 0
   fi
   local form root best= name= icon=
@@ -1568,6 +1590,7 @@ _efr_update_scope() {
     done
     [[ -n $best ]] && break
   done
+  _efr_scope_root=$best
   if [[ -n $best ]]; then
     _efr_scope_text=${name:-${best:t}}
   else
@@ -1762,10 +1785,14 @@ _efr_print_painted() {
 # as the corner shows it (_efr_corner_scope, see _efr_update_scope: the project's icon,
 # else its name, or `⌂`) in the text colour, cut to _efr_scope_cells columns, then
 # ` · ` and the mode (see _efr_mode_now) muted, or `full` in the error colour. Without a
-# projects file, the mode alone. With `efr_corner export`, it exports the scope and the
+# projects file, the mode alone. While another terminal runs a turn at the place of the
+# next prompt (see _efr_update_busy), `another terminal runs a turn here` in the warning
+# colour and ` · ` stand in front of it, and `busy` below 80 columns (LN7-Status). With
+# `efr_corner export`, it exports the scope and the
 # mode instead (EFR_CORNER_SCOPE, EFR_CORNER_MODE or EFR_CORNER_FULL). Then puts the
 # corner back in RPROMPT when the theme set it again (see efr_corner). Runs from precmd
-# after _efr_update_scope, only when efr_corner ran.
+# after _efr_update_scope and _efr_update_busy, and from the wake of the prompt when the
+# note came or went, only when efr_corner ran.
 # NOTE: zsh puts RPROMPT at the right edge by the width that it counts for each
 # character, so an icon of 2 columns (an emoji) and one of 1 (a Nerd Font glyph) both
 # end at the edge. efrd writes only an icon that the rule of the crate efr-scope
@@ -1797,11 +1824,21 @@ _efr_update_corner() {
     fi
     return 0
   fi
+  if [[ -n $_efr_busy ]]; then
+    if (( COLUMNS < 80 )); then
+      _efr_prompt_paint warning busy
+    else
+      _efr_prompt_paint warning 'another terminal runs a turn here'
+    fi
+    text=$REPLY
+    _efr_prompt_paint muted " $_efr_separator "
+    text+=$REPLY
+  fi
   if [[ -n $scope ]]; then
     scope=${scope//\%/%%}
     (( _efr_prompt_bang )) && scope=${scope//\!/!!}
     _efr_prompt_paint text $scope
-    text=$REPLY
+    text+=$REPLY
     sep=" $_efr_separator "
   fi
   if [[ $mode == full ]]; then
@@ -2064,8 +2101,11 @@ _efr_terminal_allows() {
 # The widget of zle -F for the wake FIFO: prints the notices of this terminal above the
 # waiting prompt, then sends the desktop notice of each body (OSC 777, title efr) when
 # _efr_notify_wanted allows it. It starts a program only for marked lines: one
-# `efr notice` (see _efr_print_notices). On an error of the descriptor it stops reading
-# the FIFO.
+# `efr notice` (see _efr_print_notices). efrd also wakes the prompt with an empty line
+# when the file of the running turns changed: when the note of another terminal came or
+# went (see _efr_update_busy), the widget draws the corner again with zle reset-prompt,
+# which keeps the typed text; when it did not, it draws nothing again, so the typed line
+# does not flicker. On an error of the descriptor it stops reading the FIFO.
 _efr_notice_wake() {
   emulate -L zsh
   local REPLY body
@@ -2079,6 +2119,10 @@ _efr_notice_wake() {
     zle -I
     _efr_print_notices
   fi
+  if _efr_update_busy 1 && (( _efr_has_corner && ! _efr_corner_export )); then
+    _efr_update_corner
+    zle reset-prompt
+  fi
   if (( $#bodies )) && _efr_notify_wanted; then
     for body in $bodies; do
       body=${body//[[:cntrl:]]/}
@@ -2086,6 +2130,87 @@ _efr_notice_wake() {
     done
   fi
   zle -R
+}
+
+# --- another terminal runs a turn here ---------------------------------------------
+
+# Reads efrd's file of the running turns (turns.tsv in the runtime root, see
+# _efr_runtime_root) into _efr_turn_lines, again only when its inode, time or size
+# changed, as _efr_read_projects reads the projects file. Each line is
+# `<tty><tab><conversation id><tab><place>`: the terminal of the turn (`-` for none,
+# such as a turn of the phone) and the root of the turn's project, else the turn's
+# directory. efrd writes the file at its start and an empty one at its stop. Returns 1
+# when there is no file. It runs no program.
+_efr_read_turns_file() {
+  emulate -L zsh
+  local REPLY file
+  local -A stat
+  if ! _efr_runtime_root || ! zstat -H stat -- $REPLY/turns.tsv 2>/dev/null; then
+    _efr_turns_seen=
+    _efr_turn_lines=()
+    return 1
+  fi
+  file=$REPLY/turns.tsv
+  local stamp="$file:$stat[inode]:$stat[mtime]:$stat[size]"
+  [[ $stamp == "$_efr_turns_seen" ]] && return 0
+  _efr_turns_seen=$stamp
+  _efr_turn_lines=()
+  [[ -r $file ]] && _efr_turn_lines=("${(@f)$(<$file)}")
+  return 0
+}
+
+# Sets REPLY to the terminal of a turn that another terminal runs at the place of a
+# prompt sent now, and returns 0; returns 1 with none. The place is the root of the
+# project that holds $PWD (_efr_scope_root, see _efr_update_scope), else $PWD or
+# ${PWD:A}, as efrd writes it. A turn of this terminal ($TTY) and a turn with no
+# terminal do not count: the note names a terminal.
+_efr_other_turn() {
+  emulate -L zsh
+  REPLY=
+  _efr_read_turns_file || return 1
+  local line tty place
+  for line in $_efr_turn_lines; do
+    [[ $line == *$'\t'*$'\t'* ]] || continue
+    tty=${line%%$'\t'*} place=${${line#*$'\t'}#*$'\t'}
+    [[ -n $tty && $tty != - && $tty != "$TTY" ]] || continue
+    if [[ -n $_efr_scope_root ]]; then
+      [[ $place == "$_efr_scope_root" ]] || continue
+    else
+      [[ $place == "$PWD" || $place == "${PWD:A}" ]] || continue
+    fi
+    REPLY=$tty
+    return 0
+  done
+  return 1
+}
+
+# Sets _efr_busy to the terminal of a turn that another terminal runs at the place of
+# the next prompt (see _efr_other_turn), or to nothing, and returns 0 when the note came
+# or went (LN7-Status). The note shows only while this shell reads the wake FIFO
+# (_efr_wake_fd): efrd wakes the prompt when a turn starts or ends, and a shell that
+# gets no wake could not take the note away in time. efrd makes the FIFO at the first
+# prompt of a terminal, so a terminal that sent no prompt yet shows no note. The prompt
+# corner shows the note (see _efr_update_corner). With no corner, or with `efr_corner
+# export`, one row above the prompt says so once when the note comes, `  ⠼ another
+# terminal runs a turn here · /dev/pts/4`, without the terminal below 80 columns; the
+# row stays in the scrollback after the other turn ended. $1 is 1 inside a widget, where
+# the row goes above the line that zle shows. Runs from precmd after _efr_update_scope,
+# and from the wake of the prompt. It runs no program.
+_efr_update_busy() {
+  emulate -L zsh
+  local REPLY was=$_efr_busy
+  _efr_busy=
+  [[ -n $_efr_wake_fd ]] && _efr_other_turn && _efr_busy=$REPLY
+  (( !$#_efr_busy == !$#was )) && return 1
+  if [[ -n $_efr_busy ]] && (( ! _efr_has_corner || _efr_corner_export )); then
+    (( $1 )) && zle -I
+    local -a row=(muted "$_efr_busy_mark " warning 'another terminal runs a turn here')
+    (( COLUMNS >= 80 )) && row+=(muted " $_efr_separator $_efr_busy")
+    # NOTE: the two blanks of the lane have no role, so the row prints them first.
+    print -rn -- '  '
+    _efr_print_painted "${row[@]}"
+  fi
+  return 0
 }
 
 # --- last command -----------------------------------------------------------------
@@ -2186,6 +2311,7 @@ _efr_precmd() {
   _efr_register_completion
   if [[ -o prompt_bang ]]; then _efr_prompt_bang=1; else _efr_prompt_bang=0; fi
   _efr_update_scope
+  _efr_update_busy 0
   _efr_update_corner
 }
 

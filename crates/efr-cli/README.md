@@ -2278,8 +2278,20 @@ design's palette), 16 colours and `NO_COLOR`: the corner in each mode, at home, 
 efrd ever ran, next to a theme's right side, on a plain and a two-line prompt, at 60
 columns and hidden by a long line (TM-Scope 1-10), the marker of sticky mode with and
 without the corner (TM-Scope 17, 18), TM-Legend 1-3, the line of `,model` and the
-corner after `,mode full` (TM-Endings 5, 8), the prompt rows of TM-Endings 1-9, and
-the notices at the next prompt (TM-Endings 11-13).
+corner after `,mode full` (TM-Endings 5, 8), the prompt rows of TM-Endings 1-9, the
+notices at the next prompt (TM-Endings 11-13), and the note of another terminal in
+front of the corner and as the row above the prompt without the corner (LN7-Status
+5-12).
+
+`tests/it/plugin/busy.rs` checks the note of another terminal (D8 of r017 slice 2)
+against a `turns.tsv` and a wake FIFO that the test writes as efrd does: a turn of
+another terminal in the project (also from a folder of it), and outside projects in the
+same folder, gives the note; a turn of this terminal, a turn with no terminal, a turn
+in another place and a terminal with no wake FIFO give none; `busy` below 80 columns;
+the wake runs `zle reset-prompt` only when the note came or went; without the corner,
+or with `efr_corner export`, one row above the prompt says so once, with the other
+terminal from 80 columns on; and on a pseudo-terminal the note comes and goes in the
+corner while a command is typed, and the typed text stays.
 
 `tests/it/plugin/wake.rs` drives the wake of a waiting prompt: the FIFO, the rows
 above the prompt with the typed text kept, and the desktop notice. For the marked

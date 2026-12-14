@@ -721,6 +721,57 @@ fn e2e_look_the_corner_cuts_a_long_name_and_has_ascii_forms() {
     assert_eq!(read(2), "[~\x1b[2m - auto\x1b[22m]\n");
 }
 
+// --- another terminal runs a turn here ---------------------------------------------------
+
+/// Makes `term` the terminal `/dev/pts/77` with its wake FIFO, as efrd makes it at the
+/// first prompt, and writes the file of the running turns with a turn of `/dev/pts/4` in
+/// `app`, as efrd writes it (LN7-Status, D8 of r017 slice 2).
+fn another_turn_in_app(term: &mut Term) {
+    term.after("TTY=/dev/pts/77");
+    let runtime = term.runtime();
+    super::wake::wake_fifo(&runtime);
+    let app = std::fs::canonicalize(term.home.path()).unwrap().join("p/app");
+    let line = format!("/dev/pts/4\t019a9b11-3d00-7a10-8b20-0000000000aa\t{}\n", app.display());
+    std::fs::write(runtime.join("turns.tsv"), line).unwrap();
+}
+
+/// LN7-Status 5 to 8: while another terminal runs a turn in the project, the corner
+/// says so in front, in the warning colour, and `busy` at 60 columns; the typed text
+/// stays.
+#[test]
+fn e2e_look_the_corner_says_that_another_terminal_runs_a_turn_here() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    for number in 5..=8 {
+        let status = frame("LN7-Status", number);
+        let mut term = Term::new(status.cols, status.depth);
+        term.theme(&status, 2);
+        term.default_mode("auto");
+        another_turn_in_app(&mut term);
+        let shown = term.run("p/app", &[Step::Type("rm -rf target")]);
+        same(&status, 2, &shown, 0, 0, status.depth);
+    }
+}
+
+/// LN7-Status 9 to 12: without the corner, one row above the prompt says so when the
+/// other turn starts, with its terminal; at 60 columns without it.
+#[test]
+fn e2e_look_without_the_corner_a_row_says_that_another_terminal_runs_a_turn_here() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    for number in 9..=12 {
+        let status = frame("LN7-Status", number);
+        let mut term = Term::new(status.cols, status.depth);
+        term.after.retain(|line| line != "efr_corner");
+        term.theme(&status, 2);
+        another_turn_in_app(&mut term);
+        let shown = term.run("p/app", &[Step::Type("rm -rf target")]);
+        same(&status, 1, &shown, 0, 0, status.depth);
+    }
+}
+
 // --- the project icon --------------------------------------------------------------------
 
 /// The projects of the icon frames (TM-Scope 22-30): `app` with the icon 🍳 and `tool`

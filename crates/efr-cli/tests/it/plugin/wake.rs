@@ -80,7 +80,7 @@ fn osc(body: &str) -> String {
 }
 
 /// Makes the wake FIFO of `/dev/pts/77` under the runtime root `runtime`, as efrd does.
-fn wake_fifo(runtime: &Path) -> PathBuf {
+pub(super) fn wake_fifo(runtime: &Path) -> PathBuf {
     let dir = runtime.join("notices");
     std::fs::create_dir_all(&dir).unwrap();
     let fifo = dir.join("pts-77.wake");
@@ -90,7 +90,12 @@ fn wake_fifo(runtime: &Path) -> PathBuf {
 
 /// Runs `script` after the plugin in `zsh -f -i -c` at the terminal `/dev/pts/77`, with
 /// the runtime root `runtime` and the variables `env`; returns stdout and stderr.
-fn run_at_pts_77(home: &Home, runtime: &Path, env: &[(&str, &str)], script: &str) -> [String; 2] {
+pub(super) fn run_at_pts_77(
+    home: &Home,
+    runtime: &Path,
+    env: &[(&str, &str)],
+    script: &str,
+) -> [String; 2] {
     let full = format!("source {}\nTTY=/dev/pts/77\n{script}\n", plugin().display());
     let output = home
         .zsh()
