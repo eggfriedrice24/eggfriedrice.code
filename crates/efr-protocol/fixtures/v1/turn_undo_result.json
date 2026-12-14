@@ -20,6 +20,12 @@
       "reason": "changed_after_turn"
     },
     {
+      "action": "skip",
+      "path": "build/out.log",
+      "reason": "outside_turn_calls",
+      "needs_force": true
+    },
+    {
       "action": "not_covered",
       "path": ".env.large",
       "reason": "left_out"

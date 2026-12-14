@@ -821,10 +821,12 @@ export type Event =
       call_id: CallId;
       /**
        * The files that the call changed: for a file tool, the files it wrote, deleted
-       * or moved; for a `shell` call, what changed in the turn's registered project, `$SCRATCH` and,
-       * in `auto`, the registered projects that the line names, as efr's own
-       * snapshots before and after the call show it. Absent when nothing changed
-       * there, for a tool that cannot write, and when efr took no snapshot.
+       * or moved, also a file in `$SCRATCH`; for a `shell` call, what changed in the
+       * turn's registered project and, in `auto`, the registered projects that the
+       * line names, as efr's own snapshots before and after the call show it. efr
+       * takes no snapshot of `$SCRATCH`, so a `shell` call names no file there.
+       * Absent when nothing changed there, for a tool that cannot write, and when
+       * efr took no snapshot.
        */
       changes?: FileChanges | null;
       /**
@@ -1125,9 +1127,9 @@ export type Event =
   | {
       /**
        * The files that the turn changed: its first snapshot against its last, in the
-       * turn's registered project, `$SCRATCH` and the registered projects that its
-       * calls wrote. Absent when nothing changed there. `conversation.diff` returns
-       * the diff.
+       * turn's registered project and the registered projects that its calls wrote.
+       * efr takes no snapshot of `$SCRATCH`, so no file there is in it. Absent when
+       * nothing changed there. `conversation.diff` returns the diff.
        */
       changes?: FileChanges | null;
       /**
@@ -1658,8 +1660,8 @@ export type Event =
        */
       phase: SnapshotPhase;
       /**
-       * The root as a client shows it: the project's name, `$SCRATCH`, or `home` for
-       * a copy of files outside the roots.
+       * The root as a client shows it: the project's name, or `home` for a copy of
+       * files outside the roots. efr takes no snapshot of `$SCRATCH`.
        */
       root: string;
       /**
@@ -4163,8 +4165,9 @@ export interface AdminSandboxCheck {}
  * The params of `conversation.diff`, a read method.
  *
  * The daemon compares the turn's first snapshot (before its first call that can
- * write) with its last (at turn end), in each registered project and `$SCRATCH` that
- * the turn wrote through its calls.
+ * write) with its last (at turn end), in each registered project that the turn wrote
+ * through its calls. efr takes no snapshot of `$SCRATCH`, so the diff has no file
+ * there.
  */
 export interface ConversationDiff {
   /**
@@ -5523,8 +5526,8 @@ export interface RootFiles {
    */
   refs?: number;
   /**
-   * The root as a client shows it: the project's name (`eggfriedrice.code`),
-   * `$SCRATCH`, or the name of another project that the turn wrote.
+   * The root as a client shows it: the project's name (`eggfriedrice.code`) or the
+   * name of another project that the turn wrote.
    */
   shown: string;
 }
@@ -8743,8 +8746,8 @@ export interface UndoEntry {
    */
   needs_force?: boolean;
   /**
-   * The path as a client shows it: `src/a.rs` (relative to its root), `$SCRATCH/x`,
-   * `~/.zshrc`, or a state such as `@crontab`.
+   * The path as a client shows it: `src/a.rs` (relative to its root), `~/.zshrc`, or
+   * a state such as `@crontab`.
    */
   path: string;
   /**

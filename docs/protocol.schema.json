@@ -2890,7 +2890,7 @@
       ]
     },
     "ConversationDiff": {
-      "description": "The params of `conversation.diff`, a read method.\n\nThe daemon compares the turn's first snapshot (before its first call that can\nwrite) with its last (at turn end), in each registered project and `$SCRATCH` that\nthe turn wrote through its calls.",
+      "description": "The params of `conversation.diff`, a read method.\n\nThe daemon compares the turn's first snapshot (before its first call that can\nwrite) with its last (at turn end), in each registered project that the turn wrote\nthrough its calls. efr takes no snapshot of `$SCRATCH`, so the diff has no file\nthere.",
       "properties": {
         "conversation_id": {
           "anyOf": [
@@ -5325,7 +5325,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The files that the call changed: for a file tool, the files it wrote, deleted\nor moved; for a `shell` call, what changed in the turn's registered project, `$SCRATCH` and,\nin `auto`, the registered projects that the line names, as efr's own\nsnapshots before and after the call show it. Absent when nothing changed\nthere, for a tool that cannot write, and when efr took no snapshot."
+              "description": "The files that the call changed: for a file tool, the files it wrote, deleted\nor moved, also a file in `$SCRATCH`; for a `shell` call, what changed in the\nturn's registered project and, in `auto`, the registered projects that the\nline names, as efr's own snapshots before and after the call show it. efr\ntakes no snapshot of `$SCRATCH`, so a `shell` call names no file there.\nAbsent when nothing changed there, for a tool that cannot write, and when\nefr took no snapshot."
             },
             "diff": {
               "description": "The unified diff of a file tool's call: the diff of each file it changed, in\nthe order it changed them, one after the other, each with its two header\nlines (`/dev/null` for a new or a deleted file), together at most\n[`MAX_CALL_DIFF_LINES`](crate::MAX_CALL_DIFF_LINES) lines and then a line\n`... N more lines`. Absent for other tools, for a binary file and when no\ncontent changed.",
@@ -5836,7 +5836,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The files that the turn changed: its first snapshot against its last, in the\nturn's registered project, `$SCRATCH` and the registered projects that its\ncalls wrote. Absent when nothing changed there. `conversation.diff` returns\nthe diff."
+              "description": "The files that the turn changed: its first snapshot against its last, in the\nturn's registered project and the registered projects that its calls wrote.\nefr takes no snapshot of `$SCRATCH`, so no file there is in it. Absent when\nnothing changed there. `conversation.diff` returns the diff."
             },
             "context": {
               "anyOf": [
@@ -6829,7 +6829,7 @@
               "description": "Before or after."
             },
             "root": {
-              "description": "The root as a client shows it: the project's name, `$SCRATCH`, or `home` for\na copy of files outside the roots.",
+              "description": "The root as a client shows it: the project's name, or `home` for a copy of\nfiles outside the roots. efr takes no snapshot of `$SCRATCH`.",
               "type": "string"
             },
             "skipped": {
@@ -12537,7 +12537,7 @@
           "type": "integer"
         },
         "shown": {
-          "description": "The root as a client shows it: the project's name (`eggfriedrice.code`),\n`$SCRATCH`, or the name of another project that the turn wrote.",
+          "description": "The root as a client shows it: the project's name (`eggfriedrice.code`) or the\nname of another project that the turn wrote.",
           "type": "string"
         }
       },
@@ -14670,7 +14670,7 @@
           "type": "boolean"
         },
         "path": {
-          "description": "The path as a client shows it: `src/a.rs` (relative to its root), `$SCRATCH/x`,\n`~/.zshrc`, or a state such as `@crontab`.",
+          "description": "The path as a client shows it: `src/a.rs` (relative to its root), `~/.zshrc`, or\na state such as `@crontab`.",
           "type": "string"
         },
         "reason": {

@@ -65,7 +65,7 @@
         "refs": 1
       },
       {
-        "shown": "$SCRATCH",
+        "shown": "lib",
         "files": 1
       }
     ],

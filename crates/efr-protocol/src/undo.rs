@@ -2,8 +2,9 @@
 //! snapshots cover, what `turn.undo` does with each path and ref, and why it refuses.
 //!
 //! `turn.undo` (`methods/turn_undo.rs`) takes back the files and refs that one turn's
-//! calls changed: in the turn's project, in `$SCRATCH`, in the other projects that the
-//! turn wrote, and the files outside the roots that efr copied before the write.
+//! calls changed: in the turn's project, in the other projects that the turn wrote,
+//! and the files outside the roots that efr copied before the write. efr takes no
+//! snapshot of `$SCRATCH`, so undo leaves it out.
 
 use std::fmt;
 
@@ -38,8 +39,8 @@ pub enum SnapshotPhase {
 /// How many files of one root a turn changed, for the line at the end of the turn.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct RootFiles {
-    /// The root as a client shows it: the project's name (`eggfriedrice.code`),
-    /// `$SCRATCH`, or the name of another project that the turn wrote.
+    /// The root as a client shows it: the project's name (`eggfriedrice.code`) or the
+    /// name of another project that the turn wrote.
     pub shown: String,
     /// The files of the root that undo can bring back.
     pub files: u32,
@@ -208,8 +209,8 @@ impl UndoReason {
 pub struct UndoEntry {
     /// What undo does with the path.
     pub action: UndoAction,
-    /// The path as a client shows it: `src/a.rs` (relative to its root), `$SCRATCH/x`,
-    /// `~/.zshrc`, or a state such as `@crontab`.
+    /// The path as a client shows it: `src/a.rs` (relative to its root), `~/.zshrc`, or
+    /// a state such as `@crontab`.
     pub path: String,
     /// Why, for a skip or a path that no snapshot covers. Absent for the other actions.
     #[serde(default, skip_serializing_if = "Option::is_none")]

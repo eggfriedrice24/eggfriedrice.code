@@ -314,10 +314,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         refusal: Option<String>,
         /// The files that the call changed: for a file tool, the files it wrote, deleted
-        /// or moved; for a `shell` call, what changed in the turn's registered project, `$SCRATCH` and,
-        /// in `auto`, the registered projects that the line names, as efr's own
-        /// snapshots before and after the call show it. Absent when nothing changed
-        /// there, for a tool that cannot write, and when efr took no snapshot.
+        /// or moved, also a file in `$SCRATCH`; for a `shell` call, what changed in the
+        /// turn's registered project and, in `auto`, the registered projects that the
+        /// line names, as efr's own snapshots before and after the call show it. efr
+        /// takes no snapshot of `$SCRATCH`, so a `shell` call names no file there.
+        /// Absent when nothing changed there, for a tool that cannot write, and when
+        /// efr took no snapshot.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         changes: Option<FileChanges>,
         /// The unified diff of a file tool's call: the diff of each file it changed, in
@@ -552,9 +554,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         context: Option<ContextUse>,
         /// The files that the turn changed: its first snapshot against its last, in the
-        /// turn's registered project, `$SCRATCH` and the registered projects that its
-        /// calls wrote. Absent when nothing changed there. `conversation.diff` returns
-        /// the diff.
+        /// turn's registered project and the registered projects that its calls wrote.
+        /// efr takes no snapshot of `$SCRATCH`, so no file there is in it. Absent when
+        /// nothing changed there. `conversation.diff` returns the diff.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         changes: Option<FileChanges>,
         /// Why the model stopped, when its last call gave no text and no tool call, or
@@ -952,8 +954,8 @@ pub enum Event {
     SnapshotTaken {
         /// The turn.
         turn_id: TurnId,
-        /// The root as a client shows it: the project's name, `$SCRATCH`, or `home` for
-        /// a copy of files outside the roots.
+        /// The root as a client shows it: the project's name, or `home` for a copy of
+        /// files outside the roots. efr takes no snapshot of `$SCRATCH`.
         root: String,
         /// Before or after.
         phase: SnapshotPhase,

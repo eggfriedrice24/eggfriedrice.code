@@ -9,8 +9,9 @@ use crate::{ConversationId, FileChanges, TurnId};
 /// The params of `conversation.diff`, a read method.
 ///
 /// The daemon compares the turn's first snapshot (before its first call that can
-/// write) with its last (at turn end), in each registered project and `$SCRATCH` that
-/// the turn wrote through its calls.
+/// write) with its last (at turn end), in each registered project that the turn wrote
+/// through its calls. efr takes no snapshot of `$SCRATCH`, so the diff has no file
+/// there.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct ConversationDiff {
     /// The conversation. Absent: the conversation of `turn_id`, else the active

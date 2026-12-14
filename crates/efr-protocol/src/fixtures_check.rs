@@ -419,7 +419,7 @@ fn turn_undo_info() -> TurnUndoInfo {
         undoable: true,
         roots: vec![
             RootFiles { shown: "eggfriedrice.code".into(), files: 4, refs: 1 },
-            RootFiles { shown: "$SCRATCH".into(), files: 1, refs: 0 },
+            RootFiles { shown: "lib".into(), files: 1, refs: 0 },
         ],
         home_files: 2,
         not_covered: vec!["target/ (ignored, large)".into(), "refs of app (shallow)".into()],
@@ -2223,6 +2223,12 @@ fn answer_fixtures() -> Vec<Fixture> {
                         "~/.zshrc",
                         Some(UndoReason::ChangedAfterTurn),
                     ),
+                    UndoEntry::new(
+                        UndoAction::Skip,
+                        "build/out.log",
+                        Some(UndoReason::OutsideTurnCalls),
+                    )
+                    .with_needs_force(true),
                     UndoEntry::new(UndoAction::NotCovered, ".env.large", Some(UndoReason::LeftOut)),
                     UndoEntry::new(UndoAction::Command, "@crontab", None),
                 ],
