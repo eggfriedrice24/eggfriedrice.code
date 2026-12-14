@@ -34,6 +34,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - An attachment that goes as a path says why, on its chip and to the model.
 - The row of a new protected path in the quarantine says what the path does, such as
   `~/.config/autostart (a program in it runs at login)`.
+- efrd holds a change of `projects.toml` that adds a project while a full turn runs,
+  also from `efr project add`. Until you run `efr config reload`, efr uses the old
+  projects, and `efr status` names `projects.toml`.
 
 ### Changed
 
