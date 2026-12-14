@@ -28,6 +28,8 @@ struct Shown {
     scope: Option<&'static str>,
     full: bool,
     away: bool,
+    /// A turn of another terminal runs in the same project or folder.
+    another: bool,
     /// The tick of the band's cycle: the band ends after this character.
     band: i64,
     /// The state shows from the start of the `secs`, whose time it counts: a state of
@@ -47,6 +49,7 @@ impl Shown {
             scope: Some("app"),
             full: false,
             away: false,
+            another: false,
             band: 5,
             early: false,
         }
@@ -95,6 +98,7 @@ impl Shown {
         status.set_scope(self.scope.map(str::to_owned));
         status.set_full(self.full);
         status.set_away(self.away);
+        status.set_another_turn(self.another);
         status.at(at(frame), false);
         board_spinner(&status.row(at(frame), options), options)
     }
@@ -274,6 +278,23 @@ fn the_reviewer_checks_while_it_judges_ln7_calls_1() {
         let text_only = |_: usize, col: usize| from.is_some_and(|from| col >= from);
         check_rows_where(&board, at..=at, &row, board.depth, text_only)
             .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
+}
+
+/// D8 of r017 slice 2: while a turn of another terminal runs in the same project, the
+/// row ends with `another terminal runs a turn here` in the warning colour, after the
+/// model; at 60 columns with `another turn here`, and the model goes (LN7-Status 1 to 4,
+/// in the lane). The prompt line has the corner, so the row has no scope.
+#[test]
+fn another_terminal_is_a_warning_note_ln7_status() {
+    for number in 1..=4 {
+        let board = Frame::load("LN7-Status", number).unwrap();
+        let options = crate::format::lane_options(&design_options(board.depth, board.cols));
+        let shown = Shown { motion: false, scope: None, another: true, ..thinking(4, 43) };
+        let still = options.glyphs().still;
+        let row = format!("  {}", shown.row(&options).replacen(still, "\u{283c}", 1));
+        let at = board.row("\u{283c} thinking").unwrap();
+        assert_rows(&board, at..=at, &row, board.depth);
     }
 }
 

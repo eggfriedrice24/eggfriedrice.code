@@ -39,8 +39,10 @@
 //! end of the turn show at once. While the turn
 //! runs, a tick every [`TICK`] moves the status row on. A tick that finds no change
 //! does not move the clock of the frames either; a tick that finds a change waits for
-//! that change's frame and goes with it. A resize of the window (SIGWINCH) draws the
-//! live zone again at the new width.
+//! that change's frame and goes with it. At a tick the loop also asks [`turns_file`]
+//! whether a turn of another terminal runs at the same place, for the note of the
+//! status row; it looks at the file at most once a second. A resize of the window
+//! (SIGWINCH) draws the live zone again at the new width.
 //! After a stop (Ctrl+Z, then `fg`, SIGCONT) the live zone starts again below the
 //! shell's lines, and the cursor hides again.
 //! While a card or an answer line waits for the user here, and `notify.terminal` lets
@@ -106,6 +108,7 @@
 //! file of its own; the loop writes those files ([`call_files`]).
 
 pub(crate) mod call_files;
+mod turns_file;
 mod view;
 
 use std::pin::Pin;
@@ -384,6 +387,7 @@ pub(crate) async fn follow(
         fence_lines: FenceLines::default(),
         call_files: (!ctx.term.ssh)
             .then(|| call_files::CallFiles::new(call_files::dir_in(ctx.dirs.runtime()))),
+        turns: turns_file::TurnsFile::new(ctx.dirs.runtime()),
     };
     // The first frame shows the status row and the notes before the first event.
     let result = match follower.paint(out, view, false) {
@@ -525,6 +529,9 @@ struct Follower<'a> {
     /// `None` when no file link goes out, such as over SSH (D15).
     call_files: Option<call_files::CallFiles>,
     fence_lines: FenceLines,
+    /// The reader of the running turns, for the note of a turn of another terminal at
+    /// the same place in the status row (D8).
+    turns: turns_file::TurnsFile,
 }
 
 /// The answer to a `jobs.stop`, which comes when the job ended.
@@ -807,6 +814,9 @@ impl Follower<'_> {
     /// change; a change waits for its own frame, and the tick goes with it.
     fn ticked(&mut self, out: &mut Output, view: &mut TurnView) -> Result<(), CliError> {
         self.tick = None;
+        if let Some(another) = self.turns.poll(self.ctx.clock.now(), self.target.conversation) {
+            view.set_another_turn(another);
+        }
         if !view.wants_frame() {
             return self.paint(out, view, true);
         }

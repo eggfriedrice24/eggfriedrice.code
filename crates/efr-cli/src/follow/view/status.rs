@@ -12,8 +12,10 @@
 //!
 //! The notes are the fullest usage window of the turn's account from 90 %, such as
 //! `5-hour 92%` (the `limits` draft, TM-Accounts 10), `no data for 25s` after 20 s of
-//! silence of the model and `away` while efr counts the user away from the
-//! conversation (`presence_changed`), all in the `warning` role without bold. The detail
+//! silence of the model, `away` while efr counts the user away from the conversation
+//! (`presence_changed`) and `another terminal runs a turn here` while a turn of another
+//! terminal runs in the same project or folder (LN7-Status, the follow loop reads
+//! `turns.tsv`), all in the `warning` role without bold. The detail
 //! is what the state works on: the size and the newest words of a tool input that the
 //! model writes ([`State::detail`]), what the reviewer reviews, in the
 //! `text` role, or the newest step of web search with `+2` for the others that run
@@ -27,7 +29,8 @@
 //! mode adds ` · full` with `full` in the `error` role. A turn that waits behind another
 //! one shows no gauge and no model.
 //!
-//! A narrow row drops, in this order: the detail, the account and the effort of the
+//! A narrow row drops, in this order: the detail, the long form of the note of another
+//! terminal (`another turn here` then stands for it), the account and the effort of the
 //! model, the model, the gauge, the notes. These go before the words of the state are cut; a state
 //! keeps at least [`MIN_WORDS`] columns, and the state, the time, the scope and `full`
 //! never go. A long directory of the scope is cut from the
@@ -89,6 +92,11 @@ const NOTE_GAP: &str = "  ";
 
 /// What the row says while efr counts the user away.
 const AWAY: &str = "away";
+
+/// What the row says while a turn of another terminal runs in the same project or
+/// folder (LN7-Status), and its short form for a row with no room for it.
+const ANOTHER_TURN: &str = "another terminal runs a turn here";
+const ANOTHER_TURN_SHORT: &str = "another turn here";
 
 /// What the row says while the turn runs in full mode; the running call's row says it
 /// too, while the status row hides.
@@ -281,6 +289,8 @@ pub(crate) struct Status {
     context: Option<ContextUse>,
     /// efr counts the user away from the conversation.
     away: bool,
+    /// A turn of another terminal runs in the same project or folder.
+    another_turn: bool,
     /// The turn runs in full mode.
     full: bool,
     /// The scope of the prompt.
@@ -308,6 +318,7 @@ impl Status {
             stirred: false,
             context: None,
             away: false,
+            another_turn: false,
             full: false,
             scope: None,
             model: None,
@@ -356,6 +367,11 @@ impl Status {
     /// efr counts the user away from the conversation, or present.
     pub(crate) fn set_away(&mut self, away: bool) {
         self.away = away;
+    }
+
+    /// A turn of another terminal runs in the same project or folder, or none.
+    pub(crate) fn set_another_turn(&mut self, another: bool) {
+        self.another_turn = another;
     }
 
     /// The turn runs in full mode, or not.
@@ -509,6 +525,11 @@ impl Status {
             .into_iter()
             .filter(|(note, _)| take(gap + text_width(note, method)))
             .collect();
+        // NOTE: the note of another terminal stands after the other notes, so it goes
+        // first of them; it takes its short form here and its long form only when every
+        // other field has its room (LN7-Status: `another turn here` at 60 columns).
+        let short = text_width(ANOTHER_TURN_SHORT, method);
+        let another = self.another_turn && take(gap + short);
         let gauge = self
             .context
             .as_ref()
@@ -522,6 +543,7 @@ impl Status {
             take(text_width(whole, method).saturating_sub(name))
         });
         let model = whole.clone().or_else(|| named.map(|model| model.name.clone()));
+        let another_whole = another && take(text_width(ANOTHER_TURN, method) - short);
         // The state, cut to what the row has left.
         let state = format::cut_pieces(&[(words, Tone::Dim)], room, glyphs.more, method);
         room = room.saturating_sub(format::pieces_width(&state, method));
@@ -530,8 +552,9 @@ impl Status {
         // NOTE: the detail leaves a narrow row first, so it shows only when no other
         // field had to go.
         let gauged = self.context.as_ref().and_then(Gauge::of).is_some();
-        let dropped =
-            !queued && ((gauged && gauge.is_none()) || (self.model.is_some() && whole.is_none()));
+        let dropped = (another && !another_whole)
+            || (!queued
+                && ((gauged && gauge.is_none()) || (self.model.is_some() && whole.is_none())));
         // NOTE: the end of a detail of web search, `  +2`, stays when its query is cut.
         let detail = self.detail().filter(|_| !dropped).and_then(|(detail, tone, kept)| {
             let left = room.checked_sub(gap)?;
@@ -570,6 +593,10 @@ impl Status {
         }
         for (note, tone) in &notes {
             field(&mut row, note, *tone);
+        }
+        if another {
+            let note = if another_whole { ANOTHER_TURN } else { ANOTHER_TURN_SHORT };
+            field(&mut row, note, Tone::Attention);
         }
         if let Some((detail, tone)) = &detail {
             field(&mut row, detail, *tone);

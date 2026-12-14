@@ -2028,6 +2028,44 @@ async fn a_tick_moves_the_spinner_and_writes_only_the_status_row() {
     result.unwrap();
 }
 
+/// D8 of r017 slice 2: a tick reads the running turns that efrd writes, and the status
+/// row says so while a turn of another terminal runs at the place of this turn. The
+/// note goes when that turn ends.
+#[tokio::test]
+async fn a_tick_notes_a_turn_of_another_terminal_at_the_same_place() {
+    let env = TestEnv::new();
+    let (clock, ctx) = test_clock(&env);
+    let file = env.dirs.runtime().join("turns.tsv");
+    let own = format!("/dev/pts/3\t{}\t/home/u/p/app\n", crate::testing::CONVERSATION);
+    let other = "/dev/pts/4\t019a9b11-3d00-7a10-8b20-0000000000aa\t/home/u/p/app\n";
+    std::fs::write(&file, format!("{own}{other}")).unwrap();
+    let note = "another terminal runs a turn here";
+    let timing = clock.clone();
+    let (result, _, _) = run_view(&env, &ctx, started_view(), |mut conn, seen| async move {
+        let sub = subscribed(&mut conn, 10).await;
+        timing.wait_for_sleeps(1).await;
+        timing.advance(super::TICK);
+        shows(&seen, note).await;
+        // The other turn ends: efrd writes the file again, and the reader sees it at
+        // its next look, a second after the last one.
+        std::fs::write(&file, own).unwrap();
+        for _ in 0..10 {
+            timing.wait_for_sleeps(1).await;
+            timing.advance(super::TICK);
+        }
+        let gone = |text: &str| {
+            let mut grid = crate::testing::Grid::new(80);
+            grid.write(text);
+            !grid.lines().iter().any(|row| row.contains(note))
+        };
+        shows_on(&seen, Stream::Stdout, gone).await;
+        conn.item(sub, &item(11, turn_completed())).await;
+        conn.until_closed().await;
+    })
+    .await;
+    result.unwrap();
+}
+
 #[tokio::test]
 async fn text_right_after_a_tick_shows_at_once() {
     let env = TestEnv::new();

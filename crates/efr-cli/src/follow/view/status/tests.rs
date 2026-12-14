@@ -400,4 +400,64 @@ fn the_limit_of_the_account_stands_after_the_model_from_90_percent() {
     );
 }
 
+/// D8 of r017 slice 2: the note of a turn of another terminal stands after the other
+/// notes. A row with no room for its long form shows the short form before the model
+/// leaves it; a narrower row drops the note with the notes, and the detail goes before
+/// the long form does.
+#[test]
+fn another_terminal_is_the_last_note_and_has_a_short_form() {
+    let row = |width: u16, away: bool, another: bool, state: State| {
+        let mut status = started(false);
+        status.set(state);
+        status.stir();
+        status.set_context(efr_protocol::ContextUse {
+            tokens: 43_000,
+            limit: 100_000,
+            window: 272_000,
+        });
+        status.set_model(Some(super::Model {
+            account: Some("work".to_owned()),
+            name: "claude-opus-5-5".to_owned(),
+            effort: Some("high".to_owned()),
+        }));
+        status.set_scope(Some("app".to_owned()));
+        status.set_away(away);
+        status.set_another_turn(another);
+        status.at(at(4_000), false);
+        bare(&status.row(at(4_000), &RenderOptions::new(width).with_colour(ColourMode::None)))
+    };
+    let thinking = || State::Thinking;
+    assert_eq!(
+        row(100, false, true, thinking()),
+        "\u{2022} thinking   4s   ctx 43%   work/claude-opus-5-5 high   app   \
+         another terminal runs a turn here\n"
+    );
+    assert_eq!(
+        row(60, false, true, thinking()),
+        "\u{2022} thinking   4s   ctx 43%   app   another turn here\n"
+    );
+    assert_eq!(
+        row(80, true, true, thinking()),
+        "\u{2022} thinking   4s   ctx 43%   claude-opus-5-5   app   away   another turn here\n"
+    );
+    assert_eq!(
+        row(45, false, true, thinking()),
+        "\u{2022} thinking   4s   app   another turn here\n"
+    );
+    assert_eq!(row(40, false, true, thinking()), "\u{2022} thinking   4s   ctx 43%   app\n");
+    // The detail of a state goes before the long form of the note: with no room for
+    // both, the row has no detail and the short form.
+    let input =
+        || State::Preparing { call: 0, tool: "write".to_owned(), bytes: 3_250, words: None };
+    assert_eq!(
+        row(101, false, false, input()),
+        "\u{2022} preparing write   4s   ctx 43%   work/claude-opus-5-5 high   app   3.2 KB\n"
+    );
+    assert_eq!(
+        row(101, false, true, input()),
+        "\u{2022} preparing write   4s   ctx 43%   work/claude-opus-5-5 high   app   \
+         another turn here\n"
+    );
+}
+
 mod design;

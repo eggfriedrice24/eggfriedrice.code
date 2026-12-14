@@ -802,6 +802,9 @@ pub(crate) struct TurnView {
     /// efr counts the user away from the conversation (`presence_changed`): the status
     /// row says so, and so does the card of a question, which waits only a short time.
     away: bool,
+    /// A turn of another terminal runs at the place of this turn (`turns.tsv`, D8): the
+    /// status row says so.
+    another_turn: bool,
     /// What the lines at the end of the turn name, gathered while it runs.
     // NOTE: boxed, so a view that follows a turn keeps the future of `efr send` small.
     ending: Box<Ending>,
@@ -922,6 +925,7 @@ impl TurnView {
             reviewed: HashMap::new(),
             commands: HashMap::new(),
             away: false,
+            another_turn: false,
             ending: Box::default(),
             end_facts: None,
             surface: None,
@@ -1205,9 +1209,20 @@ impl TurnView {
                 status.set(State::Queued);
             }
             status.set_away(self.away);
+            status.set_another_turn(self.another_turn);
             status.set_scope(self.shown_scope());
             status.set_model(self.kept.model.clone());
             self.status = Some(status);
+            self.dirty = true;
+        }
+    }
+
+    /// A turn of another terminal runs at the place of this turn, or none: the status
+    /// row says so with a note (LN7-Status).
+    pub(crate) fn set_another_turn(&mut self, another: bool) {
+        self.another_turn = another;
+        if let Some(status) = &mut self.status {
+            status.set_another_turn(another);
             self.dirty = true;
         }
     }
@@ -3088,6 +3103,7 @@ impl TurnView {
             let mut status = Status::new(self.look.motion);
             status.set(State::Queued);
             status.set_away(self.away);
+            status.set_another_turn(self.another_turn);
             status.set_scope(self.shown_scope());
             if let Some(context) = context {
                 status.set_context(context);

@@ -290,9 +290,20 @@ Replies:
   90 % takes it away); `no data for 25s` after 20 s without an event or a draft while it waits for the
   model or writes (the state then says `waiting for the model`), and `away` while efr
   counts the user away from the conversation (`presence_changed`, from `efr away`,
-  `,away` or no input for a while), until the next `presence_changed` says present.
+  `,away` or no input for a while), until the next `presence_changed` says present;
+  last `another terminal runs a turn here` while a turn of another terminal runs in the
+  same project, or outside projects in the same folder (LN7-Status, D8 of r017 slice
+  2). The follow loop reads that from `<runtime dir>/turns.tsv`, which efrd writes
+  (`follow/turns_file.rs`): at a tick it looks at the file at most once a second with
+  one `stat`, and reads it only when its stamp (inode, time, size) changed. It reads no
+  projects file: the place of the turn is the place of the line of its own
+  conversation, and a line counts when it has another conversation, a terminal that is
+  not `-` and not the terminal of the own line, and the same place. With no own line
+  the row has no note.
   While a call runs and the status row hides, the call's own row shows `full` after its
-  time. A narrow row drops, in this order: the detail, the account and the effort of
+  time. A narrow row drops, in this order: the detail, the long form of the note of
+  another terminal (`another turn here` then stands for it, as at 60 columns), the
+  account and the effort of
   the model, the model, the gauge, the notes; the state keeps 10 columns (`MIN_WORDS`), and the
   state, the time, the scope and `full` never go. A directory of the scope keeps 10
   columns too and is cut from the left, at a `/` when it can (`⌂ …/nftables.d`). A
