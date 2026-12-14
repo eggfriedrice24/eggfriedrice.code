@@ -5,6 +5,7 @@
 // clippy treat its helpers as test code, as it does for unit tests.
 #![cfg(test)]
 
+mod clipboard;
 mod conformance;
 mod replay_screen;
 mod stop;

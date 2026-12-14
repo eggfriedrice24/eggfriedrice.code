@@ -144,6 +144,13 @@ also checks that each glyph of efr's terminal look (`efr_render::Glyphs`: `⌂`,
 column, with mode 2027 on and off, as zle counts them in every locale. A
 wrong count would make `efr` erase one row too many or too few when it draws its live
 zone again.
+`tests/it/clipboard.rs` checks the clipboard fixtures of `efr clip`
+(`crates/efr-cli/tests/fixtures/clip/`) against libghostty-vt: `Terminal::paste` with
+mode 5522 on makes the paste event of each fixture, the exact read of the fixture gets
+the grant of that paste, and the reply (served, empty or `EPERM`) equals the reply of
+the fixture byte for byte, with the password of the fixture in place of the random
+one. It drives libghostty-vt directly; no test of the binary sets the log hook. It
+covers the protocol, not the read of the desktop clipboard in Ghostty's GTK app.
 
 A dev build compiles ghostty in Zig's Debug mode (Cargo sets `DEBUG=true`), which
 takes in roughly 120 KB of plain text per second. The tests feed little, so they take
