@@ -901,9 +901,14 @@ async fn full_turn_holds_a_config_write_by_a_script() {
     let client = daemon.client_for_tty(TTY).await.unwrap();
     let sent = send(&daemon, &client, 1, "run the script", Some(Mode::Full)).await.unwrap();
 
+    // NOTE: the clock moves only after the script wrote the file: a clock that moves
+    // before the write ends the grace time of the full work, and the write is not held.
+    Wait::new("the script's write of config.toml")
+        .until(|| read(&config).contains("[[permissions.rules]]"))
+        .await
+        .unwrap();
     // While the turn waits on the fifo, the watcher's reload is held.
     let held = held_after_watch(&daemon, &client, true).await.unwrap();
-    assert!(read(&config).contains("[[permissions.rules]]"), "the script wrote the file");
     assert_eq!(held.loosens, ["permissions.rules"]);
     // The user's own reload is refused while the full turn runs.
     let refused = reload(&client).await;
