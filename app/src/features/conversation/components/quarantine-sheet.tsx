@@ -2,7 +2,9 @@
 // above the status line and the sheet that the strip or the waiting card opens. The
 // sheet lists only the changes that went to quarantine: the path in mono 13/18
 // text_bright, what it does in 12/16 text_subtle, a hairline between them, then one quiet
-// line. model/quarantine.ts says what each state shows.
+// line. A lone new protected folder (AP-Floor strip A) puts its path first in the answer
+// row of the strip, in mono 11 text_muted, on one line cut in its middle.
+// model/quarantine.ts says what each state shows.
 //
 // The phone can answer Leave only (Q-Quarantine 8, 9). Keep takes a git setting out of
 // quarantine, so it stays at the terminal: both show "Keep on <machine>" in mono 11
@@ -29,7 +31,6 @@ import { findQuarantine, type StreamState } from "@/lib/stream/reducer";
 import type { ConversationRef } from "@/features/machines/model/machine-ref";
 import {
   LEAVE,
-  LEAVE_HINT,
   LEAVE_LABEL,
   quarantineSheet,
   type QuarantineSheetModel,
@@ -104,6 +105,8 @@ export interface QuarantineSheetViewProps {
 interface LeaveRowProps {
   readonly keepElsewhere: string;
   readonly keepLabel: string;
+  /** The VoiceOver hint of Leave, which names what stays in quarantine. */
+  readonly leaveHint: string;
   readonly leaving: boolean;
   /** The last Leave did not arrive: "not sent" in state_error. */
   readonly failed?: boolean;
@@ -141,7 +144,7 @@ function LeaveRow(props: LeaveRowProps) {
       <SmallFilledButton
         label={LEAVE}
         voiceLabel={LEAVE_LABEL}
-        accessibilityHint={LEAVE_HINT}
+        accessibilityHint={props.leaveHint}
         pending={props.leaving}
         pendingLabel="Leaving in quarantine"
         disabled={props.offline === true}
@@ -157,12 +160,7 @@ export function QuarantineSheetView(props: QuarantineSheetViewProps) {
   const bottom = Math.max(useSafeAreaInsets().bottom, MIN_BOTTOM);
   const closed = model.closed;
   return (
-    <View
-      testID="quarantine-sheet"
-      role="dialog"
-      aria-label="Changed git settings"
-      className="bg-surface-1"
-    >
+    <View testID="quarantine-sheet" role="dialog" aria-label={model.title} className="bg-surface-1">
       <ScrollView bounces={false} className="grow-0" contentContainerClassName="px-22 pt-14">
         <View className={cn(closed !== undefined && "opacity-50")}>
           {model.rows.map((row, index) => (
@@ -189,6 +187,7 @@ export function QuarantineSheetView(props: QuarantineSheetViewProps) {
           <LeaveRow
             keepElsewhere={model.keepElsewhere}
             keepLabel={model.keepLabel}
+            leaveHint={model.leaveHint}
             leaving={props.leaving}
             failed={props.failed === true}
             offline={props.offline === true}
@@ -220,7 +219,7 @@ export function QuarantineStripView(props: QuarantineStripViewProps) {
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={model.label}
-        accessibilityHint="Opens the changed git settings."
+        accessibilityHint={model.hint}
         onPress={props.onOpen}
         className="min-h-44 flex-row items-center gap-8 active:opacity-60"
       >
@@ -230,9 +229,23 @@ export function QuarantineStripView(props: QuarantineStripViewProps) {
         </Text>
       </Pressable>
       <View className="min-h-44 flex-row items-center justify-end gap-12">
+        {model.path === undefined ? null : (
+          // The label of the question row says the path already.
+          <Text
+            testID="quarantine-path"
+            numberOfLines={1}
+            ellipsizeMode="middle"
+            accessibilityElementsHidden
+            importantForAccessibility="no"
+            className="flex-1 text-mono-xs text-text-muted"
+          >
+            {model.path}
+          </Text>
+        )}
         <LeaveRow
           keepElsewhere={model.keepElsewhere}
           keepLabel={model.keepLabel}
+          leaveHint={model.leaveHint}
           leaving={props.leaving}
           failed={props.failed === true}
           offline={props.offline === true}

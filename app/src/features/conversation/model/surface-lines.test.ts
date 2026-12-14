@@ -1,11 +1,22 @@
+/// <reference types="vite/client" />
 // The quarantine of auto with the reviewer on (Q-Quarantine 7): no question, one quiet
 // line per changed file that runs code on the card of its call.
 
 import { describe, expect, it } from "vitest";
 
-import { CALL, item, rawEvent, TURN } from "@/lib/protocol/testing";
+import { pathDoesSchema } from "@/lib/protocol/generated-zod";
+import { CALL, item, protocolFixture, rawEvent, TURN } from "@/lib/protocol/testing";
 import { eventItem, run, toolCallStarted, turnStarted } from "@/lib/stream/testing";
-import { surfaceLines, surfaceWhat } from "./exit-words";
+import { PATH_DOES, surfaceLines, surfaceWhat } from "./exit-words";
+
+// The words of `PathDoes::words` in efr-protocol, which the phone copies.
+const PROTOCOL_SUMMARY = import.meta.glob<string>(
+  "../../../../../crates/efr-protocol/src/sandbox/summary.rs",
+  { eager: true, query: "?raw", import: "default" },
+);
+
+/** Each kind of a new protected path, in the order of the fixture of efr-protocol. */
+const PATH_DOES_KINDS = pathDoesSchema.array().parse(protocolFixture("path_does"));
 
 /** A new hook at `path` that went to quarantine. */
 function change(path: string) {
@@ -40,6 +51,44 @@ describe("surfaceLines", () => {
     expect(
       surfaceWhat({ path: "/x", rule: "config_code_key", key: "core.pager", quarantined: true }),
     ).toBe("core.pager");
+  });
+
+  it("names a new protected folder with its kind, as AP-Floor frame 8 shows it", () => {
+    const autostart = {
+      path: "/home/me/.config/autostart",
+      rule: "floor_created",
+      quarantined: true,
+      does: "autostart",
+      dir: true,
+    } as const;
+    expect(surfaceLines([autostart], "/home/me/p/app")).toEqual([
+      "~/.config/autostart (a new folder: a program in it runs at login); moved to quarantine",
+    ]);
+    const kinds = PATH_DOES_KINDS.map((does) => surfaceWhat({ ...autostart, does }));
+    expect(kinds).toEqual([
+      "a new folder: a program in it runs at login",
+      "a new folder: your shell runs it at each start",
+      "a new folder: programs in it are on your PATH",
+      "a new folder: a tool runs code from it",
+      "a new protected folder",
+    ]);
+    expect(surfaceWhat({ ...autostart, does: "shell_startup", dir: false })).toBe(
+      "a new file: your shell runs it at each start",
+    );
+    // efrd before 0.0.17 sends no kind and no `dir`.
+    expect(surfaceWhat({ path: "/x", rule: "floor_created", quarantined: true })).toBe(
+      "a new protected path",
+    );
+  });
+
+  it("has the words of each kind of a new protected path that efr-protocol has", () => {
+    const source = Object.values(PROTOCOL_SUMMARY)[0] ?? "";
+    const rust = [...source.matchAll(/PathDoes::(\w+) => "([^"]+)",/g)].map(([, name, words]) => [
+      (name ?? "").replace(/(?<=.)([A-Z])/g, "_$1").toLowerCase(),
+      words,
+    ]);
+    expect(rust).toHaveLength(PATH_DOES_KINDS.length);
+    expect(Object.fromEntries(rust.filter(([name]) => name !== "unknown"))).toEqual(PATH_DOES);
   });
 
   it("collects the changes of each sandbox_surface_changed on the tool call", () => {

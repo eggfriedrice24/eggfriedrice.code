@@ -22,7 +22,9 @@
 // - With the reviewer off, a call that changed git settings that went to quarantine waits
 //   for the answer whether to keep them (Q-Quarantine 1 to 6): the waiting card with "git
 //   settings changed", then "kept", "left in quarantine", or "not answered · left in
-//   quarantine" in text_muted, with the command as it was, because it ran.
+//   quarantine" in text_muted, with the command as it was, because it ran. A call that
+//   made a protected folder says "new protected folder", and both kinds say "2 protected
+//   changes" (AP-Floor).
 // - The word "error" in an output line is red (design: stderr "error" words).
 // - A step of the provider's web search (TM-Web) has the verb `web` and the query, or
 //   `open` and the page without `https://` and `www.`. Done: `✓ 10 results · 6s` (the
@@ -40,6 +42,7 @@ import { utf8Length } from "@/lib/stream/utf8";
 import { between, clockTime, elapsed } from "./durations";
 import { isNoAnswer, isRefused } from "./exit-words";
 import { byteSize } from "./format";
+import { quarantineAbout, type QuarantineAbout } from "./quarantine";
 
 /** The lines of output of a collapsed block. */
 export const TAIL_LINES = 3;
@@ -92,12 +95,17 @@ export type ToolStatus =
   /** It did not run: its approval was denied or expired, or efr refused its exit. */
   | { readonly kind: "closed"; readonly word: ClosedWord }
   /**
-   * It ran and changed git settings that went to quarantine, and efr asks whether to
-   * keep them (reviewer off, Q-Quarantine 1): the waiting card, "git settings changed".
+   * It ran and changed git settings or made protected folders that went to quarantine,
+   * and efr asks whether to keep them (reviewer off, Q-Quarantine 1, AP-Floor): the
+   * waiting card, "git settings changed" or "new protected folder".
    */
-  | { readonly kind: "settings" }
+  | { readonly kind: "settings"; readonly about: QuarantineAbout }
   /** The quarantine question of the call has its answer (Q-Quarantine 3 and 6). */
-  | { readonly kind: "quarantined"; readonly word: QuarantineWord };
+  | {
+      readonly kind: "quarantined";
+      readonly word: QuarantineWord;
+      readonly about: QuarantineAbout;
+    };
 
 /** The status word of a call that did not run. */
 export type ClosedWord = "denied" | "expired" | "refused" | "did not run";
@@ -136,17 +144,18 @@ export function toolStatus(
   }
   const quarantine = call.quarantine;
   if (quarantine !== undefined) {
-    // The call ran; the status tells the question about its git settings.
+    // The call ran; the status tells the question about its protected changes.
+    const about = quarantineAbout(quarantine.changes);
     if (quarantine.answer === "kept") {
-      return { kind: "quarantined", word: "kept" };
+      return { kind: "quarantined", word: "kept", about };
     }
     if (quarantine.answer === "left") {
-      return { kind: "quarantined", word: "left in quarantine" };
+      return { kind: "quarantined", word: "left in quarantine", about };
     }
     if (quarantine.answer === "not_answered" || turnEnded) {
-      return { kind: "quarantined", word: "not answered · left in quarantine" };
+      return { kind: "quarantined", word: "not answered · left in quarantine", about };
     }
-    return { kind: "settings" };
+    return { kind: "settings", about };
   }
   switch (approval?.status) {
     case "denied":
@@ -457,9 +466,9 @@ export function toolLabel(header: ToolHeader, status: ToolStatus, approval?: Too
     case "reviewing":
       return `${what.trim()}, the reviewer judges it`;
     case "settings":
-      return `${what.trim()}, git settings changed, waiting for you`;
+      return `${what.trim()}, ${status.about.status}, waiting for you`;
     case "quarantined":
-      return `${what.trim()}, git settings ${QUARANTINE_LABELS[status.word]}`;
+      return `${what.trim()}, ${status.about.subject} ${QUARANTINE_LABELS[status.word]}`;
     case "closed":
       switch (status.word) {
         case "denied":

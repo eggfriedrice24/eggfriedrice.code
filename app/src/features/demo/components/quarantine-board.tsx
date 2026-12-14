@@ -1,6 +1,7 @@
 // The Q-Quarantine board of the gallery: the strip and the sheet of the quarantine
-// question of the reviewer off in each state, from the models of quarantine.ts. The
-// cards of the question are in the AU-Auto transcript board. The controls change nothing.
+// question of the reviewer off in each state, from the models of quarantine.ts, with the
+// new protected folder of AP-Floor. The cards of the question are in the AU-Auto
+// transcript board. The controls change nothing.
 
 import { useState } from "react";
 import { View } from "react-native";
@@ -32,6 +33,15 @@ const CHANGES: readonly SurfaceChange[] = [
   { path: `${DEMO_CWD}/.git/config.worktree`, rule: "config_worktree_appeared", quarantined: true },
 ];
 
+/** AP-Floor: a call made a protected folder in the home directory. */
+const AUTOSTART: SurfaceChange = {
+  path: "/home/me/.config/autostart",
+  rule: "floor_created",
+  quarantined: true,
+  does: "autostart",
+  dir: true,
+};
+
 function question(
   changes: readonly SurfaceChange[],
   answer: QuarantineQuestionView["answer"],
@@ -60,6 +70,9 @@ function quarantineCases(): QuarantineCase[] {
     ["5 · answered on the terminal", question(CHANGES, "left"), false],
     ["kept on the terminal", question(one, "kept"), false],
     ["6 · not answered", question(one, "not_answered"), true],
+    ["AP-Floor 3, 5 · a new protected folder", question([AUTOSTART], "pending"), false],
+    ["AP-Floor 6, 7 · both kinds", question([...one, AUTOSTART], "pending"), false],
+    ["AP-Floor 9 · left in quarantine", question([AUTOSTART], "left"), false],
   ];
   return cases.map(([name, asked, ended]) => ({
     name,

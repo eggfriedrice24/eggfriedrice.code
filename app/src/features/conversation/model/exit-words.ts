@@ -16,7 +16,7 @@
 // - A change to a git setting or another file that runs code is one quiet line of the
 //   card of its call: moved to quarantine, or left in place (Q-Quarantine 7).
 
-import type { Grant, PauseReason, Risk, SurfaceChange } from "@/lib/protocol/generated";
+import type { Grant, PathDoes, PauseReason, Risk, SurfaceChange } from "@/lib/protocol/generated";
 import type {
   ExitCallView,
   ExitVerdictView,
@@ -376,13 +376,48 @@ export function reviewerRow(verdict: string, rationale: string): string {
 /**
  * What a change to a git setting or another file that runs code does, as efr names it
  * (`SurfaceChange::what` of efr-protocol): the code key it sets, else its rule in words.
+ * A new protected path also names its kind (AP-Floor): `a new folder: a program in it
+ * runs at login`.
  */
 export function surfaceWhat(change: SurfaceChange): string {
   if (change.key !== undefined && change.key !== null) {
     return change.key;
   }
+  if (change.rule === FLOOR_CREATED) {
+    const does = change.does;
+    const noun = floorNoun(change);
+    return does === undefined || does === null || does === "unknown"
+      ? `a new protected ${noun}`
+      : `a new ${noun}: ${PATH_DOES[does]}`;
+  }
   return SURFACE_RULES[change.rule] ?? change.rule.replace(/_/g, " ");
 }
+
+/** The rule of a protected path that a call made (`FLOOR_CREATED` of efr-protocol). */
+export const FLOOR_CREATED = "floor_created";
+
+/** The noun of a new protected path: a folder, a file, or a path. */
+export type FloorNoun = "folder" | "file" | "path";
+
+/**
+ * The noun of the new protected path of `change`. efrd of 0.0.17 sets `does` on each such
+ * change and `dir` on a folder only, so a change with a kind and no `dir` is a file. An
+ * older efrd sets neither, so its change is a path.
+ */
+export function floorNoun(change: SurfaceChange): FloorNoun {
+  if (change.does === undefined || change.does === null) {
+    return "path";
+  }
+  return change.dir === true ? "folder" : "file";
+}
+
+/** What a new protected path does (`PathDoes::words` of efr-protocol, T5). */
+export const PATH_DOES: Readonly<Record<Exclude<PathDoes, "unknown">, string>> = {
+  autostart: "a program in it runs at login",
+  shell_startup: "your shell runs it at each start",
+  path_dir: "programs in it are on your PATH",
+  tool_config: "a tool runs code from it",
+};
 
 const SURFACE_RULES: Readonly<Record<string, string>> = {
   commondir_in_main_git_dir: "a commondir that points git at another config",
@@ -399,7 +434,6 @@ const SURFACE_RULES: Readonly<Record<string, string>> = {
   modules_too_deep: "submodule git dirs deeper than efr checks",
   alternates_changed: "git objects from another place",
   protected_name_created: "a new agent or editor config",
-  floor_created: "a new protected path",
 };
 
 /**

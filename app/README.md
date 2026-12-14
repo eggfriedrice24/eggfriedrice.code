@@ -36,6 +36,10 @@ with iOS 26: pairing, chat, approvals, steer, queue and the conversations sheet 
   answers Leave (Q-Quarantine 8, 9); efrd refuses a Keep from a phone
   (`RemoteSurfaceAnswer`), so the strip and the sheet show "Keep on <machine>" where the
   Keep button was, and the status line says "waiting for you".
+- A new protected folder (AP-Floor): a call that made a folder such as
+  `~/.config/autostart` asks "keep 1 new protected folder?" with the path in the second
+  row, and the card says "new protected folder". A call that did both asks "keep 1 git
+  change and 1 new folder?" and the card says "2 protected changes".
 - The Face ID unlock (S-Lock, round 9): a switch in Settings, off by default. With it
   on, the app locks at a cold start and after 5 minutes in the background
   (features/navigation/model/app-lock.ts), the lock screen and the cover lie over the
@@ -733,6 +737,24 @@ Notifications frames of Settings.
     no push. A new install: push works after the next pairing.
 72. The 0.0.12 app from TestFlight against efrd 0.0.13: no error, the plus stays off,
     no push.
+
+### A new protected folder (0.0.17)
+
+`src/features/conversation/model/quarantine.ts` (`quarantineAbout`) gives the words of
+a question about git settings, about new protected folders, or about both (board
+AP-Floor). These checks need the iPhone:
+
+73. AP-Floor 3 and 5 (gallery "Q-Quarantine"): the strip says "keep 1 new protected
+    folder?". The second row has the path at its left in mono 11 text_muted, on one
+    line, cut in its middle when it is long, then "Keep on desktop" and the capsule
+    Leave. VoiceOver reads "New protected folder: keep 1 new protected folder?
+    ~/.config/autostart" once, and does not read the path again. The sheet shows the
+    path, "a new folder: a program in it runs at login" and the quiet line of the kind.
+74. AP-Floor 6 and 7: the strip says "keep 1 git change and 1 new folder?" with no path,
+    and the waiting card says "2 protected changes".
+75. AP-Floor 8 (gallery "AU-Auto"): with the reviewer on, the card has one quiet line,
+    "~/.config/autostart (a new folder: a program in it runs at login); moved to
+    quarantine", and no strip.
 
 ## Rules of the app
 

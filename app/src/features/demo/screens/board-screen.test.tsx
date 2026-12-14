@@ -104,6 +104,11 @@ describe("the component boards of the gallery", () => {
     expect(screen.getByText("host network")).toBeOnTheScreen();
     expect(screen.getByTestId("pause-line")).toBeOnTheScreen();
     expect(screen.getByText(".git/config (core.fsmonitor); moved to quarantine")).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "~/.config/autostart (a new folder: a program in it runs at login); moved to quarantine",
+      ),
+    ).toBeOnTheScreen();
     expect(screen.getByText("left in quarantine")).toBeOnTheScreen();
     expect(screen.getByTestId("account-out")).toBeOnTheScreen();
   });
@@ -119,8 +124,10 @@ describe("the component boards of the gallery", () => {
     await showBoard("Q-Quarantine");
     expect(screen.getAllByText("keep .git/config (core.fsmonitor)?").length).toBe(1);
     expect(screen.getByText("keep 4 git changes?")).toBeOnTheScreen();
-    expect(screen.getByText("left in quarantine · on desktop")).toBeOnTheScreen();
-    expect(screen.getAllByTestId("quarantine-sheet")).toHaveLength(5);
+    expect(screen.getAllByText("left in quarantine · on desktop")).toHaveLength(2);
+    expect(screen.getByText("keep 1 new protected folder?")).toBeOnTheScreen();
+    expect(screen.getByText("keep 1 git change and 1 new folder?")).toBeOnTheScreen();
+    expect(screen.getAllByTestId("quarantine-sheet")).toHaveLength(8);
   });
 
   it("draws the unlock row of Settings in each state of round 9", async () => {

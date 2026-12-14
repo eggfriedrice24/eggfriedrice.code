@@ -372,7 +372,8 @@ function exitRecord(line: string, exits: ExitKind[]): ExitRecord {
 /**
  * AU-Auto, Q-Quarantine and AC-Out in one conversation: the reviewer allows a call with
  * the host network, refuses one and pauses; a call changes git settings with the
- * reviewer on, and another with the reviewer off, which the terminal answers; the next
+ * reviewer on, one makes a protected folder (AP-Floor 8), and another changes git
+ * settings with the reviewer off, which the terminal answers; the next
  * turn runs on another account; the last one fails because its account is out.
  */
 function auto(id: NewId): DemoConversationScript {
@@ -454,6 +455,42 @@ function auto(id: NewId): DemoConversationScript {
     })
     .said(hooks, 0, "The hooks are installed. One git setting went to quarantine.")
     .done(hooks);
+  // AP-Floor 8: with the reviewer on, a new protected folder is one quiet line too.
+  const login = id();
+  const autostart = id();
+  script
+    .prompt(login, "start syncthing when I log in", id())
+    .toolDone(
+      login,
+      autostart,
+      "shell",
+      {
+        command: "mkdir -p ~/.config/autostart && cp syncthing-start.desktop ~/.config/autostart/",
+      },
+      "",
+    )
+    .event({
+      kind: "sandbox_surface_changed",
+      turn_id: login,
+      call_id: autostart,
+      changes: [
+        {
+          path: "/home/me/.config/autostart",
+          rule: "floor_created",
+          quarantined: true,
+          does: "autostart",
+          dir: true,
+        },
+      ],
+      quarantined: true,
+      asks: false,
+    })
+    .said(
+      login,
+      0,
+      "The entry is made, but efr moved the new autostart folder to quarantine. Tell me if you want it back.",
+    )
+    .done(login);
   const asked = id();
   const install = id();
   const question = id();

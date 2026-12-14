@@ -21,7 +21,9 @@
 //   whether it moved to quarantine or stayed in place (Q-Quarantine 7).
 // - With the reviewer off, a call whose git settings went to quarantine is a waiting card
 //   too (Q-Quarantine 1): "git settings changed" and the chevron; a tap opens the sheet
-//   that lists them. After the answer only the status word changes, in text_muted.
+//   that lists them. A new protected folder says "new protected folder", and both kinds
+//   "2 protected changes" (AP-Floor). After the answer only the status word changes, in
+//   text_muted.
 // - The writing block shows a tool input that the model still writes: "writing patch",
 //   the braille cell and the size that grows.
 
@@ -119,7 +121,7 @@ export function ToolBlockView(props: ToolBlockViewProps) {
             accessibilityHint={
               waiting
                 ? status0.kind === "settings"
-                  ? "Opens the changed git settings."
+                  ? status0.about.openHint
                   : "Opens the approval."
                 : expanded
                   ? "Shows less output."
@@ -279,7 +281,7 @@ export function StatusMark(props: { readonly status: ToolStatus }) {
     return (
       <View className="flex-row items-center gap-6">
         <Dot size="large" />
-        <Text className="text-mono-xs text-accent-primary">git settings changed</Text>
+        <Text className="text-mono-xs text-accent-primary">{status.about.status}</Text>
         <SymbolIcon name="chevron.right" size={10} tone="text_muted" weight="heavy" />
       </View>
     );

@@ -267,6 +267,146 @@ describe("the quarantine sheet", () => {
   });
 });
 
+/** Renders the tool card of the call of a question about `changes`. */
+async function renderCard(changes: readonly SurfaceChange[]) {
+  const call = streamWith(changes).state.turns.get("t1")?.tools.get("c1");
+  if (call === undefined) {
+    throw new Error("no call");
+  }
+  await render(
+    <ToolBlockView
+      call={call}
+      turnEnded={false}
+      expanded={false}
+      onToggle={jest.fn()}
+      onOpenApproval={jest.fn()}
+    />,
+  );
+}
+
+describe("a new protected folder (AP-Floor)", () => {
+  const AUTOSTART: SurfaceChange = {
+    path: "/home/me/.config/autostart",
+    rule: "floor_created",
+    quarantined: true,
+    does: "autostart",
+    dir: true,
+  };
+
+  it("asks by the kind and puts the path first in the answer row of the strip", async () => {
+    // Frame 3: strip A.
+    const onOpen = jest.fn<(callId: string) => void>();
+    await render(
+      wrapper(
+        <ApprovalStrip
+          stream={streamWith([AUTOSTART])}
+          conversation={REF}
+          machineName="desktop"
+          connected
+          caller={new FakeCaller()}
+          onOpen={onOpen}
+        />,
+      ),
+    );
+    expect(screen.getByText("keep 1 new protected folder?")).toBeOnTheScreen();
+    const path = screen.getByTestId("quarantine-path", { includeHiddenElements: true });
+    expect(path).toHaveTextContent("~/.config/autostart");
+    expect(path.props.ellipsizeMode).toBe("middle");
+    expect(path.props.numberOfLines).toBe(1);
+    expect(path.props.className).toContain("text-text-muted");
+    expect(path.props.className).toContain("text-mono-xs");
+    const question = screen.getByRole("button", {
+      name: "New protected folder: keep 1 new protected folder? ~/.config/autostart",
+    });
+    expect(question.props.accessibilityHint).toBe("Opens the new protected folder.");
+    await fireEvent.press(question);
+    expect(onOpen).toHaveBeenCalledWith("c1");
+    expect(screen.getByText("Keep on desktop")).toBeOnTheScreen();
+    expect(screen.queryByRole("button", { name: /^Keep/ })).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Leave in quarantine" }).props.accessibilityHint,
+    ).toBe("The new folder stays in quarantine.");
+  });
+
+  it("lists the folder and what it does in the sheet", async () => {
+    // Frame 5.
+    await render(
+      wrapper(
+        <ApprovalSheet
+          stream={streamWith([AUTOSTART])}
+          conversation={REF}
+          callId="c1"
+          machineName="desktop"
+          connected
+          caller={new FakeCaller()}
+          onClose={jest.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByTestId("quarantine-sheet").props["aria-label"]).toBe("New protected folder");
+    expect(screen.getByText("~/.config/autostart")).toBeOnTheScreen();
+    expect(screen.getByText("a new folder: a program in it runs at login")).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "A new folder whose programs run at login, moved to quarantine, where nothing reads it.",
+      ),
+    ).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Leave in quarantine" })).toBeOnTheScreen();
+  });
+
+  it("counts both kinds in the strip, and lists both in the sheet", async () => {
+    // Frames 6 and 7.
+    const stream = streamWith([FSMONITOR, AUTOSTART]);
+    await render(
+      wrapper(
+        <ApprovalStrip
+          stream={stream}
+          conversation={REF}
+          machineName="desktop"
+          connected
+          caller={new FakeCaller()}
+          onOpen={jest.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByText("keep 1 git change and 1 new folder?")).toBeOnTheScreen();
+    expect(screen.queryByTestId("quarantine-path", { includeHiddenElements: true })).toBeNull();
+    await render(
+      wrapper(
+        <ApprovalSheet
+          stream={stream}
+          conversation={REF}
+          callId="c1"
+          machineName="desktop"
+          connected
+          caller={new FakeCaller()}
+          onClose={jest.fn()}
+        />,
+      ),
+    );
+    expect(screen.getByText(".git/config")).toBeOnTheScreen();
+    expect(screen.getByText("~/.config/autostart")).toBeOnTheScreen();
+    expect(
+      screen.getByText(
+        "Git settings and folders that run programs, moved to quarantine, where nothing reads them.",
+      ),
+    ).toBeOnTheScreen();
+  });
+
+  it("waits on the card with new protected folder, or 2 protected changes", async () => {
+    // Frames 3 and 6: the status of the waiting card.
+    await renderCard([AUTOSTART]);
+    expect(screen.getByText("new protected folder")).toBeOnTheScreen();
+    expect(
+      screen.getByRole("button", {
+        name: "Command ./scripts/setup-dev.sh, new protected folder, waiting for you",
+      }).props.accessibilityHint,
+    ).toBe("Opens the new protected folder.");
+    await renderCard([FSMONITOR, AUTOSTART]);
+    expect(screen.getByText("2 protected changes")).toBeOnTheScreen();
+  });
+});
+
 describe("the card of a call whose git settings went to quarantine", () => {
   it("waits with git settings changed, and opens the sheet on a tap", async () => {
     const state = streamWith([FSMONITOR]).state;
