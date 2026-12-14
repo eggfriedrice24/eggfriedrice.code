@@ -53,7 +53,10 @@ shell. The keys that the user types during a query are lost or mixed with the re
    up: the row goes and the line stays as it was. An Esc with no byte after it for
    0.2 s is the Esc key; a byte sooner can be the rest of a packet that a slow link
    split. The widget does not return between the two runs, so zle reads no byte of
-   the reply. A reply that comes after Esc goes to the drain.
+   the reply. A reply that comes after Esc goes to the drain. In a capture on Ghostty
+   1.4.0 with `clipboard-read` not set, the read of a paste got no dialog and its
+   reply came in 2 ms. A read with no password got the dialog; the clicks came after
+   1.5 s (Deny) and 7.5 s (Allow).
 
 4. **Typed keys come back.** The keys that the user types during the read go back to
    the line with `zle -U`, in their order.
@@ -70,13 +73,16 @@ shell. The keys that the user types during a query are lost or mixed with the re
    one in the wait, is a person who clicked Deny in the dialog. Then nothing is added,
    the line says `efr: Ghostty denied the clipboard read. Nothing was added. To allow
    it for good: clipboard-read = allow in the Ghostty config.`, and the paste stays
-   on: the next paste asks again. A click on Deny is no failed read.
+   on: the next paste asks again. A click on Deny is no failed read. The 250 ms rests
+   on the source of Ghostty, which answers the policy at once; the capture did not run
+   the policy.
 
 7. **The gate.** `attachments.paste`: `auto` means Ghostty 1.4.0 or later, outside
    tmux, GNU screen and zellij, with stdout a terminal; `on` means every terminal;
    `off` means never. efrd writes `paste off` to the prompt file of the plugin when
    `attachments.enabled` is false. The plugin shares one gate function with the
-   desktop notice.
+   desktop notice. Over SSH the gate is the same. Inside tmux, `on` turns the mode on
+   in tmux, but tmux does not send it to the terminal, so a paste is text.
 
 ## Consequences
 
