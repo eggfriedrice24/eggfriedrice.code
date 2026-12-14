@@ -180,8 +180,8 @@ use std::time::Duration;
 
 use efr_protocol::{
     ApprovedBy, CallId, ContextUse, Draft, DraftPart, EffectiveSettings, ErrorBody, Event,
-    EventEnvelope, ExitInfo, FileChanges, Grant, InputWait, JobId, JudgeKind, Launch, Presence,
-    QuestionId, Seq, ShellCommandEnd, TurnId, TurnInterruptResult, Verdict,
+    EventEnvelope, ExitInfo, FileChanges, InputWait, JobId, JudgeKind, Presence, QuestionId, Seq,
+    ShellCommandEnd, TurnId, TurnInterruptResult, Verdict,
 };
 use efr_render::{RenderOptions, WidthMethod, display_width, render_trace};
 use jiff::Timestamp;
@@ -782,9 +782,9 @@ pub(crate) struct TurnView {
     /// The most network that a contained call of this turn had (efr's proxy, also for a
     /// job's start, or the whole network): the end of the turn says so.
     traced_network: sandbox::TraceNetwork,
-    /// Calls that run in the sandbox, whose failure says so, each with whether it has
-    /// the network view (`Grant::NetView`) and the whole network (`Grant::OpenNetwork`).
-    contained: HashMap<CallId, (bool, bool)>,
+    /// Calls that run in the sandbox, whose failure says so, each with its views of the
+    /// host and whether it has the whole network (`Grant::OpenNetwork`).
+    contained: HashMap<CallId, sandbox::Launched>,
     /// The exit of each call, for the lines of its approval and of the reviewer.
     exits: HashMap<CallId, sandbox::Requested>,
     /// The row of what the reviewer thought of a call's exit before it handed the
@@ -2212,9 +2212,8 @@ impl TurnView {
                 }
                 // NOTE: the waits of the turn ahead show here too, so a call of it in
                 // the sandbox must never get an answer that may be a secret either.
-                if let Some(Launch::Contained { grants }) = launch {
-                    let open = grants.contains(&Grant::OpenNetwork);
-                    self.contained.insert(*call_id, (grants.contains(&Grant::NetView), open));
+                if let Some(launched) = sandbox::Launched::of(launch.as_ref()) {
+                    self.contained.insert(*call_id, launched);
                 }
                 Step::default()
             }
@@ -2784,7 +2783,9 @@ impl TurnView {
                         .collect()
                 })
                 .unwrap_or_default();
-            let trace = sandbox::contained_trace(self.in_project, net_view, network, &wrote);
+            // NOTE: the buses of a call are on its own row (D6).
+            let views = sandbox::Views { net: net_view, ..sandbox::Views::default() };
+            let trace = sandbox::contained_trace(self.in_project, views, network, &wrote);
             // NOTE: whole, not cut to the width as a note is: it says where the calls
             // wrote. On a terminal efr wraps it at its words in the lane, each next row
             // 2 columns further in, as a row of the full form.

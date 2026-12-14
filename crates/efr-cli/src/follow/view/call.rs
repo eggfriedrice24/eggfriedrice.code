@@ -357,6 +357,8 @@ pub(crate) struct Call {
     image: Option<String>,
     /// What a shell call changed, which its row names after its label (`changed`).
     fact: Option<FileChanges>,
+    /// The `sandbox:` row of a call that had a view of the host ([`Call::traced`]).
+    trace: Option<String>,
     /// The rows of the command under the label of a long shell command while it runs,
     /// and the columns that they were wrapped in ([`Call::fit`]): a frame wraps the
     /// command again only when the width changed.
@@ -376,6 +378,7 @@ impl Call {
             background: false,
             image: None,
             fact: None,
+            trace: None,
             command: None,
         }
     }
@@ -438,6 +441,12 @@ impl Call {
         self.fact = changes
             .filter(|changes| self.shell() && (!changes.files.is_empty() || changes.more > 0))
             .cloned();
+    }
+
+    /// The call ran in the sandbox with a view of the host: `trace` is its `sandbox:` row
+    /// (`format::sandbox::call_trace`), which the full form writes under its command.
+    pub(crate) fn traced(&mut self, trace: Option<String>) {
+        self.trace = trace;
     }
 
     /// The call ended with `attachments`: the first image of them is what it read.
@@ -557,8 +566,9 @@ impl Call {
     /// that went well. The head is the row of the call with nothing cut: a shell call
     /// names its whole purpose, else its command or its programs, and the time shows
     /// from 100 ms. A shell call whose head is not its command has the command under
-    /// it, and a shell call that ran keeps its last lines. A call that moved to a job
-    /// keeps its row (D35).
+    /// it, and a shell call that ran keeps its last lines. A call that ran with a view
+    /// of the host keeps its `sandbox:` row ([`Call::traced`]). A call that moved to a
+    /// job keeps its row (D35).
     pub(crate) fn full(
         &self,
         end: Option<Timestamp>,
@@ -643,7 +653,8 @@ impl Call {
         }
         let ran = self.shell() && outcome.ran();
         let LastLines { lines, earlier } = if ran { lines.clone() } else { LastLines::default() };
-        full::Full { call_id: self.call_id, head, hang, command, lines, earlier }
+        let sandbox = self.trace.clone().filter(|_| outcome.ran());
+        full::Full { call_id: self.call_id, head, hang, command, sandbox, lines, earlier }
     }
 
     /// The label `label` of the call as pieces, as its folded row shows it: `$ cmd`, the

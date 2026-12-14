@@ -131,6 +131,6 @@ stderr:
 ✓ write the imv config  new ~/.config/imv/config +3
     $ mkdir -p ~/.config/imv && cat > ~/.config/imv/config <<'EOF'  (here-doc, 3 lines)
 ✓ $ cat ~/.config/imv/config
-sandbox: wrote in dots; could write $SCRATCH, private /tmp; no network; host network view (no sending)
+sandbox: wrote in dots; could write $SCRATCH, private /tmp; no network
 
 2 files changed  +4  desktop.txt, ~/.config/imv/config · efr undo reverts them

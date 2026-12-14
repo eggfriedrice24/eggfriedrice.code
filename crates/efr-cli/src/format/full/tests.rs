@@ -39,6 +39,7 @@ fn lint() -> Full {
             parts: vec!["cargo clippy -p efr-daemon --all-targets -- -D warnings".to_owned()],
             whole: "cargo clippy -p efr-daemon --all-targets -- -D warnings".to_owned(),
         }),
+        sandbox: None,
         lines: vec![
             "    Finished `dev` profile [unoptimized + debuginfo] target(s) in 7.71s".to_owned(),
         ],
@@ -104,6 +105,32 @@ fn a_row_counts_the_lines_before_the_last_lines_of_the_output() {
     assert_eq!(earlier(0, &lane(100)).len(), 3);
     let none = Full { earlier: 212, lines: Vec::new(), ..lint() };
     assert_eq!(shown(&full_call(&none, None, None, &lane(100))).len(), 2);
+}
+
+/// D6 of plan r017 slice 2 (LN7-Calls 4): the `sandbox:` row of a call with a view of
+/// the host stands between the command and the output, at the column of the output.
+/// At 60 columns it wraps at its words, and its next row starts at the same column.
+/// Through a pipe it is one row. A call with no view has none.
+#[test]
+fn the_sandbox_row_stands_between_the_command_and_the_output() {
+    let trace = "sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus \
+                 view";
+    let call = Full { sandbox: Some(trace.to_owned()), ..lint() };
+    let rows = shown(&full_call(&call, None, None, &lane(100)));
+    assert_eq!(rows[2], format!("    {trace}"));
+    assert!(rows[3].trim_start().starts_with("Finished"), "{rows:#?}");
+    let rows = shown(&full_call(&call, None, None, &lane(60)));
+    assert_eq!(
+        rows[3..5],
+        [
+            "    sandbox: writes in the project, $SCRATCH, private /tmp;",
+            "    no network; session bus view",
+        ]
+    );
+    let pipe = RenderOptions::new(40).with_terminal(false).with_colour(ColourMode::None);
+    let written = full_call(&call, None, None, &pipe);
+    assert_eq!(written.rows.lines().nth(2), Some(format!("  {trace}").as_str()));
+    assert_eq!(shown(&full_call(&lint(), None, None, &lane(100))).len(), 3);
 }
 
 /// D24: at 60 columns the command wraps under the text after `$ ` (column 8) and the

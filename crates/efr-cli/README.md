@@ -588,7 +588,14 @@ Replies:
   100 ms. Under a shell call whose head is not its command stands the command at
   column 6 of the screen: `$ ` and one command for each row, cut after each top-level
   `;`, `&&`, `||` and line break (`CallText::command_parts`); the command text is never
-  rewritten. Under it at column 4 stand the last 3 lines of output, each with the home
+  rewritten. A contained call that ran with a view of the host (`Grant::NetView`, a
+  `Grant::BusFilter`) has its muted `sandbox:` row next, at column 4, wrapped at its
+  words with each next row at the same column (D6, LN7-Calls 4): `sandbox: writes in
+  the project, $SCRATCH, private /tmp; no network; session bus view`
+  (`format::sandbox::call_trace`, from `sandbox::Launched` of its `launch`, which the
+  view and `efr history` fill in one place; `Call::traced`). So the full form of the
+  view, Ctrl+O, `,last` and `efr history -v` all show it. A call with no view has no
+  such row. Under it at column 4 stand the last 3 lines of output, each with the home
   as `~`, and above them a muted row that counts the lines with text before them,
   `… 212 earlier lines` (`full::earlier_lines`, LN7-Calls 6; `...` in ASCII), from
   `call::output_lines` (`LastLines`). An output that efr cut in its middle
@@ -879,7 +886,8 @@ Replies:
   the outcome of a job's start from v0.0.4), `host network` when a contained call had
   `Grant::OpenNetwork` (this wins over the proxy), and
   `; host network view (no sending)` at its end when a contained call had
-  `Grant::NetView`. When the turn's end event names roots that the turn changed
+  `Grant::NetView` (the buses of a call are on the `sandbox:` row under that call in
+  the full form, not here). When the turn's end event names roots that the turn changed
   (`TurnUndoInfo.roots` but `$SCRATCH`), the line names them first:
   `sandbox: wrote in app and lib; could write $SCRATCH, private /tmp; ...`
   (`format::sandbox::contained_trace`, `TraceNetwork`). A failed contained call ends

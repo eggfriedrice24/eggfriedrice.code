@@ -46,6 +46,8 @@
 //! two boards agree: the command row of the imv write at 60 columns is cut after its
 //! last whole word that fits, as LN6-Rex 4 cuts the rex probe (G8). And the rg error
 //! of LN6-Fail 9 failed in under 0.1 s, so its row has no time (G9, D14 of slice 2).
+//! The rex probe of LN6-Rules 1 and 2 had the view of the session bus, so `-v` writes
+//! its `sandbox:` row under its command, as LN7-Calls 4 draws it (G11, D6 of slice 2).
 //!
 //! The Lanes boards of rounds 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2,
 //! from the same folder) keep the frames of `r017::KEPT`, each by number and caption.
@@ -427,6 +429,26 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
             ], "fill": null, "live": false, "dim": false});
             rows.insert(1, row);
         }
+        // G11: the probe of rex had the view of the session bus, so `-v` writes its
+        // `sandbox:` row under its command, as LN7-Calls 4 draws it for the next call
+        // of the turn (D6 of the plan of slice 2). At 60 it wraps at its words.
+        ("LN6-Rules", 1 | 2) => {
+            let Some(at) = rows.iter().position(|row| text_of(row) == "    ~/.cargo/bin/rex")
+            else {
+                bail!("{board} {frame}: no output row of the rex probe");
+            };
+            let cut = REX_TRACE.find(" no network").context("the trace names its network")?;
+            let trace = if frame == 1 {
+                vec![REX_TRACE]
+            } else {
+                vec![&REX_TRACE[..cut], &REX_TRACE[cut + 1..]]
+            };
+            for (n, text) in trace.into_iter().enumerate() {
+                let row = json!({"segs": [{"t": "    "}, {"t": text, "fg": "comment"}],
+                    "fill": null, "live": false, "dim": false});
+                rows.insert(at + n, row);
+            }
+        }
         // G6: the allow row of the imv turn leads with the reviewer, as LN7-Calls 1 and
         // 2 C draw it, and at 60 columns it keeps the path that efr opened and cuts the
         // asked path in its middle.
@@ -452,6 +474,10 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
     }
     Ok(())
 }
+
+/// The `sandbox:` row of a call with the view of the session bus in a project (G11).
+const REX_TRACE: &str =
+    "sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus view";
 
 /// The text of a row of a frame: its segments joined.
 fn text_of(row: &Json) -> String {

@@ -36,6 +36,8 @@
 //!   the refused delete of the home directory.
 //! - [`suite`]: the call of LN7-Calls 6, a failed test run whose output has 212 lines
 //!   with text before its last 3.
+//! - [`rex_status`]: the call of LN7-Calls 4, a read of rex in the sandbox with the view
+//!   of the session bus, so `-v` shows its `sandbox:` row.
 //!
 //! Each turn but [`long_cautious`] and [`clean_home`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
@@ -707,6 +709,26 @@ pub fn suite() -> Vec<(i64, Event)> {
     vec![(0, turn_started("p/app")), (1_000, started(1, "shell", input, false)), (183_000, end)]
 }
 
+/// The command of the call of LN7-Calls 4.
+pub const REX_STATUS: &str = "systemctl --user status rex.socket rex.service --no-pager; journalctl --user -u rex.service -b --no-pager | tail -40";
+
+/// The one line of output of [`REX_STATUS`].
+pub const REX_STATUS_OUTPUT: &str =
+    "Dec 07 18:40:02 hal systemd[1180]: Stopped rex.service - rex daemon.";
+
+/// The turn of LN7-Calls 4 (frames 16, 17, 18), in the project `~/p/app`: one shell
+/// call, [`REX_STATUS`] for [`REX_READ_PURPOSE`], in the sandbox with the view of the
+/// session bus, which ends well after 0.2 s with [`REX_STATUS_OUTPUT`]. The turn does
+/// not end, so only the rows of the call show.
+pub fn rex_status() -> Vec<(i64, Event)> {
+    let input = json!({ "purpose": REX_READ_PURPOSE, "command": REX_STATUS });
+    vec![
+        (0, turn_started("p/app")),
+        (1_000, viewed(1, input)),
+        (1_200, passed(1, REX_STATUS_OUTPUT)),
+    ]
+}
+
 /// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of
 /// `notes.txt`, which another program also changed, so only `efr undo --force` reverts
 /// it. 6 s, `ctx 3%`.
@@ -989,6 +1011,9 @@ pub fn auto() -> EffectiveSettings {
     }
 }
 
+/// The start of call `n`; a `contained` call runs in the sandbox as a routine call, with
+/// no grant and so no view of the host: the full form of the boards draws no `sandbox:`
+/// row under it (D6 of r017 slice 2).
 fn started(n: u8, tool: &str, input: Value, contained: bool) -> Event {
     Event::ToolCallStarted {
         turn_id: turn(),
@@ -996,7 +1021,7 @@ fn started(n: u8, tool: &str, input: Value, contained: bool) -> Event {
         tool: tool.to_owned(),
         input,
         manual_input: false,
-        launch: contained.then(|| Launch::Contained { grants: vec![Grant::NetView] }),
+        launch: contained.then(Launch::contained),
         freeform: false,
     }
 }

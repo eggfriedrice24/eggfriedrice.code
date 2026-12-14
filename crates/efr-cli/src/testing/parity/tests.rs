@@ -338,6 +338,85 @@ fn the_full_form_of_a_call_with_a_long_output() {
     }
 }
 
+/// Plays `script`, which ends its turn, at each width of [`WIDTHS`] in the full form,
+/// and asserts that both show the same rows for the call whose head row starts with
+/// `head`, from that row to its output, which starts with `output`. Gives those rows of
+/// the view at each width. NOTE: only the view writes the `sandbox:` trace at the end
+/// of a turn (section 3), so the rows compare up to the output of the call.
+fn same_call_rows(script: &[(i64, Event)], head: &str, output: &str) -> Vec<Vec<String>> {
+    let block = |rows: Vec<String>| -> Vec<String> {
+        let at = rows.iter().position(|row| row.trim_start().starts_with(head));
+        let at = at.unwrap_or_else(|| panic!("no row {head:?}: {rows:#?}"));
+        let end = rows[at..].iter().position(|row| row.trim_start().starts_with(output));
+        let end = at + end.unwrap_or_else(|| panic!("no output {output:?}: {rows:#?}"));
+        rows[at..=end].to_vec()
+    };
+    WIDTHS
+        .iter()
+        .map(|&cols| {
+            let played = Played { turn: turn(), home: HOME, cols, full: true };
+            let view = block(played.view_rows(script));
+            pretty_assertions::assert_eq!(block(played.history_rows(script)), view, "{cols}");
+            view
+        })
+        .collect()
+}
+
+/// The text of the `sandbox:` row of the rows of a call, with its next rows joined, up
+/// to the last row, its output; `None` with no such row.
+fn sandbox_row(rows: &[String]) -> Option<String> {
+    let at = rows.iter().position(|row| row.starts_with("    sandbox: "))?;
+    let joined: Vec<&str> = rows[at..rows.len() - 1].iter().map(|row| row.trim_start()).collect();
+    Some(joined.join(" "))
+}
+
+/// A contained shell call `n` that runs `command` with `grants` and ends well with one
+/// line of output, `out`.
+fn contained(n: u8, command: &str, grants: Vec<efr_protocol::Grant>) -> [(i64, Event); 2] {
+    let mut start = started(n, "shell", json!({ "command": command }));
+    if let Event::ToolCallStarted { launch, .. } = &mut start {
+        *launch = Some(efr_protocol::Launch::Contained { grants });
+    }
+    let mut end = ended(n, Some(0), None);
+    if let Event::ToolCallCompleted { output, .. } = &mut end {
+        "out\n".clone_into(output);
+    }
+    let at = i64::from(n) * 1_000;
+    [(at, start), (at + 300, end)]
+}
+
+/// D6 (LN7-Calls 4): in the full form both write the `sandbox:` row of a call with a
+/// view of the host under its command, the bus view and the network view by name; a
+/// contained call with no view has no such row.
+#[test]
+fn the_full_form_of_a_call_with_a_view_of_the_host() {
+    use efr_protocol::{BusKind, Grant};
+
+    let project = "sandbox: writes in the project, $SCRATCH, private /tmp; no network";
+    let mut script = turns::rex_status();
+    script.push(completed(None, TurnUndoInfo::default()));
+    for rows in same_call_rows(&script, "\u{2713} read the status", "Dec 07") {
+        let trace = sandbox_row(&rows).unwrap_or_else(|| panic!("{rows:#?}"));
+        assert_eq!(trace, format!("{project}; session bus view"));
+    }
+    let both = vec![Grant::NetView, Grant::BusFilter { bus: BusKind::System }];
+    let mut script = vec![(0, turn_started())];
+    script.extend(contained(1, "busctl list --no-pager", both));
+    script.push(completed(None, TurnUndoInfo::default()));
+    for rows in same_call_rows(&script, "\u{2713} $ busctl list", "out") {
+        assert_eq!(
+            sandbox_row(&rows).unwrap_or_else(|| panic!("{rows:#?}")),
+            format!("{project}; host network view (no sending); system bus view")
+        );
+    }
+    let mut script = vec![(0, turn_started())];
+    script.extend(contained(1, "cargo test", Vec::new()));
+    script.push(completed(None, TurnUndoInfo::default()));
+    for rows in same_call_rows(&script, "\u{2713} $ cargo test", "out") {
+        assert_eq!(sandbox_row(&rows), None, "{rows:#?}");
+    }
+}
+
 /// D21 (LN7-Calls 5): a delete of more files than efrd lists counts them all on its row.
 #[test]
 fn a_call_that_deleted_more_files_than_efrd_lists() {

@@ -10,6 +10,7 @@ expression: "shown.join(\"\\n\")"
         systemctl list-unit-files | rg -i rex;
         rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway
         ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null
+    sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus view
     ~/.cargo/bin/rex
     rex.service                                disabled        enabled
     rex.socket                                 disabled        enabled
@@ -17,6 +18,7 @@ expression: "shown.join(\"\\n\")"
       $ systemctl --user status rex.socket rex.service --no-pager;
         systemctl --user cat rex.service rex.socket --no-pager;
         journalctl --user -u rex.service -u rex.socket -b --no-pager | tail -40
+    sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus view
   ! enable rex and check that it runs  refused · session bus
       $ systemctl --user enable --now rex.socket &&
         systemctl --user status rex.socket --no-pager
@@ -48,6 +50,8 @@ The socket starts rex on the first connection. Or say "enable it on the session 
         rg -il rex ~/.config/systemd ~/.config/autostart
         ~/.config/hypr ~/.config/sway ~/.config/niri
         ~/.xinitrc ~/.zprofile 2>/dev/null
+    sandbox: writes in the project, $SCRATCH, private /tmp;
+    no network; session bus view
     ~/.cargo/bin/rex
     rex.service                                disabled
     enabled
@@ -60,6 +64,8 @@ The socket starts rex on the first connection. Or say "enable it on the session 
         --no-pager;
         journalctl --user -u rex.service -u rex.socket -b
         --no-pager | tail -40
+    sandbox: writes in the project, $SCRATCH, private /tmp;
+    no network; session bus view
   ! enable rex and check that it runs  refused · session bus
       $ systemctl --user enable --now rex.socket &&
         systemctl --user status rex.socket --no-pager
@@ -162,7 +168,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 - `TurnState::Done` replaces the extra enum, as you asked
 - `steer_during_last_call` covers it; the workspace tests run on as job j4
 
-  sandbox: writes in the project, $SCRATCH, private /tmp; no network; host network view (no sending)
+  sandbox: writes in the project, $SCRATCH, private /tmp; no network
 
   1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
   ✓ done  4m 12s · ctx 46%
@@ -256,7 +262,7 @@ The socket starts rex on the first connection. Or say "enable it on the session 
 - `steer_during_last_call` covers it; the workspace tests run on as job j4
 
   sandbox: writes in the project, $SCRATCH, private /tmp;
-    no network; host network view (no sending)
+    no network
 
   1 file changed  +13 -5  crates/efr-daemon/src/turn.rs
   ✓ done  4m 12s · ctx 46%

@@ -70,16 +70,110 @@ pub(crate) enum TraceNetwork {
     Full,
 }
 
+impl TraceNetwork {
+    /// The network of one contained call: the whole network for a call that `launched`
+    /// with it, else efr's proxy when its end says `proxied`, else none.
+    pub(crate) fn of(launched: Launched, proxied: bool) -> TraceNetwork {
+        if launched.open {
+            TraceNetwork::Full
+        } else if proxied {
+            TraceNetwork::Proxy
+        } else {
+            TraceNetwork::None
+        }
+    }
+}
+
+/// The views of the host that a contained call had, which a trace names after its
+/// network (D6 of r017 slice 2): the host's network namespace (`Grant::NetView`) and
+/// each filtered bus (`Grant::BusFilter`). A view only reads.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Views {
+    /// The host's network namespace.
+    pub(crate) net: bool,
+    /// The filtered session bus.
+    pub(crate) session_bus: bool,
+    /// The filtered system bus.
+    pub(crate) system_bus: bool,
+}
+
+impl Views {
+    /// The views that `grants` give.
+    fn of(grants: &[Grant]) -> Views {
+        let mut views = Views::default();
+        for grant in grants {
+            match grant {
+                Grant::NetView => views.net = true,
+                Grant::BusFilter { bus: BusKind::Session } => views.session_bus = true,
+                Grant::BusFilter { bus: BusKind::System } => views.system_bus = true,
+                _ => {}
+            }
+        }
+        views
+    }
+
+    /// True when the call had no view of the host.
+    pub(crate) fn is_empty(self) -> bool {
+        self == Views::default()
+    }
+
+    /// The words of the views, each after `; `: [`NET_VIEW_TRACE`], then `session bus
+    /// view`, `system bus view` or `session and system bus view` (LN7-Calls 4).
+    fn words(self) -> String {
+        let bus = match (self.session_bus, self.system_bus) {
+            (true, true) => Some("session and system bus view"),
+            (true, false) => Some("session bus view"),
+            (false, true) => Some("system bus view"),
+            (false, false) => None,
+        };
+        let net = self.net.then_some(NET_VIEW_TRACE);
+        net.into_iter().chain(bus).map(|words| format!("; {words}")).collect()
+    }
+}
+
+/// What a contained call got at its launch, from the `launch` of its
+/// `tool_call_started`: its views of the host and the whole network
+/// (`Grant::OpenNetwork`). The view and `efr history` fill it in one place.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct Launched {
+    /// Its views of the host.
+    pub(crate) views: Views,
+    /// It had the whole network.
+    pub(crate) open: bool,
+}
+
+impl Launched {
+    /// What the call of `launch` got; `None` for a call outside the sandbox.
+    pub(crate) fn of(launch: Option<&Launch>) -> Option<Launched> {
+        let Some(Launch::Contained { grants }) = launch else {
+            return None;
+        };
+        Some(Launched { views: Views::of(grants), open: grants.contains(&Grant::OpenNetwork) })
+    }
+}
+
+/// The `sandbox:` row under a contained call that had a view of the host, which the full
+/// form writes between its command and its output (D6 of r017 slice 2, LN7-Calls 4):
+/// `sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus
+/// view`. `None` for a call with no view: its row would only say what the trace at the
+/// end of the turn says.
+pub(crate) fn call_trace(in_project: bool, launched: Launched, proxied: bool) -> Option<String> {
+    let network = TraceNetwork::of(launched, proxied);
+    (!launched.views.is_empty()).then(|| contained_trace(in_project, launched.views, network, &[]))
+}
+
 /// The dim trace at the end of a turn with a contained call. It says where the calls
 /// could write: [`CONTAINED_IN_PROJECT`] in a registered project, else [`CONTAINED`].
 /// When the turn wrote in roots that a client names (`wrote`, the `shown` names of the
 /// turn's undo roots but `$SCRATCH`), it names them first: `sandbox: wrote in app and
 /// lib; could write $SCRATCH, private /tmp; ...`. Then `network` in place of `no
-/// network`, and the network view when a call of the turn had it (`Grant::NetView`),
-/// because that call saw the host's network. Each name passes through [`one_line`].
+/// network`, and the `views` of the host that the calls had ([`Views::words`]), because
+/// such a call saw a part of the host. Each name passes through [`one_line`]. The trace
+/// of a turn names only the network view: the row under each call names its buses
+/// ([`call_trace`]).
 pub(crate) fn contained_trace(
     in_project: bool,
-    net_view: bool,
+    views: Views,
     network: TraceNetwork,
     wrote: &[String],
 ) -> String {
@@ -98,7 +192,8 @@ pub(crate) fn contained_trace(
         TraceNetwork::Proxy => trace = trace.replace("no network", PROXY_TRACE),
         TraceNetwork::Full => trace = trace.replace("no network", FULL_TRACE),
     }
-    if net_view { format!("{trace}; {NET_VIEW_TRACE}") } else { trace }
+    trace.push_str(&views.words());
+    trace
 }
 
 /// `a`, `a and b`, or `a, b and c`.

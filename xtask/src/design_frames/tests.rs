@@ -223,6 +223,40 @@ fn a_lane_note_at_60_keeps_every_word_that_fits() {
     assert!(correct_lanes("LN5-Long", 5, &mut moved).is_err(), "a board that changed shows");
 }
 
+/// G11: `-v` writes the `sandbox:` row of the rex probe, which had the view of the
+/// session bus, between its command and its output, muted; at 60 it wraps at its words.
+#[test]
+fn the_rex_probe_has_its_sandbox_row() {
+    let probe = || {
+        indented_rows(&[
+            ("        ", "~/.xinitrc ~/.zprofile 2>/dev/null"),
+            ("    ", "~/.cargo/bin/rex"),
+        ])
+    };
+    let mut wide = probe();
+    correct_lanes("LN6-Rules", 1, &mut wide).unwrap();
+    assert_eq!(
+        joined(&wide),
+        [
+            "        ~/.xinitrc ~/.zprofile 2>/dev/null",
+            "    sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus view",
+            "    ~/.cargo/bin/rex",
+        ]
+    );
+    assert_eq!(wide[1]["segs"][1]["fg"], "comment");
+    let mut narrow = probe();
+    correct_lanes("LN6-Rules", 2, &mut narrow).unwrap();
+    assert_eq!(
+        joined(&narrow)[1..3],
+        [
+            "    sandbox: writes in the project, $SCRATCH, private /tmp;",
+            "    no network; session bus view",
+        ]
+    );
+    let mut moved = indented_rows(&[("    ", "~/.local/bin/rex")]);
+    assert!(correct_lanes("LN6-Rules", 1, &mut moved).is_err(), "a board that changed shows");
+}
+
 /// F5 and G9: the rg error shows its programs and its command row, and no time, as it
 /// failed in under 0.1 s.
 #[test]

@@ -16,13 +16,17 @@
 //! The rows are written in the options of the lane, so their columns count from the
 //! mark of the call: the head (the mark, what names the call, how it ended), then for a
 //! shell call whose head is not its command the command at column 4 (`$ ` and one
-//! command for each row, cut at its top-level operators), then the last lines of its
-//! output at column 2, under a muted row that counts the lines with text before them,
-//! `… 212 earlier lines` (LN7-Calls 6; none for an output that efr cut, D37 of plan
-//! r017 slice 2). On a terminal efr wraps each row at its spaces at the width of
-//! the window, at most [`ROW_MAX`] columns (D24): the next rows of a head stand under
-//! its text, of a command under the text after `$ `, and of an output line under its
-//! first character. No `\` and no mark at a wrap. Off a terminal nothing wraps (D18).
+//! command for each row, cut at its top-level operators), then for a contained call
+//! with a view of the host its muted `sandbox:` row at column 2 (LN7-Calls 4, D6 of
+//! plan r017 slice 2: `sandbox: writes in the project, $SCRATCH, private /tmp; no
+//! network; session bus view`), then the last lines of its output at column 2, under a
+//! muted row that counts the lines with text before them, `… 212 earlier lines`
+//! (LN7-Calls 6; none for an output that efr cut, D37 of plan r017 slice 2). On a
+//! terminal efr wraps each row at its spaces at the width of the window, at most
+//! [`ROW_MAX`] columns (D24): the next rows of a head stand under its text, of a command
+//! under the text after `$ `, of the `sandbox:` row at its column, and of an output line
+//! under its first character. No `\` and no mark at a wrap. Off a terminal nothing
+//! wraps (D18).
 //!
 //! The builder is pure: it writes no file and reads no environment. A command that it
 //! wrapped or split into more than one row gets an OSC 8 link to a file that holds the
@@ -66,6 +70,9 @@ pub(crate) struct Full {
     pub(crate) hang: usize,
     /// The command of a shell call whose head is not the command itself.
     pub(crate) command: Option<Command>,
+    /// The `sandbox:` row of a contained call that had a view of the host
+    /// (`format::sandbox::call_trace`), safe to print.
+    pub(crate) sandbox: Option<String>,
     /// The last lines of its output with text in them, safe to print.
     pub(crate) lines: Vec<String>,
     /// The lines with text in them before [`Self::lines`] in its output; 0 when there
@@ -137,6 +144,22 @@ pub(crate) fn full_call(
     }
     if let Some(command) = &call.command {
         written.push(command_rows(call.call_id, command, links, options));
+    }
+    // NOTE: the row of the sandbox wraps at its words, each next row at its column
+    // (LN7-Calls 4).
+    if let Some(trace) = &call.sandbox {
+        let rows = match room {
+            Some(room) => {
+                let room = room.saturating_sub(OUTPUT_COLUMN);
+                super::wrap_words(trace, room, 0, usize::MAX, method).rows
+            }
+            None => vec![trace.clone()],
+        };
+        for row in rows {
+            written.rows.push_str(&" ".repeat(OUTPUT_COLUMN));
+            written.rows.push_str(&paint(&row, Tone::Dim, options));
+            written.rows.push('\n');
+        }
     }
     if call.earlier > 0 && !call.lines.is_empty() {
         written.rows.push_str(&" ".repeat(OUTPUT_COLUMN));

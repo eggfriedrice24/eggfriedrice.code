@@ -5,6 +5,7 @@
         systemctl list-unit-files | rg -i rex;
         rg -il rex ~/.config/systemd ~/.config/autostart ~/.config/hypr ~/.config/sway
         ~/.config/niri ~/.xinitrc ~/.zprofile 2>/dev/null
+    sandbox: writes in the project, $SCRATCH, private /tmp; no network; session bus view
     ~/.cargo/bin/rex
     rex.service                                disabled        enabled
     rex.socket                                 disabled        enabled

@@ -59,7 +59,7 @@ use efr_protocol::{
     Attachment, CallId, ConversationHistory, ConversationHistoryResult, ConversationId,
     ConversationSummary, ConversationsList, ConversationsListResult, ConversationsRecent,
     ConversationsRecentResult, EffectiveSettings, Event, EventEnvelope, ExitKind, FileChanges,
-    JudgeKind, Launch, Method, Origin, PageCursor, QuestionId, QuestionOption, Seq,
+    JudgeKind, Method, Origin, PageCursor, QuestionId, QuestionOption, Scope, Seq,
     StoredCopyReason, SwitchedModel, TurnId, TurnUndoInfo, Usage, WebAction, WebResult, WebSource,
 };
 use efr_render::{Glyphs, RenderOptions, render, render_trace, text_width};
@@ -627,8 +627,12 @@ struct Transcript<'a> {
     out: String,
     spacing: Spacing,
     tools: HashMap<CallId, String>,
-    /// Calls that ran in the sandbox, whose failure says so.
-    contained: HashSet<CallId>,
+    /// Calls that ran in the sandbox, whose failure says so, each with what it got at
+    /// its launch: `-v` writes the `sandbox:` row of a call with a view (D6).
+    contained: HashMap<CallId, sandbox::Launched>,
+    /// The turn runs in a registered project: the `sandbox:` row of a call says where
+    /// it could write, as the view's does.
+    in_project: bool,
     /// The exit of each call, for the line of its approval and of the reviewer.
     exits: HashMap<CallId, sandbox::Requested>,
     /// For the `privilege` exits of the current turn so far: true when each opened a
@@ -784,7 +788,8 @@ impl<'a> Transcript<'a> {
             out,
             spacing: Spacing::default(),
             tools: HashMap::new(),
-            contained: HashSet::new(),
+            contained: HashMap::new(),
+            in_project: false,
             exits: HashMap::new(),
             root_sockets: None,
             commands: HashMap::new(),
@@ -1053,11 +1058,12 @@ impl<'a> Transcript<'a> {
                 }
             }
             // NOTE: a turn recorded before turn settings names none.
-            Event::TurnStarted { turn_id, settings, cwd, unread_attachments, .. } => {
+            Event::TurnStarted { turn_id, settings, cwd, scope, unread_attachments } => {
                 self.turns += 1;
                 self.started = self.at;
                 self.root_sockets = None;
                 self.cwd = Some(cwd.clone());
+                self.in_project = matches!(scope, Scope::Project(_));
                 if let Some(settings) = settings {
                     self.effort =
                         settings.effort.clone().or_else(|| settings.default_effort.clone());
@@ -1103,8 +1109,8 @@ impl<'a> Transcript<'a> {
                 if let Some(command) = format::command_of(input) {
                     self.commands.insert(*call_id, command.to_owned());
                 }
-                if matches!(launch, Some(Launch::Contained { .. })) {
-                    self.contained.insert(*call_id);
+                if let Some(launched) = sandbox::Launched::of(launch.as_ref()) {
+                    self.contained.insert(*call_id, launched);
                 }
                 if self.audit()
                     && let Some(line) = sandbox::needs_line(input)
@@ -1216,9 +1222,13 @@ impl<'a> Transcript<'a> {
             } => {
                 self.known.add(attachments);
                 let tool = self.tools.get(call_id).map_or("the tool", String::as_str);
-                let contained = self.contained.contains(call_id)
-                    || summary.as_ref().is_some_and(|summary| summary.confined);
+                let launched = self.contained.remove(call_id);
+                let contained =
+                    launched.is_some() || summary.as_ref().is_some_and(|summary| summary.confined);
                 let setup = summary.as_ref().and_then(|summary| summary.setup_error.as_deref());
+                let proxied = summary.as_ref().is_some_and(|summary| summary.proxied);
+                let trace = launched
+                    .and_then(|launched| sandbox::call_trace(self.in_project, launched, proxied));
                 let (job, moved) = self.jobs.remove(call_id).unzip();
                 let moved = moved.flatten();
                 self.order.retain(|started| started != call_id);
@@ -1232,6 +1242,8 @@ impl<'a> Transcript<'a> {
                 } else if let Some(mut call) = self.calls.remove(call_id) {
                     call.read(attachments);
                     call.changed(changes.as_ref());
+                    // NOTE: the full form writes it only for a call that ran (`Call::full`).
+                    call.traced(trace);
                     // NOTE: the row of the view (TM-Commands frame 4), with no diff and no
                     // tail: `--verbose` adds the tails.
                     let words = self.refusals.remove(call_id);

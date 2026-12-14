@@ -3,7 +3,7 @@
 //! under it, and the run of folded calls that follow each other (`fold`). The calls slice of
 //! the terminal look owns this file: an `impl TurnView` block next to `view.rs`.
 
-use efr_protocol::{CallId, Event, FileChanges, Grant, Launch, looks_secret};
+use efr_protocol::{CallId, Event, FileChanges, looks_secret};
 
 use super::call::{Call, LastLines, Outcome};
 use super::input;
@@ -30,9 +30,8 @@ impl TurnView {
         if let Some(command) = format::command_of(input) {
             self.commands.insert(*call_id, command.to_owned());
         }
-        if let Some(Launch::Contained { grants }) = launch {
-            let open = grants.contains(&Grant::OpenNetwork);
-            self.contained.insert(*call_id, (grants.contains(&Grant::NetView), open));
+        if let Some(launched) = sandbox::Launched::of(launch.as_ref()) {
+            self.contained.insert(*call_id, launched);
         }
         // A call that takes a manual input is followed from its start, so a
         // command that never prints can still offer `Ctrl+\`. A call in the
@@ -110,18 +109,16 @@ impl TurnView {
         // ran in it.
         let ran = contained && !denied && refusal.is_none() && setup.is_none();
         self.traced |= ran;
-        let (net_view, open) = launched.unwrap_or_default();
-        self.traced_net_view |= net_view && ran;
-        // NOTE: the whole network wins over the proxy, which wins over none: the
-        // trace names the most that a call of the turn had.
-        let network = if open {
-            sandbox::TraceNetwork::Full
-        } else if summary.as_ref().is_some_and(|summary| summary.proxied) {
-            sandbox::TraceNetwork::Proxy
-        } else {
-            sandbox::TraceNetwork::None
-        };
+        let launched = launched.unwrap_or_default();
+        let proxied = summary.as_ref().is_some_and(|summary| summary.proxied);
+        // NOTE: the trace of the turn names the network view of any call; the row of a
+        // call with a view names all its views, for a call that ran (`Call::full`, D6).
+        let trace = sandbox::call_trace(self.in_project, launched, proxied);
         if ran {
+            self.traced_net_view |= launched.views.net;
+            // NOTE: the whole network wins over the proxy, which wins over none: the
+            // trace names the most that a call of the turn had.
+            let network = sandbox::TraceNetwork::of(launched, proxied);
             self.traced_network = self.traced_network.max(network);
         }
         // NOTE: the call answered, but its command goes on in the hidden shell,
@@ -161,6 +158,7 @@ impl TurnView {
             Some(mut call) => {
                 call.read(attachments);
                 call.changed(changes.as_ref());
+                call.traced(trace);
                 let outcome = Outcome::of_end(
                     refusal.as_deref(),
                     setup,

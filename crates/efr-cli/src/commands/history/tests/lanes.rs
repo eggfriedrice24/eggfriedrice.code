@@ -229,6 +229,29 @@ fn verbose_counts_the_earlier_lines_of_a_long_output() {
     }
 }
 
+/// `efr history -v` of a call with the view of the session bus, cell by cell against
+/// LN7-Calls 4 (frames 16, 17, 18; D6 of r017 slice 2): its `sandbox:` row stands
+/// between its command and its output at the output column, names the view, and at 60
+/// columns wraps at its words with its next row at the same column. The plain form
+/// shows no such row.
+#[test]
+fn verbose_shows_the_sandbox_row_of_a_call_with_a_view() {
+    let start = "\u{2713} read the status";
+    for number in [16, 17, 18] {
+        let board = Frame::load("LN7-Calls", number).unwrap();
+        let (depth, cols) = (board.depth, board.cols);
+        let real = history(&page_of(turns::rex_status(), None), depth, cols, false, true);
+        let first = board.row(start).unwrap();
+        let count = board.rows.len() - first;
+        let real = rows_from(&real, start, count);
+        check_rows_where(&board, first.., &real, depth, |_, _| false)
+            .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
+    let plain =
+        bare(&history(&page_of(turns::rex_status(), None), Depth::NoColor, 100, false, false));
+    assert!(!plain.contains("sandbox:"), "{plain}");
+}
+
 /// An output that efr cut in its middle has no row of earlier lines: its count would be
 /// wrong (D37 of r017 slice 2).
 #[test]

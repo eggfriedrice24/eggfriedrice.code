@@ -66,9 +66,10 @@ directories, a store and provider traffic from one place and never from the mach
   the light frames and the rounds that lost are not there. The boards LN5-Imv,
   LN5-Long, LN6-Depths, LN6-Full and LN6-Rules were fixed for 0.0.17 (r017 slice 2,
   D10): they draw the corrections of r016 themselves, so only F4 and F5 stay, with G6
-  and G8 for the allow row and the command row of LN5-Imv 2 and 4, and G9, which takes
+  and G8 for the allow row and the command row of LN5-Imv 2 and 4, G9, which takes
   the time `0.0s` from the rg error of LN6-Fail 9 (a failure under 0.1 s shows no
-  time, D14).
+  time, D14), and G11, which puts the `sandbox:` row of the rex probe, a call with the
+  view of the session bus, under its command in LN6-Rules 1 and 2 (`v-rex-*`, D6).
   `LN7-<board>.jsonl` and `LN8-<board>.jsonl` (r017 slice 2, from the same folder)
   keep the frames of the kept list of the xtask, each by number and caption, with the
   corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options
@@ -105,7 +106,9 @@ directories, a store and provider traffic from one place and never from the mach
   of 3, `undo.forced`), `clean_home()` for the calls of LN7-Calls 5 in `full` (a
   delete of `YAY_FILES`, 1 812 files, of which efrd lists 50, and the refused delete of
   the home directory), `suite()` for the call of LN7-Calls 6 (a failed test run whose
-  output has `SUITE_EARLIER`, 212, lines with text before its last 3), and the commands
+  output has `SUITE_EARLIER`, 212, lines with text before its last 3), `rex_status()`
+  for the call of LN7-Calls 4 (`REX_STATUS` in the sandbox with the view of the session
+  bus, so the full form shows its `sandbox:` row), and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()` and `clean_home()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that

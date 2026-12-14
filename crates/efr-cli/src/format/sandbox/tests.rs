@@ -12,12 +12,12 @@ use efr_render::RenderOptions;
 use pretty_assertions::assert_eq;
 
 use super::{
-    Requested, TraceNetwork, background_stopped, blocked, blocked_joined, blocked_lines,
-    bus_refused_lines, cache_freed, check, contained_trace, exit_card, exit_heading, exit_judged,
-    exit_lines, exit_parts, exit_record, exit_summary, explain, fallback_note, fallback_warning,
-    full_let_through, home_changed, judge_details, network_words, no_answer_row, paused,
-    presence_changed, reviewed, reviewer_row, reviewing, setup_failed, surface_answered,
-    surface_change, surface_report, surface_rows, survivors, tilde,
+    Launched, Requested, TraceNetwork, Views, background_stopped, blocked, blocked_joined,
+    blocked_lines, bus_refused_lines, cache_freed, call_trace, check, contained_trace, exit_card,
+    exit_heading, exit_judged, exit_lines, exit_parts, exit_record, exit_summary, explain,
+    fallback_note, fallback_warning, full_let_through, home_changed, judge_details, network_words,
+    no_answer_row, paused, presence_changed, reviewed, reviewer_row, reviewing, setup_failed,
+    surface_answered, surface_change, surface_report, surface_rows, survivors, tilde,
 };
 use crate::format::Tone;
 
@@ -185,40 +185,75 @@ fn status_shows_network_proxy() {
 
 #[test]
 fn the_trace_names_the_proxy_in_place_of_no_network() {
+    let none = Views::default();
+    let net = Views { net: true, ..Views::default() };
     assert_eq!(
-        contained_trace(true, false, TraceNetwork::Proxy, &[]),
+        contained_trace(true, none, TraceNetwork::Proxy, &[]),
         "sandbox: writes in the project, $SCRATCH, private /tmp; network through efr's proxy"
     );
     assert_eq!(
-        contained_trace(false, true, TraceNetwork::Proxy, &[]),
+        contained_trace(false, net, TraceNetwork::Proxy, &[]),
         "sandbox: writes in $SCRATCH, private /tmp; network through efr's proxy; host network \
          view (no sending)"
     );
     assert_eq!(
-        contained_trace(false, false, TraceNetwork::None, &[]),
+        contained_trace(false, none, TraceNetwork::None, &[]),
         "sandbox: writes in $SCRATCH, private /tmp; no network"
     );
     assert_eq!(
-        contained_trace(true, false, TraceNetwork::Full, &[]),
+        contained_trace(true, none, TraceNetwork::Full, &[]),
         "sandbox: writes in the project, $SCRATCH, private /tmp; host network"
     );
     assert!(TraceNetwork::Full > TraceNetwork::Proxy && TraceNetwork::Proxy > TraceNetwork::None);
 }
 
+/// D6 of r017 slice 2 (LN7-Calls 4): the row of a call names each view of the host that
+/// it had after its network, the network view first, then its buses in one phrase. A
+/// call with no view, or out of the sandbox, has no row.
+#[test]
+fn the_row_of_a_call_names_its_views() {
+    let launch = |grants: Vec<Grant>| Launched::of(Some(&Launch::Contained { grants })).unwrap();
+    let session = Grant::BusFilter { bus: BusKind::Session };
+    let system = Grant::BusFilter { bus: BusKind::System };
+    let project = "sandbox: writes in the project, $SCRATCH, private /tmp";
+    assert_eq!(
+        call_trace(true, launch(vec![session.clone()]), false).unwrap(),
+        format!("{project}; no network; session bus view")
+    );
+    assert_eq!(
+        call_trace(true, launch(vec![system.clone()]), false).unwrap(),
+        format!("{project}; no network; system bus view")
+    );
+    assert_eq!(
+        call_trace(false, launch(vec![system, Grant::NetView, session.clone()]), true).unwrap(),
+        "sandbox: writes in $SCRATCH, private /tmp; network through efr's proxy; host network \
+         view (no sending); session and system bus view"
+    );
+    assert_eq!(
+        call_trace(true, launch(vec![session, Grant::OpenNetwork]), false).unwrap(),
+        format!("{project}; host network; session bus view")
+    );
+    assert_eq!(call_trace(true, launch(vec![Grant::OpenNetwork]), true), None);
+    assert_eq!(call_trace(true, launch(Vec::new()), true), None);
+    assert_eq!(Launched::of(Some(&Launch::Unsandboxed)), None);
+    assert_eq!(Launched::of(None), None);
+}
+
 #[test]
 fn the_trace_names_the_roots_that_the_turn_wrote() {
     let names = |list: &[&str]| list.iter().map(|name| (*name).to_owned()).collect::<Vec<_>>();
+    let none = Views::default();
     assert_eq!(
-        contained_trace(true, false, TraceNetwork::None, &names(&["app"])),
+        contained_trace(true, none, TraceNetwork::None, &names(&["app"])),
         "sandbox: wrote in app; could write $SCRATCH, private /tmp; no network"
     );
     assert_eq!(
-        contained_trace(false, false, TraceNetwork::Proxy, &names(&["app", "lib", "web"])),
+        contained_trace(false, none, TraceNetwork::Proxy, &names(&["app", "lib", "web"])),
         "sandbox: wrote in app, lib and web; could write $SCRATCH, private /tmp; network \
          through efr's proxy"
     );
     assert_eq!(
-        contained_trace(false, false, TraceNetwork::None, &names(&["a\u{1b}[31mpp"])),
+        contained_trace(false, none, TraceNetwork::None, &names(&["a\u{1b}[31mpp"])),
         "sandbox: wrote in a\u{241b}[31mpp; could write $SCRATCH, private /tmp; no network",
         "a name passes through one_line"
     );
@@ -1328,7 +1363,7 @@ fn the_reviewer_and_sandbox_notices_are_the_endings_board() {
     let write = Grant::Write { path: PathBuf::from("/home/u/.local/share/efr") };
     let exit = requested("touch ~/.local/share/efr/x", &[ExitKind::Write], vec![write], &[]);
     let reviewer = reviewed(Verdict::Allow, Some(Risk::Low), None, Some(&exit), home()).unwrap();
-    let trace = contained_trace(true, false, TraceNetwork::Proxy, &["app".to_owned()]);
+    let trace = contained_trace(true, Views::default(), TraceNetwork::Proxy, &["app".to_owned()]);
     let frame = Frame::load("TM-Endings", 10).unwrap();
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
