@@ -1197,6 +1197,25 @@ pub(crate) fn size(bytes: u64) -> String {
     }
 }
 
+/// `count` with its thousands apart by a space, as the boards write a count of files:
+/// `212`, `1 812`, `20 000` (LN7-Calls 5). Every count of files takes this form.
+pub(crate) fn grouped(count: usize) -> String {
+    let digits = count.to_string();
+    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
+    for (at, digit) in digits.chars().enumerate() {
+        if at > 0 && (digits.len() - at).is_multiple_of(3) {
+            out.push(' ');
+        }
+        out.push(digit);
+    }
+    out
+}
+
+/// `1 file`, or `count` files with its thousands apart ([`grouped`]): `1 812 files`.
+pub(crate) fn files(count: usize) -> String {
+    if count == 1 { "1 file".to_owned() } else { format!("{} files", grouped(count)) }
+}
+
 /// `at` in `zone`, to the second, as a person reads it: `2026-10-20 12:00:00 CEST`.
 /// A zone that jiff cannot name gives the time in UTC: `2026-10-20T10:00:00Z`.
 pub(crate) fn local_time(at: Timestamp, zone: &TimeZone) -> String {

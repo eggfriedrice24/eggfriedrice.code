@@ -14,9 +14,9 @@ use serde_json::json;
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
     approval_summary, call_text, code_block, cut, cut_middle, cut_path_middle, cut_pieces,
-    cut_pieces_at_words, cut_words, lane_rows, lines, local_time, markdown_words, one_line, paint,
-    path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result, until, usage_line,
-    wrap_command, wrap_spans, wrap_words,
+    cut_pieces_at_words, cut_words, files, grouped, lane_rows, lines, local_time, markdown_words,
+    one_line, paint, path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
+    until, usage_line, wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -342,6 +342,21 @@ fn token_counts_are_short_and_never_round_up() {
     for (count, shown) in cases {
         assert_eq!(tokens(count), shown, "{count}");
     }
+}
+
+/// D21 of plan r017 slice 2 (LN7-Calls 5): a count of files groups its thousands with a
+/// space, `deleted 1 812 files`.
+#[test]
+fn a_count_of_files_groups_its_thousands() {
+    let cases =
+        [(0, "0"), (7, "7"), (212, "212"), (999, "999"), (1_812, "1 812"), (20_000, "20 000")];
+    for (count, shown) in cases {
+        assert_eq!(grouped(count), shown, "{count}");
+    }
+    assert_eq!(grouped(1_234_567), "1 234 567");
+    assert_eq!(files(1), "1 file");
+    assert_eq!(files(2), "2 files");
+    assert_eq!(files(1_812), "1 812 files");
 }
 
 #[test]

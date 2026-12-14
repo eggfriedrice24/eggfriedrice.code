@@ -94,6 +94,32 @@ fn the_fact_of_a_call_names_two_files_of_a_kind_and_counts_more() {
     );
 }
 
+/// D21 of plan r017 slice 2 (LN7-Calls 5): when every listed file has one kind, the
+/// fact counts them all, also the files that efrd does not list, with the thousands
+/// apart, and all of it is muted. A fact of mixed kinds keeps `(+N more)`, its
+/// thousands apart too.
+#[test]
+fn a_fact_of_one_kind_counts_every_file_and_groups_the_thousands() {
+    let deleted = |count: u32| -> Vec<FileChange> {
+        (1..=count).map(|n| file(&format!("~/.cache/yay/{n}"), ChangeKind::Deleted, 0, 0)).collect()
+    };
+    let yay = FileChanges::from_files(deleted(1_812));
+    assert_eq!(yay.more, 1_762);
+    let fact = call_fact(&yay, &options());
+    assert_eq!(fact, [("deleted 1 812 files".to_owned(), Tone::Dim)]);
+    let fourteen = call_fact(&changes(deleted(14), 0), &options());
+    assert_eq!(fourteen, [("deleted 14 files".to_owned(), Tone::Dim)]);
+    // Two files of one kind keep their names.
+    let two = call_fact(&changes(deleted(2), 0), &options());
+    assert_eq!(text(&two), "deleted ~/.cache/yay/1 \u{b7} ~/.cache/yay/2");
+    let mut mixed = deleted(49);
+    mixed.push(file("notes.md", ChangeKind::Added, 12, 0));
+    assert_eq!(
+        text(&call_fact(&changes(mixed, 1_200), &options())),
+        "deleted 49 files \u{b7} new notes.md +12 (+1 200 more)"
+    );
+}
+
 /// A fact that does not fit is cut by whole items, so that no file loses its counts:
 /// `changed Cargo.toml +1 …`. A first item that does not fit gets the cut of a row.
 #[test]

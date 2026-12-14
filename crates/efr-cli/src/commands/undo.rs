@@ -291,12 +291,10 @@ pub(crate) fn report(
     let count = |wanted: &[UndoAction]| {
         result.entries.iter().filter(|entry| wanted.contains(&entry.action)).count()
     };
-    let files =
-        |count: usize| if count == 1 { "1 file".to_owned() } else { format!("{count} files") };
     let mut parts = Vec::new();
     let restored = count(&[UndoAction::Restore, UndoAction::Command]);
     if restored > 0 {
-        parts.push(format!("{} restored", files(restored)));
+        parts.push(format!("{} restored", format::files(restored)));
     }
     let trashed = count(&[UndoAction::Trash]);
     if trashed > 0 {
@@ -304,7 +302,7 @@ pub(crate) fn report(
             Some(trash) => format!(" to {}/", format::sandbox::tilde(trash, home)),
             None => " to the undo trash".to_owned(),
         };
-        parts.push(format!("{} moved{to}", files(trashed)));
+        parts.push(format!("{} moved{to}", format::files(trashed)));
     }
     let deleted = count(&[UndoAction::Delete]);
     if deleted > 0 {

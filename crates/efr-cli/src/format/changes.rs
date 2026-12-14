@@ -34,7 +34,7 @@ use efr_protocol::{
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
 use super::groups::{self, GroupCount};
-use super::{NARROW, Painted, Tone, one_line, paint};
+use super::{NARROW, Painted, Tone, files, grouped, one_line, paint};
 
 /// A file outside the roots that the calls of a turn changed (`home_file_changed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -172,7 +172,10 @@ fn fact_counts(file: &FileChange) -> Vec<Painted> {
 /// at most [`FACT_FILES`], else the count of its files. The word and ` · ` are muted, a
 /// name in `text`, the
 /// counts in colour. A rename names both sides. Files that the list of efrd leaves out
-/// end it as `(+2 more)`. Empty when nothing changed.
+/// end it as `(+2 more)`. When every listed file has one kind and they are too many to
+/// name, the fact counts them all, those that the list leaves out too, with the
+/// thousands apart, and all of it is muted: `deleted 1 812 files` (LN7-Calls 5). Empty
+/// when nothing changed.
 pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<Painted> {
     let glyphs = options.glyphs();
     let join = join(glyphs);
@@ -181,6 +184,12 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
         if !words.contains(&word(file.kind)) {
             words.push(word(file.kind));
         }
+    }
+    let all = usize::try_from(changes.count()).unwrap_or(usize::MAX);
+    if let [kind_word] = words[..]
+        && all > FACT_FILES
+    {
+        return vec![(format!("{kind_word} {}", files(all)), Tone::Dim)];
     }
     let mut pieces: Vec<Painted> = Vec::new();
     for (at, kind_word) in words.iter().enumerate() {
@@ -191,7 +200,7 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
         let files: Vec<&FileChange> =
             changes.files.iter().filter(|file| word(file.kind) == *kind_word).collect();
         if files.len() > FACT_FILES {
-            pieces.push((format!(" {}", self::files(files.len())), Tone::Text));
+            pieces.push((format!(" {}", super::files(files.len())), Tone::Text));
             continue;
         }
         for (number, file) in files.iter().enumerate() {
@@ -214,7 +223,7 @@ pub(crate) fn call_fact(changes: &FileChanges, options: &RenderOptions) -> Vec<P
     match (pieces.is_empty(), more) {
         (_, 0) => {}
         (true, more) => pieces.push((files_changed(more), Tone::Dim)),
-        (false, more) => pieces.push((format!(" (+{more} more)"), Tone::Dim)),
+        (false, more) => pieces.push((format!(" (+{} more)", grouped(more)), Tone::Dim)),
     }
     pieces
 }
@@ -276,8 +285,7 @@ fn path_cut_item(
 
 /// `1 file changed` or `3 files changed`.
 fn files_changed(count: usize) -> String {
-    let unit = if count == 1 { "file" } else { "files" };
-    format!("{count} {unit} changed")
+    format!("{} changed", files(count))
 }
 
 /// The number of files in `changes`, those left out of its list too.
@@ -496,7 +504,7 @@ fn fit_names(
     let method = options.width_method();
     let more = options.glyphs().more;
     let hidden = count.saturating_sub(names.len());
-    let rest = if hidden > 0 { format!(" (+{hidden} more)") } else { String::new() };
+    let rest = if hidden > 0 { format!(" (+{} more)", grouped(hidden)) } else { String::new() };
     let joined = |names: &[String]| format!("{}{rest}", names.join(", "));
     for at in 0..names.len() {
         let text = joined(names);
@@ -522,7 +530,8 @@ fn fit_names(
     }
     // NOTE: the first names that fit, and the count of all files with no name.
     (1..names.len()).rev().find_map(|shown| {
-        let text = format!("{} (+{})", names[..shown].join(", "), count.saturating_sub(shown));
+        let text =
+            format!("{} (+{})", names[..shown].join(", "), grouped(count.saturating_sub(shown)));
         super::fits(&text, room, method).then_some(text)
     })
 }
@@ -620,11 +629,6 @@ pub(crate) fn plain(pieces: &[Painted]) -> String {
 
 /// The most names of the `not covered:` line; the rest are counted.
 const NOT_COVERED_NAMES: usize = 5;
-
-/// `1 file` or `3 files`.
-fn files(count: usize) -> String {
-    if count == 1 { "1 file".to_owned() } else { format!("{count} files") }
-}
 
 /// The line at the end of an `auto` turn that `efr undo` can take back, as pieces:
 /// `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`
@@ -957,7 +961,8 @@ pub(crate) fn stat(changes: &FileChanges, groups: &DiffGroups, options: &RenderO
     }
     if changes.more > 0 {
         let unit = if changes.more == 1 { "file" } else { "files" };
-        let more = format!("{} {} more {unit}", glyphs.more, changes.more);
+        let count = grouped(usize::try_from(changes.more).unwrap_or(usize::MAX));
+        let more = format!("{} {count} more {unit}", glyphs.more);
         let _ = writeln!(out, "{}", paint(&more, Tone::Dim, options));
     }
     let count = file_count(changes);

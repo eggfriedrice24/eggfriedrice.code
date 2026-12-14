@@ -82,6 +82,25 @@ fn a_shell_call_that_deleted_many_files_counts_them() {
     assert_eq!(rows[at..at + 2], frame[..2], "{rows:#?}");
 }
 
+/// LN7-Calls 5 (frames 19, 20, 21; D21 of plan r017 slice 2): a call that deleted files
+/// of one kind counts all of them, also the files that efrd does not list, with the
+/// thousands apart, and the fact is muted: `deleted 1 812 files`. Cell by cell at 100
+/// and 60 columns and without colour, from the first call to the refused one.
+#[test]
+fn a_call_that_deleted_files_of_one_kind_counts_them_all() {
+    for number in [19, 20, 21] {
+        let frame = Frame::load("LN7-Calls", number).unwrap();
+        let (depth, cols) = (frame.depth, frame.cols);
+        let rows = screen(turns::clean_home(), design_options(depth, cols), cols);
+        let (first, last) = ("\u{2713} $ du", "! $ rm -rf ~");
+        let real: String = rows[row_of(&rows, first)..=row_of(&rows, last)]
+            .iter()
+            .map(|row| format!("{row}\n"))
+            .collect();
+        assert_rows(&frame, frame.row(first).unwrap()..=frame.row(last).unwrap(), &real, depth);
+    }
+}
+
 /// `short-fact`: a short command keeps its row, and the fact follows it with the
 /// names of the 2 files that it changed.
 #[test]

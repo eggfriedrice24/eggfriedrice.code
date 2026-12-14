@@ -268,3 +268,16 @@ fn the_time_of_a_call_starts_at_the_reviewers_allow() {
         assert!(call.contains("0.2s") && !call.contains("2.8s"), "{rows:#?}");
     }
 }
+
+/// D21 (LN7-Calls 5): a delete of more files than efrd lists counts them all on its row.
+#[test]
+fn a_call_that_deleted_more_files_than_efrd_lists() {
+    let mut script = turns::clean_home();
+    script.push(completed(None, TurnUndoInfo::default()));
+    for rows in same_rows(&script) {
+        assert_eq!(
+            row(&rows, "\u{2713} $ rm -rf ~/.cache/yay"),
+            "  \u{2713} $ rm -rf ~/.cache/yay  deleted 1 812 files"
+        );
+    }
+}

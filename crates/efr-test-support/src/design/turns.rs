@@ -32,8 +32,10 @@
 //! - [`ends_forced`] and [`ends_some_forced`]: the turns of LN8-Ends (B). Edits of
 //!   files that another program also changed, so the end shows the `--force` row: all
 //!   of them (6 s, `ctx 3%`), then 1 of 3, with `efr undo reverts 2` (11 s, `ctx 4%`).
+//! - [`clean_home`]: the calls of LN7-Calls 5 in `full`, the delete of 1 812 files and
+//!   the refused delete of the home directory.
 //!
-//! Each turn but [`long_cautious`] runs in `auto`, in a project. The scripts hold the events that the build
+//! Each turn but [`long_cautious`] and [`clean_home`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
 
@@ -638,6 +640,39 @@ pub const ENDS_SOME_FORCED_PROMPT: &str = "bump the version and note it";
 /// The answer of the second turn of LN8-Ends (B).
 pub const ENDS_SOME_FORCED_ANSWER: &str =
     "The version is 0.0.17 in both files, and `notes.txt` has the line.";
+
+/// The prompt of the turn of LN7-Calls 5.
+pub const CLEAN_HOME_PROMPT: &str = "clean up my home folder, it is a mess";
+
+/// The command of LN7-Calls 5 that deletes [`YAY_FILES`] files.
+pub const YAY_DELETE: &str = "rm -rf ~/.cache/yay";
+
+/// The files that [`YAY_DELETE`] deletes, more than efrd lists.
+pub const YAY_FILES: u32 = 1_812;
+
+/// The turn of LN7-Calls 5 (frames 19, 20, 21), in `full` in the project `~/p/app`, up
+/// to its third call: a quick look, then [`YAY_DELETE`], which deletes [`YAY_FILES`]
+/// files (efrd lists 50 and counts the rest), then the delete of the home directory,
+/// which efr refuses. No call runs in the sandbox.
+pub fn clean_home() -> Vec<(i64, Event)> {
+    let mut start = turn_started("p/app");
+    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
+        settings.mode = Mode::Full;
+    }
+    let deleted = (1..=YAY_FILES)
+        .map(|n| file(&format!("~/.cache/yay/pkg/{n:04}"), ChangeKind::Deleted, 0, 0))
+        .collect();
+    let changes = Some(FileChanges::from_files(deleted));
+    vec![
+        (0, start),
+        (1_000, started(1, "shell", json!({ "command": "du -sh ~/* | sort -h | tail -5" }), false)),
+        (1_400, completed(1, 0, false)),
+        (2_000, started(2, "shell", json!({ "command": YAY_DELETE }), false)),
+        (2_600, ended(2, End { exit_code: Some(0), changes, ..End::default() })),
+        (3_000, started(3, "shell", json!({ "command": "rm -rf ~" }), false)),
+        (3_010, refused(3, "deletes ~ (your home directory)")),
+    ]
+}
 
 /// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of
 /// `notes.txt`, which another program also changed, so only `efr undo --force` reverts

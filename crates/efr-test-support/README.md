@@ -96,9 +96,11 @@ directories, a store and provider traffic from one place and never from the mach
   with `LONG_PROMPT`, its thought row, its output lines and the tokens of its done row),
   `probe()` for `fold-cmd-probe`, `ends_forced()` and `ends_some_forced()` for the two
   turns of LN8-Ends (B), whose files another program also changed (all of them, then 1
-  of 3, `undo.forced`), and the commands and purposes of their shell calls
+  of 3, `undo.forced`), `clean_home()` for the calls of LN7-Calls 5 in `full` (a
+  delete of `YAY_FILES`, 1 812 files, of which efrd lists 50, and the refused delete of
+  the home directory), and the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
-  `long_cautious()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
+  `long_cautious()` and `clean_home()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.
   `Frame::load(board,
   number)` reads a frame;

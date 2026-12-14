@@ -693,7 +693,7 @@ impl Call {
                 return (Cow::Borrowed(word), Cow::Owned(lines));
             }
             if !files.is_empty() {
-                return (Cow::Borrowed("patch"), Cow::Owned(vec![files_count(files.len())]));
+                return (Cow::Borrowed("patch"), Cow::Owned(vec![format::files(files.len())]));
             }
         }
         (Cow::Borrowed(self.text.name.as_str()), Cow::Borrowed(self.text.lines.as_slice()))
@@ -1093,11 +1093,6 @@ impl Call {
         }
         Some(out)
     }
-}
-
-/// `3 files`, or `1 file`.
-fn files_count(count: usize) -> String {
-    if count == 1 { "1 file".to_owned() } else { format!("{count} files") }
 }
 
 /// The pieces of a file write after its word, muted as the rest of a row of work: the

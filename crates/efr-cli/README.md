@@ -694,7 +694,10 @@ Replies:
   (`~/` below the home directory, `$SCRATCH/`, else absolute); the counts of a file
   with `+N` in the `success` role and `-N` in the `error` role, none for a binary or
   uncounted file; ` · ` muted between them, and `(+N more)` for the files that the
-  list left out. The label keeps its room: a fact that does not fit after it drops
+  list left out. When every listed file has one kind and they are more than 2, the
+  fact counts all of them, also the files that the list left out, and all of it is
+  muted: `✓ $ rm -rf ~/.cache/yay  deleted 1 812 files` (LN7-Calls 5). Every count of
+  files groups its thousands with a space (`format::grouped`, `format::files`). The label keeps its room: a fact that does not fit after it drops
   whole items and ends with ` …` (`format::changes::cut_fact`), so each file keeps its
   counts; when not even the first item fits, the path of its file is cut in its middle
   with the file name whole (`new ~/…/imv.desktop +6`), else the fact is cut with `…`.
