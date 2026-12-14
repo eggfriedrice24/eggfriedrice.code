@@ -41,8 +41,8 @@
 use std::fmt;
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, OnceLock};
 
 use efr_protocol::ApprovalDecision;
 use rustix::event::{PollFd, PollFlags, Timespec};
@@ -152,6 +152,9 @@ struct Flags {
     /// Set the key mode again: a stop (Ctrl+Z) gave the terminal to the shell, which
     /// may have changed it.
     reapply: AtomicBool,
+    /// The terminal's settings from before the key mode, which a stop puts back for the
+    /// shell; set once the thread has read them.
+    saved: OnceLock<Termios>,
     /// How many keys the thread took from the terminal so far. It counts a key as soon
     /// as its byte is read, before it sends the key.
     taken: AtomicU64,
@@ -174,8 +177,8 @@ pub(crate) struct KeyReader {
     /// A mark was asked for and the thread did not confirm it yet: the keys until then
     /// were typed before the mark.
     marking: bool,
-    /// A descriptor of the terminal, to count the bytes that wait in it at a mark;
-    /// `None` for a test's channel.
+    /// A descriptor of the terminal, to count the bytes that wait in it at a mark and
+    /// to give the terminal its settings back at a stop; `None` for a test's channel.
     tty: Option<OwnedFd>,
     /// How many keys came from the queue so far, also those that a flush threw away.
     received: u64,
@@ -360,6 +363,17 @@ impl KeyReader {
         }
     }
 
+    /// The process stops (Ctrl+Z): the terminal gets back the settings that it had
+    /// before the key mode, on the caller's thread and at once, so the shell finds them
+    /// as it left them. [`resumed`](Self::resumed) sets the key mode again.
+    pub(crate) fn suspend(&self) {
+        if let (Some(tty), Some(saved)) = (&self.tty, self.flags.saved.get())
+            && let Err(errno) = tcsetattr(tty, OptionalActions::Now, saved)
+        {
+            tracing::debug!(%errno, "the terminal's settings could not be restored for a stop");
+        }
+    }
+
     /// The process runs again after a stop: the thread sets its mode again, in case
     /// the shell changed the terminal meanwhile.
     pub(crate) fn resumed(&self) {
@@ -528,6 +542,8 @@ fn read_keys(
     typeahead: Typeahead,
 ) -> io::Result<()> {
     let saved = tcgetattr(fd)?;
+    // NOTE: one reader starts one thread, so the settings are set once.
+    let _ = flags.saved.set(saved.clone());
     let mut keyed = saved.clone();
     keyed.local_modes.remove(LocalModes::ICANON | LocalModes::ECHO);
     // Enter sends a carriage return and Ctrl+J a newline; the map would make them one.

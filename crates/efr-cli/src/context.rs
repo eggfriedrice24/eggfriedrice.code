@@ -1,6 +1,6 @@
 //! Everything a command needs from the world, gathered once: the directories, the
 //! environment, the terminal, time, randomness, keys, Ctrl+C, `Ctrl+\`, window resizes,
-//! the return from a stop, the browser and where an API key comes from.
+//! Ctrl+Z and the return from a stop, the browser and where an API key comes from.
 //!
 //! Commands take a [`Context`] instead of reaching for process state themselves, so a
 //! test can run a whole command against a fake daemon with a fixed screen, scripted
@@ -26,6 +26,7 @@ use jiff::tz::TimeZone;
 use tokio::signal::unix::{SignalKind, signal};
 use zeroize::Zeroizing;
 
+use crate::armed::ArmedSignal;
 use crate::error::CliError;
 use crate::keys::{Keys, TtyKeys};
 use crate::picker::{Picker, ProcessFzf};
@@ -145,6 +146,53 @@ impl Resume for Sigcont {
         // NOTE: a handler does not change what SIGCONT does: the process runs again in
         // any case. Without the handler, the next frame draws over the shell's lines.
         signals(SignalKind::from_raw(rustix::process::Signal::CONT.as_raw()), "SIGCONT")
+    }
+}
+
+/// Where Ctrl+Z comes from, and how the process stops for it.
+pub(crate) trait Suspend: Send + Sync + fmt::Debug {
+    /// Resolves at the next Ctrl+Z while the returned future lives. The first wait of the
+    /// process installs the handler; from then on a Ctrl+Z while no wait lives stops the
+    /// process at once, as it did before.
+    fn wait(&self) -> Stop;
+
+    /// Stops the process as Ctrl+Z does without a handler; returns when it runs again
+    /// (`fg`).
+    fn stop(&self);
+}
+
+/// Ctrl+Z from the terminal, as SIGTSTP.
+#[derive(Debug, Clone)]
+pub(crate) struct CtrlZ(ArmedSignal);
+
+impl CtrlZ {
+    pub(crate) fn new() -> Self {
+        // NOTE: the follow loop makes the first wait, so a command that follows no turn
+        // (`efr history`, a read of stdin) keeps the default action of SIGTSTP.
+        let kind = SignalKind::from_raw(rustix::process::Signal::TSTP.as_raw());
+        CtrlZ(ArmedSignal::new(kind, "SIGTSTP", stop_process))
+    }
+}
+
+impl Suspend for CtrlZ {
+    fn wait(&self) -> Stop {
+        self.0.wait()
+    }
+
+    fn stop(&self) {
+        stop_process();
+    }
+}
+
+/// What SIGTSTP does without a handler: the process stops until SIGCONT.
+fn stop_process() {
+    // NOTE: the handler of SIGTSTP cannot be removed, so this raises SIGSTOP, which has
+    // the same effect. A shell names it as a stop by a signal, such as zsh's
+    // `suspended (signal)`.
+    if let Err(error) =
+        signal_hook::low_level::emulate_default_handler(signal_hook::consts::SIGTSTP)
+    {
+        tracing::warn!(%error, "SIGTSTP could not take its default action");
     }
 }
 
@@ -273,6 +321,8 @@ pub(crate) struct Context {
     /// The process runs again after a stop: the live zone starts again below the
     /// shell's lines.
     pub(crate) resume: Arc<dyn Resume>,
+    /// Ctrl+Z: the follow erases the live zone before the process stops.
+    pub(crate) suspend: Arc<dyn Suspend>,
     /// SIGTERM and SIGHUP, which end a followed turn with a last frame.
     pub(crate) terminate: Arc<dyn Terminate>,
     /// `Ctrl+\`, which asks to type an input for a command that prints nothing.
@@ -343,6 +393,7 @@ impl Context {
             interrupt: Arc::new(CtrlC),
             resize: Arc::new(Sigwinch),
             resume: Arc::new(Sigcont),
+            suspend: Arc::new(CtrlZ::new()),
             terminate: Arc::new(TermOrHangup),
             quit: Arc::new(CtrlBackslash::new()),
             browser: Arc::new(XdgOpen),

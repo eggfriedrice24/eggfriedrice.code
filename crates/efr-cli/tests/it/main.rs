@@ -5,6 +5,7 @@
 //! search --picker`, the command of each key of the picker, and `,resume` up to its
 //! first rows. `glyphs` checks that no source file writes a glyph of the table as a
 //! literal. `notice` runs the hidden `efr notice` on a pseudo-terminal and in a pipe.
+//! `stop` sends Ctrl+Z (SIGTSTP) to an `efr` that follows no turn.
 //! `fake_daemon` holds the connection of the fake daemon that `binary`, `notice`,
 //! `picker`, `search_cost` and `perf` share.
 //! nextest names a test `efr-cli::it <module>::<test>`; `-E 'test(/^plugin::/)'`
@@ -24,3 +25,4 @@ mod plugin;
 mod plugin_cost;
 mod search_cost;
 mod smoke;
+mod stop;

@@ -43,8 +43,10 @@
 //! whether a turn of another terminal runs at the same place, for the note of the
 //! status row; it looks at the file at most once a second. A resize of the window
 //! (SIGWINCH) draws the live zone again at the new width.
-//! After a stop (Ctrl+Z, then `fg`, SIGCONT) the live zone starts again below the
-//! shell's lines, and the cursor hides again.
+//! At Ctrl+Z (SIGTSTP) the loop erases the live zone, gives the terminal back as it
+//! was and stops the process, so no old row of the live zone stays above the shell's
+//! lines. After the stop (`fg`, SIGCONT) the live zone starts again below the shell's
+//! lines, and the cursor hides again.
 //! While a card or an answer line waits for the user here, and `notify.terminal` lets
 //! it, the loop sends one desktop notice when the wait is
 //! [`crate::notify::WAIT_AFTER`] old and no key came in that time. A key, or the end of
@@ -830,6 +832,21 @@ impl Follower<'_> {
         self.paint(out, view, false)
     }
 
+    /// Ctrl+Z: erases the live zone, gives the terminal back as it was before the view
+    /// (the cursor, bracketed paste, the progress bar and the settings that the key
+    /// reader changed), and stops the process. Returns when the process runs again
+    /// (`fg`); the next frame then starts a new live zone below the shell's lines.
+    fn suspend(&mut self, out: &mut Output, view: &mut TurnView) -> Result<(), CliError> {
+        let erase = view.suspend();
+        crate::output::set_restore(&view.restore());
+        out.out(&erase)?;
+        if let Some((reader, _)) = &self.keys {
+            reader.suspend();
+        }
+        self.ctx.suspend.stop();
+        Ok(())
+    }
+
     /// Keeps a tick waiting while the status row runs, and none otherwise.
     fn watch_tick(&mut self, view: &TurnView) {
         if !view.ticks() {
@@ -843,6 +860,9 @@ impl Follower<'_> {
         let mut interrupt = self.ctx.interrupt.wait();
         let mut resizes = self.ctx.resize.resizes();
         let mut resumes = self.ctx.resume.resumes();
+        // NOTE: the first follow of the process installs the handler of Ctrl+Z; from
+        // then on a Ctrl+Z while no follow waits for it stops the process at once.
+        let mut suspend = self.ctx.suspend.wait();
         let mut ending = self.ctx.terminate.wait();
         let mut resubscribes = 0;
         let mut reconnects = 0;
@@ -900,6 +920,10 @@ impl Follower<'_> {
                         }
                         Some(()) = resizes.next() => {
                             self.paint(out, view, false)?;
+                        }
+                        () = &mut suspend => {
+                            suspend = self.ctx.suspend.wait();
+                            self.suspend(out, view)?;
                         }
                         Some(()) = resumes.next() => {
                             view.resumed();

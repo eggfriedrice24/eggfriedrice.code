@@ -132,6 +132,10 @@ through `testing::Fed`, which scans each chunk as the actor does and calls
 `Screen::feed_marked`, so it runs the checked path of efrd. `tests/it/conformance.rs`
 runs the efr-screen conformance suite with the `ghostty` backend name; its rendered
 screens are the `*__ghostty.snap` files in `crates/efr-screen/fixtures/vt/snapshots/`.
+`tests/it/stop.rs` plays the Ctrl+Z fixture of efr-cli
+(`crates/efr-cli/tests/fixtures/stop/ctrl_z_and_fg.bin`: the frames of a live zone with
+a wrapped line, the bytes before the stop and the frame after `fg`) with the lines of
+the shell between them, and checks that no old row of the live zone stays.
 `tests/it/widths.rs` checks the width that `efr` counts in Ghostty
 (`efr_render::text_width` by grapheme cluster) against the cursor of a real screen with
 mode 2027 on: ZWJ emoji, flags, variation selectors, skin tones and wrapped lines. It

@@ -286,6 +286,30 @@ fn the_cursor_waits_in_the_tail_and_the_next_redraw_starts_from_there() {
 }
 
 #[test]
+fn an_erase_before_a_stop_leaves_no_row_of_the_live_zone_and_the_next_draw_starts_below() {
+    let mut zone = LiveZone::default();
+    let mut screen = Screen::new(10, 20, CP);
+    screen.write("$ , fix\n");
+    let wrapped = format!("{}\n", "x".repeat(15));
+    screen.write(&zone.draw("", &wrapped, "status\n", &input_row(), size(10, 20)));
+    assert_eq!(screen.cursor(), (5, 5));
+    // Up from the cursor in the input row, over the wrapped line, to the top row.
+    let out = zone.erase();
+    assert_eq!(readable(&out), "\\e[?2026h\\r\\e[4A\\e[J\\e[?2026l");
+    screen.write(&out);
+    assert_eq!(screen.lines(), ["$ , fix"]);
+    assert_eq!(screen.cursor(), (1, 0));
+    assert_eq!(zone.erase(), "", "an erased live zone erases nothing more");
+    // The shell writes its lines where the live zone was; after `fg` nothing above the
+    // cursor moves.
+    screen.write("suspended\n$ fg\n");
+    let out = zone.draw("", &wrapped, "status\n", &Tail::default(), size(10, 20));
+    assert_eq!(readable(&out), format!("\\e[?2026h{wrapped}status\n\\e[?2026l"));
+    screen.write(&out);
+    assert_eq!(screen.lines(), ["$ , fix", "suspended", "$ fg", "xxxxxxxxxx", "xxxxx", "status"]);
+}
+
+#[test]
 fn a_tick_rewrites_the_status_row_above_the_tail_and_puts_the_cursor_back() {
     let mut zone = LiveZone::default();
     let mut grid = Grid::new(40);

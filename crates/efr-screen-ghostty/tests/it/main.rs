@@ -7,4 +7,5 @@
 
 mod conformance;
 mod replay_screen;
+mod stop;
 mod widths;

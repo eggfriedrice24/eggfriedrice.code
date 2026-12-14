@@ -413,16 +413,20 @@ async fn a_flush_of_a_reader_without_a_thread_drops_its_queue() {
 }
 
 #[tokio::test]
-async fn after_a_stop_the_reader_sets_its_mode_again() {
+async fn a_stop_gives_the_terminal_its_settings_back_and_the_return_sets_the_mode_again() {
     let (_master, slave) = pty();
     let probe = rustix::io::dup(&slave).unwrap();
+    let before = tcgetattr(&probe).unwrap();
     let reader = start_on(slave, Typeahead::Discard).unwrap();
     wait_for_key_mode(&probe);
-    // The shell takes the terminal back while efr is stopped.
-    let mut cooked = tcgetattr(&probe).unwrap();
-    cooked.local_modes.insert(LocalModes::ICANON | LocalModes::ECHO);
-    tcsetattr(&probe, OptionalActions::Now, &cooked).unwrap();
+    // Ctrl+Z: the shell gets the settings from before the key mode, at once.
+    reader.suspend();
+    let given = tcgetattr(&probe).unwrap();
+    assert_eq!(given.local_modes, before.local_modes);
+    assert_eq!(given.input_modes, before.input_modes);
+    assert!(echoes(&probe) && canonical(&probe));
 
+    // `fg`: the thread sets the key mode again.
     reader.resumed();
     wait_for_key_mode(&probe);
     assert!(!echoes(&probe));

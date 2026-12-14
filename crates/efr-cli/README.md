@@ -212,9 +212,20 @@ Replies:
   on a wake pipe (`keys.rs`), and a read never waits (`VMIN` 0, `VTIME` 0), so a stop
   reaches it at once and the shell's prompt comes back with no wait. Once the thread
   sees the stop, it reads no byte more: what is typed after it is the shell's. A resize of the window (SIGWINCH) draws the
-  live zone again at the new width. After a stop (Ctrl+Z, then `fg`, SIGCONT), the
-  shell's lines stand below the old live zone: the next frame starts a new live zone
-  below them, moves nothing above the cursor, and hides the cursor again. The times come from the injected clock.
+  live zone again at the new width. At Ctrl+Z (SIGTSTP) the follow erases the live
+  zone (`LiveZone::erase`), writes what `TurnView::restore` gives (the cursor, bracketed
+  paste off, no progress bar), gives the terminal the settings that it had before the
+  key mode (`KeyReader::suspend`), and only then stops the process. So the shell writes
+  its stop line where the live zone was, and no old row of it stays above. The handler
+  of SIGTSTP comes with the first follow of a process (`context::CtrlZ`, on
+  `armed.rs`), because tokio never removes a handler: a command that follows no turn
+  (`efr history`, a read of stdin) keeps the default action. From the first follow on,
+  a Ctrl+Z while no follow waits for it, such as between two queued turns, stops the
+  process at once. That stop is a SIGSTOP (`signal_hook::low_level::emulate_default_handler`;
+  a handler cannot be removed without unsafe code), so zsh says `suspended (signal)`.
+  After `fg` (SIGCONT) the shell's lines stand below the place of the old live zone:
+  the next frame starts a new live zone below them, moves nothing above the cursor, and
+  hides the cursor again. The times come from the injected clock.
 - When the follow starts, a named thread (`syntax-load`) starts, once in a process.
   It loads the syntax data of code blocks (`efr_render::Preload`). Then the follow
   sends it each complete line of the text drafts that holds three backticks or
@@ -319,7 +330,8 @@ Replies:
   input row, the cursor is hidden while the row shows; with it, the cursor waits in the
   input row. The cursor comes back for a
   question and on every way out: the end of the turn, Ctrl+C, SIGTERM and SIGHUP, an
-  error, a panic (the hook in `output.rs`) and the default action of SIGQUIT. The zsh plugin's precmd
+  error, a panic (the hook in `output.rs`) and the default action of SIGQUIT; and
+  before a stop (Ctrl+Z). The zsh plugin's precmd
   shows it again after any line that ran `efr`, for a `kill -9`.
 - The end of a turn is one blank line, then its end lines with no blank line between
   them (`Block::End`): the stop reason, the changes row or the line of `efr undo`, a
@@ -1410,8 +1422,9 @@ last part of the live zone, below the status row. Inline only: no alternate scre
   refusal leaves the note `efr could not read the events before these: <message>`, and
   the view goes on with the events that it has. `efr shell` does not read the gap: it
   needs only what changed after `shell.status`, which are the newest events.
-- After a stop (Ctrl+Z, then `fg`), the reader sets its mode again and the next frame
-  turns bracketed paste on again.
+- At Ctrl+Z the terminal gets back the settings that it had before the key mode, on
+  the thread of the follow and before the process stops. After `fg` the reader sets
+  its mode again and the next frame turns bracketed paste on again.
 - When `efr` ends, the text that is still in the row, with the keys that the reader
   did not hand over yet, goes back to the shell (`draft.rs`). The reader also hands over
   the keys that it reads until it stops (`KeyReader::stop_keeping`), so a key typed as
@@ -1735,8 +1748,8 @@ Third-party crates: `clap`, `tokio`, `futures`, `serde`, `serde_json`, `toml` (s
 in the output of `efr config show`), `jiff`, `rustix` (window size, termios, ttyname), `unicode-width`
 (column alignment of listings and the echo of an answer), `unicode-segmentation` (a cut
 to the width never splits a grapheme cluster), `tracing`, `tracing-subscriber`, `thiserror`, `zeroize` (the answer
-line), `signal-hook` (the default action of SIGQUIT, SIGTERM and SIGHUP once `efr`'s own
-handler is installed, without unsafe code), `qrcode` (the pairing code of `efr device add`,
+line), `signal-hook` (the default action of SIGQUIT, SIGTERM, SIGHUP and SIGTSTP once
+`efr`'s own handler is installed, without unsafe code), `qrcode` (the pairing code of `efr device add`,
 without its default features, so with no dependency of its own).
 
 `NO_COLOR`, `TERM`, `COLORTERM`, `TERM_PROGRAM`, `TERM_PROGRAM_VERSION`, `TMUX`, `STY`,
@@ -2163,7 +2176,16 @@ byte written to the fake terminal holds a hidden answer. The silence tests use a
 whose sleeps end when the test opens a gate and a `Ctrl+\` the test presses, and check
 that no key reader starts before the key and that the key is waited for only while the
 line offers it. `quit.rs` is tested with SIGQUITs that the test sends to its own process,
-with a stand-in for the default action, which would end it.
+with a stand-in for the default action, which would end it; that test also covers
+`armed.rs`, which Ctrl+Z shares. Ctrl+Z: `follow/tests.rs` triggers it with a stand-in
+for the stop and checks that the erase and the restore go out before the stop and that
+nothing above the cursor moves after `fg`; `live/tests.rs` checks the erase on a
+simulated screen, with the cursor in the input row; `keys/tests.rs` checks on a pty
+that a stop gives back the settings and `fg` sets the key mode again;
+`follow/view/tests/stop.rs` writes and checks `tests/fixtures/stop/ctrl_z_and_fg.bin`,
+the bytes that efr-screen-ghostty plays on libghostty-vt (`just test-ghostty`); and
+`tests/it/stop.rs` checks that `efr history` stops by the default action of SIGTSTP
+(a stop by efr's handler would be a SIGSTOP).
 The input row: `row/tests.rs` checks each key of the line editor, grapheme clusters,
 pastes, the limit and the layout (with a proptest that the cursor stays on a
 character and every row fits); `follow/view/input/tests.rs` the row, the hint, the

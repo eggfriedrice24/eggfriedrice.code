@@ -1482,6 +1482,17 @@ impl TurnView {
         self.dirty = true;
     }
 
+    /// What a stop (Ctrl+Z) writes before the process stops: the erase of the live zone,
+    /// then [`restore`](Self::restore). The shell writes its lines where the live zone
+    /// was. The view then stands as after [`resumed`](Self::resumed), so the next frame
+    /// starts a new live zone below the shell's lines.
+    pub(crate) fn suspend(&mut self) -> String {
+        let mut out = self.live.erase();
+        out.push_str(&self.restore());
+        self.resumed();
+        out
+    }
+
     /// What a sudden way out must write to leave the terminal as it was: the cursor
     /// back, bracketed paste off, and no progress bar.
     pub(crate) fn restore(&self) -> String {

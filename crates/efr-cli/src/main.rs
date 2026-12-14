@@ -31,6 +31,7 @@
 //! everything else happens in `run`.
 
 mod answer;
+mod armed;
 mod attach;
 mod cli;
 mod clip;

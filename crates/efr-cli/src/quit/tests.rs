@@ -34,7 +34,7 @@ async fn ctrl_backslash_counts_only_while_a_wait_lives_and_otherwise_keeps_its_d
 
     // A wait resolves at the key, and nothing takes the default action.
     let mut wait = quit.wait();
-    assert!((&mut wait).now_or_never().is_none(), "the first poll installs the handler");
+    assert!((&mut wait).now_or_never().is_none(), "the first wait installs the handler");
     press();
     wait.await;
     settle().await;

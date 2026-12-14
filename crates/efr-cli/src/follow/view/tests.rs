@@ -3061,5 +3061,6 @@ mod left;
 mod perf;
 mod question;
 mod reasoning;
+mod stop;
 mod stream;
 mod waits;

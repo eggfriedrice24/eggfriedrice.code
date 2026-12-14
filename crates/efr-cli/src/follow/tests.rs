@@ -9,7 +9,7 @@ use efr_protocol::{
     InputRespondResult, InputWait, Method, Origin, Presence, PresenceSource, QuestionId, RequestId,
     SandboxSurfaceRespondResult, Seq, SurfaceChange, TurnId, TurnInterruptResult,
 };
-use efr_render::RenderOptions;
+use efr_render::{RenderOptions, WidthMethod};
 use efr_test_support::{TestClock, Wait};
 use pretty_assertions::assert_eq;
 
@@ -21,10 +21,11 @@ use crate::keys::{Key, KeyReader, Read};
 use crate::notify::Notices;
 use crate::progress;
 use crate::terminal::Size;
+use crate::testing::screen::Screen;
 use crate::testing::{
     Captured, Conn, GateClock, ResizableScreen, ScriptedKeys, TestEnv, TestInterrupt, TestQuit,
-    TestResize, TestResume, TestTerminate, call, capture, conversation, envelope, item, now,
-    readable, turn,
+    TestResize, TestResume, TestSuspend, TestTerminate, call, capture, conversation, envelope,
+    item, now, readable, turn,
 };
 
 fn target() -> Target {
@@ -2234,16 +2235,30 @@ async fn a_resize_draws_the_live_zone_again_at_the_new_width() {
 }
 
 #[tokio::test]
-async fn after_a_stop_the_live_zone_starts_again_below_the_shells_lines() {
+async fn ctrl_z_erases_the_live_zone_before_the_stop_and_fg_draws_it_again_below() {
     let env = TestEnv::new();
+    let suspend = Arc::new(TestSuspend::default());
     let resume = Arc::new(TestResume::default());
-    let ctx = Context { resume: resume.clone(), ..env.context() };
+    let ctx = Context { suspend: suspend.clone(), resume: resume.clone(), ..env.context() };
     let (result, _, _) = run_view(&env, &ctx, started_view(), |mut conn, seen| async move {
         let sub = subscribed(&mut conn, 10).await;
         conn.item(sub, &item(11, updated("Partial answer"))).await;
         shows(&seen, "Partial answer").await;
         let before = seen.stdout().len();
-        // Ctrl+Z, then fg: the shell wrote its lines and showed the cursor.
+        // Ctrl+Z: the live zone goes, the cursor and the progress bar come back, and
+        // only then does the process stop.
+        suspend.trigger();
+        Wait::new("the stop").until(|| suspend.stops() == 1).await.unwrap();
+        let stopped = seen.stdout()[before..].to_owned();
+        assert_eq!(
+            readable(&stopped),
+            readable(&format!("\x1b[?2026h\r\x1b[3A\x1b[J\x1b[?2026l\x1b[?25h{}", progress::CLEAR))
+        );
+        let mut screen = Screen::new(80, 24, WidthMethod::CodePoint);
+        screen.write(&seen.stdout());
+        assert_eq!(screen.lines(), Vec::<String>::new(), "no row of the live zone stays");
+        let before = seen.stdout().len();
+        // fg: the shell wrote its lines below the cursor.
         resume.trigger();
         shows_on(&seen, Stream::Stdout, |text| text.len() > before).await;
         let again = seen.stdout()[before..].to_owned();

@@ -28,6 +28,9 @@
 //! the frame deletes as many rows at the top of the live zone (`CSI M`): the rows
 //! below move up, nothing above the live zone moves, and only the new rows are written.
 //!
+//! Before a stop (Ctrl+Z) the live zone is erased, and the cursor waits at the start
+//! of its top row, where the shell writes its lines ([`LiveZone::erase`]).
+//!
 //! After a resize, the frame erases the whole live zone and writes it again: the
 //! terminal wraps the old lines again at the new width, so their height is measured
 //! again at that width. A resize that makes the old live zone taller than the new
@@ -225,6 +228,21 @@ impl LiveZone {
             whole: self.whole,
             ..LiveZone::default()
         };
+    }
+
+    /// The bytes that erase the live zone and leave the cursor at the start of its top
+    /// row, and then forgets it, so the next draw starts a new one at the cursor. Empty
+    /// when no live zone shows. Before a stop (Ctrl+Z): the shell then writes its lines
+    /// where the live zone was, and no old row of it stays above them.
+    pub(crate) fn erase(&mut self) -> String {
+        let mut out = String::new();
+        if self.rows > 0 {
+            out.push_str(BEGIN_SYNC);
+            self.write_whole(&mut out, "", "", self.width);
+            out.push_str(END_SYNC);
+        }
+        self.forget();
+        out
     }
 
     /// True when each frame must erase the whole live zone and write it again.

@@ -46,7 +46,8 @@ use zeroize::Zeroizing;
 
 use crate::cli::{Cli, Command};
 use crate::context::{
-    Browser, Context, Ending, Interrupt, KeyInput, Resize, Resume, Signals, Stop, Terminate,
+    Browser, Context, Ending, Interrupt, KeyInput, Resize, Resume, Signals, Stop, Suspend,
+    Terminate,
 };
 use crate::error::CliError;
 use crate::keys::{Key, KeyReader, Keys, Read};
@@ -713,6 +714,36 @@ impl Resume for TestResume {
     }
 }
 
+/// A Ctrl+Z that the test triggers, and the stops that it asked for, which return at
+/// once. A trigger before anyone waits is kept.
+#[derive(Debug, Default)]
+pub(crate) struct TestSuspend {
+    pressed: Arc<Notify>,
+    stops: AtomicUsize,
+}
+
+impl TestSuspend {
+    pub(crate) fn trigger(&self) {
+        self.pressed.notify_one();
+    }
+
+    /// How many times the process would have stopped.
+    pub(crate) fn stops(&self) -> usize {
+        self.stops.load(Ordering::Acquire)
+    }
+}
+
+impl Suspend for TestSuspend {
+    fn wait(&self) -> Stop {
+        let pressed = Arc::clone(&self.pressed);
+        Box::pin(async move { pressed.notified().await })
+    }
+
+    fn stop(&self) {
+        self.stops.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
 /// One item for each notification of `notify`.
 fn notified(notify: &Arc<Notify>) -> Signals {
     Box::pin(futures::stream::unfold(Arc::clone(notify), |notify| async move {
@@ -1144,6 +1175,7 @@ impl TestEnv {
             interrupt: Arc::new(TestInterrupt::default()),
             resize: Arc::new(TestResize::default()),
             resume: Arc::new(TestResume::default()),
+            suspend: Arc::new(TestSuspend::default()),
             terminate: Arc::new(TestTerminate::default()),
             quit: Arc::new(TestQuit::default()),
             browser: Arc::new(RecordingBrowser::default()),
