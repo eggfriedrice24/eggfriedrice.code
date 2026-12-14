@@ -2227,9 +2227,9 @@ undone: 1 file restored, 1 file moved to ~/.local/share/efr/undo-trash/u-0193...
   `not covered: <project> (a call did not finish)`. A home copy whose call did not
   finish shows as `not covered: <path> (the call did not finish)`.
 - Undo works for a turn of every mode with a snapshot. The hint `efr undo reverts this
-  turn` shows only after an `auto` turn. In `manual` and `cautious`, a line runs in
-  your own shell, and writes outside the project are not covered; the preview of such
-  a turn says so.
+  turn` shows only after an `auto` or `full` turn. In `manual` and `cautious`, a line
+  runs in your own shell, and writes outside the project are not covered; the preview
+  of such a turn says so.
 - A phone cannot undo. The model has no undo tool, and `undo.*` and `snapshot.*` are
   settings that only you change.
 

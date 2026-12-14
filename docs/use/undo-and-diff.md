@@ -258,8 +258,9 @@ first, up to `snapshot.home_max_files` (2000) files and `snapshot.home_max_mib`
 ## Undo in each mode
 
 Undo works for a turn of every mode that has a snapshot. The hint `efr undo reverts
-them` shows only after an `auto` turn in which a shell call changed a file. After an
-interrupted or failed `auto` turn, the row says `efr undo reverts this turn`.
+them` shows only after an `auto` or `full` turn in which a shell call changed a file.
+After an interrupted or failed `auto` or `full` turn, the row says `efr undo reverts
+this turn`.
 
 In `manual` and `cautious`, a command runs in your own shell, and its writes outside
 the project are not covered. The preview of such a turn says so.
