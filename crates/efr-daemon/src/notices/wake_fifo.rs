@@ -76,6 +76,27 @@ pub(crate) fn send(path: &Path, body: Option<&str>) -> Result<bool, DaemonError>
     }
 }
 
+/// Writes an empty line to the FIFO of each terminal in `dir`, the notices directory,
+/// as [`send`] does: the plugin of each waiting prompt then reads its runtime files
+/// again, as for a row that needs no desktop notice. Returns how many lines went out.
+/// A directory that cannot be read sends none. Blocks; async code calls it on the
+/// blocking pool.
+pub(crate) fn send_all(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.file_name().as_encoded_bytes().ends_with(SUFFIX.as_bytes()))
+        .filter(|entry| {
+            send(&entry.path(), None).unwrap_or_else(|error| {
+                tracing::debug!(error = %error, "the prompt of a terminal could not be woken");
+                false
+            })
+        })
+        .count()
+}
+
 /// True when `error` is one of `errnos`.
 fn skipped(error: &std::io::Error, errnos: &[Errno]) -> bool {
     Errno::from_io_error(error).is_some_and(|errno| errnos.contains(&errno))

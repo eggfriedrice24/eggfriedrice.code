@@ -77,6 +77,7 @@ methods name (`SpawnSpec`, `PtyHandle`, `PtyInfo`, `ChildStatus`, `Signal`,
    says unavailable, an `auto` turn runs as `cautious` with the probe's reason. See
    "The auto sandbox" below.
 6. The background tasks: the shells' lifecycle events, the notices (`notices.rs`), the
+   running turns for the plugin (`turns_file.rs`, see below), the
    idle shell collector (`gc.rs`, which reads `shell.idle_minutes` at each look), the
    reload task (`reload.rs`), the task that follows the probe's status
    (`reload::follow_probes`), the config file watcher (`reload/watcher.rs`) and the
@@ -1934,6 +1935,21 @@ show the event) keeps its desktop notice and sends the body when it is written l
 (`connections::Desktop`); `write` finds the `<place>`, so a notice that a client shows
 reads no project registry. efrd does not read
 `notify.terminal` for this: the plugin is the one gate.
+
+**The running turns (v0.0.17, `turns_file.rs`).** efrd writes `<runtime
+root>/turns.tsv` for the note `another terminal runs a turn here` of the plugin's corner
+and of `efr`'s status row: one line for each running turn, `<tty or
+->\t<conversation id>\t<place>`. The tty is the one of the turn's prompt (`-` for a
+turn of the phone; the conversation's for a job notice turn), and the place is the root
+of the turn's project from the engine, else its cwd. A task in `background` follows the
+committed `turn_started` and the end events. It reads three rows of the store at a
+turn's start (the turn, the event that queued it, its conversation) and none at its
+end, and it reads every running turn again when the broadcast lags. It writes the file
+at start, so the file of an efrd that crashed goes, and empty at shutdown. It writes
+only a changed text (0600, by a rename, with no line whose tty or place holds a tab or a
+line break), and after such a write it wakes the prompt of each terminal with an empty
+line to its FIFO (`wake_fifo::send_all`). The write, the read of the notices directory
+and the sends run on the blocking pool.
 
 ### The search index
 

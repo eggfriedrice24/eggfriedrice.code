@@ -5,7 +5,7 @@ use std::path::Path;
 use pretty_assertions::assert_eq;
 use rustix::fs::{Mode, OFlags};
 
-use super::{ensure, path, send};
+use super::{ensure, path, send, send_all};
 use crate::notices::{append, append_and_wake};
 
 /// Opens the FIFO at `path` as the plugin does: read and write, so it never sees an
@@ -126,4 +126,22 @@ fn a_notice_line_wakes_the_prompt_after_it_is_written() {
     // A terminal whose plugin reads no FIFO still gets its line.
     append_and_wake(&dir, "/dev/pts/4", "efr: other", Some("app: a question waits")).unwrap();
     assert_eq!(std::fs::read_to_string(dir.join("pts-4")).unwrap(), "efr: other\n");
+}
+
+#[test]
+fn send_all_wakes_each_fifo_with_a_reader_and_nothing_else() {
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path().join("notices");
+    let first = reader(&ensure(&dir, "/dev/pts/3").unwrap().unwrap());
+    let second = reader(&ensure(&dir, "/dev/pts/4").unwrap().unwrap());
+    ensure(&dir, "/dev/pts/5").unwrap();
+    append(&dir, "/dev/pts/6", "efr: kept").unwrap();
+    std::fs::write(path(&dir, "pts-7"), "a file").unwrap();
+
+    assert_eq!(send_all(&dir), 2, "the FIFO with no reader and the files get none");
+
+    assert_eq!((drained(&first), drained(&second)), ("\n".to_owned(), "\n".to_owned()));
+    assert_eq!(std::fs::read_to_string(dir.join("pts-6")).unwrap(), "efr: kept\n");
+    assert_eq!(std::fs::read_to_string(path(&dir, "pts-7")).unwrap(), "a file");
+    assert_eq!(send_all(&root.path().join("missing")), 0);
 }

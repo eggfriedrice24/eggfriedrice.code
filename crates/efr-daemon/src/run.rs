@@ -978,6 +978,8 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     tokio::spawn(state.jobs.clone().guard_schedule());
     let mut background = vec![
         tokio::spawn(notices::follow(Arc::clone(&state), stop.clone())),
+        // NOTE: in `background`, so the drain waits for its empty file at shutdown.
+        tokio::spawn(crate::turns_file::follow(Arc::clone(&state), stop.clone())),
         tokio::spawn(crate::push::serve(Arc::clone(&state), stop.clone())),
         tokio::spawn(gc::collect(Arc::clone(&state), stop.clone())),
         tokio::spawn(reload::serve(Arc::clone(&state), reload_requests, stop.clone())),

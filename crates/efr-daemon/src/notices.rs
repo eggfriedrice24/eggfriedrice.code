@@ -86,7 +86,7 @@ use crate::DaemonError;
 use crate::connections::{Decision, Desktop, Notice};
 use crate::state::State;
 
-mod wake_fifo;
+pub(crate) mod wake_fifo;
 
 /// The directory under the runtime root.
 pub(crate) const NOTICES_DIR: &str = "notices";
