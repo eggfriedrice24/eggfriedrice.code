@@ -6,6 +6,7 @@
 //! The fake daemon speaks the framing directly, not through the server codec of
 //! `efr-transport`: that keeps the CLI honest about the bytes on the wire.
 
+pub(crate) mod parity;
 pub(crate) mod probe;
 pub(crate) mod screen;
 mod tm;

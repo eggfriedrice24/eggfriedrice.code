@@ -2088,8 +2088,11 @@ fn history_shows_job_port_forwards() {
     assert!(!terminal.contains("\u{1b}]8;;http://localhost:5174"), "{terminal:?}");
 }
 
+/// M2 of the real run of slice 1: a completed turn whose calls are not on the page gets
+/// the changes row of the view, with the names of its files. A failed turn that undo
+/// cannot take back counts its files: the rows of its calls name them (TM-Commands 4).
 #[test]
-fn a_turn_that_undo_cannot_take_back_shows_the_count_of_its_files() {
+fn a_turn_that_undo_cannot_take_back_shows_the_changes_row_or_the_count_of_its_files() {
     let file = |path: &str, added: u32, removed: u32| efr_protocol::FileChange {
         path: path.to_owned(),
         kind: efr_protocol::ChangeKind::Modified,
@@ -2101,23 +2104,30 @@ fn a_turn_that_undo_cannot_take_back_shows_the_count_of_its_files() {
     };
     let changes = efr_protocol::FileChanges::from_files(vec![
         file("src/a.rs", 3, 1),
-        file("tests/a.rs", 7, 0),
+        file("tests/steer.rs", 7, 0),
     ]);
-    let ended = |undo: Option<efr_protocol::TurnUndoInfo>| Event::TurnCompleted {
+    let completed = Event::TurnCompleted {
         turn_id: turn(),
         usage: None,
         context: None,
         changes: Some(changes.clone()),
         stop: None,
-        undo,
+        undo: None,
+    };
+    let failed = Event::TurnFailed {
+        turn_id: turn(),
+        error: ErrorBody::new(ErrorCode::Internal, "the provider went away"),
+        usage: None,
+        context: None,
+        changes: Some(changes.clone()),
+        undo: None,
+        account_out: None,
     };
     let options = RenderOptions::new(80).with_terminal(false);
-    let page =
-        ConversationHistoryResult { events: vec![envelope(1, ended(None))], next_cursor: None };
 
-    let text = show(&page, &options);
-
-    // NOTE: the line counts the files; the rows of the calls name them (TM-Commands 4).
+    let text = show(&page_of(vec![completed]), &options);
+    assert!(text.contains("2 files changed  +10 -1  a.rs, steer.rs\n"), "{text}");
+    let text = show(&page_of(vec![failed]), &options);
     assert!(text.contains("2 files changed  +10 -1\n"), "{text}");
     // A turn that changed no file shows no line.
     let none = ConversationHistoryResult {

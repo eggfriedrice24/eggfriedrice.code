@@ -3,6 +3,8 @@
 //! list of `efr diff --stat`. After an `auto` turn that `efr undo` can take back, the
 //! line of the turn names the roots, the files outside them and the hint, then what no
 //! snapshot covers; `efr history` names each undo and, with `--verbose`, each snapshot.
+//! One builder, [`end_rows`], gives the end rows of a turn to the live view and to `efr
+//! history`, so both show the same rows (plan r017 slice 2, section 3).
 //!
 //! ```text
 //! changed Cargo.toml +1 · Cargo.lock +18 · deleted 14 files
@@ -378,11 +380,6 @@ impl TurnFiles {
         self.shell_changed |= shell;
     }
 
-    /// True when no call of the turn changed a file.
-    pub(crate) fn is_empty(&self) -> bool {
-        self.order.is_empty()
-    }
-
     /// True when a shell call of the turn changed a file.
     pub(crate) fn shell_changed(&self) -> bool {
         self.shell_changed
@@ -489,8 +486,74 @@ fn fit_names(
     super::fits(&text, room, method).then_some(text)
 }
 
-/// [`turn_line`] without the names of the files: `1 file changed  +5 -3`, for
-/// `efr history`, whose rows of the calls name the files above it (TM-Commands 4).
+/// What the end rows of a turn come from ([`end_rows`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EndFacts<'a> {
+    /// The turn completed: its changes row names its files in the order of its calls.
+    pub(crate) completed: bool,
+    /// What the turn changed, from its end event.
+    pub(crate) changes: Option<&'a FileChanges>,
+    /// What `efr undo` can take back, from its end event.
+    pub(crate) undo: Option<&'a TurnUndoInfo>,
+    /// The files that the calls of the turn changed, in the order of the calls.
+    pub(crate) order: &'a TurnFiles,
+    /// What no snapshot covers, by name, for the `not covered:` row. The view leaves out
+    /// a name whose reason the line of a file at home took.
+    pub(crate) not_covered: &'a [String],
+}
+
+/// The end rows of a turn before its outcome row, as [`end_rows`] builds them.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub(crate) struct EndRows {
+    /// The changes row ([`turn_row`]), the line of `efr undo` ([`undo_line`]) or the
+    /// count of the files ([`count_line`]), as pieces; `None` when the turn changed
+    /// nothing that one of them names.
+    pub(crate) changed: Option<Vec<Painted>>,
+    /// The muted rows under it: the files of another program ([`other_files_row`]).
+    pub(crate) muted: Vec<String>,
+    /// The `not covered:` row ([`not_covered_line`]), which the view puts after the
+    /// lines of the files at home.
+    pub(crate) not_covered: Option<String>,
+}
+
+/// True when the end rows of a turn that ended so list the files of `changes` on the
+/// changes row ([`turn_row`]): a completed turn that changed a file. A covered file at
+/// home that the row lists then needs no line of its own (D42).
+pub(crate) fn lists_files(completed: bool, changes: Option<&FileChanges>) -> bool {
+    completed && changes.is_some_and(|changes| file_count(changes) > 0)
+}
+
+/// The end rows of a turn, the same for the live view and `efr history`, `room` columns
+/// wide (the lane), in `options` (the width of the window). A completed turn that changed
+/// a file gets the changes row ([`turn_row`]), with the undo hint when undo can take the
+/// turn back and a shell call changed a file. Another turn that undo can take back gets
+/// the line of `efr undo` ([`undo_line`]), and one that it cannot the count of its files
+/// ([`count_line`]): the rows of the calls above name them. For a turn that undo can
+/// take back the muted row of the files of another program and the `not covered:` row
+/// follow.
+pub(crate) fn end_rows(facts: &EndFacts<'_>, room: usize, options: &RenderOptions) -> EndRows {
+    let undo = facts.undo.filter(|undo| undo.undoable);
+    let changed = match (facts.changes, undo) {
+        (Some(changes), _) if lists_files(facts.completed, Some(changes)) => {
+            let hint = undo.is_some() && facts.order.shell_changed();
+            turn_row(changes, facts.order, hint, room, options)
+        }
+        (changes, Some(undo)) => undo_line(changes, undo, room, options),
+        (changes, None) => changes.map(count_line).unwrap_or_default(),
+    };
+    let muted = undo
+        .and_then(|undo| undo.other_files.as_ref())
+        .map(|others| other_files_row(others, room, options))
+        .into_iter()
+        .collect();
+    let not_covered =
+        undo.and_then(|undo| not_covered_line(facts.not_covered, undo.not_covered_more));
+    EndRows { changed: Some(changed).filter(|row| !row.is_empty()), muted, not_covered }
+}
+
+/// [`turn_line`] without the names of the files: `1 file changed  +5 -3`, for the end of
+/// a turn that did not complete and that undo cannot take back, whose rows of the calls
+/// name the files above it (TM-Commands 4).
 pub(crate) fn count_line(changes: &FileChanges) -> Vec<Painted> {
     let count = file_count(changes);
     if count == 0 {

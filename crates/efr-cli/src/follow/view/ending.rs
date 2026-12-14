@@ -339,30 +339,11 @@ impl TurnView {
         };
         let glyphs = self.options.glyphs();
         // NOTE: why the model stopped shows also without the outcome line: a turn with
-        // no answer must not end in silence.
-        let mut before: Vec<Pieces> =
+        // no answer must not end in silence. The files that the turn changed stand
+        // after it, also without the outcome line ([`Self::end_lines`]).
+        let before: Vec<Pieces> =
             stop.iter().map(|stop| end_lines::stop_line(stop, glyphs)).collect();
-        // NOTE: the files that the turn changed stand right before its end, also
-        // without the outcome line: they say what the turn left behind. The changes
-        // row says that undo can take them back when a shell call changed a file; it
-        // takes the place of the undo line of the turn.
-        let undoable = self.ended_with(changes.as_ref(), undo.as_ref());
-        let order = std::mem::take(&mut self.ending.changed);
-        let hint = undoable && order.shell_changed();
-        let lane = self.options_of(Block::End, size);
-        // NOTE: the names go when the row does not fit the window (D22).
-        let fit = format::lane_fit(&lane);
-        let changed = changes
-            .as_ref()
-            .map(|changes| format::changes::turn_row(changes, &order, hint, fit, &lane))
-            .filter(|pieces| !pieces.is_empty());
-        self.ending.counted = changed
-            .as_ref()
-            .and(changes.as_ref())
-            .map(|changes| changes.files.iter().map(|file| file.path.clone()).collect());
-        // NOTE: the changes row comes as pieces: the count in `text`, the counts in
-        // colour, the names and the hint muted.
-        before.extend(changed);
+        self.ended_with(true, changes.as_ref(), undo.as_ref());
         // NOTE: the tokens are `efr history --verbose`'s; the done row has the time and
         // the context.
         let outcome = self.summary().then(|| {
@@ -380,7 +361,7 @@ impl TurnView {
         let Event::TurnFailed { error, changes, undo, account_out, .. } = event else {
             return Step::default();
         };
-        self.ended_with(changes.as_ref(), undo.as_ref());
+        self.ended_with(false, changes.as_ref(), undo.as_ref());
         let took = self.took().filter(|_| self.summary());
         let outcome = end_lines::failed_line(took, self.options.glyphs());
         if let Some(out) = account_out {
@@ -418,7 +399,7 @@ impl TurnView {
         let Event::TurnInterrupted { context, changes, undo, .. } = event else {
             return Step::default();
         };
-        self.ended_with(changes.as_ref(), undo.as_ref());
+        self.ended_with(false, changes.as_ref(), undo.as_ref());
         let glyphs = self.options.glyphs();
         let line = if self.summary() {
             end_lines::interrupted_line(self.took(), context.as_ref(), glyphs)
@@ -570,20 +551,20 @@ impl TurnView {
         self.rendered_as(Block::End, |options| end_lines::rows(&row, UNDER, options), size)
     }
 
-    /// The whole lines before the outcome of the turn, each muted (TM-Endings 17): for a
-    /// turn that `efr undo` can take back, its line first; then one per file outside
-    /// the roots that the turn changed and that has a line of its own (not a covered
-    /// file that the changes row names); then what no
-    /// snapshot covers and what full mode let through. A file that efr could not copy
-    /// takes its reason from the names of what no snapshot covers, so the reason shows
-    /// once.
+    /// The lines before the outcome of the turn (TM-Endings 17): the end rows of
+    /// `format::changes::end_rows`, the same as `efr history` shows, with the lines of
+    /// the files outside the roots that the turn changed and that have a line of their
+    /// own (not a covered file that the changes row names) before what no snapshot
+    /// covers, then what full mode let through, each muted but the changes row. A file
+    /// that efr could not copy takes its reason from the names of what no snapshot
+    /// covers, so the reason shows once.
     pub(super) fn end_lines(&mut self) -> Vec<Pieces> {
         let home = self.home.as_deref();
         let separator = self.options.glyphs().separator;
-        let ended = self.ended_undo.take();
+        let ended = self.end_facts.take().map(|ended| *ended).unwrap_or_default();
+        let order = std::mem::take(&mut self.ending.changed);
         let mut not_covered =
-            ended.as_ref().map(|ended| ended.1.not_covered.clone()).unwrap_or_default();
-        let mut lines: Vec<Pieces> = Vec::new();
+            ended.undo.as_ref().map(|undo| undo.not_covered.clone()).unwrap_or_default();
         let muted = |line: String| vec![(line, Tone::Dim)];
         // NOTE: a covered file that has a line of its own (`changed ~/.zshrc · efr undo
         // reverts it`) does not count again in the line of the turn, which then shows
@@ -596,24 +577,18 @@ impl TurnView {
             .count()
             .try_into()
             .unwrap_or(u32::MAX);
-        let undoable = ended.map(|ended| *ended).filter(|(_, undo)| undo.undoable);
-        let counted = std::mem::take(&mut self.ending.counted);
-        if let Some((changes, mut undo)) = undoable.clone().filter(|_| counted.is_none()) {
-            undo.home_files = undo.home_files.saturating_sub(own);
-            let room = format::lane_fit(&self.options_of(Block::End, self.size));
-            let line =
-                format::changes::undo_line(changes.as_ref(), &undo, room, &self.options_now());
-            lines.extend(Some(line).filter(|line| !line.is_empty()));
-        }
-        // NOTE: the files of another program stand below the changes row (LN7-Ends).
-        if let Some(others) = undoable.as_ref().and_then(|(_, undo)| undo.other_files.as_ref()) {
-            let room = format::lane_fit(&self.options_of(Block::End, self.size));
-            lines.push(muted(format::changes::other_files_row(others, room, &self.options_now())));
-        }
+        let listed = format::changes::lists_files(ended.completed, ended.changes.as_ref());
+        let counted: Vec<&str> = ended
+            .changes
+            .iter()
+            .filter(|_| listed)
+            .flat_map(|changes| changes.files.iter().map(|file| file.path.as_str()))
+            .collect();
+        let mut home_lines: Vec<Pieces> = Vec::new();
         for change in std::mem::take(&mut self.ending.home_changes) {
             let real = change.real.as_deref();
             if let Some(backup) = change.backup.as_deref() {
-                lines.push(muted(sandbox::home_changed(
+                home_lines.push(muted(sandbox::home_changed(
                     &change.path,
                     real,
                     Some(backup),
@@ -626,18 +601,12 @@ impl TurnView {
             // it (D42), so the file gets no line of its own: one row says what undo
             // reverts. An efrd from before D42 lists no file outside the roots, so the
             // line stays.
-            let listed = counted
-                .as_ref()
-                .is_some_and(|paths| paths.contains(&sandbox::tilde(&change.path, home)));
-            if change.covered && listed {
+            let shown = sandbox::tilde(&change.path, home);
+            if change.covered && counted.contains(&shown.as_str()) {
                 continue;
             }
-            let why = if change.covered {
-                None
-            } else {
-                take_reason(&mut not_covered, &sandbox::tilde(&change.path, home))
-            };
-            lines.extend(
+            let why = if change.covered { None } else { take_reason(&mut not_covered, &shown) };
+            home_lines.extend(
                 sandbox::home_undo_line(
                     &change.path,
                     real,
@@ -651,25 +620,43 @@ impl TurnView {
                 .map(muted),
             );
         }
-        if let Some((_, undo)) = undoable {
-            lines.extend(
-                format::changes::not_covered_line(&not_covered, undo.not_covered_more).map(muted),
-            );
-        }
+        // NOTE: a covered file with a line of its own does not count again in the line
+        // of `efr undo`.
+        let undo = ended
+            .undo
+            .map(|undo| TurnUndoInfo { home_files: undo.home_files.saturating_sub(own), ..undo });
+        let facts = format::changes::EndFacts {
+            completed: ended.completed,
+            changes: ended.changes.as_ref(),
+            undo: undo.as_ref(),
+            order: &order,
+            not_covered: &not_covered,
+        };
+        // NOTE: the names go when the changes row does not fit the window (D22).
+        let room = format::lane_fit(&self.options_of(Block::End, self.size));
+        let rows = format::changes::end_rows(&facts, room, &self.options_now());
+        // NOTE: the changes row comes as pieces: the count in `text`, the counts in
+        // colour, the names and the hint muted. The files of another program stand
+        // below it (LN7-Ends).
+        let mut lines: Vec<Pieces> = rows.changed.into_iter().collect();
+        lines.extend(rows.muted.into_iter().map(muted));
+        lines.extend(home_lines);
+        lines.extend(rows.not_covered.map(muted));
         let full = sandbox::full_let_through(&std::mem::take(&mut self.ending.full_exits));
         lines.extend(full.into_iter().map(muted));
         lines
     }
 
     /// Keeps what the turn's end event says it changed and what `efr undo` can take
-    /// back, for the lines before the end; true when undo can take the turn back now.
+    /// back, and whether the turn `completed`, for the lines before the end.
     pub(super) fn ended_with(
         &mut self,
+        completed: bool,
         changes: Option<&FileChanges>,
         undo: Option<&TurnUndoInfo>,
-    ) -> bool {
-        self.ended_undo = undo.map(|undo| Box::new((changes.cloned(), undo.clone())));
-        undo.is_some_and(|undo| undo.undoable)
+    ) {
+        self.end_facts =
+            Some(Box::new(Ended { completed, changes: changes.cloned(), undo: undo.cloned() }));
     }
 
     /// The mark of turn `turn`, which a job notice started: once, however many notices
@@ -681,6 +668,17 @@ impl TurnView {
         let line = route::wake_line(self.options.glyphs());
         self.row(&line, size)
     }
+}
+
+/// What the end event of the followed turn says, for the end rows.
+#[derive(Debug, Default)]
+pub(super) struct Ended {
+    /// The turn completed.
+    pub(super) completed: bool,
+    /// What it changed.
+    pub(super) changes: Option<FileChanges>,
+    /// What `efr undo` can take back.
+    pub(super) undo: Option<TurnUndoInfo>,
 }
 
 /// What the lines at the frame of a turn name, gathered while it runs.
@@ -696,10 +694,6 @@ pub(super) struct Ending {
     /// whether a shell call changed one: the changes row names the files in this order
     /// and, for a turn that `efr undo` can take back, the hint.
     pub(super) changed: TurnFiles,
-    /// The paths that the changes row of the completed turn counted, when it showed:
-    /// the undo line of the turn does not count them again, and a covered file outside
-    /// the roots that the row lists gets no line of its own.
-    counted: Option<Vec<String>>,
     /// The settings of the followed turn: from the `prompt.send` result, then from its
     /// `turn_started`.
     settings: Option<EffectiveSettings>,

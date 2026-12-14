@@ -181,7 +181,7 @@ use std::time::Duration;
 use efr_protocol::{
     ApprovedBy, CallId, ContextUse, Draft, DraftPart, EffectiveSettings, ErrorBody, Event,
     EventEnvelope, ExitInfo, FileChanges, Grant, InputWait, JobId, JudgeKind, Launch, Presence,
-    QuestionId, Seq, ShellCommandEnd, TurnId, TurnInterruptResult, TurnUndoInfo, Verdict,
+    QuestionId, Seq, ShellCommandEnd, TurnId, TurnInterruptResult, Verdict,
 };
 use efr_render::{RenderOptions, WidthMethod, display_width, render_trace};
 use jiff::Timestamp;
@@ -198,7 +198,7 @@ use crate::progress;
 use crate::row::Action;
 use crate::terminal::{Size, at_width};
 use asking::{SentAnswer, UserQuestion};
-use ending::Ending;
+use ending::{Ended, Ending};
 use fold::Fold;
 use input::{Input, Queued, user_message};
 use left::Left;
@@ -800,7 +800,7 @@ pub(crate) struct TurnView {
     /// What the turn changed and what `efr undo` can take back of it, from its end
     /// event, for the lines before the end.
     // NOTE: boxed, so a view that follows a turn keeps the future of `efr send` small.
-    ended_undo: Option<Box<(Option<FileChanges>, TurnUndoInfo)>>,
+    end_facts: Option<Box<Ended>>,
     /// The quarantine question waiting for a key.
     surface: Option<QuestionId>,
     /// The quarantine question that this client answered, whose answer needs no second
@@ -911,7 +911,7 @@ impl TurnView {
             commands: HashMap::new(),
             away: false,
             ending: Box::default(),
-            ended_undo: None,
+            end_facts: None,
             surface: None,
             surface_answered: None,
             surfaces: HashSet::new(),
@@ -2766,12 +2766,11 @@ impl TurnView {
             // NOTE: the roots that the turn changed, from its end event, which comes
             // before this; without it the trace says where the calls could write (C2.3).
             let wrote: Vec<String> = self
-                .ended_undo
+                .end_facts
                 .as_ref()
-                .map(|ended| {
-                    ended
-                        .1
-                        .roots
+                .and_then(|ended| ended.undo.as_ref())
+                .map(|undo| {
+                    undo.roots
                         .iter()
                         .map(|root| root.shown.clone())
                         .filter(|shown| !shown.starts_with("$SCRATCH"))

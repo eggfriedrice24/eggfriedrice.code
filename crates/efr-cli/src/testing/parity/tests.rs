@@ -1,0 +1,185 @@
+//! The cases of the parity of the live view and `efr history`: each turn plays on both
+//! sides at 100 and 60 columns, and both show the same rows of work.
+
+use std::path::PathBuf;
+
+use efr_protocol::{
+    ChangeKind, ContextUse, Event, FileChange, FileChanges, OtherFiles, RootFiles, Scope,
+    TurnUndoInfo, Usage,
+};
+use efr_test_support::design::turns::{self, HOME, call, turn};
+use serde_json::{Value, json};
+
+use super::Played;
+
+/// The widths of every case.
+const WIDTHS: [u16; 2] = [100, 60];
+
+/// Plays `script` at each width of [`WIDTHS`], in the short form; gives the rows of the
+/// view at each width.
+fn same_rows(script: &[(i64, Event)]) -> Vec<Vec<String>> {
+    WIDTHS
+        .iter()
+        .map(|&cols| Played { turn: turn(), home: HOME, cols, full: false }.assert_same(script))
+        .collect()
+}
+
+fn turn_started() -> Event {
+    Event::TurnStarted {
+        turn_id: turn(),
+        cwd: PathBuf::from(format!("{HOME}/p/app")),
+        scope: Scope::Project("019a9b1c-3d00-7a10-8b20-0000000000e1".parse().unwrap()),
+        settings: Some(turns::auto()),
+        unread_attachments: Vec::new(),
+    }
+}
+
+fn started(n: u8, tool: &str, input: Value) -> Event {
+    Event::ToolCallStarted {
+        turn_id: turn(),
+        call_id: call(n),
+        tool: tool.to_owned(),
+        input,
+        manual_input: false,
+        launch: None,
+        freeform: false,
+    }
+}
+
+/// The end of call `n`, which changed `changes`.
+fn ended(n: u8, exit_code: Option<i32>, changes: Option<FileChanges>) -> Event {
+    Event::ToolCallCompleted {
+        turn_id: turn(),
+        call_id: call(n),
+        output: String::new(),
+        truncated: false,
+        is_error: false,
+        exit_code,
+        sandbox: None,
+        refusal: None,
+        changes,
+        diff: None,
+        proof: None,
+        quiet: false,
+        left_running: false,
+        attachments: Vec::new(),
+        refusal_kind: None,
+        interrupted: false,
+    }
+}
+
+fn file(path: &str, added: u32, removed: u32) -> FileChange {
+    FileChange {
+        path: path.to_owned(),
+        kind: ChangeKind::Modified,
+        from: None,
+        added,
+        removed,
+        binary: false,
+        uncounted: false,
+    }
+}
+
+fn changes(files: Vec<FileChange>) -> FileChanges {
+    FileChanges::from_files(files)
+}
+
+/// The end of the turn with `changes` and `undo`, 6 s after its start.
+fn completed(changes: Option<FileChanges>, undo: TurnUndoInfo) -> (i64, Event) {
+    let event = Event::TurnCompleted {
+        turn_id: turn(),
+        usage: Some(Usage::new(6_000, 300)),
+        context: Some(ContextUse { tokens: 6_000, limit: 200_000, window: 200_000 }),
+        changes,
+        stop: None,
+        undo: Some(undo),
+    };
+    (6_000, event)
+}
+
+/// What undo can take back of a turn that changed `files` files in the root `app`.
+fn undoable(files: u32) -> TurnUndoInfo {
+    TurnUndoInfo { undoable: true, roots: vec![RootFiles::new("app", files)], ..Default::default() }
+}
+
+/// The row that names `start` in `rows`.
+fn row<'a>(rows: &'a [String], start: &str) -> &'a str {
+    let found = rows.iter().find(|row| row.trim_start().starts_with(start));
+    found.unwrap_or_else(|| panic!("no row starts with {start:?}: {rows:#?}"))
+}
+
+/// M2 of the real run of slice 1 (the b1 turn): a background job wrote `job.txt`, and
+/// no call of the turn changed it. Both show the changes row with its name and no undo
+/// hint, then what undo does not cover. The row of the job under its call is a job row,
+/// which the step of the job rows (R6) adds.
+#[test]
+fn a_turn_whose_only_write_is_by_a_job() {
+    let input = json!({ "command": "sleep 4; echo done > job.txt", "background": true });
+    let undo =
+        TurnUndoInfo { not_covered: vec!["app (a call did not finish)".to_owned()], ..undoable(1) };
+    let script = vec![
+        (0, turn_started()),
+        (100, started(1, "shell", input)),
+        (2_200, ended(1, Some(0), None)),
+        completed(Some(changes(vec![file("job.txt", 1, 0)])), undo),
+    ];
+    for rows in same_rows(&script) {
+        assert_eq!(row(&rows, "1 file changed"), "  1 file changed  +1  job.txt");
+        assert_eq!(row(&rows, "not covered"), "  not covered: app (a call did not finish)");
+    }
+}
+
+/// A shell call and a file tool changed a file each: the changes row names both in the
+/// order of the calls, with the undo hint.
+#[test]
+fn a_turn_with_a_shell_call_and_a_file_tool() {
+    let edit = json!({ "path": format!("{HOME}/p/app/src/main.rs"), "old_string": "a", "new_string": "b" });
+    let script = vec![
+        (0, turn_started()),
+        (100, started(1, "edit", edit)),
+        (200, ended(1, None, Some(changes(vec![file("src/main.rs", 1, 1)])))),
+        (300, started(2, "shell", json!({ "command": "echo note >> notes.txt" }))),
+        (400, ended(2, Some(0), Some(changes(vec![file("notes.txt", 1, 0)])))),
+        completed(
+            Some(changes(vec![file("src/main.rs", 1, 1), file("notes.txt", 1, 0)])),
+            undoable(2),
+        ),
+    ];
+    let wide = &same_rows(&script)[0];
+    assert_eq!(
+        row(wide, "2 files changed"),
+        "  2 files changed  +2 -1  main.rs, notes.txt \u{b7} efr undo reverts them"
+    );
+}
+
+/// A turn that only moved refs, another program, and what no snapshot covers (LN7-Ends).
+#[test]
+fn a_turn_of_refs_another_program_and_what_is_not_covered() {
+    let refs = TurnUndoInfo {
+        roots: vec![RootFiles {
+            shown: "app".to_owned(),
+            files: 0,
+            refs: 2,
+            ref_names: vec!["refs/heads/main".to_owned(), "refs/tags/v0.0.17".to_owned()],
+        }],
+        other_files: Some(OtherFiles { files: 1, first: "docs/shot.png".to_owned() }),
+        not_covered: vec!["target/ (ignored, large)".to_owned()],
+        ..undoable(0)
+    };
+    let script = vec![
+        (0, turn_started()),
+        (100, started(1, "shell", json!({ "command": "git tag v0.0.17" }))),
+        (200, ended(1, Some(0), None)),
+        completed(None, refs),
+    ];
+    let rows = same_rows(&script);
+    assert_eq!(
+        row(&rows[0], "2 refs moved"),
+        "  2 refs moved  main, tag v0.0.17 \u{b7} efr undo reverts them"
+    );
+    assert_eq!(
+        row(&rows[0], "1 file changed by another program"),
+        "  1 file changed by another program \u{b7} docs/shot.png \u{b7} efr undo leaves it"
+    );
+    assert_eq!(row(&rows[1], "not covered"), "  not covered: target/ (ignored, large)");
+}

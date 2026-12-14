@@ -1619,30 +1619,7 @@ impl<'a> Transcript<'a> {
                 if let Some(stop) = stop {
                     self.pieces(&ending::stop_line(stop, glyphs));
                 }
-                // NOTE: the changes row of the view takes the place of the undo line: the
-                // files in the order of the calls, and `efr undo` when a shell call
-                // changed one.
-                let undoable = undo.as_ref().is_some_and(|undo| undo.undoable);
-                let order = std::mem::take(&mut self.changed);
-                let hint = undoable && order.shell_changed();
-                let fit = format::lane_fit(&self.inner);
-                // NOTE: with no call of the turn on the page, the undo line counts the files.
-                let row = changes
-                    .as_ref()
-                    .filter(|_| !order.is_empty())
-                    .map(|changes| changes::turn_row(changes, &order, hint, fit, &self.inner))
-                    .filter(|pieces| !pieces.is_empty());
-                match row {
-                    Some(row) => {
-                        self.pieces(&row);
-                        // NOTE: the files of another program and what undo does not
-                        // cover stand below the changes row, as in the view (LN7-Ends).
-                        if let Some(undo) = undo.as_ref() {
-                            self.undo_notes(undo);
-                        }
-                    }
-                    None => self.undo_lines(changes.as_ref(), undo.as_ref()),
-                }
+                self.end_rows(true, changes.as_ref(), undo.as_ref());
                 // NOTE: with `--verbose` the tokens stand on the done row.
                 let took = self.took();
                 let verbose = self.verbose;
@@ -1656,7 +1633,7 @@ impl<'a> Transcript<'a> {
                 // as the next prompt, or the user takes them back: that prompt or the
                 // note of `steering_withdrawn` shows them.
                 self.steers.clear();
-                self.undo_lines(changes.as_ref(), undo.as_ref());
+                self.end_rows(false, changes.as_ref(), undo.as_ref());
                 let line =
                     ending::interrupted_line(self.took(), context.as_ref(), self.options.glyphs());
                 self.outcome(line);
@@ -1665,7 +1642,7 @@ impl<'a> Transcript<'a> {
             Event::TurnFailed { error, changes, undo, usage, account_out, .. } => {
                 self.flush_calls();
                 self.unread_steers();
-                self.undo_lines(changes.as_ref(), undo.as_ref());
+                self.end_rows(false, changes.as_ref(), undo.as_ref());
                 let failed = ending::failed_line(self.took(), self.options.glyphs());
                 // NOTE: an account that was out keeps its reason on the row of the
                 // outcome; the offer is not repeated: it is stale once a switch or a
@@ -1769,45 +1746,33 @@ impl<'a> Transcript<'a> {
         }
     }
 
-    /// The lines of a turn's end: for a turn that `efr undo` could take back, what it
-    /// changed, the files of another program and what no snapshot covers; for another
-    /// turn, the count of the files that it changed, such as `3 files changed  +24 -7`.
-    fn undo_lines(&mut self, changes: Option<&FileChanges>, undo: Option<&TurnUndoInfo>) {
-        let Some(undo) = undo.filter(|undo| undo.undoable) else {
-            // NOTE: the rows of the calls above name the files (TM-Commands 4).
-            if let Some(changes) = changes {
-                self.pieces(&changes::count_line(changes));
-            }
-            return;
+    /// The end rows of a turn that `completed` or not, as the view shows them
+    /// (`changes::end_rows`): the changes row, the line of `efr undo` or the count of the
+    /// files, then muted the files of another program and what undo does not cover
+    /// (`not covered: tools (job j1 runs)`). The files of the turn's calls go in the order
+    /// of the calls.
+    fn end_rows(
+        &mut self,
+        completed: bool,
+        changes: Option<&FileChanges>,
+        undo: Option<&TurnUndoInfo>,
+    ) {
+        let order = std::mem::take(&mut self.changed);
+        let facts = changes::EndFacts {
+            completed,
+            changes,
+            undo,
+            order: &order,
+            not_covered: undo.map_or(&[], |undo| undo.not_covered.as_slice()),
         };
-        let room = format::lane_fit(&self.inner);
-        self.pieces(&changes::undo_line(changes, undo, room, self.options));
-        self.undo_notes(undo);
-    }
-
-    /// The muted rows below the end of a turn that `efr undo` can take back: the files
-    /// of another program, then what undo does not cover (`not covered: tools (job j1
-    /// runs)`).
-    fn undo_notes(&mut self, undo: &TurnUndoInfo) {
-        if !undo.undoable {
-            return;
+        let rows = changes::end_rows(&facts, format::lane_fit(&self.inner), self.options);
+        if let Some(row) = &rows.changed {
+            self.pieces(row);
         }
-        let lines: Vec<String> = self
-            .other_files_line(undo)
-            .into_iter()
-            .chain(changes::not_covered_line(&undo.not_covered, undo.not_covered_more))
-            .collect();
-        if !lines.is_empty() {
-            self.dim_lines(&lines);
+        let muted: Vec<String> = rows.muted.into_iter().chain(rows.not_covered).collect();
+        if !muted.is_empty() {
+            self.dim_lines(&muted);
         }
-    }
-
-    /// The muted row of the files that another program changed in the turn: `1 file
-    /// changed by another program · todo.txt · efr undo leaves it` (LN7-Ends). Only
-    /// for a turn that `efr undo` can take back ([`Self::undo_notes`]).
-    fn other_files_line(&self, undo: &TurnUndoInfo) -> Option<String> {
-        let others = undo.other_files.as_ref()?;
-        Some(changes::other_files_row(others, format::lane_fit(&self.inner), self.options))
     }
 
     /// An approval: `approval needed:` with the lines of its heading and, after them,

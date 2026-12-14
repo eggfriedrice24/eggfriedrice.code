@@ -243,7 +243,8 @@ fn the_changes_row_names_files_in_the_order_of_the_calls() {
     order.add(&changes(second, 0), false);
     // A call that changed no file is no shell call that changed one.
     order.add(&FileChanges::default(), true);
-    assert!(!order.shell_changed() && !order.is_empty());
+    assert!(!order.shell_changed());
+    assert_eq!(order.place("packages/desktop.txt"), 0);
     let row = |hint, room| text(&turn_row(&files, &order, hint, room, &options()));
     // A file outside the project shows its whole path, cut in its middle when the row
     // does not fit, its file name whole.
