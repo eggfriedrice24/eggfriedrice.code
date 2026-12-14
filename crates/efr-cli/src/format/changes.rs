@@ -32,7 +32,7 @@ use efr_protocol::{
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
 use super::groups::{self, GroupCount};
-use super::{Painted, Tone, narrow, one_line, paint};
+use super::{NARROW, Painted, Tone, one_line, paint};
 
 /// A file outside the roots that the calls of a turn changed (`home_file_changed`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -571,10 +571,9 @@ pub(crate) fn undo_line(
 
 /// The changes row of a turn that only moved refs (LN7-Ends, "Refs only"), in the form
 /// of the changes row of files: `2 refs moved  main, tag v0.0.17 · efr undo reverts
-/// them`, the count in `text`, then muted the refs by name and the hint. On a terminal
-/// narrower than [`super::NARROW`] ([`narrow`]), or when the row is wider than `room`,
-/// a tag loses its word `tag` (`main, v0.0.17`); when it is still too wide, the names
-/// go. An efrd before v0.0.17 names no ref, so the row names the roots: `2 refs moved
+/// them`, the count in `text`, then muted the refs by name and the hint. Below
+/// [`NARROW`] columns, or when the row is wider than `room`, a tag loses its word `tag`
+/// (`main, v0.0.17`); when it is still too wide, the names go. An efrd before v0.0.17 names no ref, so the row names the roots: `2 refs moved
 /// in app`. Empty when no ref moved.
 fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Painted> {
     let moved: Vec<&RootFiles> = roots.iter().filter(|root| root.refs > 0).collect();
@@ -598,9 +597,14 @@ fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Pa
             let shown: Vec<String> = names.iter().map(|name| ref_label(name, tag)).collect();
             format!("{}{rest}", shown.join(", "))
         };
-        // NOTE: on a narrow terminal a tag has no word (LN7-Ends at 60), as `efr
-        // status` keeps only the total of its scratch row there.
-        if narrow(options) { vec![listed(false)] } else { vec![listed(true), listed(false)] }
+        // NOTE: below 80 columns a tag has no word (LN7-Ends at 60). Unlike the rows of
+        // `efr status` ([`narrow`]), this also holds when the output is no terminal:
+        // `efr history` renders the row at the width of the terminal it writes for.
+        if options.width() < NARROW {
+            vec![listed(false)]
+        } else {
+            vec![listed(true), listed(false)]
+        }
     };
     let fixed = text_width(&counted.0, method) + 2 + text_width(&hint.0, method);
     let place =

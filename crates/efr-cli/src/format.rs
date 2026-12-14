@@ -1109,9 +1109,8 @@ pub(crate) fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
 /// refs (LN7-Ends at 60).
 pub(crate) const NARROW: u16 = 80;
 
-/// True when the output is a terminal narrower than [`NARROW`]. Output that is no
-/// terminal has no columns, so it gets the long form; a row that is too wide for its
-/// room still gets shorter.
+/// True when the output is a terminal narrower than [`NARROW`], for the rows of
+/// `efr status`: output that is no terminal gets their long form.
 pub(crate) fn narrow(options: &RenderOptions) -> bool {
     options.is_terminal() && options.width() < NARROW
 }
