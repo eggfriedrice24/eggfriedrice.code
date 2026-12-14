@@ -640,7 +640,7 @@ impl Snapshots {
         // NOTE: a new ignored file, such as a fresh `.env` that a shell call made, is no
         // file of another program: the snapshot of a call does not take it, the last
         // snapshot does.
-        let ignored: HashSet<&String> = hidden.iter().collect();
+        let ignored: HashSet<&str> = hidden.iter().map(String::as_str).collect();
         // NOTE: the window after the last call, as before each call (4.9); only a path
         // of the record can become mixed now. A handed call cleared `seen`: what changed
         // since it is the call's.
@@ -648,7 +648,9 @@ impl Snapshots {
             && let Some(seen) = kept.seen.as_deref().filter(|seen| *seen != post.tree)
             && let Some(changed) = self.changed_names(&path, seen, &post.tree).await
         {
-            kept.changed_between(changed.into_iter().filter(|path| !ignored.contains(path)));
+            kept.changed_between(
+                changed.into_iter().filter(|path| !ignored.contains(path.as_str())),
+            );
         }
         let mut others = Vec::new();
         if let Some(plain) = plain.filter(|plain| !plain.is_empty()) {
@@ -673,7 +675,7 @@ impl Snapshots {
                         end.changes = Some(Shown { changes: own.changes, ..shown() });
                     }
                     others = own.others;
-                    others.retain(|path| !ignored.contains(path));
+                    others.retain(|path| changes::is_other_file(path, &kept.touched, &ignored));
                 }
                 Err(error) => {
                     tracing::warn!(error = %efr_stdx::with_causes(&error), root = %path.display(), "the turn's own changes could not be found");

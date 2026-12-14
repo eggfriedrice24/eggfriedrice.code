@@ -175,6 +175,16 @@ impl Snapshots {
     }
 }
 
+/// The one rule for a file of another program, for the end of a turn and for the plan
+/// of an undo: `path` changed in a root in the turn, no call of the turn changed it
+/// (`record`), and git does not ignore it (`hidden`, the ignored paths of the turn's
+/// compare). The muted row of the end counts such a file, and the undo preview lists
+/// it; an ignored file, such as the output of a build that another program ran, is in
+/// neither, so both count the same files.
+pub(crate) fn is_other_file(path: &str, record: &BTreeSet<String>, hidden: &HashSet<&str>) -> bool {
+    !record.contains(path) && !hidden.contains(path)
+}
+
 /// Shows a deletion of a file that is still a regular file in `root` as a change with
 /// no line counts: the snapshot left the file out because it grew past its size limit
 /// (`capture::by_size`), so the store holds no new content to count.

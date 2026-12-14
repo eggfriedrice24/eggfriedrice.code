@@ -207,7 +207,11 @@ auto spec, section 10).
   path that changed after the turn, that a later turn that is not undone changed, of a
   turn with no `post`, or in a root with another `(dev, ino)` waits for `force`. A path
   that no call changed is `OutsideTurnCalls`, also with `force`, and undo does not read
-  it on disk. A mixed path of the record is `OutsideTurnCalls` too, but `force`
+  it on disk. Such a path that git ignores (the source's `hidden`) has no entry at all:
+  one rule, `changes::is_other_file`, decides the files of another program for
+  `TurnEnd::other_files` and for the plan, so the preview lists the files that the
+  muted row counts. A commit of an older efr has no `hidden`, and a cut record keeps
+  every entry. A mixed path of the record is `OutsideTurnCalls` too, but `force`
   reverts it, and the undo trash keeps its bytes. A path that `pre` or `post` left out, or a path outside a cut record
   (`RecordCut`), is not covered: undo never writes or removes it. A path that is now a
   directory, a special file or below a link is

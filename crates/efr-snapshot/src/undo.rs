@@ -25,13 +25,14 @@
 //! refs/efr-undo/<conversation>/<undo>/home         the home paths that the undo changes
 //! ```
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 
 use efr_protocol::{ConversationId, TurnId, UndoReason};
 
 use crate::SnapshotError;
 use crate::capture::{self, LeftOutReason, Limits};
+use crate::changes;
 use crate::cover::recorded;
 use crate::home::HomePlan;
 use crate::meta::{GitMeta, Meta, RECORD_REF, Record};
@@ -728,8 +729,16 @@ impl Snapshots {
         };
         // NOTE: undo never acts on a path outside the record, so it reads only the
         // record's paths on disk.
-        let (paths, outside): (Vec<String>, Vec<String>) =
+        let (paths, mut outside): (Vec<String>, Vec<String>) =
             paths.into_iter().partition(|path| frame.record.paths.contains(path));
+        // NOTE: the plan lists the files of another program that the end of the turn
+        // counted, so it leaves out the ignored ones that the source names. A commit of
+        // an older efr names none, and past a cut record any path can be the turn's.
+        if !frame.record.cut && !frame.source.meta.hidden.is_empty() {
+            let hidden: HashSet<&str> =
+                frame.source.meta.hidden.iter().map(String::as_str).collect();
+            outside.retain(|path| changes::is_other_file(path, &frame.record.paths, &hidden));
+        }
         let root = store.root().to_path_buf();
         let wanted = paths.clone();
         let base = root.clone();

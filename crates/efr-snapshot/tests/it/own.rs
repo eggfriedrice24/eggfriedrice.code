@@ -40,6 +40,15 @@ fn action(plan: &UndoPlan, path: &str) -> PlanAction {
     found.unwrap_or_else(|| panic!("no entry for {path}: {plan:#?}")).action.clone()
 }
 
+/// The paths of the plan's entries that no call of the turn changed: the rows of the
+/// files of another program in the undo preview.
+fn skipped(plan: &UndoPlan) -> Vec<&str> {
+    let entries = plan.roots.iter().flat_map(|root| &root.entries);
+    let outside = PlanAction::Skip(UndoReason::OutsideTurnCalls);
+    let theirs = entries.filter(|entry| entry.action == outside && entry.forced.is_none());
+    theirs.map(|entry| entry.path.as_str()).collect()
+}
+
 /// What `force` would override for the entry of `path`: `Some` when `force` acts on it.
 fn forced(plan: &UndoPlan, path: &str) -> Option<UndoReason> {
     let entries = plan.roots.iter().flat_map(|root| &root.entries);
@@ -77,7 +86,7 @@ async fn files_that_appear_between_two_calls_are_in_no_row_no_patch_and_no_undo(
             let undo = plan(&world, 1, force, n).await;
             let outside = PlanAction::Skip(UndoReason::OutsideTurnCalls);
             assert_eq!(action(&undo, "theirs.txt"), outside, "force: {force}");
-            assert_eq!(action(&undo, "new.log"), outside, "force: {force}");
+            assert_eq!(skipped(&undo), ["theirs.txt"], "no row for the ignored file");
             assert_eq!(forced(&undo, "theirs.txt"), None, "force never acts on it");
         }
         apply(&world, &plan(&world, 1, false, 3).await).await;
@@ -172,6 +181,31 @@ async fn the_end_counts_the_files_of_another_program_but_no_ignored_file_and_no_
             let first = "b/shot.png".to_owned();
             assert_eq!(others, [&OtherFiles { files: 3, first }], "a rename counts once");
         }
+    }
+}
+
+/// M1: the ignored files that another program writes in a turn, such as the `gen/` of a
+/// build watcher, are in neither the muted row nor the undo preview, so the preview
+/// lists the files that the muted row counts.
+#[tokio::test]
+async fn ignored_files_of_another_program_are_in_neither_the_muted_row_nor_the_preview() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join(".gitignore"), "gen/\n");
+    write(&dir.join("a.txt"), "old\n");
+    call(&world, 1, &dir, false, || write(&dir.join("a.txt"), "new\n")).await;
+    for n in 0..3 {
+        write(&dir.join(format!("gen/out{n}.js")), "built\n");
+    }
+    write(&dir.join("theirs.txt"), "another program's\n");
+    call(&world, 1, &dir, false, || {}).await;
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+    let others: Vec<&OtherFiles> = end.other_files.iter().map(|(_, others)| others).collect();
+    assert_eq!(others, [&OtherFiles { files: 1, first: "theirs.txt".to_owned() }]);
+    for (force, n) in [(false, 1), (true, 2)] {
+        let undo = plan(&world, 1, force, n).await;
+        assert_eq!(skipped(&undo), ["theirs.txt"], "force: {force}: {undo:#?}");
     }
 }
 
