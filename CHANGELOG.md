@@ -83,6 +83,12 @@ into the GitHub release notes, and it stops when the section is missing.
   changes row: `2 refs moved  main, tag v0.0.17 · efr undo reverts them`.
 - `__pycache__`, `.pytest_cache` and `node_modules/.cache` are left out of the
   snapshots in every project. Each project takes one full snapshot after the update.
+- The changes row no longer says `efr undo reverts it` for a path that needs `efr
+  undo --force`. A muted row names such paths, and the changes row says how many
+  paths plain `efr undo` reverts.
+- At a narrow width the changes row keeps its first names and counts the rest.
+- `efr history -v` says `home copy before a call` for a copy of a directory in the
+  home directory.
 
 ### Fixed
 
@@ -110,6 +116,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - A long dim line of `efr history -v` and `,last`, such as a reason of the reviewer,
   and the sandbox line of the full view no longer fill the last column of the window
   when they wrap.
+- The live view and `efr history` show the same end rows for a turn whose files only
+  a job changed, and the same time for a call that the reviewer allowed.
+- `efr history` shows no undo hint for a turn that `efr undo` already reverted.
 
 ## [0.0.16] - 2026-12-09
 
