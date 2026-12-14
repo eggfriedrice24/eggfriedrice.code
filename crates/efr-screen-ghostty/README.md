@@ -149,8 +149,11 @@ zone again.
 mode 5522 on makes the paste event of each fixture, the exact read of the fixture gets
 the grant of that paste, and the reply (served, empty or `EPERM`) equals the reply of
 the fixture byte for byte, with the password of the fixture in place of the random
-one. It drives libghostty-vt directly; no test of the binary sets the log hook. It
-covers the protocol, not the read of the desktop clipboard in Ghostty's GTK app.
+one. Most fixtures are bytes that Ghostty 1.4.0 sent in a capture (their README
+names the source of each), so the check also shows that the pin answers as the
+released Ghostty does. It drives libghostty-vt directly; no test of the binary sets
+the log hook. It covers the protocol, not the read of the desktop clipboard in
+Ghostty's GTK app.
 
 A dev build compiles ghostty in Zig's Debug mode (Cargo sets `DEBUG=true`), which
 takes in roughly 120 KB of plain text per second. The tests feed little, so they take

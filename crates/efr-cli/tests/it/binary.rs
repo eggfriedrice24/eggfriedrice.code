@@ -889,7 +889,7 @@ fn esc_gives_up_the_wait_and_a_packet_that_a_slow_link_split_after_its_esc_does_
     assert_eq!(stdout_of(&output), "none\0\0x", "{}", stderr_of(&output));
     assert_eq!(pty.unread(), b"", "the wait sends nothing");
 
-    let (_, reply) = exchange.reply.into_iter().next().unwrap();
+    let reply: Vec<u8> = exchange.reply.into_iter().flat_map(|(_, piece)| piece).collect();
     let split = vec![
         (Duration::from_millis(100), reply[..1].to_vec()),
         (Duration::from_millis(20), reply[1..].to_vec()),
@@ -909,7 +909,9 @@ const DENIED_IN_DIALOG: &str = "efr: Ghostty denied the clipboard read. Nothing 
 fn a_deny_in_the_dialog_after_a_wait_says_how_to_allow_it_and_keeps_the_paste_on() {
     let roots = Roots::new();
     let pty = Pty::new();
-    let exchange = Exchange::load("dialog_deny.bin");
+    let mut exchange = Exchange::load("dialog_deny.bin");
+    // The click comes after the 3 s of the first byte, so the first run waits.
+    exchange.reply[1].0 = Duration::from_secs(4);
     let ghostty = pty.ghostty(true, exchange.reply);
 
     let first = roots.clip(&pty, &exchange.event, &[]);
@@ -925,8 +927,8 @@ fn a_deny_in_the_dialog_after_a_wait_says_how_to_allow_it_and_keeps_the_paste_on
 fn a_deny_that_comes_later_than_the_policy_is_a_click_in_the_dialog() {
     let roots = Roots::new();
     let pty = Pty::new();
-    let mut exchange = Exchange::load("denied.bin");
-    exchange.reply[0].0 = Duration::from_millis(600);
+    // The click of the capture, 1.5 s after the read: before the wait starts.
+    let exchange = Exchange::load("dialog_deny.bin");
     let ghostty = pty.ghostty(true, exchange.reply);
 
     let output = roots.clip(&pty, &exchange.event, &[]);

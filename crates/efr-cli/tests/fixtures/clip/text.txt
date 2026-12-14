@@ -1,1 +1,1 @@
-efr clip fixture: a text line with é and ü
+efr clip probe: a text line with é and ü
