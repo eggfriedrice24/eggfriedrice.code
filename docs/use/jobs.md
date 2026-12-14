@@ -222,7 +222,10 @@ one row in the lane, with a mark of how the job ended:
 - The row ends with the first line of the command.
 - A job that the surface guard stopped names what it found:
   `■ job j3 stopped: it made ~/.config/autostart (quarantined) · ./install.sh`, or
-  `it changed git settings`.
+  `it changed git settings`. The guard looks at a running job every 5 minutes, so a
+  short job often ends first. Then the check at its end finds the path, and the row
+  of the end names it: `✓ job j1 ended after 0s · it made ~/.config/autostart
+  (quarantined) · mkdir ~/.config/autostart`.
 - When processes of the job may still run after its end, the row ends with
   `· processes of the job may still run`. `efr history -v` shows the other facts of
   the end under the row, such as the size of the output and the sends that efr's proxy

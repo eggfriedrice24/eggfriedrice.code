@@ -335,7 +335,9 @@ is a directory:
 A missing floor of the git surface or an agent or editor config has its own rule
 there. A job's check while it runs and at its end does the same, and the row of the
 job's end names the path: `■ job j3 stopped: it made ~/.config/autostart
-(quarantined) · ./install.sh`.
+(quarantined) · ./install.sh`. The check while it runs comes every 5 minutes. A job that
+ended before it gets the path from the check at its end, on the row of its end: `✓ job j1 ended after 0s ·
+it made ~/.config/autostart (quarantined) · mkdir ~/.config/autostart`.
 
 A change of a unit link, a crontab or linger has no named route and no undo since
 0.0.15. `systemctl --user enable`, `crontab`, `at` and `loginctl enable-linger` run
@@ -2057,8 +2059,8 @@ that match its pattern come to the model in batches:
 
 ### What you see
 
-- While efr follows a turn, the view shows `job j3 started; output
-  $SCRATCH/jobs/j3.out; ends in 60 minutes` under the call, which shows `(background)`.
+- While efr follows a turn, the view shows `job j3 started · output
+  $SCRATCH/jobs/j3.out · ends in 60 min` under the call, which shows `(background)`.
   It shows each end of a job of the conversation as a row in the lane with a mark of
   how it ended, such as `✓ job j3 ended after 4m 12s · npm run build` or `■ job j3
   stopped by you · npm run dev`, a batch of matched lines (`↳ job j3 matched: <line>`

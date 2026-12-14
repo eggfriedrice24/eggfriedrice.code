@@ -481,8 +481,8 @@ the folder, not git settings:
 - With the reviewer off, the card says "new protected folder", and the strip asks
   `keep 1 new protected folder?`, with the path on a second row. A long path is cut in
   its middle.
-- The sheet has the title "New protected folder" and one row for each path with what
-  it does.
+- The sheet has one row for each path with what it does, and a quiet line below.
+  VoiceOver names the sheet "New protected folder".
 - More folders read `keep 2 new protected folders?`. A path that is no folder reads
   `file`, and a path of an efrd before 0.0.17 reads `path`. For git settings and a new
   path together, the strip asks `keep 1 git change and 1 new folder?`, and the card

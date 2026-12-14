@@ -314,9 +314,9 @@ and the command, then what the line deletes:
   ! $ rm -rf "$BUILD"/*  refused · deletes / if $BUILD is empty
 ```
 
-- In full mode, efr also reads each variable and substitution that it cannot read a
-  second time as empty. When that reading deletes such a tree, the row names the
-  variables, and `$HOME` reads as `~`: `rm -rf "$HOME/$SUB"` gives `deletes ~ if $SUB
+- In full mode, efr also reads each word with a variable or a substitution a second
+  time, with each value that it cannot know as empty. When that reading deletes such
+  a tree, the row names the variables, and `$HOME` reads as `~`: `rm -rf "$HOME/$SUB"` gives `deletes ~ if $SUB
   is empty`. A substitution shows with its first words, such as `$(git rev-parse …)`.
 - When the line needs all names of a group empty, the row says so, such as `if $A and
   $B are empty`. When one of several names is enough, it says `if $A, $B or $C is

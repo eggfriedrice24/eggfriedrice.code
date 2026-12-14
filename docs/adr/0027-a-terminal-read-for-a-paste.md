@@ -102,7 +102,8 @@ shell. The keys that the user types during a query are lost or mixed with the re
   which errors count, which turn the paste off, and that large text is a file too.
   `efr clip` also takes `--shell <pid>` for the name of the clip file.
 - A terminal that never answers shows the row of the wait, and Esc or the 120 s end
-  it. Two such ends in one shell turn the paste off, as two failed reads do.
+  it. Two ends by the 120 s in one shell turn the paste off, as two failed reads do.
+  An end by Esc or Ctrl+C does not count.
 - A paste with the middle mouse button (`loc=primary`) is asked for again with
   `loc=primary`. Ghostty did no primary paste in the probe of 0.0.13.
 
