@@ -29,6 +29,7 @@ use crate::adopt::{Adoption, Tee};
 use crate::capture::Kept;
 use crate::input::{self, InputWatch, Look, Offer, Probe, Quiet, Waiting};
 use crate::modes::{Job, Terminal};
+use crate::reads::ShellReads;
 use crate::run::{
     Check, Delimiter, FORGET_CREDENTIALS, Facts, MarkRun, MarkStep, Progress, RunMode, RunOutput,
     SandboxWatch, marked_line, wrapped_line,
@@ -747,9 +748,11 @@ impl SessionCore {
     /// another way. While the command runs, the job's group is kept as the one a manual
     /// answer may reach.
     pub(crate) fn probe(&mut self, id: u64, job: Option<Job>) -> Option<Probe> {
+        let last_output = self.last_output;
+        let probe =
+            |running, job, answers| Probe { running, last_output, job, answers, reading: None };
         if let Some(adopted) = self.adopted.as_ref().filter(|adopted| adopted.id == id) {
-            let running = adopted.run.running();
-            return Some(Probe { running, last_output: self.last_output, job, answers: 0 });
+            return Some(probe(adopted.run.running(), job, 0));
         }
         let busy = self.active.is_some();
         if let Some(orphan) = self.orphan.as_mut().filter(|orphan| orphan.id == id && orphan.left) {
@@ -760,15 +763,14 @@ impl SessionCore {
             if running {
                 orphan.looked = job.map(|job| job.group);
             }
-            let answers = orphan.answers;
-            return Some(Probe { running, last_output: self.last_output, job, answers });
+            return Some(probe(running, job, orphan.answers));
         }
         let active = self.active.as_mut().filter(|active| active.id == id)?;
         let running = active.machine.running();
         if running {
             active.looked = job.map(|job| job.group);
         }
-        Some(Probe { running, last_output: self.last_output, job, answers: active.answers })
+        Some(probe(running, job, active.answers))
     }
 
     /// Records the wait that run `id` reported with the process group of its job, or
@@ -1729,6 +1731,8 @@ pub(crate) struct SessionHandle {
     pub(crate) left: watch::Receiver<Option<LeftRunning>>,
     /// The `shell` call whose run is active, as the actor last published it.
     pub(crate) running: watch::Receiver<Option<ShellCall>>,
+    /// Reads whether the job in the foreground reads the terminal, for a look.
+    pub(crate) reads: ShellReads,
     /// The terminal size the shell's programs see, shared by every clone; a finished
     /// command's output is replayed at this width.
     pub(crate) size: Arc<Mutex<Size>>,
@@ -1827,31 +1831,47 @@ impl SessionHandle {
         let (reply, probed) = oneshot::channel();
         self.send(Msg::Probe { id, reply }).await?;
         // A run that ended meanwhile is answered on its reply channel.
-        let Ok(Some(probe)) = probed.await else {
+        let Ok(Some(mut probe)) = probed.await else {
             return Ok(Looked::Gone);
         };
+        let group = probe.job.map(|job| job.group);
+        probe.reading = watch.reading(probe.last_output, group);
         // A terminal that is not in line mode while a job waits is a relay's, such as
         // `sudo`'s own pty, or a program's raw mode: only then can a password prompt be
         // a visible wait. A contained command can fake any prompt, so its prompt alone
         // counts: efr never types an answer that may be a secret into it (DS50).
         let prompt_counts = probe.job.is_some_and(|job| !job.modes.canonical) || contained;
         let mut seen = None;
-        let (wait, secret) = match input::look(&probe, clock.now(), quiet, offer) {
+        let now = clock.now();
+        let (wait, secret) = match input::look(&probe, now, quiet, offer) {
             Look::Settled(wait) => (wait, false),
             // A screen that failed only loses the guess; the command goes on.
-            Look::ReadScreen { questions_only } => match self.screen.snapshot(0).await {
-                Ok(capture)
-                    if input::visible_prompt(&capture.snapshot)
-                        && (!questions_only || input::question_prompt(&capture.snapshot)) =>
-                {
-                    let secret = prompt_counts && input::secret_prompt(&capture.snapshot);
-                    seen = Some(capture.snapshot);
-                    (InputWait::Visible, secret)
+            Look::ReadScreen { questions_only, reading } => match self.screen.snapshot(0).await {
+                Ok(capture) if input::visible_prompt(&capture.snapshot) => {
+                    let counts = if !questions_only || input::question_prompt(&capture.snapshot) {
+                        true
+                    } else if reading && let Some(group) = group {
+                        // NOTE: read once for each quiet row, only for a prompt that reads
+                        // like no question, never on a tick (D18).
+                        let reads = self.reads.of(self.conversation, group).await;
+                        watch.read(probe.last_output, group, reads);
+                        probe.reading = Some(reads);
+                        let again = input::look(&probe, now, quiet, offer);
+                        matches!(again, Look::ReadScreen { questions_only: false, .. })
+                    } else {
+                        false
+                    };
+                    if counts {
+                        let secret = prompt_counts && input::secret_prompt(&capture.snapshot);
+                        seen = Some(capture.snapshot);
+                        (InputWait::Visible, secret)
+                    } else {
+                        (InputWait::None, false)
+                    }
                 }
                 _ => (InputWait::None, false),
             },
         };
-        let group = probe.job.map(|job| job.group);
         let Some(changed) = watch.settle(wait, secret, group, probe.answers) else {
             // The same wait, whose row that asks may have reached the screen since.
             if watch.needs_prompt() {

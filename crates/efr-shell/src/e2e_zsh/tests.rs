@@ -718,6 +718,24 @@ async fn e2e_a_visible_prompt_waits_for_visible_input_and_its_answer_is_output()
 }
 
 #[tokio::test]
+async fn e2e_part_of_a_line_then_a_sleep_is_no_wait() {
+    let Some(zsh) = Zsh::start("e2e_part_of_a_line_then_a_sleep_is_no_wait") else {
+        return;
+    };
+    // The cursor stays after `hop 1`, which reads like no question, while the job
+    // sleeps: no process of it reads the terminal (D18).
+    let (run, heard) = zsh.run_waiting("sh -c 'printf \"hop 1\"; sleep 60'", true, "hop 1").await;
+    for _ in 0..12 {
+        zsh.one_look().await;
+    }
+    assert!(heard.inputs.borrow().is_empty(), "{:?}", heard.inputs.borrow());
+
+    zsh.sessions.interrupt(zsh.conversation).await.unwrap();
+    let result = run.await.unwrap().unwrap();
+    assert_eq!(result.completion, Completion::Finished, "{result:?}");
+}
+
+#[tokio::test]
 async fn e2e_a_question_waits_for_visible_input_at_the_first_look() {
     let Some(zsh) = Zsh::start("e2e_a_question_waits_for_visible_input_at_the_first_look") else {
         return;

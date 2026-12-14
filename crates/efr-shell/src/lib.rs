@@ -22,7 +22,10 @@
 //!   waits, [`ShellSessions::busy`] tells it as a [`LeftRunning`],
 //!   [`ShellSessions::answer`] and [`ShellSessions::interrupt_left`] reach it, and
 //!   [`ShellNotice`]s tell its detach, its waits and its end. [`Followers`] says who can
-//!   answer a wait of it.
+//!   answer a wait of it. [`ShellSessions::running`] tells the call whose run is active.
+//! - [`ForegroundReads`] ([`ProcReads`] reads `/proc`): whether a process of the job in
+//!   the foreground reads the terminal ([`ReadsTerminal`]), which decides whether a
+//!   prompt that reads like no question is a wait.
 //! - [`ShellSessions::request_move`]: a background job adopts a running call, its
 //!   command and its shell, as an [`AdoptedRun`]; the call answers with
 //!   [`Completion::Moved`], and the conversation's next run starts a new shell.
@@ -56,6 +59,7 @@ mod modes;
 mod nested_shell;
 mod orphan;
 mod reader;
+mod reads;
 mod recording_sink;
 mod replay;
 mod run;
@@ -76,6 +80,7 @@ pub use input::takes_manual_answers;
 pub use integration::supports as gets_integration;
 pub use modes::{InputModes, TerminalModes, Termios};
 pub use orphan::{Followers, LeftRunning};
+pub use reads::{ForegroundReads, ProcReads, ReadsTerminal};
 pub use recording_sink::{Discard, RecordingSink, ShellNotice, ShellObserver};
 pub use run::{
     CommandResult, Completion, Delimiter, NoProgress, OutputGap, OutputUpdate, RunMode,

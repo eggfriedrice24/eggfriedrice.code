@@ -12,7 +12,8 @@ use efr_stdx::time::Clock;
 
 use crate::orphan::NoFollowers;
 use crate::{
-    Discard, Followers, RecordingSink, ScreenFactory, ShellObserver, TerminalModes, Termios,
+    Discard, Followers, ForegroundReads, ProcReads, RecordingSink, ScreenFactory, ShellObserver,
+    TerminalModes, Termios,
 };
 
 /// How hidden shells are started. The daemon builds it from its own config and passes
@@ -64,6 +65,13 @@ pub struct ShellConfig {
     /// is asked sooner where the guess is safer. The looks still come once per
     /// `quiet_period`, so a question is reported at the first look after this quiet.
     pub question_input_quiet: Duration,
+    /// The quiet that a visible prompt in line mode with echo on, whose row reads like
+    /// no question, needs instead of `visible_input_quiet` when efr cannot tell whether
+    /// a process of the job reads the terminal (the kernel refuses the read of
+    /// `/proc/<pid>/syscall`, or the job waits in `poll` or `select`). Such a prompt
+    /// counts after `visible_input_quiet` when the job reads the terminal, and never
+    /// when it does not (D18). Longer than `visible_input_quiet`.
+    pub unknown_input_quiet: Duration,
     /// While a command runs, the least time between two reads of its live tail on a
     /// screen, which output that moves the cursor needs (output that only prints text
     /// is cleaned at every change). 200 ms, which equals the default of
@@ -95,7 +103,8 @@ impl ShellConfig {
     /// [`DEFAULT_SIZE`](Self::DEFAULT_SIZE), `xterm-256color` with truecolor, ten
     /// seconds to start, one second of quiet for an input prompt (three for a visible
     /// one while the command runs, half a second for a visible one that reads like a
-    /// question), a live tail read on a screen at most every 200 ms,
+    /// question, ten for a visible one when efr cannot tell whether the job reads the
+    /// terminal), a live tail read on a screen at most every 200 ms,
     /// five seconds to close, and no trusted programs.
     pub fn new(integration_dir: impl Into<PathBuf>, base_env: BTreeMap<String, String>) -> Self {
         ShellConfig {
@@ -110,6 +119,7 @@ impl ShellConfig {
             quiet_period: Duration::from_secs(1),
             visible_input_quiet: Duration::from_secs(3),
             question_input_quiet: Duration::from_millis(500),
+            unknown_input_quiet: Duration::from_secs(10),
             tail_interval: Duration::from_millis(200),
             close_grace: Duration::from_secs(5),
             trusted_programs: Vec::new(),
@@ -133,6 +143,7 @@ impl fmt::Debug for ShellConfig {
             .field("quiet_period", &self.quiet_period)
             .field("visible_input_quiet", &self.visible_input_quiet)
             .field("question_input_quiet", &self.question_input_quiet)
+            .field("unknown_input_quiet", &self.unknown_input_quiet)
             .field("tail_interval", &self.tail_interval)
             .field("close_grace", &self.close_grace)
             .field("trusted_programs", &self.trusted_programs)
@@ -162,6 +173,9 @@ pub struct ShellDeps {
     /// Reads the input modes of a shell's terminal from its master: whether a command
     /// waits for hidden input, and whether an answer may be typed.
     pub modes: Arc<dyn TerminalModes>,
+    /// Reads whether a process of the job in a shell's foreground reads the terminal:
+    /// whether a prompt that reads like no question is a wait (D18).
+    pub reads: Arc<dyn ForegroundReads>,
     /// Tells how many clients that can answer follow a conversation, which decides
     /// whether a hidden wait of a command left running may stay.
     pub followers: Arc<dyn Followers>,
@@ -171,7 +185,8 @@ impl ShellDeps {
     /// Collaborators that discard the recording and every notice until
     /// [`with_recording`](Self::with_recording) and
     /// [`with_observer`](Self::with_observer) say otherwise, read the terminal modes
-    /// with [`Termios`], and see nobody follow a conversation until
+    /// with [`Termios`] and the reads of a job with [`ProcReads`], and see nobody
+    /// follow a conversation until
     /// [`with_followers`](Self::with_followers) says otherwise.
     pub fn new(
         holder: Arc<dyn PtyHolder>,
@@ -187,6 +202,7 @@ impl ShellDeps {
             clock,
             rng,
             modes: Arc::new(Termios),
+            reads: Arc::new(ProcReads::default()),
             followers: Arc::new(NoFollowers),
         }
     }
@@ -216,6 +232,14 @@ impl ShellDeps {
     #[must_use]
     pub fn with_modes(mut self, modes: Arc<dyn TerminalModes>) -> Self {
         self.modes = modes;
+        self
+    }
+
+    /// Reads whether a job reads the terminal with `reads`, such as a fake whose answer
+    /// a test sets.
+    #[must_use]
+    pub fn with_reads(mut self, reads: Arc<dyn ForegroundReads>) -> Self {
+        self.reads = reads;
         self
     }
 }

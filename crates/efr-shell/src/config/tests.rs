@@ -36,3 +36,11 @@ fn a_visible_prompt_that_reads_like_a_question_needs_the_shortest_quiet() {
     assert!(config.question_input_quiet < config.quiet_period);
     assert!(format!("{config:?}").contains("question_input_quiet: 500ms"));
 }
+
+#[test]
+fn a_prompt_whose_read_is_not_known_needs_the_longest_quiet() {
+    let config = ShellConfig::new("/tmp/zsh", BTreeMap::new());
+    assert_eq!(config.unknown_input_quiet, Duration::from_secs(10));
+    assert!(config.unknown_input_quiet > config.visible_input_quiet);
+    assert!(format!("{config:?}").contains("unknown_input_quiet: 10s"));
+}

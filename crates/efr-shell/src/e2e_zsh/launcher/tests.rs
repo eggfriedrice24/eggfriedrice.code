@@ -255,6 +255,27 @@ async fn tty_visible_prompt_relayed() {
 }
 
 #[tokio::test]
+async fn tty_prompt_that_asks_nothing_waits_when_the_sandboxed_job_reads() {
+    let Some(sbx) =
+        Launcher::start("tty_prompt_that_asks_nothing_waits_when_the_sandboxed_job_reads").await
+    else {
+        return;
+    };
+    // `name >` reads like no question, so the wait needs the fact that a process of the
+    // job reads the terminal (D18): after 3 s when efr can read it through /proc, else
+    // after 10 s. Either way it waits.
+    let line = "read -r 'answer?name > ' && print -r -- \"hi $answer\"";
+    let (handle, mut heard, run) =
+        sbx.start_waiting(1, SpecLaunch::Contained, line, true, "name > ").await;
+    sbx.look_until(&mut heard, &[InputWait::Visible]).await;
+    let answer = SecretText::new("bob");
+    sbx.zsh.sessions.answer(sbx.zsh.conversation, run.call, &answer, false).await.unwrap();
+    let result = handle.await.unwrap().unwrap();
+    assert_eq!(result.completion, Completion::Finished, "{result:?}");
+    assert!(result.output.ends_with("hi bob\n"), "{result:?}");
+}
+
+#[tokio::test]
 async fn ctrl_c_interrupts_sandboxed_job() {
     let Some(sbx) = Launcher::start("ctrl_c_interrupts_sandboxed_job").await else {
         return;

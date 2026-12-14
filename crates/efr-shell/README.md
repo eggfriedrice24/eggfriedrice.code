@@ -126,7 +126,21 @@ and `D`, or the two sentinels):
   the cursor after it and nothing behind it (a row of numbers and marks, such as the
   hop ` 2:  ` of `tracepath`, asks nothing). Such a question is reported at the first look after
   it, about one second after it appears instead of three. The screen is read only
-  when the output is that quiet. A full-screen program on the alternate screen is
+  when the output is that quiet.
+- In line mode with echo on, a prompt that asks no question is `Visible` only while a
+  process of the job reads the terminal (`reads.rs`, D18): a command that prints part
+  of a line and then works or sleeps waits for nothing. `ShellDeps::reads`, a
+  `ForegroundReads` (`ProcReads` by default), tells it once for each quiet row and job:
+  it scans `/proc/*/stat` for the members of the job's process group on its terminal
+  and reads `task/*/syscall` of each. A thread blocked in a read of a descriptor that
+  is the controlling terminal gives `ReadsTerminal::Yes`, a wait for several
+  descriptors (`poll`, `select`, `epoll`) gives `NotKnown`, anything else `No`. Then
+  `NotKnown` waits `unknown_input_quiet` (10 s). The read of `syscall` needs ptrace
+  access, which the Yama setting 1 gives efrd as the ancestor of the job; when the
+  kernel refuses it, or on an arch with no table here, the session asks no more and
+  every such prompt waits the 10 s. A raw terminal (a relay such as `sudo`'s
+  `use_pty`) keeps the 3 s rule, as the relay's reads tell nothing of the program
+  behind it. A full-screen program on the alternate screen is
   judged only at the timeout, as above. A run that ends, is left at its timeout or is
   stopped while it waits reports `None` last.
 - The modes cannot narrow a visible wait. A relay that runs a program on a terminal of

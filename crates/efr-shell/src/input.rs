@@ -12,7 +12,9 @@
 //!   command. A row that reads like a question ([`question_prompt`]: `[Y/n]`,
 //!   `(yes/no)`, or text that ends in `? ` or `: ` before the cursor) needs only
 //!   `question_input_quiet`, so a person is asked sooner where the guess is safer.
-//!   The modes cannot narrow it: a relay such as `sudo` (with `use_pty`, its default)
+//!   In line mode with echo on, another prompt counts only while a process of the job
+//!   reads the terminal ([`ReadsTerminal`]), and after `unknown_input_quiet` when that
+//!   is not known. The modes cannot narrow it: a relay such as `sudo` (with `use_pty`, its default)
 //!   or `script` puts the terminal in raw mode and runs the program on a terminal of
 //!   its own, whose modes are not read here.
 //! - [`InputWait::None`] otherwise, and when the modes cannot be read. A full-screen
@@ -56,6 +58,7 @@ use efr_screen::row_text;
 use jiff::Timestamp;
 
 use crate::modes::{InputModes, Job};
+use crate::reads::ReadsTerminal;
 use crate::run::cursor_after_text;
 use crate::{RunMode, ShellError, nested_shell};
 
@@ -220,6 +223,10 @@ pub(crate) struct Probe {
     pub(crate) job: Option<Job>,
     /// How many answers were typed for this run.
     pub(crate) answers: u64,
+    /// Whether a process of the job reads the terminal, as read for this quiet row;
+    /// `None` before the read. The session never sets it: the caller reads it when a
+    /// look asks for it (`reads.rs`).
+    pub(crate) reading: Option<ReadsTerminal>,
 }
 
 /// The quiet times of a look.
@@ -229,6 +236,9 @@ pub(crate) struct Quiet {
     pub(crate) visible: Duration,
     /// For a visible prompt that reads like a question; shorter than `visible`.
     pub(crate) question: Duration,
+    /// For a visible prompt in line mode when efr cannot tell whether the job reads the
+    /// terminal; longer than `visible`.
+    pub(crate) unknown: Duration,
 }
 
 /// Which waits a run reports.
@@ -256,17 +266,28 @@ impl Offer {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Look {
     Settled(InputWait),
-    /// Visible if the screen shows a prompt, otherwise none. With `questions_only`, the
-    /// output was quiet for the question quiet but not for the visible one, so only a
-    /// prompt that reads like a question counts.
+    /// Visible if the screen shows a prompt, otherwise none. With `questions_only`, only
+    /// a prompt that reads like a question counts: the output was quiet for the question
+    /// quiet but not for the quiet that another prompt needs. With `reading` (and
+    /// `questions_only`), another prompt counts only once the caller read whether the
+    /// job reads the terminal ([`Probe::reading`]) and a second look says so.
     ReadScreen {
         questions_only: bool,
+        reading: bool,
     },
 }
 
 /// Judges a probe at `now` for a run that reports the waits in `offer`. The screen is
 /// read only when the output is quiet, the modes are not a getpass-style read's and the
 /// run reports visible waits.
+///
+/// A prompt that reads like no question in line mode with echo on, where a command
+/// that printed part of a line and then works looks the same, counts only when a
+/// process of the job reads the terminal: after `visible` when it does, never when it
+/// does not, and after `unknown` when efr cannot tell. Behind a relay, which puts the
+/// terminal in raw mode and runs the program on a terminal of its own, a read of this
+/// terminal tells nothing, so such a prompt counts after `visible`, as a question
+/// counts after `question` in every mode.
 pub(crate) fn look(probe: &Probe, now: Timestamp, quiet: Quiet, offer: Offer) -> Look {
     let Some(Job { modes, .. }) = probe.job.filter(|_| probe.running) else {
         return Look::Settled(InputWait::None);
@@ -285,11 +306,23 @@ pub(crate) fn look(probe: &Probe, now: Timestamp, quiet: Quiet, offer: Offer) ->
             InputWait::None
         });
     }
-    if offer == Offer::All && quiet_for(quiet.visible) {
-        return Look::ReadScreen { questions_only: false };
+    if offer == Offer::Hidden {
+        return Look::Settled(InputWait::None);
     }
-    if offer == Offer::All && quiet_for(quiet.question) {
-        return Look::ReadScreen { questions_only: true };
+    let prompt_quiet = match (modes.canonical, probe.reading) {
+        (false, _) | (true, Some(ReadsTerminal::Yes)) => Some(quiet.visible),
+        (true, Some(ReadsTerminal::NotKnown)) => Some(quiet.unknown),
+        (true, Some(ReadsTerminal::No)) => None,
+        (true, None) if quiet_for(quiet.visible) => {
+            return Look::ReadScreen { questions_only: true, reading: true };
+        }
+        (true, None) => None,
+    };
+    if prompt_quiet.is_some_and(quiet_for) {
+        return Look::ReadScreen { questions_only: false, reading: false };
+    }
+    if quiet_for(quiet.question) {
+        return Look::ReadScreen { questions_only: true, reading: false };
     }
     Look::Settled(InputWait::None)
 }
@@ -371,9 +404,42 @@ pub(crate) struct InputWatch {
     answers: u64,
     /// The row that asks was read for the wait reported last and was not empty.
     prompted: bool,
+    /// Whether the job read the terminal, as read once for the quiet row that began at
+    /// the shell's last output, for the job of that process group.
+    reading: Option<QuietRead>,
+}
+
+/// Whether the job read the terminal, read once for one quiet row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct QuietRead {
+    last_output: Option<Timestamp>,
+    group: u32,
+    reads: ReadsTerminal,
 }
 
 impl InputWatch {
+    /// Whether the job of process group `group` reads the terminal, as read for the
+    /// quiet row since `last_output`; `None` when it was not read for that row and job.
+    pub(crate) fn reading(
+        &self,
+        last_output: Option<Timestamp>,
+        group: Option<u32>,
+    ) -> Option<ReadsTerminal> {
+        self.reading
+            .filter(|read| read.last_output == last_output && Some(read.group) == group)
+            .map(|read| read.reads)
+    }
+
+    /// Keeps `reads`, as read for the job of `group` in the quiet row since
+    /// `last_output`, until the shell prints again or another job holds the terminal.
+    pub(crate) fn read(
+        &mut self,
+        last_output: Option<Timestamp>,
+        group: u32,
+        reads: ReadsTerminal,
+    ) {
+        self.reading = Some(QuietRead { last_output, group, reads });
+    }
     /// The wait reported last.
     pub(crate) fn current(&self) -> InputWait {
         self.current

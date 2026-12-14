@@ -10,7 +10,7 @@ use super::{
     visible_prompt,
 };
 use crate::modes::{InputModes, Job};
-use crate::{RunMode, ShellError};
+use crate::{ReadsTerminal, RunMode, ShellError};
 
 const START: Timestamp = Timestamp::constant(1_791_115_200, 0);
 
@@ -18,6 +18,7 @@ const QUIET: Quiet = Quiet {
     hidden: Duration::from_secs(1),
     visible: Duration::from_secs(3),
     question: Duration::from_millis(500),
+    unknown: Duration::from_secs(10),
 };
 
 fn at(millis: i64) -> Timestamp {
@@ -34,7 +35,13 @@ fn probe(modes: InputModes) -> Probe {
         last_output: Some(START),
         job: Some(Job { group: JOB, modes }),
         answers: 0,
+        reading: None,
     }
+}
+
+/// [`probe`] with the fact of whether the job reads the terminal.
+fn probe_reading(modes: InputModes, reads: ReadsTerminal) -> Probe {
+    Probe { reading: Some(reads), ..probe(modes) }
 }
 
 const HIDDEN: InputModes = InputModes { echo: false, canonical: true };
@@ -48,33 +55,76 @@ fn echo_off_with_line_input_is_hidden_once_the_output_is_quiet() {
     assert_eq!(look(&probe(HIDDEN), at(1000), QUIET, Offer::All), Look::Settled(InputWait::Hidden));
 }
 
-const ANY_PROMPT: Look = Look::ReadScreen { questions_only: false };
-const QUESTIONS: Look = Look::ReadScreen { questions_only: true };
+const ANY_PROMPT: Look = Look::ReadScreen { questions_only: false, reading: false };
+const QUESTIONS: Look = Look::ReadScreen { questions_only: true, reading: false };
+/// A question counts; another prompt only once the caller read the fact.
+const ASK_READING: Look = Look::ReadScreen { questions_only: true, reading: true };
 
 #[test]
-fn a_cooked_terminal_reads_the_screen_for_a_question_first_and_any_prompt_later() {
+fn a_cooked_terminal_reads_the_screen_for_a_question_first_and_asks_for_the_fact_later() {
     assert_eq!(look(&probe(COOKED), at(499), QUIET, Offer::All), Look::Settled(InputWait::None));
     assert_eq!(look(&probe(COOKED), at(500), QUIET, Offer::All), QUESTIONS);
     assert_eq!(look(&probe(COOKED), at(2999), QUIET, Offer::All), QUESTIONS);
-    assert_eq!(look(&probe(COOKED), at(3000), QUIET, Offer::All), ANY_PROMPT);
+    assert_eq!(look(&probe(COOKED), at(3000), QUIET, Offer::All), ASK_READING);
+}
+
+#[test]
+fn in_line_mode_the_fact_decides_when_a_prompt_that_asks_nothing_counts() {
+    let reads = probe_reading(COOKED, ReadsTerminal::Yes);
+    assert_eq!(look(&reads, at(2999), QUIET, Offer::All), QUESTIONS);
+    assert_eq!(look(&reads, at(3000), QUIET, Offer::All), ANY_PROMPT);
+
+    // A command that sleeps or works after part of a line never waits, but a question
+    // still does.
+    let sleeps = probe_reading(COOKED, ReadsTerminal::No);
+    assert_eq!(look(&sleeps, at(3000), QUIET, Offer::All), QUESTIONS);
+    assert_eq!(look(&sleeps, at(600_000), QUIET, Offer::All), QUESTIONS);
+    assert_eq!(look(&sleeps, at(499), QUIET, Offer::All), Look::Settled(InputWait::None));
+
+    // When efr cannot tell, such a prompt waits after the longer quiet.
+    let unknown = probe_reading(COOKED, ReadsTerminal::NotKnown);
+    assert_eq!(look(&unknown, at(3000), QUIET, Offer::All), QUESTIONS);
+    assert_eq!(look(&unknown, at(9999), QUIET, Offer::All), QUESTIONS);
+    assert_eq!(look(&unknown, at(10_000), QUIET, Offer::All), ANY_PROMPT);
 }
 
 #[test]
 fn a_question_quiet_longer_than_the_visible_one_changes_nothing() {
     let quiet = Quiet { question: Duration::from_secs(10), ..QUIET };
-    assert_eq!(look(&probe(COOKED), at(2999), quiet, Offer::All), Look::Settled(InputWait::None));
-    assert_eq!(look(&probe(COOKED), at(3000), quiet, Offer::All), ANY_PROMPT);
+    let reads = probe_reading(COOKED, ReadsTerminal::Yes);
+    assert_eq!(look(&reads, at(2999), quiet, Offer::All), Look::Settled(InputWait::None));
+    assert_eq!(look(&reads, at(3000), quiet, Offer::All), ANY_PROMPT);
 }
 
 #[test]
 fn a_raw_terminal_reads_the_screen_after_the_visible_quiet_too() {
     // A relay such as sudo's own terminal leaves the hidden shell's terminal raw while
-    // the program behind it asks a question.
+    // the program behind it asks a question. The relay's reads of this terminal tell
+    // nothing of the program, so no fact is asked and none changes the rule.
     for modes in [RAW, ECHOING_RAW] {
         assert_eq!(look(&probe(modes), at(499), QUIET, Offer::All), Look::Settled(InputWait::None));
         assert_eq!(look(&probe(modes), at(500), QUIET, Offer::All), QUESTIONS);
         assert_eq!(look(&probe(modes), at(3000), QUIET, Offer::All), ANY_PROMPT);
+        let sleeps = probe_reading(modes, ReadsTerminal::No);
+        assert_eq!(look(&sleeps, at(3000), QUIET, Offer::All), ANY_PROMPT);
     }
+}
+
+#[test]
+fn a_hidden_wait_needs_no_fact() {
+    let sleeps = probe_reading(HIDDEN, ReadsTerminal::No);
+    assert_eq!(look(&sleeps, at(1000), QUIET, Offer::All), Look::Settled(InputWait::Hidden));
+}
+
+#[test]
+fn the_fact_holds_for_its_quiet_row_and_its_job_only() {
+    let mut watch = InputWatch::default();
+    assert_eq!(watch.reading(Some(START), Some(JOB)), None);
+    watch.read(Some(START), JOB, ReadsTerminal::No);
+    assert_eq!(watch.reading(Some(START), Some(JOB)), Some(ReadsTerminal::No));
+    assert_eq!(watch.reading(Some(at(1)), Some(JOB)), None, "the shell printed again");
+    assert_eq!(watch.reading(Some(START), Some(OTHER_JOB)), None, "another job");
+    assert_eq!(watch.reading(Some(START), None), None, "the shell holds the terminal");
 }
 
 #[test]

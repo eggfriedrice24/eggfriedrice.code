@@ -26,6 +26,7 @@ use crate::live_tail::{LiveTail, Step};
 use crate::modes::Terminal;
 use crate::orphan::{LeftRun, OrphanWatch};
 use crate::reader::{self, ReaderTargets};
+use crate::reads::ShellReads;
 use crate::replay::Replayer;
 use crate::run::{Progress, RunMode, screen_tail, timed_out};
 use crate::session::{
@@ -973,6 +974,7 @@ impl ShellSessions {
             activity: activities,
             left: lefts,
             running: runs,
+            reads: ShellReads::new(Arc::clone(&deps.reads)),
             size: Arc::new(Mutex::new(inner.config.size)),
             trusted,
             scratch: Arc::new(Mutex::new(None)),
@@ -1384,6 +1386,7 @@ impl ShellSessions {
             hidden: config.quiet_period,
             visible: config.visible_input_quiet,
             question: config.question_input_quiet,
+            unknown: config.unknown_input_quiet,
         }
     }
 

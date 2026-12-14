@@ -25,8 +25,9 @@ use crate::testing::{
     Vt100Screens, conversation, listener,
 };
 use crate::{
-    CommandResult, Completion, Delimiter, InputModes, NoProgress, OutputUpdate, Phase, RunMode,
-    RunProgress, RunRequest, ScreenFactory, ShellError, ShellNotice, TerminalModes,
+    CommandResult, Completion, Delimiter, InputModes, NoProgress, OutputUpdate, Phase,
+    ReadsTerminal, RunMode, RunProgress, RunRequest, ScreenFactory, ShellError, ShellNotice,
+    TerminalModes,
 };
 
 const ZSH: &str = "/usr/bin/zsh";
@@ -1065,6 +1066,54 @@ async fn a_prompt_with_echo_on_waits_for_visible_input_after_the_longer_quiet() 
 }
 
 #[tokio::test]
+async fn a_prompt_that_asks_nothing_never_waits_while_the_job_reads_nothing() {
+    let harness = Harness::new(ZSH);
+    harness.reads.set(Some(ReadsTerminal::No));
+    let (mut terminal, run, heard) = waiting(&harness, "./trace", true, b"hop 1").await;
+    screen_shows(&harness.sessions, conversation(1), "hop 1").await;
+    assert_eq!(harness.reads.asked(), 0, "never read before the row is quiet");
+    seconds(&harness, 15).await;
+    harness.clock.wait_for_sleeps(2).await;
+    assert!(heard.inputs.borrow().is_empty(), "{:?}", heard.inputs.borrow());
+    assert_eq!(harness.reads.asked(), 1, "read once for the quiet row");
+
+    // New output starts a new quiet row, which is read once again.
+    terminal.print(b" 12ms\r\nhop 2").await;
+    screen_shows(&harness.sessions, conversation(1), "hop 2").await;
+    seconds(&harness, 5).await;
+    harness.clock.wait_for_sleeps(2).await;
+    assert!(heard.inputs.borrow().is_empty(), "{:?}", heard.inputs.borrow());
+    assert_eq!(harness.reads.asked(), 2);
+    terminal.print(b"\r\n\x1b]133;D;0\x07").await;
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
+async fn a_prompt_that_asks_nothing_waits_after_ten_seconds_when_efr_cannot_tell() {
+    let harness = Harness::new(ZSH);
+    harness.reads.set(None);
+    let (mut terminal, run, mut heard) =
+        waiting(&harness, "./install", true, b"Pick a mirror > ").await;
+    screen_shows(&harness.sessions, conversation(1), "mirror >").await;
+    seconds(&harness, 9).await;
+    harness.clock.wait_for_sleeps(3).await;
+    assert!(heard.inputs.borrow().is_empty(), "{:?}", heard.inputs.borrow());
+    seconds(&harness, 1).await;
+    heard.inputs(&[InputWait::Visible]).await;
+    harness.sessions.answer(conversation(1), call(), &SecretText::new("2"), false).await.unwrap();
+    assert_eq!(terminal.typed_line().await, b"2\r");
+
+    // The refusal holds for the shell: a new quiet row reads nothing.
+    terminal.print(b"2\r\nPick a size > ").await;
+    screen_shows(&harness.sessions, conversation(1), "size >").await;
+    seconds(&harness, 11).await;
+    heard.inputs(&[InputWait::Visible, InputWait::None, InputWait::Visible]).await;
+    assert_eq!(harness.reads.asked(), 1, "one failed read for the shell");
+    terminal.print(b"\r\n\x1b]133;D;0\x07").await;
+    run.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn a_full_screen_program_is_not_a_visible_prompt() {
     let harness = Harness::new(ZSH);
     let (mut terminal, run, heard) =
@@ -1357,6 +1406,7 @@ async fn a_run_whose_shell_goes_away_while_it_waits_reports_no_wait_last() {
         activity: watch::channel(crate::session::Activity::default()).1,
         left: watch::channel(None).1,
         running: watch::channel(None).1,
+        reads: crate::reads::ShellReads::new(Arc::clone(&harness.reads) as _),
         size: Arc::new(Mutex::new(SIZE)),
         trusted: None,
         scratch: Arc::new(Mutex::new(None)),
@@ -1378,7 +1428,7 @@ async fn a_run_whose_shell_goes_away_while_it_waits_reports_no_wait_last() {
     };
     assert_eq!(id, order.id);
     let job = Some(Job { group: crate::testing::JOB, modes: HIDDEN });
-    let probe = Probe { running: true, last_output: None, job, answers: 0 };
+    let probe = Probe { running: true, last_output: None, job, answers: 0, reading: None };
     reply.send(Some(probe)).unwrap();
     heard.inputs(&[InputWait::Hidden]).await;
 

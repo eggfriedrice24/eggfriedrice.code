@@ -23,8 +23,9 @@ use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::watch;
 
 use crate::{
-    Followers, InputModes, OutputUpdate, RecordingSink, RunProgress, ScreenFactory, ShellConfig,
-    ShellDeps, ShellNotice, ShellObserver, ShellSessions, TerminalModes,
+    Followers, ForegroundReads, InputModes, OutputUpdate, ReadsTerminal, RecordingSink,
+    RunProgress, ScreenFactory, ShellConfig, ShellDeps, ShellNotice, ShellObserver, ShellSessions,
+    TerminalModes,
 };
 
 pub(crate) const SIZE: Size = Size { cols: 80, rows: 24 };
@@ -519,6 +520,41 @@ impl TerminalModes for FakeModes {
     }
 }
 
+/// Whether the job reads the terminal, as a test sets it: [`ReadsTerminal::Yes`] until
+/// then, so a prompt that reads like no question waits after `visible_input_quiet`, as
+/// a real `read` does. `None` refuses every read, as a kernel that refuses the ptrace
+/// access does.
+#[derive(Debug)]
+pub(crate) struct FakeReads {
+    reads: Mutex<Option<ReadsTerminal>>,
+    asked: AtomicUsize,
+}
+
+impl Default for FakeReads {
+    fn default() -> Self {
+        FakeReads { reads: Mutex::new(Some(ReadsTerminal::Yes)), asked: AtomicUsize::new(0) }
+    }
+}
+
+impl FakeReads {
+    /// Sets the answer; `None` refuses the read.
+    pub(crate) fn set(&self, reads: Option<ReadsTerminal>) {
+        *self.reads.lock().unwrap() = reads;
+    }
+
+    /// How many times a look asked.
+    pub(crate) fn asked(&self) -> usize {
+        self.asked.load(Ordering::SeqCst)
+    }
+}
+
+impl ForegroundReads for FakeReads {
+    fn reads_terminal(&self, _group: u32) -> std::io::Result<ReadsTerminal> {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        self.reads.lock().unwrap().ok_or_else(|| std::io::Error::from_raw_os_error(1))
+    }
+}
+
 /// A run listener that keeps the output and every change of the input wait, and says
 /// whether someone can answer hidden input.
 pub(crate) struct Listener {
@@ -612,6 +648,7 @@ pub(crate) struct Harness {
     pub(crate) recorded: Arc<Recorded>,
     pub(crate) notices: Arc<Notices>,
     pub(crate) modes: Arc<FakeModes>,
+    pub(crate) reads: Arc<FakeReads>,
     pub(crate) followers: Arc<FakeFollowers>,
     pub(crate) dir: tempfile::TempDir,
 }
@@ -646,6 +683,7 @@ impl Harness {
         let recorded = Arc::new(Recorded::default());
         let notices = Notices::new();
         let modes = Arc::new(FakeModes::default());
+        let reads = Arc::new(FakeReads::default());
         let followers = Arc::new(FakeFollowers::default());
         let mut config = ShellConfig::new(
             dir.path().join("zsh"),
@@ -664,8 +702,9 @@ impl Harness {
         .with_recording(Arc::clone(&recorded) as Arc<dyn RecordingSink>)
         .with_observer(Arc::clone(&notices) as Arc<dyn ShellObserver>)
         .with_modes(Arc::clone(&modes) as Arc<dyn TerminalModes>)
+        .with_reads(Arc::clone(&reads) as Arc<dyn ForegroundReads>)
         .with_followers(Arc::clone(&followers) as Arc<dyn Followers>);
         let sessions = ShellSessions::new(config, deps).unwrap();
-        Harness { sessions, holder, clock, recorded, notices, modes, followers, dir }
+        Harness { sessions, holder, clock, recorded, notices, modes, reads, followers, dir }
     }
 }
