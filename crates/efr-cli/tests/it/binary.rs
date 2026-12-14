@@ -1,16 +1,20 @@
 //! The built `efr` binary: exit codes, the environment it reads, and a whole prompt
-//! against a fake daemon on a socket in a temporary directory.
+//! against a fake daemon on a socket in a temporary directory. The clipboard fixtures
+//! (`tests/fixtures/clip/`) replay to `efr clip` on a pseudo-terminal.
 //!
 //! The process gets a cleared environment with every efr root in a temporary
 //! directory, so it never sees the real home, config or runtime directory. The fake
 //! daemon speaks `efr_protocol::framing` on a plain thread; `efr-cli` may not use
 //! `efr-transport`, not even here.
 
+use std::io::{Read as _, Write as _};
+use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixListener;
 use std::os::unix::process::ExitStatusExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use assert_cmd::Command;
 use efr_protocol::{
@@ -629,86 +633,188 @@ fn config_show_reads_the_environment_and_the_config_file() {
     assert!(stdout.contains("  # EFR_RUNTIME_DIR\n"), "{stdout}");
 }
 
-/// A pseudo-terminal: the master, which plays Ghostty, and the path of the slave, which
-/// `efr clip` opens itself.
-fn pty() -> (std::os::fd::OwnedFd, PathBuf) {
-    use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
-    let master = openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
-    grantpt(&master).unwrap();
-    unlockpt(&master).unwrap();
-    let name = ptsname(&master, Vec::new()).unwrap();
-    (master, PathBuf::from(name.to_str().unwrap()))
+/// A pseudo-terminal for `efr clip`: the master plays Ghostty, and `efr clip` opens the
+/// slave by its path itself. The test keeps the slave open as the shell does, with no
+/// echo and no line editing, as zle sets it while a widget runs; so a reply that comes
+/// between two runs of `efr clip` waits in the terminal.
+struct Pty {
+    master: OwnedFd,
+    _slave: OwnedFd,
+    path: PathBuf,
 }
 
-/// `bytes` as base64, as OSC 5522 writes them.
-fn base64(bytes: &[u8]) -> String {
-    efr_protocol::Base64Bytes::encode(bytes)
+impl Pty {
+    fn new() -> Pty {
+        use rustix::pty::{OpenptFlags, grantpt, openpt, ptsname, unlockpt};
+        use rustix::termios::{OptionalActions, tcgetattr, tcsetattr};
+        let master =
+            openpt(OpenptFlags::RDWR | OpenptFlags::NOCTTY | OpenptFlags::CLOEXEC).unwrap();
+        grantpt(&master).unwrap();
+        unlockpt(&master).unwrap();
+        let path = PathBuf::from(ptsname(&master, Vec::new()).unwrap().to_str().unwrap());
+        let flags = rustix::fs::OFlags::RDWR | rustix::fs::OFlags::NOCTTY;
+        let slave = rustix::fs::open(&path, flags, rustix::fs::Mode::empty()).unwrap();
+        let mut modes = tcgetattr(&slave).unwrap();
+        modes.make_raw();
+        tcsetattr(&slave, OptionalActions::Now, &modes).unwrap();
+        Pty { master, _slave: slave, path }
+    }
+
+    fn tty(&self) -> &str {
+        self.path.to_str().unwrap()
+    }
+
+    /// Plays Ghostty: it reads the read of `efr clip` to its end when `asked` (the run
+    /// with no `--wait` sends one), then writes each piece of `reply` after its gap. The
+    /// thread gives the read back.
+    fn ghostty(&self, asked: bool, reply: Vec<(Duration, Vec<u8>)>) -> JoinHandle<Vec<u8>> {
+        let mut terminal = std::fs::File::from(self.master.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let mut request = Vec::new();
+            let mut byte = [0_u8; 1];
+            while asked && !request.ends_with(b"\x1b\\") {
+                terminal.read_exact(&mut byte).unwrap();
+                request.push(byte[0]);
+            }
+            for (gap, piece) in reply {
+                std::thread::sleep(gap);
+                terminal.write_all(&piece).unwrap();
+            }
+            request
+        })
+    }
 }
 
-/// One OSC 5522 packet.
-fn packet(keys: &str, payload: &str) -> String {
-    format!("\x1b]5522;{keys};{payload}\x1b\\")
+/// One exchange of `efr clip` with Ghostty, from `tests/fixtures/clip/` (its README
+/// has the format).
+struct Exchange {
+    /// The paste event, which the plugin gives `efr clip` in `EFR_CLIP_EVENT`.
+    event: String,
+    /// The exact read that `efr clip` sends.
+    request: Vec<u8>,
+    /// The reply of Ghostty: each piece with the gap before it.
+    reply: Vec<(Duration, Vec<u8>)>,
+}
+
+impl Exchange {
+    fn load(name: &str) -> Exchange {
+        let bytes = std::fs::read(clip_fixture(name)).unwrap();
+        let mut fields = bytes.split(|&byte| byte == 0).map(<[u8]>::to_vec);
+        let event = String::from_utf8(fields.next().unwrap()).unwrap();
+        let request = fields.next().unwrap();
+        let mut reply = vec![(Duration::ZERO, fields.next().unwrap())];
+        while let Some(gap) = fields.next() {
+            let millis = String::from_utf8(gap).unwrap().parse().unwrap();
+            reply.push((Duration::from_millis(millis), fields.next().unwrap()));
+        }
+        Exchange { event, request, reply }
+    }
+
+    /// The same reply in writes of at most `size` bytes, 1 ms apart, as a slow link
+    /// splits it.
+    fn in_writes_of(self, size: usize) -> Exchange {
+        let reply = self
+            .reply
+            .iter()
+            .flat_map(|(gap, piece)| {
+                let gaps = std::iter::once(*gap).chain(std::iter::repeat(Duration::from_millis(1)));
+                gaps.zip(piece.chunks(size).map(<[u8]>::to_vec))
+            })
+            .collect();
+        Exchange { reply, ..self }
+    }
+}
+
+/// The path of the clipboard fixture `name`.
+fn clip_fixture(name: &str) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/clip").join(name)
+}
+
+impl Roots {
+    /// `efr clip` with `args` on the terminal `pty` of the shell 42, for the paste
+    /// `event`.
+    fn clip(&self, pty: &Pty, event: &str, args: &[&str]) -> std::process::Output {
+        let mut command = self.std_efr();
+        command.env("EFR_CLIP_EVENT", event).arg("clip").args(args);
+        command.args(["--tty", pty.tty(), "--shell", "42"]).output().unwrap()
+    }
+
+    /// The clip file `name` of the shell 42.
+    fn clip_file(&self, name: &str) -> PathBuf {
+        std::fs::canonicalize(self.path("state")).unwrap().join("clips").join(name)
+    }
 }
 
 #[test]
 fn efr_clip_reads_a_pasted_image_on_its_terminal_into_a_clip_file() {
     let roots = Roots::new();
-    let (master, tty) = pty();
-    let event = [
-        packet("type=read:status=OK:pw=onetime", ""),
-        packet("type=read:status=DATA:mime=Lg==:pw=onetime", &base64(b"image/png text/plain\n")),
-        packet("type=read:status=DONE:pw=onetime", ""),
-    ]
-    .concat();
-    let ghostty = std::thread::spawn(move || {
-        let mut request = Vec::new();
-        let mut byte = [0_u8; 1];
-        while !request.ends_with(b"\x1b\\") {
-            rustix::io::read(&master, &mut byte).unwrap();
-            request.push(byte[0]);
-        }
-        let mime = base64(b"image/png");
-        let reply = [
-            packet("type=read:status=OK", ""),
-            packet(&format!("type=read:status=DATA:mime={mime}"), &base64(b"\x89PNG")),
-            packet(&format!("type=read:status=DATA:mime={mime}"), &base64(b"rest")),
-            packet("type=read:status=DONE", ""),
-            "k".to_owned(),
-        ]
-        .concat();
-        rustix::io::write(&master, reply.as_bytes()).unwrap();
-        (String::from_utf8(request).unwrap(), master)
-    });
-    let output = roots
-        .efr()
-        .env("EFR_CLIP_EVENT", &event)
-        .args(["clip", "--tty", tty.to_str().unwrap(), "--shell", "42"])
-        .output()
-        .unwrap();
-    let (request, _master) = ghostty.join().unwrap();
+    let pty = Pty::new();
+    let mut exchange = Exchange::load("image.bin");
+    // A key typed during the read comes back after the answer.
+    exchange.reply.push((Duration::ZERO, b"k".to_vec()));
+    let ghostty = pty.ghostty(true, exchange.reply);
 
-    let types = base64(b"image/png text/plain");
-    assert_eq!(request, packet("type=read:pw=onetime:name=UGFzdGUgZXZlbnQ=", &types));
-    let clip = std::fs::canonicalize(roots.path("state")).unwrap().join("clips/42.1.png");
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    assert_eq!(ghostty.join().unwrap(), exchange.request, "the read with the password");
+    let clip = roots.clip_file("42.1.png");
     let expected = format!("file\0{}\0k", clip.display());
     assert_eq!(stdout_of(&output), expected, "{}", stderr_of(&output));
-    assert_eq!(std::fs::read(&clip).unwrap(), b"\x89PNGrest");
+    assert_eq!(std::fs::read(&clip).unwrap(), std::fs::read(clip_fixture("image.png")).unwrap());
+}
+
+#[test]
+fn efr_clip_reads_a_reply_in_small_writes_whole() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("image.bin").in_writes_of(97);
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    ghostty.join().unwrap();
+    let clip = roots.clip_file("42.1.png");
+    assert_eq!(stdout_of(&output), format!("file\0{}\0", clip.display()));
+    assert_eq!(std::fs::read(&clip).unwrap(), std::fs::read(clip_fixture("image.png")).unwrap());
+}
+
+#[test]
+fn efr_clip_puts_a_pasted_text_into_the_line() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("text.bin");
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    assert_eq!(ghostty.join().unwrap(), exchange.request);
+    let text = std::fs::read_to_string(clip_fixture("text.txt")).unwrap();
+    assert_eq!(stdout_of(&output), format!("text\0{text}\0"), "{}", stderr_of(&output));
+}
+
+#[test]
+fn efr_clip_turns_the_paste_off_when_the_terminal_denies_the_read_at_once() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("denied.bin");
+    let ghostty = pty.ghostty(true, exchange.reply);
+
+    let output = roots.clip(&pty, &exchange.event, &[]);
+
+    ghostty.join().unwrap();
+    let message = "efr: the terminal does not allow clipboard reads (clipboard-read). \
+                   Pastes on , lines are text again in this shell.";
+    assert_eq!(stdout_of(&output), format!("off\0{message}\0"), "{}", stderr_of(&output));
 }
 
 #[test]
 fn efr_clip_drain_drops_a_late_reply_and_gives_the_typed_keys_back() {
     let roots = Roots::new();
-    let (master, tty) = pty();
-    let mime = base64(b"text/plain");
-    let late = [
-        packet(&format!("type=read:status=DATA:mime={mime}"), &base64(b"secret text")),
-        packet("type=read:status=DONE", ""),
-        "x".to_owned(),
-    ]
-    .concat();
-    rustix::io::write(&master, late.as_bytes()).unwrap();
-    let output =
-        roots.efr().args(["clip", "--drain", "--tty", tty.to_str().unwrap()]).output().unwrap();
+    let pty = Pty::new();
+    let (_, late) = Exchange::load("text.bin").reply.remove(0);
+    let mut terminal = std::fs::File::from(pty.master.try_clone().unwrap());
+    terminal.write_all(&[late.as_slice(), b"x"].concat()).unwrap();
+    let output = roots.efr().args(["clip", "--drain", "--tty", pty.tty()]).output().unwrap();
     assert_eq!(stdout_of(&output), "\0\0x", "{}", stderr_of(&output));
     assert!(output.status.success());
 }

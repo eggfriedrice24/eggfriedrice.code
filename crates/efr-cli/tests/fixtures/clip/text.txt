@@ -1,0 +1,1 @@
+efr clip fixture: a text line with é and ü
