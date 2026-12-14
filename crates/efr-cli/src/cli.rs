@@ -685,6 +685,12 @@ pub(crate) struct ClipArgs {
     /// and send no read: the password of a paste works once.
     #[arg(long, conflicts_with = "drain")]
     pub(crate) wait: bool,
+
+    /// Answer `wait` when the terminal sends no byte in 3 s, as it can ask you. The
+    /// plugin of 0.0.17 passes it; a plugin of 0.0.16, which knows no `wait`, does not,
+    /// and gets the failed read.
+    #[arg(long, hide = true, conflicts_with = "drain")]
+    pub(crate) can_wait: bool,
 }
 
 /// The arguments of `efr notice`.

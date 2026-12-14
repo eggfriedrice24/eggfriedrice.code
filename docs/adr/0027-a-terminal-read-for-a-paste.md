@@ -100,7 +100,10 @@ shell. The keys that the user types during a query are lost or mixed with the re
   the two failures), `off` (the mode goes off), `wait` (the plugin shows the row and
   runs `efr clip --wait`) and `none` (the wait was given up). The plugin must know
   which errors count, which turn the paste off, and that large text is a file too.
-  `efr clip` also takes `--shell <pid>` for the name of the clip file.
+  `efr clip` also takes `--shell <pid>` for the name of the clip file. It answers
+  `wait` only with the hidden flag `--can-wait`, which the plugin passes. A plugin of
+  0.0.16 in a shell that stayed open across the update knows no `wait` and passes no
+  such flag, so it gets the failed read after 3 s, as before.
 - A terminal that never answers shows the row of the wait, and Esc or the 120 s end
   it. Two ends by the 120 s in one shell turn the paste off, as two failed reads do.
   An end by Esc or Ctrl+C does not count.

@@ -70,9 +70,22 @@ const TEXT_TYPE: &str = "text/plain";
 /// takes at most 128 KiB, and a longer prompt would not go. A longer text becomes a file.
 const TEXT_IN_LINE_MAX: usize = 16 * 1024;
 
-/// The time from the request to the first byte of the reply. After it, `efr clip`
-/// answers `wait`: the terminal can ask the user.
+/// The time from the request to the first byte of the reply. After it, `efr clip
+/// --can-wait` answers `wait`: the terminal can ask the user.
 const FIRST_BYTE: Duration = Duration::from_secs(3);
+
+/// What a read does while no byte of the reply comes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Asks {
+    /// The plugin knows no `wait`, as the plugin of 0.0.16 in a shell that stayed open
+    /// across the update: no first byte in [`FIRST_BYTE`] fails the read, as it did then.
+    Never,
+    /// `--can-wait`: no first byte in [`FIRST_BYTE`] answers `wait`.
+    CanWait,
+    /// `--wait`: the terminal asks the user, for up to [`DIALOG`], and the read sends
+    /// no request.
+    Waits,
+}
 
 /// The longest wait of `efr clip --wait` for the first byte of the reply, while the
 /// terminal shows its dialog.
@@ -154,11 +167,15 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ClipArgs) -> Res
     let clips = ctx.dirs.state().join(CLIPS_DIR);
     let tty = args.tty.clone();
     let shell = args.shell.unwrap_or_default();
-    let waits = args.wait;
+    let asks = match (args.wait, args.can_wait) {
+        (true, _) => Asks::Waits,
+        (false, true) => Asks::CanWait,
+        (false, false) => Asks::Never,
+    };
     let glyphs = Glyphs::for_locale(ctx.term.utf8);
     let clock = Arc::clone(&ctx.clock);
     let answer = tokio::task::spawn_blocking(move || match event {
-        Some(event) => read(&tty, &event, limit, waits, &*clock)
+        Some(event) => read(&tty, &event, limit, asks, &*clock)
             .map(|got| answer(got, &clips, shell, SystemTime::from(clock.now()), glyphs)),
         None => drain(&tty, &*clock).map(|typed| Answer {
             kind: Kind::Drained,
@@ -223,8 +240,9 @@ impl Kind {
 enum Failure {
     /// The read stopped: Ctrl+C, an error of the terminal or a broken reply.
     Stopped,
-    /// No byte of the reply came within [`DIALOG`] of the wait.
-    NoFirstByte,
+    /// No byte of the reply came within this time: [`DIALOG`] of the wait, or
+    /// [`FIRST_BYTE`] of a read for a plugin that cannot wait ([`Asks::Never`]).
+    NoFirstByte(Duration),
     /// The reply took more than [`TOTAL`].
     TooLong,
 }
@@ -233,9 +251,9 @@ impl Failure {
     fn text(self) -> String {
         match self {
             Failure::Stopped => STOPPED.to_owned(),
-            Failure::NoFirstByte => format!(
+            Failure::NoFirstByte(waited) => format!(
                 "efr: the terminal sent no clipboard data in {} s. Nothing was added.",
-                DIALOG.as_secs()
+                waited.as_secs()
             ),
             Failure::TooLong => format!(
                 "efr: the clipboard read took more than {} s. Nothing was added.",
@@ -533,8 +551,8 @@ struct Reply {
     /// Why the rest of the reply is dropped.
     dropping: Option<Dropping>,
     typed: Vec<u8>,
-    /// True in `efr clip --wait`: the terminal asks the user, for up to [`DIALOG`].
-    waits: bool,
+    /// What the read does while no byte of the reply comes.
+    asks: Asks,
 }
 
 /// Why the rest of a reply is dropped.
@@ -554,7 +572,7 @@ enum Next {
 }
 
 impl Reply {
-    fn new(image: Option<MediaType>, limit: u64, waits: bool) -> Reply {
+    fn new(image: Option<MediaType>, limit: u64, asks: Asks) -> Reply {
         Reply {
             image,
             limit,
@@ -564,8 +582,13 @@ impl Reply {
             text_count: 0,
             dropping: None,
             typed: Vec::new(),
-            waits,
+            asks,
         }
+    }
+
+    /// True in `efr clip --wait`: the terminal asks the user.
+    fn waits(&self) -> bool {
+        self.asks == Asks::Waits
     }
 
     /// Takes one packet of the reply.
@@ -609,7 +632,7 @@ impl Reply {
     fn keys(&mut self, typed: &[u8], started: bool) -> Next {
         for &byte in typed {
             if byte == CTRL_C {
-                if self.waits && !started {
+                if self.waits() && !started {
                     return Next::Ended(End::GaveUp);
                 }
                 if self.dropping.is_some() {
@@ -668,7 +691,7 @@ impl Reply {
             return QUIET;
         }
         if !started {
-            let first = if self.waits { DIALOG } else { FIRST_BYTE };
+            let first = if self.waits() { DIALOG } else { FIRST_BYTE };
             return first.saturating_sub(elapsed);
         }
         GAP.min(TOTAL.saturating_sub(elapsed))
@@ -681,7 +704,11 @@ impl Reply {
             return self.finish();
         }
         if !started {
-            return if self.waits { End::Failed(Failure::NoFirstByte) } else { End::Waiting };
+            return match self.asks {
+                Asks::CanWait => End::Waiting,
+                Asks::Never => End::Failed(Failure::NoFirstByte(FIRST_BYTE)),
+                Asks::Waits => End::Failed(Failure::NoFirstByte(DIALOG)),
+            };
         }
         if elapsed >= TOTAL {
             self.too_long();
@@ -713,15 +740,17 @@ fn since(clock: &dyn Clock, start: Timestamp) -> Duration {
 }
 
 /// Reads the clipboard on the terminal `tty` for the paste event `event`, with images
-/// and texts of at most `limit` bytes, and the deadlines on `clock`. With `waits` it
-/// sends no read: it waits for the reply to the read of the run before.
+/// and texts of at most `limit` bytes, and the deadlines on `clock`. With
+/// [`Asks::Waits`] it sends no read: it waits for the reply to the read of the run
+/// before.
 fn read(
     tty: &Path,
     event: &str,
     limit: u64,
-    waits: bool,
+    asks: Asks,
     clock: &dyn Clock,
 ) -> std::io::Result<Got> {
+    let waits = asks == Asks::Waits;
     let event = Event::parse(event);
     let ended = |end| Ok(Got { end, typed: Vec::new() });
     match event.error.as_deref() {
@@ -746,7 +775,7 @@ fn read(
     if !waits {
         terminal.write(&event.request(&wanted))?;
     }
-    let mut reply = Reply::new(image, limit, waits);
+    let mut reply = Reply::new(image, limit, asks);
     let mut packets = Packets::default();
     let asked = clock.now();
     let mut start = asked;

@@ -2623,7 +2623,7 @@ _efr_paste_stop() {
 # The drain answers an empty kind.
 _efr_clip_event() {
   emulate -L zsh -o extended_glob
-  local rest= c previous= packet out kind text typed= wait=
+  local rest= c previous= packet out kind text typed= wait=--can-wait
   local -F deadline=$(( EPOCHREALTIME + _efr_clip_event_secs )) left
   integer event=0 ended=0
   while (( ${#rest} < _efr_clip_event_max )); do
@@ -2657,7 +2657,7 @@ _efr_clip_event() {
     else
       kind=
     fi
-    [[ $kind == wait && -z $wait ]] || break
+    [[ $kind == wait && $wait == --can-wait ]] || break
     # zle shows a message only at a redraw, and the wait blocks the widget.
     zle -M -- $text
     zle -R
@@ -2667,7 +2667,7 @@ _efr_clip_event() {
   (( event && ! (ended && $#kind) )) && kind=failed text=$_efr_clip_stopped
   # The row of the wait goes; a kind with a message shows its own. zle clears a
   # message only after a redraw.
-  [[ -n $wait ]] && zle -R && zle -M -- ''
+  [[ $wait == --wait ]] && zle -R && zle -M -- ''
   case $kind in
     (file)
       [[ -z $LBUFFER || $LBUFFER == *[[:space:]] ]] || LBUFFER+=' '

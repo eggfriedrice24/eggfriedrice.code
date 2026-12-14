@@ -864,7 +864,7 @@ fn efr_clip_answers_wait_with_no_reply_in_3_s_and_the_wait_gets_the_reply_with_n
         command.env("LANG", "C.UTF-8");
     };
 
-    let first = roots.clip_with(&pty, &exchange.event, &[], utf8);
+    let first = roots.clip_with(&pty, &exchange.event, &["--can-wait"], utf8);
     assert_eq!(stdout_of(&first), format!("wait\0{WAITING}\0"), "{}", stderr_of(&first));
     let second = roots.clip(&pty, &exchange.event, &["--wait"]);
 
@@ -914,7 +914,7 @@ fn a_deny_in_the_dialog_after_a_wait_says_how_to_allow_it_and_keeps_the_paste_on
     exchange.reply[1].0 = Duration::from_secs(4);
     let ghostty = pty.ghostty(true, exchange.reply);
 
-    let first = roots.clip(&pty, &exchange.event, &[]);
+    let first = roots.clip(&pty, &exchange.event, &["--can-wait"]);
     assert!(stdout_of(&first).starts_with("wait\0"), "{}", stderr_of(&first));
     let second = roots.clip(&pty, &exchange.event, &["--wait"]);
 

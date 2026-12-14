@@ -126,12 +126,13 @@ fn clip_calls(home: &Home) -> (Vec<Call>, Vec<Call>) {
     home.calls().into_iter().partition(|call| call.args.first().is_some_and(|arg| arg == "clip"))
 }
 
-/// Checks that `call` read the paste event of the terminal of the shell.
+/// Checks that `call` read the paste event of the terminal of the shell, and can answer
+/// `wait`: a plugin of 0.0.16 passes no `--can-wait` and gets the failed read.
 fn assert_read(call: &Call) {
-    let [clip, tty, tty_path, shell, pid] = call.args.as_slice() else {
+    let [clip, can_wait, tty, tty_path, shell, pid] = call.args.as_slice() else {
         panic!("{:?}", call.args);
     };
-    assert_eq!([clip, tty, shell], ["clip", "--tty", "--shell"]);
+    assert_eq!([clip, can_wait, tty, shell], ["clip", "--can-wait", "--tty", "--shell"]);
     assert!(tty_path.starts_with("/dev/"), "{tty_path}");
     assert!(pid.parse::<u32>().is_ok(), "{pid}");
     assert_eq!(call.clip_event.as_deref(), Some(event().as_str()));
@@ -142,7 +143,7 @@ fn assert_read(call: &Call) {
 fn assert_wait(call: &Call, read: &Call) {
     let [clip, wait, rest @ ..] = call.args.as_slice() else { panic!("{:?}", call.args) };
     assert_eq!([clip, wait], ["clip", "--wait"]);
-    assert_eq!(rest, &read.args[1..]);
+    assert_eq!(rest, &read.args[2..]);
     assert_eq!(call.clip_event, read.clip_event);
     assert!(!call.cmdline.contains(PASSWORD), "the password stays out of argv");
 }

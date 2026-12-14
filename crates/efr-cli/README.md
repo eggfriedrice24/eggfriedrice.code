@@ -1737,8 +1737,10 @@ Attachments (ADR 0026, `docs/use/attachments.md`):
   and a text over 16 KiB, go to `<state>/clips/<shell>.<n>.<ext>` (0600, dir 0700; at
   most 10 for each shell, none older than 1 day). It prints `<kind> NUL <text> NUL
   <keys typed meanwhile>`, with the kinds `file`, `text`, `error`, `failed`, `off`,
-  `wait` and `none`. With no byte in 3 s it answers `wait` and the row of LN7-Attach
-  (the separator from `Glyphs`); `--wait` then sends no read (the password of a paste
+  `wait` and `none`. With no byte in 3 s and the hidden `--can-wait`, which the
+  plugin passes, it answers `wait` and the row of LN7-Attach (the separator from
+  `Glyphs`); with no `--can-wait`, as from the plugin of 0.0.16, the read fails as it
+  did then (`Asks`). `--wait` then sends no read (the password of a paste
   works once) and waits up to 120 s for the reply, and a lone Esc (no byte after it
   for 0.2 s) or Ctrl+C answers `none`. An `EPERM` under 250 ms after the read is the
   policy `clipboard-read = deny` (`off`); a later one, or one in the wait, is a click

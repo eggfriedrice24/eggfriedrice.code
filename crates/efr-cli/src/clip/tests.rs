@@ -47,7 +47,7 @@ fn answered(got: Got, clips: &Path, shell: u32) -> Answer {
 /// Feeds `stream` to a new reply in pieces of `step` bytes, and gives how it ended.
 fn reply(image: bool, limit: u64, stream: &[u8], step: usize) -> (Option<End>, Vec<u8>) {
     let image = image.then_some(MediaType::Png);
-    let mut reply = Reply::new(image, limit, false);
+    let mut reply = Reply::new(image, limit, Asks::CanWait);
     let mut packets = Packets::default();
     for piece in stream.chunks(step) {
         let mut other = Vec::new();
@@ -222,7 +222,7 @@ fn ctrl_c_drops_the_rest_and_a_second_one_ends_the_drain() {
 
 #[test]
 fn the_deadlines_name_what_happened() {
-    let mut reply = Reply::new(Some(MediaType::Png), 100, false);
+    let mut reply = Reply::new(Some(MediaType::Png), 100, Asks::CanWait);
     assert_eq!(reply.wait(Duration::ZERO, false), FIRST_BYTE);
     assert_eq!(reply.wait(Duration::from_secs(1), false), Duration::from_secs(2));
     assert_eq!(reply.wait(Duration::from_secs(5), true), GAP);
@@ -236,23 +236,38 @@ fn the_deadlines_name_what_happened() {
     assert_eq!(reply.quiet(TOTAL, true), End::Failed(Failure::TooLong));
 }
 
+/// A plugin of 0.0.16 in a shell that stayed open across the update knows no `wait`
+/// and passes no `--can-wait`: no first byte in 3 s fails the read, as it did then, so
+/// that plugin says so and counts the failure.
+#[test]
+fn a_read_for_a_plugin_that_cannot_wait_fails_with_no_first_byte() {
+    let mut reply = Reply::new(Some(MediaType::Png), 100, Asks::Never);
+    assert_eq!(reply.wait(Duration::ZERO, false), FIRST_BYTE);
+    let failed = Failure::NoFirstByte(FIRST_BYTE);
+    assert_eq!(reply.quiet(FIRST_BYTE, false), End::Failed(failed));
+    assert_eq!(
+        failed.text(),
+        "efr: the terminal sent no clipboard data in 3 s. Nothing was added."
+    );
+}
+
 #[test]
 fn the_wait_for_the_dialog_lasts_two_minutes_and_then_the_reply_has_its_deadlines() {
-    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    let mut reply = Reply::new(Some(MediaType::Png), 100, Asks::Waits);
     assert_eq!(reply.wait(Duration::ZERO, false), DIALOG);
     assert_eq!(reply.wait(Duration::from_secs(100), false), Duration::from_secs(20));
-    assert_eq!(reply.quiet(DIALOG, false), End::Failed(Failure::NoFirstByte));
+    assert_eq!(reply.quiet(DIALOG, false), End::Failed(Failure::NoFirstByte(DIALOG)));
     assert_eq!(reply.wait(Duration::ZERO, true), GAP, "the reply started");
     assert_eq!(reply.quiet(TOTAL, true), End::Failed(Failure::TooLong));
 }
 
 #[test]
 fn ctrl_c_gives_up_the_wait_for_the_dialog_and_keeps_the_keys_before_it() {
-    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    let mut reply = Reply::new(Some(MediaType::Png), 100, Asks::Waits);
     assert_eq!(reply.keys(b"ab\x03c", false), Next::Ended(End::GaveUp));
     assert_eq!(reply.typed, b"ab");
     // In the reply Ctrl+C drops the rest, as in each read.
-    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    let mut reply = Reply::new(Some(MediaType::Png), 100, Asks::Waits);
     assert_eq!(reply.keys(b"\x03", true), Next::Read);
     assert_eq!(reply.dropping, Some(Dropping::Failed(Failure::Stopped)));
 }
@@ -275,7 +290,7 @@ fn a_lone_esc_waits_for_more_and_a_packet_in_progress_is_one() {
 #[test]
 fn the_texts_of_the_deadlines_name_their_seconds() {
     assert_eq!(
-        Failure::NoFirstByte.text(),
+        Failure::NoFirstByte(DIALOG).text(),
         "efr: the terminal sent no clipboard data in 120 s. Nothing was added."
     );
     assert_eq!(
