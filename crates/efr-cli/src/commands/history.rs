@@ -1635,11 +1635,10 @@ impl<'a> Transcript<'a> {
                 match row {
                     Some(row) => {
                         self.pieces(&row);
-                        // NOTE: the files of another program stand below the changes
-                        // row, as in the view (LN7-Ends).
-                        let others = undo.as_ref().and_then(|undo| self.other_files_line(undo));
-                        if let Some(others) = others {
-                            self.dim_lines(&[others]);
+                        // NOTE: the files of another program and what undo does not
+                        // cover stand below the changes row, as in the view (LN7-Ends).
+                        if let Some(undo) = undo.as_ref() {
+                            self.undo_notes(undo);
                         }
                     }
                     None => self.undo_lines(changes.as_ref(), undo.as_ref()),
@@ -1783,6 +1782,16 @@ impl<'a> Transcript<'a> {
         };
         let room = format::lane_fit(&self.inner);
         self.pieces(&changes::undo_line(changes, undo, room, self.options));
+        self.undo_notes(undo);
+    }
+
+    /// The muted rows below the end of a turn that `efr undo` can take back: the files
+    /// of another program, then what undo does not cover (`not covered: tools (job j1
+    /// runs)`).
+    fn undo_notes(&mut self, undo: &TurnUndoInfo) {
+        if !undo.undoable {
+            return;
+        }
         let lines: Vec<String> = self
             .other_files_line(undo)
             .into_iter()
@@ -1793,11 +1802,11 @@ impl<'a> Transcript<'a> {
         }
     }
 
-    /// The muted row of the files that another program changed in a turn that `efr
-    /// undo` could take back: `1 file changed by another program · todo.txt · efr undo
-    /// leaves it` (LN7-Ends).
+    /// The muted row of the files that another program changed in the turn: `1 file
+    /// changed by another program · todo.txt · efr undo leaves it` (LN7-Ends). Only
+    /// for a turn that `efr undo` can take back ([`Self::undo_notes`]).
     fn other_files_line(&self, undo: &TurnUndoInfo) -> Option<String> {
-        let others = undo.other_files.as_ref().filter(|_| undo.undoable)?;
+        let others = undo.other_files.as_ref()?;
         Some(changes::other_files_row(others, format::lane_fit(&self.inner), self.options))
     }
 

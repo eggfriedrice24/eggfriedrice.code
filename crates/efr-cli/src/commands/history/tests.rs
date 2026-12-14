@@ -1761,11 +1761,8 @@ fn history_names_the_refs_of_a_turn_that_only_moved_refs() {
     }
 }
 
-/// LN7-Ends and plan T4: a turn whose call changed a file gets the changes row, and the
-/// muted row of the files of another program below it, also in `,last` and `efr
-/// history`. At 60 columns the row names no path.
-#[test]
-fn history_names_the_files_of_another_program_below_the_changes_row() {
+/// A turn whose shell call added a line to `src/lib.rs`, with `undo` at its end.
+fn lib_changed_page(undo: efr_protocol::TurnUndoInfo) -> ConversationHistoryResult {
     let lib = efr_protocol::FileChanges::from_files(vec![efr_protocol::FileChange {
         path: "src/lib.rs".to_owned(),
         kind: efr_protocol::ChangeKind::Modified,
@@ -1775,7 +1772,7 @@ fn history_names_the_files_of_another_program_below_the_changes_row() {
         binary: false,
         uncounted: false,
     }]);
-    let page = page_of(vec![
+    page_of(vec![
         Event::ToolCallStarted {
             turn_id: turn(),
             call_id: call(),
@@ -1807,13 +1804,21 @@ fn history_names_the_files_of_another_program_below_the_changes_row() {
             context: None,
             changes: Some(lib),
             stop: None,
-            undo: Some(efr_protocol::TurnUndoInfo {
-                undoable: true,
-                other_files: Some(efr_protocol::OtherFiles { files: 1, first: "todo.txt".into() }),
-                ..Default::default()
-            }),
+            undo: Some(undo),
         },
-    ]);
+    ])
+}
+
+/// LN7-Ends and plan T4: a turn whose call changed a file gets the changes row, and the
+/// muted row of the files of another program below it, also in `,last` and `efr
+/// history`. At 60 columns the row names no path.
+#[test]
+fn history_names_the_files_of_another_program_below_the_changes_row() {
+    let page = lib_changed_page(efr_protocol::TurnUndoInfo {
+        undoable: true,
+        other_files: Some(efr_protocol::OtherFiles { files: 1, first: "todo.txt".into() }),
+        ..Default::default()
+    });
     let changed = "1 file changed  +1  src/lib.rs \u{b7} efr undo reverts it\n";
     let wide = RenderOptions::new(100).with_terminal(false);
     let text = transcript(conversation(), &page, &shown_in(&wide));
@@ -1829,6 +1834,21 @@ fn history_names_the_files_of_another_program_below_the_changes_row() {
     let text = readable(&transcript(conversation(), &page, &shown_in(&narrow)));
     assert!(text.contains("1 file changed by another program \u{b7} efr undo leaves it"), "{text}");
     assert!(!text.contains("todo.txt"), "{text}");
+}
+
+/// A turn with a changes row says below it what undo does not cover, as the view does
+/// (the r4 check, D73): `not covered: tools (job j1 runs)`.
+#[test]
+fn history_names_what_undo_does_not_cover_below_the_changes_row() {
+    let page = lib_changed_page(efr_protocol::TurnUndoInfo {
+        undoable: true,
+        not_covered: vec!["tools (job j1 runs)".to_owned()],
+        ..Default::default()
+    });
+    let wide = RenderOptions::new(100).with_terminal(false);
+    let text = transcript(conversation(), &page, &shown_in(&wide));
+    let changed = "1 file changed  +1  src/lib.rs \u{b7} efr undo reverts it\n";
+    assert!(text.contains(&format!("{changed}  not covered: tools (job j1 runs)\n")), "{text}");
 }
 
 /// B4 (T9): the transcript names a file tool's file in the conversation's `$SCRATCH` as

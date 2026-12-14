@@ -104,6 +104,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - The snapshot stores of the scratch directories are removed at the first start after
   the update.
 - The row of a file tool shows a scratch file as `$SCRATCH/...`.
+- `efr history` shows the row of what `efr undo` does not cover, such as `not covered:
+  tools (job j1 runs)`, below the changes row too. Before, only the live view showed it
+  there.
 
 ## [0.0.16] - 2026-12-09
 
