@@ -1104,6 +1104,18 @@ pub(crate) fn fits(text: &str, columns: usize, method: WidthMethod) -> bool {
     width_within(text, columns, method).is_some()
 }
 
+/// The width below which a row of the CLI takes its short form: the accounts and the
+/// scratch row of `efr status` (TM-Accounts 9), and the row of a turn that only moved
+/// refs (LN7-Ends at 60).
+pub(crate) const NARROW: u16 = 80;
+
+/// True when the output is a terminal narrower than [`NARROW`]. Output that is no
+/// terminal has no columns, so it gets the long form; a row that is too wide for its
+/// room still gets shorter.
+pub(crate) fn narrow(options: &RenderOptions) -> bool {
+    options.is_terminal() && options.width() < NARROW
+}
+
 /// True when the answer runs the call: a "yes", also with an always rule.
 pub(crate) fn allows(decision: ApprovalDecision) -> bool {
     matches!(decision, ApprovalDecision::Allow | ApprovalDecision::AllowAlways)

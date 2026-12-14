@@ -466,6 +466,11 @@ fn the_row_of_a_turn_that_only_moved_refs_names_them() {
         assert_eq!(pieces[0], ("2 refs moved".to_owned(), Tone::Text));
         assert!(pieces[1..].iter().all(|(_, tone)| matches!(tone, Tone::Plain | Tone::Dim)));
     }
+    // NOTE: output that is no terminal has no columns: the tag keeps its word, as the
+    // rows of `efr status` keep their long form there.
+    let piped = RenderOptions::new(60).with_terminal(false);
+    let pieces = super::undo_line(None, &info, 200, &piped);
+    assert_eq!(text(&pieces), "2 refs moved  main, tag v0.0.17 \u{b7} efr undo reverts them");
 }
 
 #[test]

@@ -18,7 +18,7 @@ use jiff::tz::TimeZone;
 use unicode_width::UnicodeWidthStr as _;
 
 use super::sandbox::{self, tilde};
-use super::{Pieces, Tone, accounts, ago, one_line, paint};
+use super::{Pieces, Tone, accounts, ago, narrow, one_line, paint};
 use crate::error::login_command;
 
 /// Who can act on a conversation, from its `status` and its `attention`: the one rule of
@@ -231,22 +231,15 @@ fn config_rows(rows: &mut Labelled<'_>, config: &ConfigStatus, home: Option<&Pat
     }
 }
 
-/// The width below which `efr status` leaves out the key, the token, the login command
-/// and `active`, and gives the age of the limits its own row (TM-Accounts 9).
-const NARROW: usize = 80;
-
-/// True when the screen is narrower than [`NARROW`].
-fn narrow(options: &RenderOptions) -> bool {
-    options.is_terminal() && usize::from(options.width()) < NARROW
-}
-
 /// The rows of the accounts (TM-Accounts 8, 9): one for each provider and account that
 /// efrd knows, in the order of `models.list` (the account of new conversations, the
 /// others with a login, then the signed-out ones), then the rest, grouped by kind: the
 /// account of new conversations first in its kind, then the default account of the
 /// kind. The name, the kind in words and the state stand in columns. The default
 /// account of a kind has no name. Under each account with a login, its limits, 2
-/// columns in.
+/// columns in. On a screen narrower than [`super::NARROW`] the rows leave out the key,
+/// the token, the login command and `active`, and the age of the limits gets its own
+/// row (TM-Accounts 9).
 fn account_rows(rows: &mut Labelled<'_>, view: &StatusView<'_>) {
     let providers = &view.status.providers;
     if providers.is_empty() {
@@ -447,7 +440,7 @@ fn sandbox_rows(rows: &mut Labelled<'_>, sandbox: &SandboxStatus, dot: &str) {
 /// (efr's r017 plan, T6): `12.4 GB in 37 dirs · biggest 8.1 GB:
 /// 2026-12-01-build-1a2b3c4d`, the biggest dir by its name in the scratch root
 /// (`scratch/` in the data dir that `efr paths` names). With no `biggest` (a screen
-/// narrower than [`NARROW`]), only the total.
+/// narrower than [`super::NARROW`]), only the total.
 fn scratch_words(scratch: &ScratchUsage, biggest: bool, dot: &str) -> String {
     let noun = if scratch.dirs == 1 { "dir" } else { "dirs" };
     let mut words = format!("{} in {} {noun}", super::size(scratch.total_bytes), scratch.dirs);
