@@ -21,7 +21,7 @@ fn actions(root: &RootPlan) -> Vec<(String, PlanAction)> {
 /// The start call of a job in turn `n` of `dir`, as efrd runs it: the snapshot before,
 /// the snapshot after that knows the job runs on, and the snapshot of the job's roots
 /// right after the start, which the job's end compares with.
-async fn start_job(world: &World, n: u128, dir: &std::path::Path) -> CallSnapshot {
+async fn start_job(world: &World, n: u128, dir: &Path) -> CallSnapshot {
     let call =
         world.snapshots.before_call(conversation(1), turn(n), vec![root(dir)], limits()).await;
     world.snapshots.after_call(call.starts_job(), limits()).await;
