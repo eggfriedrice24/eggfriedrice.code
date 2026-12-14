@@ -37,6 +37,10 @@ into the GitHub release notes, and it stops when the section is missing.
 - efrd holds a change of `projects.toml` that adds a project while a full turn runs,
   also from `efr project add`. Until you run `efr config reload`, efr uses the old
   projects, and `efr status` names `projects.toml`.
+- `,copy` and `efr copy` copy the last answer to the clipboard as plain text, with no
+  Markdown marks and no rows of work. efr writes it to the terminal (OSC 52). In tmux
+  this needs `set -g set-clipboard on`, and efr says so when it is off.
+- `efr models` marks the model that `,model` picked for this terminal with `+`.
 
 ### Changed
 
@@ -150,6 +154,8 @@ into the GitHub release notes, and it stops when the section is missing.
   empty reason. A category or a reason over efr's limit is cut, and the verdict holds.
   `efr history --verbose` says why a model was skipped, such as `not JSON`, `wrong
   members` or `too long`, not `parse error`.
+- In `efr models` the marks are bold, and the window and the efforts are muted, except
+  the default effort.
 
 ### Fixed
 
@@ -198,6 +204,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr conversation delete` no longer names a terminal that is gone.
 - An exit row of `efr history -v` says `missing` for a socket, a device or a hidden
   path that does not exist. Before, it said `exists`.
+- In Rex, efr counts widths by grapheme cluster, as Rex draws them, so rows with an
+  emoji line up (#36).
 
 ## [0.0.16] - 2026-12-09
 
