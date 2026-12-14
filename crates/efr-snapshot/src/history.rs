@@ -49,10 +49,10 @@ struct Holder {
 impl Snapshots {
     /// What the turn `turn` of `conversation` changed: its own changes (the paths of its
     /// record, as `Snapshots::own_changes` finds them) in every root it wrote, and the
-    /// patch of the same
-    /// diff. Without `turn`, the newest turn that has snapshots. With `with_diff`, also
-    /// the unified diff, cut after `max_lines` lines with a line `... N more lines`.
-    /// `None` when the conversation has no snapshot at all and no turn was named.
+    /// patch of the same diff. Without `turn`, the newest turn that has snapshots. With
+    /// `with_diff`, also the unified diff, cut after `max_lines` lines with a line
+    /// `... N more lines`. `None` when the conversation has no snapshot at all and no
+    /// turn was named.
     pub async fn turn_diff(
         &self,
         conversation: ConversationId,

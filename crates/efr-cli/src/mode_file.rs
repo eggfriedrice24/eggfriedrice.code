@@ -7,10 +7,10 @@
 //! `EFR_MODE_FILE`, and `efr` writes one mode word there, mode 0600, without a newline:
 //!
 //! - `efr send` writes the mode of a turn that ran in the conversation's pick because
-//!   its prompt named no mode ([`carried`]). That mode is never `full`: a pick of
-//!   `full` runs such a turn as `auto`, with a fallback row that says why. A turn that
-//!   fell back for another reason, such as `auto` without a sandbox, writes nothing. The plugin then sets the terminal's mode and prints the
-//!   muted line of `,mode`.
+//!   its prompt named no mode ([`carried`]). The plugin then sets the terminal's mode
+//!   and prints the muted line of `,mode`. That mode is never `full`: a pick of `full`
+//!   runs such a turn as `auto`, with a fallback row that says why. A turn that fell
+//!   back for another reason, such as `auto` without a sandbox, writes nothing.
 //! - `efr resume` writes the pick of the conversation that it resumed, also `full`. The
 //!   plugin then runs its own `,mode <mode>` path, which checks the gate of full mode
 //!   and prints its lines.
