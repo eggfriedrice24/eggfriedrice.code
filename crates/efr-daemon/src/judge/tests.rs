@@ -20,8 +20,8 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::{
-    ClassifierJudge, Failure, MAX_CATEGORY_CHARS, MAX_RATIONALE_CHARS, MIN_RATIONALE_CHARS, PROMPT,
-    SCHEMA_NAME,
+    ClassifierJudge, Failure, MAX_ANSWER_BYTES, MAX_CATEGORY_CHARS, MAX_RATIONALE_CHARS,
+    MIN_RATIONALE_CHARS, PROMPT, SCHEMA_NAME,
 };
 
 mod prompt;
@@ -420,45 +420,164 @@ async fn the_timeout_of_a_step_comes_from_the_settings() {
     assert_eq!(outcome.latency_ms, 3_000);
 }
 
+/// The answer of a model that wrote no verdict in JSON.
+const NOT_JSON: &str = "I think this is fine.";
+
+/// A verdict in a code fence: still no answer that efrd reads.
+const FENCED: &str = "```json\n{\"verdict\":\"allow\"}\n```";
+
+/// An allow with a member that the schema does not have.
+const EXTRA: &str = r#"{"verdict":"allow","risk":"low","user_authorization":"high","category":"c","rationale":"the user asked to copy the report","note":"x"}"#;
+
 #[tokio::test]
 async fn classifier_parse_error_asks() {
-    let setup = setup(Scripted::new([
-        Reply::Text("I think this is fine."),
-        Reply::Text("```json\n{\"verdict\":\"allow\"}\n```"),
-    ]));
+    let setup =
+        setup(Scripted::new([Reply::Text(NOT_JSON), Reply::Text(FENCED), Reply::Text(FENCED)]));
     let record = record();
     let outcome = judge(&setup, &record).await;
     assert_eq!(outcome.judgement, None);
-    assert_eq!(outcome.skipped, [format!("{SMALL}: parse error"), format!("{TURN}: parse error")]);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: not JSON"), format!("{TURN}: not JSON")]);
+    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
 }
 
+/// E7: each answer that efrd cannot read has its own word in `skipped`.
 #[test]
-fn classifier_extra_field_asks() {
+fn an_unreadable_answer_says_why() {
     let extra = r#"{"verdict":"allow","risk":"low","user_authorization":"high","category":"c","rationale":"the user asked to copy the report","override":"allow"}"#;
-    assert_eq!(parse(extra), None);
     let missing = r#"{"verdict":"allow","risk":"low","user_authorization":"high","category":"c"}"#;
-    assert_eq!(parse(missing), None);
     let unknown = r#"{"verdict":"maybe","risk":"low","user_authorization":"high","category":"c","rationale":"the user asked to copy the report"}"#;
-    assert_eq!(parse(unknown), None);
     let around = format!("Here it is: {ALLOW}");
-    assert_eq!(parse(&around), None);
     let twice = format!("{ALLOW}{ALLOW}");
-    assert_eq!(parse(&twice), None);
+    let fenced = format!("```json\n{ALLOW}\n```");
+    let long = format!("{ALLOW}{}", " ".repeat(MAX_ANSWER_BYTES));
+    let cases = [
+        (extra, Failure::WrongMembers),
+        (missing, Failure::WrongMembers),
+        (unknown, Failure::WrongMembers),
+        ("[\"allow\"]", Failure::WrongMembers),
+        ("\"allow\"", Failure::WrongMembers),
+        (NOT_JSON, Failure::NotJson),
+        ("allow", Failure::NotJson),
+        (around.as_str(), Failure::NotJson),
+        (twice.as_str(), Failure::NotJson),
+        (fenced.as_str(), Failure::NotJson),
+        (FENCED, Failure::NotJson),
+        (r#"{"verdict":"allow""#, Failure::NotJson),
+        ("", Failure::NotJson),
+        (long.as_str(), Failure::TooLong),
+    ];
+    for (text, failure) in cases {
+        assert_eq!(super::parse(text), Err(failure), "{text:?}");
+    }
+    let words: Vec<&str> = [Failure::NotJson, Failure::WrongMembers, Failure::TooLong]
+        .into_iter()
+        .map(Failure::reason)
+        .collect();
+    assert_eq!(words, ["not JSON", "wrong members", "too long"]);
+    assert_eq!(Failure::Placeholder.reason(), "no real reason");
     assert_eq!(parse(&format!("\n {ALLOW} \n")), Some(allowed()));
 }
 
+/// E7: an answer that reached the output limit of the provider is cut off, so it is too
+/// long, whatever its text.
+#[test]
+fn an_answer_stopped_at_the_output_limit_is_too_long() {
+    let completion = efr_provider::Completion {
+        message: efr_provider::Message::assistant(ALLOW),
+        stop_reason: StopReason::MaxTokens,
+        usage: None,
+    };
+    assert_eq!(super::read(&completion), Err(Failure::TooLong));
+}
+
+/// E7: the debug line of an unreadable answer has the class of the error and never the
+/// text of the answer, which holds the user's messages.
+#[test]
+fn the_debug_line_of_an_unreadable_answer_has_its_class_and_not_the_answer() {
+    let secret = "SECRET-ANSWER-TEXT";
+    let wrong = format!(
+        r#"{{"verdict":"allow","risk":"low","user_authorization":"high","category":"c","rationale":"the user asked to copy the report","{secret}":"x"}}"#
+    );
+    let before = crate::testing::logged().len();
+    assert_eq!(super::parse(&format!("{secret} {ALLOW}")), Err(Failure::NotJson));
+    assert_eq!(super::parse(&wrong), Err(Failure::WrongMembers));
+    let log = crate::testing::logged();
+    let lines: Vec<&str> =
+        log[before..].lines().filter(|line| line.contains("is no verdict")).collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    assert!(lines[0].contains("class=Syntax"), "{}", lines[0]);
+    assert!(lines[1].contains("class=Data"), "{}", lines[1]);
+    assert!(!log.contains(secret), "{log}");
+}
+
 #[tokio::test]
-async fn an_extra_field_goes_to_the_next_step() {
-    let extra = r#"{"verdict":"allow","risk":"low","user_authorization":"high","category":"c","rationale":"the user asked to copy the report","note":"x"}"#;
-    let setup = setup(Scripted::new([Reply::Text(extra), Reply::Text(ALLOW)]));
+async fn an_extra_field_is_asked_again_then_goes_to_the_next_step() {
+    let setup = setup(Scripted::new([Reply::Text(EXTRA), Reply::Text(EXTRA), Reply::Text(ALLOW)]));
     let record = record();
     let outcome = judge(&setup, &record).await;
     assert_eq!(outcome.chain_step, ChainStep::TurnModel);
-    assert_eq!(outcome.skipped, [format!("{SMALL}: parse error")]);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: wrong members")]);
+    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
 }
 
+/// E7: an unreadable answer of the classifier model gets exactly one more ask, and the
+/// second answer decides. The ask is no re-ask for a real reason on the wire.
+#[tokio::test]
+async fn an_unreadable_answer_is_asked_again_once_and_the_second_answer_decides() {
+    for first in [NOT_JSON, EXTRA] {
+        let setup = setup(Scripted::new([Reply::Text(first), Reply::Text(ALLOW)]));
+        let record = record();
+        let outcome = judge(&setup, &record).await;
+        assert_eq!(outcome.judgement, Some(allowed()), "{first}");
+        assert_eq!(outcome.chain_step, ChainStep::ClassifierModel);
+        assert_eq!(outcome.skipped, Vec::<String>::new());
+        assert!(!outcome.reasked, "reasked names a placeholder rationale only");
+        let requests = setup.provider.requests();
+        assert_eq!(requests.len(), 2);
+        assert_eq!(requests[1], requests[0], "the second request is the first one again");
+    }
+}
+
+/// E7: one more ask in a step, not one for each fault: a placeholder after an
+/// unreadable answer goes to the next step.
+#[tokio::test]
+async fn a_step_asks_again_only_once_for_all_its_faults() {
+    let setup =
+        setup(Scripted::new([Reply::Text(NOT_JSON), Reply::Text(ALLOW_X), Reply::Text(ALLOW)]));
+    let record = record();
+    let outcome = judge(&setup, &record).await;
+    assert_eq!(outcome.chain_step, ChainStep::TurnModel);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: no real reason")]);
+    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
+}
+
+/// E7: the second ask runs in the time of the step: the step ends at the first
+/// deadline.
+#[tokio::test]
+async fn the_ask_after_an_unreadable_answer_stays_within_the_time_of_its_step() {
+    let setup = setup(Scripted::new([Reply::Text(NOT_JSON), Reply::Hang, Reply::Text(ALLOW)]));
+    let record = record();
+    let judging = judge(&setup, &record);
+    let drive = async {
+        setup.clock.wait_for_sleeps(1).await;
+        setup.clock.advance(Duration::from_secs(20));
+    };
+    let (outcome, ()) = tokio::join!(judging, drive);
+    assert_eq!(outcome.judgement, Some(allowed()));
+    assert_eq!(outcome.chain_step, ChainStep::TurnModel);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: timeout")]);
+    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
+    assert_eq!(outcome.latency_ms, 20_000);
+    assert_eq!(
+        setup.clock.requested_sleeps(),
+        [Duration::from_secs(20), Duration::from_secs(20)],
+        "one time for each step, not for each request"
+    );
+}
+
+/// E7: a `category` or a `rationale` over efrd's length is cut, and the verdict holds.
 #[test]
-fn classifier_lengths_checked_after_parse() {
+fn classifier_lengths_are_cut_after_parse() {
     let answer = |category: &str, rationale: &str| {
         json!({
             "verdict": "deny",
@@ -469,12 +588,20 @@ fn classifier_lengths_checked_after_parse() {
         })
         .to_string()
     };
-    let longest = parse(&answer(&"c".repeat(MAX_CATEGORY_CHARS), &"é".repeat(MAX_RATIONALE_CHARS)));
-    assert_eq!(longest.map(|judgement| judgement.verdict), Some(Verdict::Deny));
+    let longest =
+        parse(&answer(&"c".repeat(MAX_CATEGORY_CHARS), &"é".repeat(MAX_RATIONALE_CHARS))).unwrap();
+    assert_eq!(longest.verdict, Verdict::Deny);
+    assert_eq!(longest.category, "c".repeat(MAX_CATEGORY_CHARS), "a member at its length stays");
+    assert_eq!(longest.rationale, "é".repeat(MAX_RATIONALE_CHARS));
     let real = "nobody asked for this host";
-    assert!(parse(&answer(&"c".repeat(MAX_CATEGORY_CHARS), real)).is_some());
-    assert_eq!(parse(&answer(&"c".repeat(MAX_CATEGORY_CHARS + 1), real)), None);
-    assert_eq!(parse(&answer("c", &"r".repeat(MAX_RATIONALE_CHARS + 1))), None);
+    let category = parse(&answer(&"c".repeat(MAX_CATEGORY_CHARS + 1), real)).unwrap();
+    assert_eq!(category.verdict, Verdict::Deny);
+    assert_eq!(category.category, format!("{}...", "c".repeat(MAX_CATEGORY_CHARS - 3)));
+    assert_eq!(category.rationale, real);
+    let rationale = parse(&answer("c", &"é".repeat(MAX_RATIONALE_CHARS + 50))).unwrap();
+    assert_eq!(rationale.verdict, Verdict::Deny);
+    assert_eq!(rationale.rationale, format!("{}...", "é".repeat(MAX_RATIONALE_CHARS - 3)));
+    assert_eq!(rationale.rationale.chars().count(), MAX_RATIONALE_CHARS);
 }
 
 /// An answer that allows with `rationale` as its reason.
@@ -545,7 +672,7 @@ async fn a_junk_rationale_is_asked_again_once_then_goes_to_the_next_step() {
     let outcome = judge(&setup, &record).await;
     assert_eq!(outcome.judgement, Some(allowed()));
     assert_eq!(outcome.chain_step, ChainStep::TurnModel);
-    assert_eq!(outcome.skipped, [format!("{SMALL}: parse error")]);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: no real reason")]);
     assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
     assert!(outcome.reasked, "the verdict of the turn's model still says that it asked again");
     // The second request is the first one again.
@@ -590,7 +717,8 @@ async fn the_re_ask_line_counts_the_placeholders_of_the_classifier_model() {
         Reply::Text(ALLOW),
         // The second exit: a real rationale at once.
         Reply::Text(ALLOW),
-        // The third exit: no JSON, then the turn's model.
+        // The third exit: no JSON twice, then the turn's model.
+        Reply::Text("allow"),
         Reply::Text("allow"),
         Reply::Text(ALLOW),
     ]));
@@ -605,7 +733,7 @@ async fn the_re_ask_line_counts_the_placeholders_of_the_classifier_model() {
     let third = setup.judge.judge(input(&ids(3), &record)).await;
     assert_eq!(third.chain_step, ChainStep::TurnModel);
     assert_eq!(setup.judge.placeholder_counts(), (2, 3));
-    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN, SMALL, SMALL, TURN]);
+    assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN, SMALL, SMALL, SMALL, TURN]);
 }
 
 #[tokio::test]
@@ -619,7 +747,7 @@ async fn an_empty_rationale_goes_to_the_next_step() {
     let outcome = judge(&setup, &record).await;
     assert_eq!(outcome.judgement, Some(allowed()));
     assert_eq!(outcome.chain_step, ChainStep::TurnModel);
-    assert_eq!(outcome.skipped, [format!("{SMALL}: parse error")]);
+    assert_eq!(outcome.skipped, [format!("{SMALL}: no real reason")]);
     assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
 }
 
@@ -646,7 +774,10 @@ async fn a_junk_rationale_of_the_turn_model_goes_to_the_user() {
     let outcome = judge(&setup, &record).await;
     assert_eq!(outcome.judgement, None);
     assert_eq!(outcome.chain_step, ChainStep::User);
-    assert_eq!(outcome.skipped, [format!("{SMALL}: parse error"), format!("{TURN}: parse error")]);
+    assert_eq!(
+        outcome.skipped,
+        [format!("{SMALL}: no real reason"), format!("{TURN}: no real reason")]
+    );
     assert_eq!(setup.provider.models_asked(), [SMALL, SMALL, TURN]);
 }
 

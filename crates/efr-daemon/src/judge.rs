@@ -25,8 +25,13 @@
 //! the turn.
 //!
 //! The answer must be exactly one JSON object with the six members of the schema and
-//! no other; efrd checks the lengths after the parse, because the providers take no
-//! length keyword. `refused` lists the ids of the needs of the record that the reviewer
+//! no other, with no code fence and no text around it. The providers take no length
+//! keyword, so efrd cuts a `category` or a `rationale` over its length after the parse,
+//! and the verdict holds. An answer that efrd cannot read (no JSON, wrong members, or
+//! over [`MAX_ANSWER_BYTES`]) gets one more request to the classifier model within the
+//! time of its step, as a placeholder rationale does, and each kind has its own word in
+//! `skipped`: `not JSON`, `wrong members`, `too long`. The debug line names the class of
+//! the error, never the answer. `refused` lists the ids of the needs of the record that the reviewer
 //! refuses, as an enum of the record's ids (efr's r014 plan, 3.5). The members of
 //! `properties` go on the wire in the order of their
 //! names, because serde_json keeps no insertion order (no `preserve_order`, which would
@@ -80,6 +85,7 @@ use efr_provider::{
 use efr_stdx::time::Clock;
 use jiff::Timestamp;
 use serde::Deserialize;
+use serde_json::error::Category;
 use serde_json::{Value, json};
 use sha2::{Digest as _, Sha256};
 use tokio::sync::watch;
@@ -110,11 +116,16 @@ pub(crate) fn prompt(egress: Egress) -> &'static str {
 /// The name of the verdict schema in a request.
 pub(crate) const SCHEMA_NAME: &str = "exit_verdict";
 
-/// The most characters of the verdict's `category`.
+/// The most characters of the verdict's `category`: a longer one is cut.
 pub(crate) const MAX_CATEGORY_CHARS: usize = 40;
 
-/// The most characters of the verdict's `rationale`.
+/// The most characters of the verdict's `rationale`: a longer one is cut.
 pub(crate) const MAX_RATIONALE_CHARS: usize = 300;
+
+/// The most bytes of an answer that efrd reads. A verdict within the lengths above is
+/// under 2 KiB, so a longer answer is a model that does not stop, and efrd does not
+/// parse it.
+pub(crate) const MAX_ANSWER_BYTES: usize = 16 * 1024;
 
 /// The fewest characters of the verdict's `rationale`, without the spaces around it: a
 /// shorter one names no user message and is a placeholder.
@@ -218,7 +229,9 @@ impl ClassifierJudge {
 
     /// Runs one step within `classifier.timeout_secs`: the request, then once more
     /// without the output form when the model does not take it, and once more when the
-    /// classifier model wrote a placeholder as its rationale, which sets `reasked`.
+    /// classifier model wrote a placeholder as its rationale, which sets `reasked`, or
+    /// gave an answer that efrd cannot read ([`Failure::unreadable`]). The classifier
+    /// model gets one such second request in a step, not one for each fault.
     async fn run_step(
         &self,
         provider: &dyn Provider,
@@ -263,6 +276,13 @@ impl ClassifierJudge {
                         tracing::debug!(model = %step.model, placeholders, answers, "the classifier model wrote no real rationale; efrd asks it once more (placeholders={placeholders} answers={answers})");
                         ask_again = false;
                         *reasked = true;
+                    }
+                    // NOTE: `reasked` says on the wire that the model wrote no real
+                    // reason, so this second ask does not set it.
+                    Err(failure) if ask_again && failure.unreadable() => {
+                        let reason = failure.reason();
+                        tracing::debug!(model = %step.model, reason, "the classifier model gave an answer that efrd cannot read ({reason}); efrd asks it once more");
+                        ask_again = false;
                     }
                     done => return done,
                 }
@@ -435,8 +455,15 @@ enum Failure {
     /// A failure that can pass: a rate limit, an overload, the transport, a broken
     /// stream or a request too large for the model.
     Failed,
-    /// The answer was not one JSON object of the schema, or a member was too long.
-    Unreadable,
+    /// The answer is no JSON, or more than one JSON object, or has text around it, such
+    /// as a code fence. Unreadable: the classifier model gets one more request first.
+    NotJson,
+    /// The answer is JSON, but not an object with exactly the members of the schema
+    /// and their values. Unreadable, as [`Failure::NotJson`] is.
+    WrongMembers,
+    /// The answer is longer than [`MAX_ANSWER_BYTES`], or the provider stopped it at
+    /// its output limit. Unreadable, as [`Failure::NotJson`] is.
+    TooLong,
     /// The answer fits the schema, but its `rationale` is empty, too short or a
     /// placeholder. It is unreadable too; the classifier model gets one more request
     /// first.
@@ -479,11 +506,21 @@ impl Failure {
             Failure::Refused | Failure::FormatRefused => "refused",
             Failure::Timeout => "timeout",
             Failure::Failed => "error",
-            Failure::Unreadable | Failure::Placeholder => "parse error",
+            Failure::NotJson => "not JSON",
+            Failure::WrongMembers => "wrong members",
+            Failure::TooLong => "too long",
+            Failure::Placeholder => "no real reason",
             Failure::Filtered => "content filter",
             Failure::Credentials => "credentials refused",
             Failure::Quota => "quota",
         }
+    }
+
+    /// True when the model answered, but with an answer that efrd cannot read, so the
+    /// classifier model gets one more request. A placeholder rationale is unreadable
+    /// too, with its own count ([`Placeholders`]).
+    fn unreadable(self) -> bool {
+        matches!(self, Failure::NotJson | Failure::WrongMembers | Failure::TooLong)
     }
 
     /// True when every later step fails the same way, so the chain goes to the user.
@@ -615,34 +652,51 @@ struct Answer {
 
 /// The judgement in a completed answer.
 fn read(completion: &Completion) -> Result<Judgement, Failure> {
-    if matches!(completion.stop_reason, StopReason::ContentFilter | StopReason::Refusal) {
-        return Err(Failure::Filtered);
+    match completion.stop_reason {
+        StopReason::ContentFilter | StopReason::Refusal => Err(Failure::Filtered),
+        StopReason::MaxTokens => Err(Failure::TooLong),
+        _ => parse(&completion.message.text()),
     }
-    parse(&completion.message.text())
 }
 
 /// The judgement in `text`, which must be one JSON object of the schema and nothing
-/// else, with a `category` and a `rationale` within their lengths and a `rationale`
-/// that is not a placeholder; else why it has none, [`Failure::Placeholder`] when the
-/// `rationale` is the only fault of the answer.
+/// else, at most [`MAX_ANSWER_BYTES`] long, with a `rationale` that is not a
+/// placeholder; else why it has none, [`Failure::Placeholder`] when the `rationale` is
+/// the only fault of the answer. A `category` or a `rationale` over its length is cut
+/// to it ([`cut`]), not refused: the verdict holds.
+///
+/// The debug line of an answer that is no JSON object of the schema names the class of
+/// the error and where it is, never the answer, which holds the user's messages.
 fn parse(text: &str) -> Result<Judgement, Failure> {
-    let answer: Answer = serde_json::from_str(text.trim()).map_err(|_| Failure::Unreadable)?;
-    if answer.category.chars().count() > MAX_CATEGORY_CHARS
-        || answer.rationale.chars().count() > MAX_RATIONALE_CHARS
-    {
-        return Err(Failure::Unreadable);
+    if text.len() > MAX_ANSWER_BYTES {
+        return Err(Failure::TooLong);
     }
+    let answer: Answer = serde_json::from_str(text.trim()).map_err(|error| {
+        let class = error.classify();
+        let (line, column) = (error.line(), error.column());
+        tracing::debug!(?class, line, column, "the answer of the reviewer is no verdict (class {class:?} at line {line}, column {column})");
+        match class {
+            Category::Data => Failure::WrongMembers,
+            Category::Io | Category::Syntax | Category::Eof => Failure::NotJson,
+        }
+    })?;
     if is_placeholder(&answer.rationale) {
         return Err(Failure::Placeholder);
     }
-    Ok(Judgement {
-        verdict: answer.verdict,
-        risk: answer.risk,
-        user_authorization: answer.user_authorization,
-        category: answer.category,
-        rationale: answer.rationale,
-        refused: answer.refused,
-    })
+    let Answer { mut category, mut rationale, refused, risk, user_authorization, verdict } = answer;
+    cut(&mut category, MAX_CATEGORY_CHARS);
+    cut(&mut rationale, MAX_RATIONALE_CHARS);
+    Ok(Judgement { verdict, risk, user_authorization, category, rationale, refused })
+}
+
+/// Cuts `text` to at most `max` characters: a longer text keeps its first `max - 3`
+/// characters and ends with `...`.
+fn cut(text: &mut String, max: usize) {
+    if text.chars().nth(max).is_some() {
+        let keep = text.char_indices().nth(max.saturating_sub(3)).map_or(text.len(), |(at, _)| at);
+        text.truncate(keep);
+        text.push_str("...");
+    }
 }
 
 /// True when `rationale` says nothing: shorter than [`MIN_RATIONALE_CHARS`] without the

@@ -262,13 +262,16 @@ model and your provider.
 
 efr goes to the next step when a model is not in your model list, refuses, takes more
 than `classifier.timeout_secs` (default 20) or gives an answer that does not fit. An
-answer with an empty reason or a placeholder reason, such as `x`, does not fit. The
-first model then gets the same request once more before efr goes to the next step. A
-model that is missing or refuses is skipped for the rest of the conversation. A
-provider that refuses the login fails for every model, so the review then ends at
-once with no answer. `efr history --verbose` shows the model, the step and the skipped models
-of each review, and `asked again for a real reason` when the first model got its
-request a second time.
+answer does not fit when it is no JSON (also JSON in a code fence or with text around
+it), when its members are wrong, when it is too long, or when its reason is empty or a
+placeholder, such as `x`. The first model then gets the same request once more, in the
+same time, before efr goes to the next step. A category or a reason that is longer
+than efr's limit is cut; the verdict holds. A model that is missing or refuses is
+skipped for the rest of the conversation. A provider that refuses the login fails for
+every model, so the review then ends at once with no answer. `efr history --verbose`
+shows the model, the step and the skipped models of each review with the cause, such
+as `skipped gpt-6-luna: not JSON`, and `asked again for a real reason` when the first
+model got its request a second time for its reason.
 
 Each review is one more request to your provider. With an API key, you pay for it per
 token; with a subscription, it counts against the limits of your plan. A review sends

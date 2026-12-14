@@ -1632,7 +1632,15 @@ and applies the verdict; efrd gives it the parts below (`run.rs` wires them into
   (`JudgeOutcome::reasked`, which the turn records as `exit_judged.reasked`), and a
   second such answer goes to the next step. The debug line of the re-ask has the
   fields `answers` (the classifier model's answers that fit the schema since efrd
-  started) and `placeholders` (how many of them had a placeholder rationale). The judge returns the model's judgement as
+  started) and `placeholders` (how many of them had a placeholder rationale). From
+  0.0.17 (E7) an answer that efrd cannot read gets the same one more request, within
+  the time of the step, with no `reasked` on the wire; each kind has its own word in
+  `skipped`: `not JSON` (no JSON, text or a code fence around it, or two objects),
+  `wrong members` (JSON, but not exactly the members and values of the schema),
+  `too long` (over `MAX_ANSWER_BYTES`, 16 KiB, or stopped at the provider's output
+  limit), and `no real reason` for a placeholder. Its debug line names the class of
+  the serde error and where it is, never the answer. A `category` or a `rationale`
+  over its length is cut and ends with `...`; the verdict holds. The judge returns the model's judgement as
   it is, with the SHA-256 of the record that the model read. What it keeps between exits
   (`judge/memory.rs`): the allow and deny verdicts of each conversation's current turn,
   the models that a conversation skips, and the models that refused the output form, for
@@ -2448,8 +2456,9 @@ prompt that waits only for the first fetch after a start or a login, and for at 
 `LIST_WAIT`, and never with a list), the
 providers that efrd builds for each id with their settings, the tool adapter and its answer to who can answer hidden input,
 the judge (its request with no output limit and no cache key, each step of the chain
-and why it goes on, the check of the answer, the second request after a placeholder
-rationale, the order of the schema on the wire, the resend without the output form, and
+and why it goes on, the check of the answer and its word in `skipped`, the cut of a
+long member, the second request after a placeholder rationale or an unreadable answer
+within the time of the step, the debug line with no answer, the order of the schema on the wire, the resend without the output form, and
 what it keeps: the verdicts of a turn and the skipped models of a conversation),
 presence, the home store (`home/tests.rs` and `tools/tests.rs`: links, masks, a
 missing file, the dir limits, a failed copy, an unchanged file, a cache delete, the
