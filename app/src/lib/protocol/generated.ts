@@ -7322,11 +7322,13 @@ export interface ConfigStatus {
   symlink_target?: string | null;
 }
 /**
- * A change of `config.toml` that the daemon holds back.
+ * A change of `config.toml`, of `projects.toml` or of both that the daemon holds back.
  */
 export interface HeldConfig {
   /**
    * The config keys whose change loosens permissions, such as `permissions.rules`.
+   * From v0.0.17 the entry [`HELD_PROJECTS`] says that a change of `projects.toml`
+   * adds a project or widens a root.
    */
   loosens: string[];
 }

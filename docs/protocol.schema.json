@@ -8464,10 +8464,10 @@
       ]
     },
     "HeldConfig": {
-      "description": "A change of `config.toml` that the daemon holds back.",
+      "description": "A change of `config.toml`, of `projects.toml` or of both that the daemon holds back.",
       "properties": {
         "loosens": {
-          "description": "The config keys whose change loosens permissions, such as `permissions.rules`.",
+          "description": "The config keys whose change loosens permissions, such as `permissions.rules`.\nFrom v0.0.17 the entry [`HELD_PROJECTS`] says that a change of `projects.toml`\nadds a project or widens a root.",
           "items": {
             "type": "string"
           },
