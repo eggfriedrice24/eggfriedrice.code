@@ -79,13 +79,17 @@ absolute path of a clip file, and a blank. The prompt then names the image
   before. On a `,!` line the word stays text, because a steer takes no file.
 - When the clipboard has an image and text, the image goes. Text goes into the line as
   before. Text over 16 KiB goes as a `.txt` file.
+- When Ghostty asks you to allow the clipboard read ("Authorize Clipboard Access"),
+  the line under the prompt says `efr: waiting for Ghostty: allow the clipboard read
+  in its dialog · esc gives up`. efr waits up to 2 minutes for your answer. Esc or
+  Ctrl+C gives up, and the line stays as it was.
 - When a paste adds nothing, one line under the prompt tells you why. It goes at the
   next key.
 
 | Text | Why |
 |---|---|
 | `efr: the clipboard image is 34 MB. The limit is 20 MB (attachments.max_file_mib). Nothing was added.` | The image is too large. |
-| `efr: the terminal sent no clipboard data in 3 s. Nothing was added.` | The terminal did not answer. |
+| `efr: the terminal sent no clipboard data in 120 s. Nothing was added.` | The terminal did not answer. |
 | `efr: the clipboard read stopped. Nothing was added.` | The reply of the terminal stopped. |
 | `efr: the clipboard read took more than 30 s. Nothing was added.` | The reply took too long. |
 | `efr: the clipboard read failed again. Pastes on , lines are text again in this shell.` | The second failed read in this shell. |

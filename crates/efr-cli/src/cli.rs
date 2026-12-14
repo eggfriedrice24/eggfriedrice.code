@@ -662,6 +662,11 @@ pub(crate) struct ClipArgs {
     /// Read a reply of the terminal that came too late to its end and drop it.
     #[arg(long)]
     pub(crate) drain: bool,
+
+    /// Wait for the reply to the read of the run before, while the terminal asks you,
+    /// and send no read: the password of a paste works once.
+    #[arg(long, conflicts_with = "drain")]
+    pub(crate) wait: bool,
 }
 
 /// The arguments of `efr notice`.

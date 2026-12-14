@@ -2568,11 +2568,16 @@ _efr_paste_stop() {
 #   failed  a read that failed: a message; the second one in this shell turns the
 #           paste off
 #   off     the terminal does not allow the read: a message, and the paste is off
+#   wait    no reply in 3 s, so the terminal can ask the user to allow the read: the
+#           message shows, and `efr clip --wait` waits for the reply with the same
+#           event. It sends no second read, because the password works once. The
+#           widget does not return between the two, so zle reads no byte of the reply.
+#   none    Esc or Ctrl+C gave up the wait: the message goes, and nothing is added
 #
 # The drain answers an empty kind.
 _efr_clip_event() {
   emulate -L zsh -o extended_glob
-  local rest= c previous= packet out kind text
+  local rest= c previous= packet out kind text typed= wait=
   local -F deadline=$(( EPOCHREALTIME + _efr_clip_event_secs )) left
   integer event=0 ended=0
   while (( ${#rest} < _efr_clip_event_max )); do
@@ -2592,21 +2597,29 @@ _efr_clip_event() {
       break
     fi
   done
-  if (( ended )); then
-    out=$(EFR_CLIP_EVENT=$'\e]5522;'$rest efr clip --tty $TTY --shell $$ 2>/dev/null
-      print -n .)
-  else
-    out=$(efr clip --drain --tty $TTY 2>/dev/null; print -n .)
-  fi
-  out=${out%.}
-  if [[ $out == *$'\0'*$'\0'* ]]; then
-    kind=${out%%$'\0'*} out=${out#*$'\0'}
-    text=${out%%$'\0'*} out=${out#*$'\0'}
-  else
-    kind= out=
-  fi
+  while :; do
+    if (( ended )); then
+      out=$(EFR_CLIP_EVENT=$'\e]5522;'$rest efr clip $wait --tty $TTY --shell $$ \
+        2>/dev/null; print -n .)
+    else
+      out=$(efr clip --drain --tty $TTY 2>/dev/null; print -n .)
+    fi
+    out=${out%.}
+    if [[ $out == *$'\0'*$'\0'* ]]; then
+      kind=${out%%$'\0'*} out=${out#*$'\0'}
+      text=${out%%$'\0'*} typed+=${out#*$'\0'}
+    else
+      kind=
+    fi
+    [[ $kind == wait && -z $wait ]] || break
+    zle -M -- $text
+    wait=--wait
+  done
   # An event that did not end in time, or a read with no answer, failed.
   (( event && ! (ended && $#kind) )) && kind=failed text=$_efr_clip_stopped
+  # The row of the wait goes; a kind with a message shows its own. zle clears a
+  # message only after a redraw.
+  [[ -n $wait ]] && zle -R && zle -M -- ''
   case $kind in
     (file)
       [[ -z $LBUFFER || $LBUFFER == *[[:space:]] ]] || LBUFFER+=' '
@@ -2623,7 +2636,7 @@ _efr_clip_event() {
       ;;
     (off) _efr_paste_stop $text ;;
   esac
-  [[ -n $out ]] && zle -U -- $out
+  [[ -n $typed ]] && zle -U -- $typed
   return 0
 }
 

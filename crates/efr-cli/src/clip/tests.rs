@@ -33,10 +33,21 @@ fn data(mime: &str, bytes: &[u8]) -> String {
     packet(&format!("type=read:status=DATA:mime={}", encode(mime.as_bytes())), &encode(bytes))
 }
 
+/// What a read that ended with `end` got, with the key `k` typed during it.
+fn got_end(end: End) -> Got {
+    Got { end, typed: b"k".to_vec() }
+}
+
+/// The answer for `got` in `clips` of the shell `shell`, at the epoch, with the glyphs
+/// of a UTF-8 locale.
+fn answered(got: Got, clips: &Path, shell: u32) -> Answer {
+    answer(got, clips, shell, SystemTime::UNIX_EPOCH, &Glyphs::UNICODE)
+}
+
 /// Feeds `stream` to a new reply in pieces of `step` bytes, and gives how it ended.
 fn reply(image: bool, limit: u64, stream: &[u8], step: usize) -> (Option<End>, Vec<u8>) {
     let image = image.then_some(MediaType::Png);
-    let mut reply = Reply::new(image, limit);
+    let mut reply = Reply::new(image, limit, false);
     let mut packets = Packets::default();
     for piece in stream.chunks(step) {
         let mut other = Vec::new();
@@ -46,7 +57,7 @@ fn reply(image: bool, limit: u64, stream: &[u8], step: usize) -> (Option<End>, V
                 return (Some(end), reply.typed);
             }
         }
-        if let Next::Ended(end) = reply.keys(&other) {
+        if let Next::Ended(end) = reply.keys(&other, true) {
             return (Some(end), reply.typed);
         }
     }
@@ -178,11 +189,12 @@ fn ctrl_c_drops_the_rest_and_a_second_one_ends_the_drain() {
 
 #[test]
 fn the_deadlines_name_what_happened() {
-    let mut reply = Reply::new(Some(MediaType::Png), 100);
+    let mut reply = Reply::new(Some(MediaType::Png), 100, false);
     assert_eq!(reply.wait(Duration::ZERO, false), FIRST_BYTE);
+    assert_eq!(reply.wait(Duration::from_secs(1), false), Duration::from_secs(2));
     assert_eq!(reply.wait(Duration::from_secs(5), true), GAP);
     assert_eq!(reply.wait(Duration::from_millis(29_500), true), Duration::from_millis(500));
-    assert_eq!(reply.quiet(Duration::from_secs(3), false), End::Failed(Failure::NoFirstByte));
+    assert_eq!(reply.quiet(Duration::from_secs(3), false), End::Waiting, "the dialog can be open");
     assert_eq!(reply.quiet(Duration::from_secs(4), true), End::Failed(Failure::Stopped));
     assert_eq!(reply.quiet(TOTAL, true), End::Failed(Failure::TooLong));
 
@@ -192,15 +204,68 @@ fn the_deadlines_name_what_happened() {
 }
 
 #[test]
+fn the_wait_for_the_dialog_lasts_two_minutes_and_then_the_reply_has_its_deadlines() {
+    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    assert_eq!(reply.wait(Duration::ZERO, false), DIALOG);
+    assert_eq!(reply.wait(Duration::from_secs(100), false), Duration::from_secs(20));
+    assert_eq!(reply.quiet(DIALOG, false), End::Failed(Failure::NoFirstByte));
+    assert_eq!(reply.wait(Duration::ZERO, true), GAP, "the reply started");
+    assert_eq!(reply.quiet(TOTAL, true), End::Failed(Failure::TooLong));
+}
+
+#[test]
+fn ctrl_c_gives_up_the_wait_for_the_dialog_and_keeps_the_keys_before_it() {
+    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    assert_eq!(reply.keys(b"ab\x03c", false), Next::Ended(End::GaveUp));
+    assert_eq!(reply.typed, b"ab");
+    // In the reply Ctrl+C drops the rest, as in each read.
+    let mut reply = Reply::new(Some(MediaType::Png), 100, true);
+    assert_eq!(reply.keys(b"\x03", true), Next::Read);
+    assert_eq!(reply.dropping, Some(Dropping::Failed(Failure::Stopped)));
+}
+
+#[test]
+fn a_lone_esc_waits_for_more_and_a_packet_in_progress_is_one() {
+    let mut packets = Packets::default();
+    let mut other = Vec::new();
+    assert!(packets.feed(b"\x1b", &mut other).unwrap().is_empty());
+    assert!(packets.holds_esc() && !packets.in_packet() && other.is_empty());
+    packets.feed(b"]5522;type=read:status=OK", &mut other).unwrap();
+    assert!(!packets.holds_esc() && packets.in_packet());
+    // An Esc with another key after it is a key, such as an arrow.
+    let mut packets = Packets::default();
+    packets.feed(b"\x1b[A", &mut other).unwrap();
+    assert!(!packets.holds_esc() && !packets.in_packet());
+    assert_eq!(other, b"\x1b[A");
+}
+
+#[test]
 fn the_texts_of_the_deadlines_name_their_seconds() {
     assert_eq!(
         Failure::NoFirstByte.text(),
-        "efr: the terminal sent no clipboard data in 3 s. Nothing was added."
+        "efr: the terminal sent no clipboard data in 120 s. Nothing was added."
     );
     assert_eq!(
         Failure::TooLong.text(),
         "efr: the clipboard read took more than 30 s. Nothing was added."
     );
+}
+
+#[test]
+fn the_wait_text_is_the_board_row_with_the_separator_of_the_locale() {
+    let state = tempfile::tempdir().unwrap();
+    let wait =
+        |glyphs| answer(got_end(End::Waiting), state.path(), 1, SystemTime::UNIX_EPOCH, glyphs);
+    let unicode = wait(&Glyphs::UNICODE);
+    assert_eq!(unicode.kind, Kind::Wait);
+    assert_eq!(
+        String::from_utf8(unicode.text).unwrap(),
+        "efr: waiting for Ghostty: allow the clipboard read in its dialog \u{b7} esc gives up"
+    );
+    let ascii = String::from_utf8(wait(&Glyphs::ASCII).text).unwrap();
+    assert!(ascii.ends_with("in its dialog - esc gives up"), "{ascii}");
+    let gave_up = answered(got_end(End::GaveUp), state.path(), 1);
+    assert_eq!(gave_up.bytes(), b"none\0\0k");
 }
 
 #[test]
@@ -232,10 +297,9 @@ fn names(dir: &Path) -> Vec<String> {
 fn an_image_and_a_long_text_become_clip_files_of_the_shell() {
     let state = tempfile::tempdir().unwrap();
     let clips = state.path().join(CLIPS_DIR);
-    let got = |end| Got { end, typed: b"k".to_vec() };
 
     let image = End::Image { media: MediaType::Png, bytes: b"png".to_vec() };
-    let image = answer(got(image), &clips, 42, SystemTime::UNIX_EPOCH);
+    let image = answered(got_end(image), &clips, 42);
     let path = std::fs::canonicalize(&clips).unwrap().join("42.1.png");
     assert_eq!(
         (image.kind, image.text.clone(), image.typed),
@@ -249,8 +313,8 @@ fn an_image_and_a_long_text_become_clip_files_of_the_shell() {
     assert_eq!((mode(&path), mode(&clips)), (0o600, 0o700));
 
     let long = End::Text(vec![b'x'; TEXT_IN_LINE_MAX + 1]);
-    assert_eq!(answer(got(long), &clips, 42, SystemTime::UNIX_EPOCH).kind, Kind::File);
-    let short = answer(got(End::Text(b"hi".to_vec())), &clips, 42, SystemTime::UNIX_EPOCH);
+    assert_eq!(answered(got_end(long), &clips, 42).kind, Kind::File);
+    let short = answered(got_end(End::Text(b"hi".to_vec())), &clips, 42);
     assert_eq!((short.kind, short.text), (Kind::Text, b"hi".to_vec()));
     assert_eq!(names(&clips), ["42.1.png", "42.2.txt"]);
 }
@@ -287,7 +351,7 @@ fn a_shell_without_clip_files_starts_at_one() {
 fn a_size_note_names_the_limit_in_the_number_of_its_key() {
     let state = tempfile::tempdir().unwrap();
     let got = Got { end: End::TooLarge { bytes: 34_000_000, limit: 20 * MIB }, typed: Vec::new() };
-    let answer = answer(got, state.path(), 1, SystemTime::UNIX_EPOCH);
+    let answer = answered(got, state.path(), 1);
     assert_eq!(answer.kind, Kind::Error);
     assert_eq!(
         String::from_utf8(answer.text).unwrap(),

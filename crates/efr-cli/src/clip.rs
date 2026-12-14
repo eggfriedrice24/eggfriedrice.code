@@ -11,10 +11,17 @@
 //! and a text over [`TEXT_IN_LINE_MAX`], go to a clip file in the state root, which
 //! `efr` removes once the prompt went (`attach.rs`).
 //!
+//! When no byte of the reply comes in [`FIRST_BYTE`], Ghostty can show its dialog for
+//! the read. `efr clip` then answers `wait`; the plugin shows the text and runs `efr
+//! clip --wait` with the same event. The wait sends no second read, because the
+//! password of a paste works once. It reads to the reply, to a lone Esc, to Ctrl+C or
+//! to [`DIALOG`].
+//!
 //! It prints `<kind> NUL <text> NUL`, then the keys that came during the read, which the
 //! plugin gives back to the line: `file` and a path, `text` and the text, `error`,
-//! `failed` or `off` and a message. `efr clip --drain` reads a reply that came too late
-//! to its end, drops it and prints an empty kind.
+//! `failed`, `off` or `wait` and a message, or `none` and no text (the wait was given
+//! up). `efr clip --drain` reads a reply that came too late to its end, drops it and
+//! prints an empty kind.
 
 use std::io::Write as _;
 use std::os::fd::OwnedFd;
@@ -24,6 +31,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use efr_protocol::Base64Bytes;
+use efr_render::Glyphs;
 use efr_stdx::env::Var;
 use efr_stdx::media::MediaType;
 use efr_stdx::text::{MIB, byte_size};
@@ -60,14 +68,23 @@ const TEXT_TYPE: &str = "text/plain";
 /// takes at most 128 KiB, and a longer prompt would not go. A longer text becomes a file.
 const TEXT_IN_LINE_MAX: usize = 16 * 1024;
 
-/// The time from the request to the first byte of the reply.
+/// The time from the request to the first byte of the reply. After it, `efr clip`
+/// answers `wait`: the terminal can ask the user.
 const FIRST_BYTE: Duration = Duration::from_secs(3);
+
+/// The longest wait of `efr clip --wait` for the first byte of the reply, while the
+/// terminal shows its dialog.
+const DIALOG: Duration = Duration::from_secs(120);
+
+/// An Esc with no byte after it for this time is the Esc key, which gives up the wait;
+/// with a byte sooner, it can be the start of a packet that a slow link split.
+const LONE_ESC: Duration = Duration::from_millis(200);
 
 /// The longest gap between two bytes of a reply: Ghostty writes a reply in one go, so
 /// a longer gap means that it stopped.
 const GAP: Duration = Duration::from_secs(1);
 
-/// The longest read of a whole reply.
+/// The longest read of a whole reply, from its first byte.
 const TOTAL: Duration = Duration::from_secs(30);
 
 /// The quiet time after which the drain ends.
@@ -91,6 +108,9 @@ const CLIP_MAX_AGE: Duration = Duration::from_secs(24 * 60 * 60);
 /// Ctrl+C, as a byte with the terminal's signals off.
 const CTRL_C: u8 = 0x03;
 
+/// The Esc key, and the first byte of a packet.
+const ESC: u8 = 0x1b;
+
 /// The texts of the paste (spec 6.3). The zsh plugin shows `STOPPED` itself too
 /// (`_efr_clip_stopped`), when `efr clip` gives no answer.
 const STOPPED: &str = "efr: the clipboard read stopped. Nothing was added.";
@@ -98,6 +118,15 @@ const DENIED: &str = "efr: the terminal does not allow clipboard reads (clipboar
                       Pastes on , lines are text again in this shell.";
 const NO_PRIMARY: &str = "efr: this clipboard is not available (primary selection).";
 const NOTHING: &str = "efr: the clipboard has no image and no text.";
+
+/// The text while the terminal asks the user to allow the read (board LN7-Attach), with
+/// the separator of the locale.
+fn waiting(glyphs: &Glyphs) -> String {
+    format!(
+        "efr: waiting for Ghostty: allow the clipboard read in its dialog {} esc gives up",
+        glyphs.separator
+    )
+}
 
 pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ClipArgs) -> Result<(), CliError> {
     let event = if args.drain {
@@ -114,10 +143,12 @@ pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &ClipArgs) -> Res
     let clips = ctx.dirs.state().join(CLIPS_DIR);
     let tty = args.tty.clone();
     let shell = args.shell.unwrap_or_default();
+    let waits = args.wait;
+    let glyphs = Glyphs::for_locale(ctx.term.utf8);
     let clock = Arc::clone(&ctx.clock);
     let answer = tokio::task::spawn_blocking(move || match event {
-        Some(event) => read(&tty, &event, limit, &*clock)
-            .map(|got| answer(got, &clips, shell, SystemTime::from(clock.now()))),
+        Some(event) => read(&tty, &event, limit, waits, &*clock)
+            .map(|got| answer(got, &clips, shell, SystemTime::from(clock.now()), glyphs)),
         None => drain(&tty, &*clock).map(|typed| Answer {
             kind: Kind::Drained,
             text: Vec::new(),
@@ -152,6 +183,10 @@ enum Kind {
     Failed,
     /// Shows the message and turns the paste off in the shell.
     Off,
+    /// Shows the message and runs `efr clip --wait` with the same event.
+    Wait,
+    /// Nothing: the user gave up the wait.
+    GaveUp,
     /// Nothing: the drain of a late reply ended.
     Drained,
 }
@@ -165,6 +200,8 @@ impl Kind {
             Kind::Error => "error",
             Kind::Failed => "failed",
             Kind::Off => "off",
+            Kind::Wait => "wait",
+            Kind::GaveUp => "none",
             Kind::Drained => "",
         }
     }
@@ -175,7 +212,7 @@ impl Kind {
 enum Failure {
     /// The read stopped: Ctrl+C, an error of the terminal or a broken reply.
     Stopped,
-    /// No byte came within [`FIRST_BYTE`].
+    /// No byte of the reply came within [`DIALOG`] of the wait.
     NoFirstByte,
     /// The reply took more than [`TOTAL`].
     TooLong,
@@ -187,7 +224,7 @@ impl Failure {
             Failure::Stopped => STOPPED.to_owned(),
             Failure::NoFirstByte => format!(
                 "efr: the terminal sent no clipboard data in {} s. Nothing was added.",
-                FIRST_BYTE.as_secs()
+                DIALOG.as_secs()
             ),
             Failure::TooLong => format!(
                 "efr: the clipboard read took more than {} s. Nothing was added.",
@@ -228,8 +265,8 @@ impl Answer {
 }
 
 /// The plugin's answer for what a read `got`: a clip file below `clips` for an image or
-/// a long text of the shell `shell`, written at `now`.
-fn answer(got: Got, clips: &Path, shell: u32, now: SystemTime) -> Answer {
+/// a long text of the shell `shell`, written at `now`, and texts with `glyphs`.
+fn answer(got: Got, clips: &Path, shell: u32, now: SystemTime, glyphs: &Glyphs) -> Answer {
     let Got { end, typed } = got;
     let file = |extension: &str, bytes: &[u8]| match write_clip(clips, shell, extension, bytes, now)
     {
@@ -259,6 +296,8 @@ fn answer(got: Got, clips: &Path, shell: u32, now: SystemTime) -> Answer {
         }
         End::Denied => Answer::message(Kind::Off, DENIED),
         End::NoPrimary => Answer::message(Kind::Error, NO_PRIMARY),
+        End::Waiting => Answer::message(Kind::Wait, &waiting(glyphs)),
+        End::GaveUp => Answer::message(Kind::GaveUp, ""),
         End::Failed(failure) => Answer::failed(failure),
     };
     Answer { typed, ..answer }
@@ -279,6 +318,10 @@ enum End {
     Denied,
     /// The clipboard is not there (`ENOSYS`), such as a primary selection.
     NoPrimary,
+    /// No byte came within [`FIRST_BYTE`]: the terminal can be asking the user.
+    Waiting,
+    /// Esc or Ctrl+C gave up the wait for the dialog.
+    GaveUp,
     /// The read failed.
     Failed(Failure),
 }
@@ -434,6 +477,17 @@ impl Packets {
         }
     }
 
+    /// True when the one byte that waits for more is an Esc: the Esc key, or the start
+    /// of a packet whose rest is late.
+    fn holds_esc(&self) -> bool {
+        self.buf == [ESC]
+    }
+
+    /// True while a packet started and its end did not come.
+    fn in_packet(&self) -> bool {
+        self.buf.starts_with(PREFIX)
+    }
+
     /// The bytes that wait for the rest of a packet: at the end of a read they were
     /// keys.
     fn rest(self) -> Vec<u8> {
@@ -460,6 +514,8 @@ struct Reply {
     /// Why the rest of the reply is dropped.
     dropping: Option<Dropping>,
     typed: Vec<u8>,
+    /// True in `efr clip --wait`: the terminal asks the user, for up to [`DIALOG`].
+    waits: bool,
 }
 
 /// Why the rest of a reply is dropped.
@@ -479,7 +535,7 @@ enum Next {
 }
 
 impl Reply {
-    fn new(image: Option<MediaType>, limit: u64) -> Reply {
+    fn new(image: Option<MediaType>, limit: u64, waits: bool) -> Reply {
         Reply {
             image,
             limit,
@@ -489,6 +545,7 @@ impl Reply {
             text_count: 0,
             dropping: None,
             typed: Vec::new(),
+            waits,
         }
     }
 
@@ -527,11 +584,15 @@ impl Reply {
         }
     }
 
-    /// Takes the keys `typed` during the read. Ctrl+C drops the rest of the reply, and
+    /// Takes the keys `typed` during the read, with `started` true once the reply
+    /// started. Ctrl+C gives up a wait for the dialog; in a reply it drops the rest, and
     /// a second one ends the drain.
-    fn keys(&mut self, typed: &[u8]) -> Next {
+    fn keys(&mut self, typed: &[u8], started: bool) -> Next {
         for &byte in typed {
             if byte == CTRL_C {
+                if self.waits && !started {
+                    return Next::Ended(End::GaveUp);
+                }
                 if self.dropping.is_some() {
                     return Next::Ended(self.finish());
                 }
@@ -579,26 +640,34 @@ impl Reply {
         }
     }
 
-    /// How long the read waits for the next byte, after `elapsed` in all and with
-    /// `started` true once a byte came.
+    /// How long the read waits for the next byte, with `started` true once the reply
+    /// started, and `elapsed` since the first byte of the reply, or since the start of
+    /// the read before it.
     fn wait(&self, elapsed: Duration, started: bool) -> Duration {
         if self.dropping.is_some() {
             return QUIET;
         }
-        let gap = if started { GAP } else { FIRST_BYTE };
-        gap.min(TOTAL.saturating_sub(elapsed))
+        if !started {
+            let first = if self.waits { DIALOG } else { FIRST_BYTE };
+            return first.saturating_sub(elapsed);
+        }
+        GAP.min(TOTAL.saturating_sub(elapsed))
     }
 
-    /// How the read ends when no byte came in its wait, after `elapsed` in all.
+    /// How the read ends when no byte came in its wait, after `elapsed` as for
+    /// [`Reply::wait`].
     fn quiet(&mut self, elapsed: Duration, started: bool) -> End {
         if self.dropping.is_some() {
             return self.finish();
+        }
+        if !started {
+            return if self.waits { End::Failed(Failure::NoFirstByte) } else { End::Waiting };
         }
         if elapsed >= TOTAL {
             self.too_long();
             return self.finish();
         }
-        End::Failed(if started { Failure::Stopped } else { Failure::NoFirstByte })
+        End::Failed(Failure::Stopped)
     }
 
     /// Keeps the keys `typed` after the end of the reply.
@@ -614,8 +683,15 @@ fn since(clock: &dyn Clock, start: Timestamp) -> Duration {
 }
 
 /// Reads the clipboard on the terminal `tty` for the paste event `event`, with images
-/// and texts of at most `limit` bytes, and the deadlines on `clock`.
-fn read(tty: &Path, event: &str, limit: u64, clock: &dyn Clock) -> std::io::Result<Got> {
+/// and texts of at most `limit` bytes, and the deadlines on `clock`. With `waits` it
+/// sends no read: it waits for the reply to the read of the run before.
+fn read(
+    tty: &Path,
+    event: &str,
+    limit: u64,
+    waits: bool,
+    clock: &dyn Clock,
+) -> std::io::Result<Got> {
     let event = Event::parse(event);
     let ended = |end| Ok(Got { end, typed: Vec::new() });
     match event.error.as_deref() {
@@ -636,32 +712,40 @@ fn read(tty: &Path, event: &str, limit: u64, clock: &dyn Clock) -> std::io::Resu
         return ended(End::Nothing);
     }
     let terminal = Terminal::open(tty)?;
-    terminal.write(&event.request(&wanted))?;
-    let mut reply = Reply::new(image, limit);
+    // NOTE: the password of a paste works once, so the wait sends no second read.
+    if !waits {
+        terminal.write(&event.request(&wanted))?;
+    }
+    let mut reply = Reply::new(image, limit, waits);
     let mut packets = Packets::default();
-    let start = clock.now();
+    let mut start = clock.now();
     let mut started = false;
     let mut chunk = vec![0_u8; READ_BYTES];
     loop {
         let elapsed = since(clock, start);
-        if elapsed >= TOTAL {
+        if started && elapsed >= TOTAL {
             reply.too_long();
         }
-        let wait = reply.wait(elapsed, started);
+        let esc = waits && !started && packets.holds_esc();
+        let wait = if esc { LONE_ESC } else { reply.wait(elapsed, started) };
         let Some(read) = terminal.read(&mut chunk, wait)? else {
-            let end = reply.quiet(since(clock, start), started);
+            let end = if esc { End::GaveUp } else { reply.quiet(since(clock, start), started) };
             return Ok(Got { end, typed: reply.typed });
         };
-        started = true;
         let mut other = Vec::new();
-        let found = match packets.feed(&chunk[..read], &mut other) {
-            Ok(found) => found,
+        let (found, broken) = match packets.feed(&chunk[..read], &mut other) {
+            Ok(found) => (found, false),
             Err(Broken) => {
                 reply.dropping.get_or_insert(Dropping::Failed(Failure::Stopped));
                 packets = Packets::default();
-                Vec::new()
+                (Vec::new(), true)
             }
         };
+        // NOTE: keys typed before the reply do not start its deadlines.
+        if !started && (broken || !found.is_empty() || packets.in_packet()) {
+            started = true;
+            start = clock.now();
+        }
         for packet in &found {
             if let Next::Ended(end) = reply.packet(packet) {
                 // NOTE: the bytes around the last packet are keys typed during the read.
@@ -670,7 +754,7 @@ fn read(tty: &Path, event: &str, limit: u64, clock: &dyn Clock) -> std::io::Resu
                 return Ok(Got { end, typed: reply.typed });
             }
         }
-        if let Next::Ended(end) = reply.keys(&other) {
+        if let Next::Ended(end) = reply.keys(&other, started) {
             return Ok(Got { end, typed: reply.typed });
         }
     }

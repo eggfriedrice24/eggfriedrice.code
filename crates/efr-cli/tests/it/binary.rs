@@ -683,6 +683,21 @@ impl Pty {
             request
         })
     }
+
+    /// The bytes that a program wrote to the terminal and that Ghostty did not read.
+    fn unread(&self) -> Vec<u8> {
+        use rustix::event::{PollFd, PollFlags, Timespec, poll};
+        let mut unread = Vec::new();
+        let mut chunk = [0_u8; 4096];
+        loop {
+            let mut fds = [PollFd::new(&self.master, PollFlags::IN)];
+            if poll(&mut fds, Some(&Timespec::default())).unwrap() == 0 {
+                return unread;
+            }
+            let read = rustix::io::read(&self.master, &mut chunk).unwrap();
+            unread.extend_from_slice(&chunk[..read]);
+        }
+    }
 }
 
 /// One exchange of `efr clip` with Ghostty, from `tests/fixtures/clip/` (its README
@@ -734,7 +749,19 @@ impl Roots {
     /// `efr clip` with `args` on the terminal `pty` of the shell 42, for the paste
     /// `event`.
     fn clip(&self, pty: &Pty, event: &str, args: &[&str]) -> std::process::Output {
+        self.clip_with(pty, event, args, |_| {})
+    }
+
+    /// [`Roots::clip`] with the command changed by `more` first.
+    fn clip_with(
+        &self,
+        pty: &Pty,
+        event: &str,
+        args: &[&str],
+        more: impl FnOnce(&mut std::process::Command),
+    ) -> std::process::Output {
         let mut command = self.std_efr();
+        more(&mut command);
         command.env("EFR_CLIP_EVENT", event).arg("clip").args(args);
         command.args(["--tty", pty.tty(), "--shell", "42"]).output().unwrap()
     }
@@ -805,6 +832,69 @@ fn efr_clip_turns_the_paste_off_when_the_terminal_denies_the_read_at_once() {
     let message = "efr: the terminal does not allow clipboard reads (clipboard-read). \
                    Pastes on , lines are text again in this shell.";
     assert_eq!(stdout_of(&output), format!("off\0{message}\0"), "{}", stderr_of(&output));
+}
+
+/// The row while Ghostty asks for the read (LN7-Attach), in a UTF-8 locale.
+const WAITING: &str =
+    "efr: waiting for Ghostty: allow the clipboard read in its dialog \u{b7} esc gives up";
+
+#[test]
+fn efr_clip_answers_wait_with_no_reply_in_3_s_and_the_wait_gets_the_reply_with_no_read() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("dialog_allow.bin");
+    let ghostty = pty.ghostty(true, exchange.reply);
+    let utf8 = |command: &mut std::process::Command| {
+        command.env("LANG", "C.UTF-8");
+    };
+
+    let first = roots.clip_with(&pty, &exchange.event, &[], utf8);
+    assert_eq!(stdout_of(&first), format!("wait\0{WAITING}\0"), "{}", stderr_of(&first));
+    let second = roots.clip(&pty, &exchange.event, &["--wait"]);
+
+    assert_eq!(ghostty.join().unwrap(), exchange.request, "the first run sends the read");
+    assert_eq!(pty.unread(), b"", "the wait sends no second read");
+    let clip = roots.clip_file("42.1.png");
+    assert_eq!(stdout_of(&second), format!("file\0{}\0", clip.display()));
+    assert_eq!(std::fs::read(&clip).unwrap(), std::fs::read(clip_fixture("image.png")).unwrap());
+}
+
+#[test]
+fn esc_gives_up_the_wait_and_a_packet_that_a_slow_link_split_after_its_esc_does_not() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("image.bin");
+    let esc = vec![(Duration::from_millis(100), b"x\x1b".to_vec())];
+    let ghostty = pty.ghostty(false, esc);
+
+    let output = roots.clip(&pty, &exchange.event, &["--wait"]);
+
+    ghostty.join().unwrap();
+    assert_eq!(stdout_of(&output), "none\0\0x", "{}", stderr_of(&output));
+    assert_eq!(pty.unread(), b"", "the wait sends nothing");
+
+    let (_, reply) = exchange.reply.into_iter().next().unwrap();
+    let split = vec![
+        (Duration::from_millis(100), reply[..1].to_vec()),
+        (Duration::from_millis(20), reply[1..].to_vec()),
+    ];
+    let ghostty = pty.ghostty(false, split);
+    let output = roots.clip(&pty, &exchange.event, &["--wait"]);
+    ghostty.join().unwrap();
+    assert!(stdout_of(&output).starts_with("file\0"), "{}", stderr_of(&output));
+}
+
+#[test]
+fn ctrl_c_gives_up_the_wait() {
+    let roots = Roots::new();
+    let pty = Pty::new();
+    let exchange = Exchange::load("image.bin");
+    let ghostty = pty.ghostty(false, vec![(Duration::from_millis(100), b"\x03".to_vec())]);
+
+    let output = roots.clip(&pty, &exchange.event, &["--wait"]);
+
+    ghostty.join().unwrap();
+    assert_eq!(stdout_of(&output), "none\0\0", "{}", stderr_of(&output));
 }
 
 #[test]

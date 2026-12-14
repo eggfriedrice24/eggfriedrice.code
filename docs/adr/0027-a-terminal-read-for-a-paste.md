@@ -1,6 +1,7 @@
 # 0027: A terminal read for a paste
 
-Status: accepted, 2026-11-19.
+Status: accepted, 2026-11-19. Amended in 0.0.17: decision 3 adds the wait for the
+dialog of Ghostty.
 
 ## Context
 
@@ -35,11 +36,24 @@ shell. The keys that the user types during a query are lost or mixed with the re
    gets `@<clip file> `, and `efr` sends the word as `@paste-<n>.<ext>`.
 
 3. **Deadlines, and no byte left in the tty.** `efr clip` waits 3 s for the first byte,
-   1 s between two bytes and 30 s in all. It never exits in the middle of a reply,
+   1 s between two bytes and 30 s from the first byte to the end. Keys that you type
+   before the reply do not start these times. It never exits in the middle of a reply,
    because the bytes that it leaves would be typed into the line. Over the size limit
    or the 30 s, it reads and drops the rest to `DONE`, or to 0.5 s of quiet, then
    prints the error. A packet that is not a paste event, such as a reply that came too
    late, goes to `efr clip --drain`, which drops it.
+
+   **The wait for the dialog.** Ghostty can ask you to allow the read ("Authorize
+   Clipboard Access"), for example when the paste did not grant it. When no byte comes
+   in 3 s, `efr clip` answers `wait`. The plugin shows `efr: waiting for Ghostty: allow
+   the clipboard read in its dialog · esc gives up` under the line and runs `efr clip
+   --wait` with the same event. The wait does not count against the 3 s. It sends no
+   second read, because the password of a paste works once: a second read gets
+   `EPERM`. It reads to the reply, to Esc, to Ctrl+C or to 120 s. Esc and Ctrl+C give
+   up: the row goes and the line stays as it was. An Esc with no byte after it for
+   0.2 s is the Esc key; a byte sooner can be the rest of a packet that a slow link
+   split. The widget does not return between the two runs, so zle reads no byte of
+   the reply. A reply that comes after Esc goes to the drain.
 
 4. **Typed keys come back.** The keys that the user types during the read go back to
    the line with `zle -U`, in their order.
@@ -69,11 +83,14 @@ shell. The keys that the user types during a query are lost or mixed with the re
 - In other terminals the user types `@` and drops the file on the window.
 - The input row of a running turn drops each OSC, DCS and APC string, so a late reply is
   never typed into it.
-- The answer of `efr clip` to the plugin has five kinds, not three: `file` (an image,
-  or text over 16 KiB), `text`, `error`, `failed` (a read that counts toward the two
-  failures) and `off` (the mode goes off). The plugin must know which errors count,
-  which turn the paste off, and that large text is a file too. `efr clip` also takes
-  `--shell <pid>` for the name of the clip file.
+- The answer of `efr clip` to the plugin has seven kinds, not three: `file` (an
+  image, or text over 16 KiB), `text`, `error`, `failed` (a read that counts toward
+  the two failures), `off` (the mode goes off), `wait` (the plugin shows the row and
+  runs `efr clip --wait`) and `none` (the wait was given up). The plugin must know
+  which errors count, which turn the paste off, and that large text is a file too.
+  `efr clip` also takes `--shell <pid>` for the name of the clip file.
+- A terminal that never answers shows the row of the wait, and Esc or the 120 s end
+  it. Two such ends in one shell turn the paste off, as two failed reads do.
 - A paste with the middle mouse button (`loc=primary`) is asked for again with
   `loc=primary`. Ghostty did no primary paste in the probe of 0.0.13.
 

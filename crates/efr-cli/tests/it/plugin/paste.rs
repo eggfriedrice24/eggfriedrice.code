@@ -1,7 +1,8 @@
 //! The paste of an image into a prompt line (OSC 5522, `TM-Attach` frame 4): the plugin
 //! turns mode 5522 on only at a prompt line that its gate allows, catches the paste
 //! event in a widget and hands it to `efr clip`, here the fake `efr`, whose answer puts
-//! a file or text into the line, shows a message or turns the paste off.
+//! a file or text into the line, shows a message or turns the paste off. A `wait`
+//! answer shows the row of `LN7-Attach` and runs `efr clip --wait` with the same event.
 
 use pretty_assertions::assert_eq;
 
@@ -80,6 +81,13 @@ impl<'a> Terminal<'a> {
         Terminal { home, env: GHOSTTY, quiet: "0.3" }
     }
 
+    /// The terminal where `efr clip --wait` answers `answer`.
+    fn waits(self, answer: &[u8]) -> Terminal<'a> {
+        std::fs::write(format!("{}.out.clip--wait", self.home.records().display()), answer)
+            .unwrap();
+        self
+    }
+
     /// What the terminal showed at each step of `steps`, after a step that sources the
     /// plugin.
     fn run(&self, steps: &[&str]) -> Vec<String> {
@@ -121,6 +129,26 @@ fn assert_read(call: &Call) {
     assert!(pid.parse::<u32>().is_ok(), "{pid}");
     assert_eq!(call.clip_event.as_deref(), Some(event().as_str()));
     assert!(!call.cmdline.contains(PASSWORD), "the password stays out of argv");
+}
+
+/// Checks that `call` waited for the reply to the read of `read`, with the same event.
+fn assert_wait(call: &Call, read: &Call) {
+    let [clip, wait, rest @ ..] = call.args.as_slice() else { panic!("{:?}", call.args) };
+    assert_eq!([clip, wait], ["clip", "--wait"]);
+    assert_eq!(rest, &read.args[1..]);
+    assert_eq!(call.clip_event, read.clip_event);
+    assert!(!call.cmdline.contains(PASSWORD), "the password stays out of argv");
+}
+
+/// The row while Ghostty asks for the read (LN7-Attach), with the separator that efr
+/// writes in this shell, which has no UTF-8 locale.
+const WAITING: &str =
+    "efr: waiting for Ghostty: allow the clipboard read in its dialog - esc gives up";
+
+/// Checks that `screen` showed the row of the wait and then cleared it.
+fn assert_wait_row_came_and_went(screen: &str) {
+    let at = screen.find(WAITING).unwrap_or_else(|| panic!("{screen:?}"));
+    assert!(screen[at..].contains("\x1b[J"), "the row goes: {screen:?}");
 }
 
 #[test]
@@ -176,7 +204,7 @@ fn e2e_the_second_failed_read_turns_the_paste_off_for_the_shell() {
         return;
     }
     let home = Home::new();
-    let message = "efr: the terminal sent no clipboard data in 3 s. Nothing was added.";
+    let message = "efr: the terminal sent no clipboard data in 120 s. Nothing was added.";
     let answer = format!("failed\0{message}\0");
     let event = event();
 
@@ -224,6 +252,44 @@ fn e2e_a_late_reply_is_drained_and_never_typed_into_the_line() {
     assert_eq!(drain.args[..3], ["clip", "--drain", "--tty"]);
     assert_eq!(drain.clip_event, None);
     assert_eq!(sent[0].prompt.as_deref(), Some("go on"));
+}
+
+#[test]
+fn e2e_a_wait_shows_the_row_and_waits_for_the_reply_with_the_same_event() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    // The keys typed during each run come back in their order.
+    let wait = format!("wait\0{WAITING}\0a");
+    let terminal = Terminal::new(&home, wait.as_bytes()).waits(b"file\0/state/clips/4242.1.png\0b");
+
+    let screens = terminal.run(&[", ", &event(), "\r"]);
+
+    assert_wait_row_came_and_went(&screens[1]);
+    let (clips, sent) = clip_calls(&home);
+    let [read, wait] = clips.as_slice() else { panic!("{clips:?}") };
+    assert_read(read);
+    assert_wait(wait, read);
+    assert_eq!(sent[0].prompt.as_deref(), Some("@/state/clips/4242.1.png ab"));
+}
+
+#[test]
+fn e2e_esc_in_the_wait_leaves_the_line_as_it_was() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let wait = format!("wait\0{WAITING}\0");
+    let terminal = Terminal::new(&home, wait.as_bytes()).waits(b"none\0\0");
+
+    let screens = terminal.run(&[", why ", &event(), "now\r"]);
+
+    assert_wait_row_came_and_went(&screens[1]);
+    assert!(!screens[1].contains(MODE_OFF), "the paste stays on: {screens:?}");
+    let (clips, sent) = clip_calls(&home);
+    assert_eq!(clips.len(), 2);
+    assert_eq!(sent[0].prompt.as_deref(), Some("why now"));
 }
 
 #[test]

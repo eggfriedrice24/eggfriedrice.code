@@ -19,8 +19,10 @@ use pretty_assertions::assert_eq;
 
 /// A fake `efr` that records each call under `$EFR_ARGS.<n>`: its command line from
 /// `/proc`, NUL-separated, then the variables the plugin hands over, each prefixed
-/// `set:` or `unset:`. It prints `$EFR_ARGS.out.<first argument>` when that file exists,
-/// such as `args.out.settings` for `efr settings`. The first call copies
+/// `set:` or `unset:`. It prints `$EFR_ARGS.out.<first argument><second argument>` when
+/// that file exists, such as `args.out.clip--wait` for `efr clip --wait`, else
+/// `$EFR_ARGS.out.<first argument>` when that file exists, such as `args.out.settings`
+/// for `efr settings`. The first call copies
 /// `$EFR_ARGS.draft`, when it exists, to `$EFR_DRAFT_FILE`, as efr hands back the text
 /// of its input row. The first call with `$EFR_MODE_FILE` moves `$EFR_ARGS.mode`, when it
 /// exists, there, as efr hands over the mode of the conversation. The record file is
@@ -43,7 +45,7 @@ for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE 
   eval "isset=\${$var+x} value=\${$var-}"
   if [ -n "$isset" ]; then printf 'set:%s' "$value"; else printf unset:; fi > "$record.$var"
 done
-if [ -f "$EFR_ARGS.out.$1" ]; then cat "$EFR_ARGS.out.$1"; fi
+if [ -f "$EFR_ARGS.out.$1$2" ]; then cat "$EFR_ARGS.out.$1$2"; elif [ -f "$EFR_ARGS.out.$1" ]; then cat "$EFR_ARGS.out.$1"; fi
 : > "$record"
 if [ -f "$EFR_ARGS.refuse" ]; then
   for arg in "$@"; do
