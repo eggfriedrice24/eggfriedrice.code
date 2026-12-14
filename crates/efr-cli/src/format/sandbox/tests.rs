@@ -936,7 +936,7 @@ fn job_question_says_grants_last_whole_job() {
 fn the_reviewer_lines_say_what_a_yes_opens_and_why() {
     let write = Grant::Write { path: PathBuf::from("/home/u/.local/share/app") };
     let gen_sh = requested("./scripts/gen.sh", &[ExitKind::Write], vec![write], &[]);
-    assert_eq!(reviewing(Some(&gen_sh), &gen_sh.kinds, home()), "reviewing: ./scripts/gen.sh");
+    assert_eq!(reviewing(Some(&gen_sh), &gen_sh.kinds, home()), "./scripts/gen.sh");
     assert_eq!(
         reviewed(
             Verdict::Allow,
@@ -967,19 +967,13 @@ fn the_reviewer_lines_say_what_a_yes_opens_and_why() {
     // A file tool has no line: what it opens names it.
     let mut notes = requested("", &[ExitKind::Write], vec![], &["/home/u/Documents/notes.md"]);
     notes.record.action.tool = "write_file".to_owned();
-    assert_eq!(
-        reviewing(Some(&notes), &notes.kinds, home()),
-        "reviewing: write ~/Documents/notes.md"
-    );
+    assert_eq!(reviewing(Some(&notes), &notes.kinds, home()), "write ~/Documents/notes.md");
     assert_eq!(
         reviewed(Verdict::Deny, None, None, Some(&notes), home()).unwrap(),
         "reviewer refused: write ~/Documents/notes.md"
     );
     // Without the record, the kinds name it.
-    assert_eq!(
-        reviewing(None, &[ExitKind::Host, ExitKind::Upload], home()),
-        "reviewing: host, upload"
-    );
+    assert_eq!(reviewing(None, &[ExitKind::Host, ExitKind::Upload], home()), "host, upload");
 }
 
 #[test]
@@ -1039,7 +1033,7 @@ fn the_deletes_of_a_cache_count_their_paths_and_name_the_cache() {
     deletes.record.facts.targets.truncate(1);
     assert_eq!(
         reviewing(Some(&deletes), &deletes.kinds, home()),
-        "reviewing: delete 1 path in ~/.cache/go-build/ab"
+        "delete 1 path in ~/.cache/go-build/ab"
     );
 }
 

@@ -23,7 +23,10 @@
 //!   scope `app`, a blank row between calls and prose, one row for each read in `efr
 //!   history`, and mock names only (the repository is public); and the corrections of
 //!   the web board (the build spec of web search, 4.5): only the five rows of a run of
-//!   searches and of the OpenAI steps, and no row of today's end line.
+//!   searches and of the OpenAI steps, and no row of today's end line. One correction
+//!   of the plan of r017 slice 2 is made on a TM board: the status row says `reviewer
+//!   checks` while the reviewer judges, as the newer board LN7-Calls 1 draws it, and
+//!   its detail is cut to the room that is left (G10).
 //!
 //! A row keeps the line breaks of the board, so a test gives mock Markdown with a line
 //! break at the end of each prose row.
@@ -319,6 +322,18 @@ pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Resul
         // Today's end line.
         ("TM-Web", 13) => {
             rows.remove(0);
+        }
+        // G10: the state says who decides, `reviewer checks`, as the newer board
+        // LN7-Calls 1 draws it (A5 of the plan of r017 slice 2). The band stays over the
+        // 3rd to the 5th character, which both words share. The longer state leaves 6
+        // columns less for the detail, which is cut at its end to fit 100 columns.
+        ("TM-Live", 6) => {
+            replace_text(rows, "wing", "wer checks")?;
+            replace_text(
+                rows,
+                "  write ~/.local/share/efr/sessions.db   ",
+                "  write ~/.local/share/efr/sess\u{2026}   ",
+            )?;
         }
         _ => {}
     }

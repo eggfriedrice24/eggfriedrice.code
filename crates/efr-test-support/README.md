@@ -55,7 +55,11 @@ directories, a store and provider traffic from one place and never from the mach
   and `TM-Commands` 7. The older frames of those boards stay as they were checked in;
   the canvas changed some of them since, so an export adds only the new frames to them.
   `TM-Narrow` (0.0.14) keeps only its frames "after": a finished row does not depend
-  on the width of the window.
+  on the width of the window. `TM-Live` 6 says `reviewer checks`, as the newer board
+  LN7-Calls 1 draws it, with its detail cut to the room that is left (G10 of r017
+  slice 2). An export from the design folder writes the other TM boards with the
+  changes of the canvas since they were checked in, so a step that changes one TM
+  board keeps only that file.
   The Lanes build (r016) adds two kinds. `LN5-<board>.jsonl` and `LN6-<board>.jsonl`
   are frames of the Lanes boards (`--from research/r016-lanes`) with the corrections
   F1 to F11 of its plan and its fix round, in truecolor, 16 colours and `NO_COLOR`;

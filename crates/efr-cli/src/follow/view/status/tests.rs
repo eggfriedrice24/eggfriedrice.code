@@ -110,7 +110,7 @@ fn every_state_has_its_words() {
             },
             "preparing write_file",
         ),
-        (State::Reviewing("reviewing: ./scripts/gen.sh".to_owned()), "reviewing"),
+        (State::Reviewing("./scripts/gen.sh".to_owned()), "reviewer checks"),
         (State::Tool("shell".to_owned()), "running shell"),
         (State::Answer, "waiting for an answer"),
         (State::Connecting, "connecting"),

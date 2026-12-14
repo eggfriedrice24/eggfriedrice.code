@@ -1025,14 +1025,14 @@ fn common_dir(paths: &[&Path]) -> Option<std::path::PathBuf> {
     (!common.as_os_str().is_empty()).then_some(common)
 }
 
-/// What the reviewer reviews, for the status row (`reviewing: <subject>`): the line of
-/// the call, else what the exit opens (a file tool has no line).
+/// What the reviewer reviews, the detail of the status row after `reviewer checks`: the
+/// line of the call, else what the exit opens (a file tool has no line).
 pub(crate) fn reviewing(
     exit: Option<&Requested>,
     kinds: &[ExitKind],
     home: Option<&Path>,
 ) -> String {
-    let subject = match exit {
+    match exit {
         Some(exit) if !exit.record.action.line.trim().is_empty() => {
             one_line(exit.record.action.line.trim())
         }
@@ -1041,8 +1041,7 @@ pub(crate) fn reviewing(
             let kinds: Vec<String> = kinds.iter().map(|kind| kind_words(*kind)).collect();
             kinds.join(", ")
         }
-    };
-    format!("reviewing: {subject}")
+    }
 }
 
 /// A risk in words, such as `low risk`.

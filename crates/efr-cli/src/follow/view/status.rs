@@ -94,9 +94,9 @@ const AWAY: &str = "away";
 /// too, while the status row hides.
 pub(crate) const FULL: &str = "full";
 
-/// What the state's words start with while the reviewer judges an exit; the rest is
-/// the note, what it reviews.
-const REVIEWING: &str = "reviewing";
+/// What the state says while the reviewer judges an exit (LN7-Calls 1): who decides, so
+/// nothing in the view reads as a question to the user. What it reviews is the detail.
+const REVIEWING: &str = "reviewer checks";
 
 /// The model of the turn as the status row names it: `work/claude-opus-5-5 high`, the
 /// way `,model` takes it.
@@ -167,9 +167,10 @@ pub(crate) enum State {
     Tool(String),
     /// An approval waits for an answer from another client.
     Answer,
-    /// The reviewer judges an exit of a call: the words name it, such as `reviewing:
-    /// ./scripts/gen.sh`, already safe to print. The row says `reviewing` and what it
-    /// reviews as the note.
+    /// The reviewer judges an exit of a call: what it reviews, such as
+    /// `./scripts/gen.sh`, already safe to print (`format::sandbox::reviewing`). The
+    /// row says `reviewer checks`, and what it reviews, when there is any, is the
+    /// detail.
     Reviewing(String),
     /// The turn compacts the model's context before its next model call.
     Compacting,
@@ -225,10 +226,7 @@ impl State {
             State::Preparing { tool, .. } => format!("preparing {tool}"),
             State::Tool(tool) => format!("running {tool}"),
             State::Answer => "waiting for an answer".to_owned(),
-            State::Reviewing(words) => match reviewed(words) {
-                Some(_) => REVIEWING.to_owned(),
-                None => words.clone(),
-            },
+            State::Reviewing(_) => REVIEWING.to_owned(),
             State::Compacting => "compacting context".to_owned(),
             State::Web { opening: true, .. } => "opening".to_owned(),
             State::Web { .. } => "searching".to_owned(),
@@ -255,12 +253,6 @@ impl State {
         std::mem::discriminant(self) != std::mem::discriminant(next)
             || matches!(next, State::Retrying { .. })
     }
-}
-
-/// What the reviewer reviews, from the words of a [`State::Reviewing`]: the part after
-/// `reviewing: `.
-fn reviewed(words: &str) -> Option<&str> {
-    words.strip_prefix(REVIEWING)?.strip_prefix(": ").filter(|rest| !rest.is_empty())
 }
 
 /// The status row's state and its times.
@@ -454,8 +446,8 @@ impl Status {
     /// with `  +2` for the other steps that run.
     fn detail(&self) -> Option<(String, Tone, String)> {
         match &self.state {
-            State::Reviewing(words) => {
-                reviewed(words).map(|subject| (subject.to_owned(), Tone::Text, String::new()))
+            State::Reviewing(subject) if !subject.is_empty() => {
+                Some((subject.clone(), Tone::Text, String::new()))
             }
             State::Web { detail, more, .. } => {
                 let kept = if *more > 0 { format!("+{more}") } else { String::new() };

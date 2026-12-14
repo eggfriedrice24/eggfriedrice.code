@@ -271,8 +271,10 @@ Replies:
   `retrying` draft: its wait counts down in whole seconds, then `trying again (...)`
   until the next draft or event; a later wait adds `try 3`), `running <tool>` (a call
   of the running turn that a queued prompt waits behind), `waiting for an answer` (an
-  approval that another client must answer), `reviewing` with what the reviewer
-  reviews as its detail at the end of the row, in the `text` role (from `exit_review_started` until the
+  approval that another client must answer), `reviewer checks` (LN7-Calls 1: it names
+  who decides, so nothing reads as a question to you; no card, no `?`, no bell) with
+  what the reviewer reviews as its detail at the end of the row, in the `text` role
+  (from `exit_review_started` until the
   reviewer's `exit_judged`: the line of the call from its `exit_requested` record, or
   for a file tool what it opens; the call's own row hides meanwhile), and `compacting
   context` (a `compacting` draft, until the turn's `conversation_compacted`, the next
@@ -1070,7 +1072,7 @@ Replies:
   `reviewer: unsure; <rationale>`, from the question's `judged`, else from the
   verdict. The rationale is the reviewer model's text, so it passes through
   `format::one_line`. A verdict from the turn's cache has no `exit_review_started`, so
-  the status row never says `reviewing` for it.
+  the status row never says `reviewer checks` for it.
 - When the reviewer stops for the rest of a turn (`classifier_paused`), one muted row
   after `!` in `warning` says so: `! reviewer paused for this turn: 3 actions in a row
   were refused; the next action that needs it stops the turn`, or `10 actions of this

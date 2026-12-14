@@ -31,6 +31,28 @@ fn the_detail_of_a_status_row_moves_to_its_end() {
     assert_eq!(prompt, before);
 }
 
+/// G10: the status row of TM-Live 6 says `reviewer checks`, as LN7-Calls 1 draws it, and
+/// keeps the band over the 3rd to the 5th character and the detail at its end, cut to
+/// the 6 columns less that it has.
+#[test]
+fn the_reviewer_state_says_who_checks() {
+    let mut frame = json!({"rows": [{"segs": [
+        {"t": "\u{283c}", "fg": "yellow"}, {"t": " "}, {"t": "re", "fg": "comment"},
+        {"t": "vie"}, {"t": "wing", "fg": "comment"},
+        {"t": "  write ~/.local/share/efr/sessions.db   "}, {"t": "40s"}, {"t": "   "},
+        {"t": "app"}
+    ]}]});
+    correct("TM-Live", 6, &mut frame).unwrap();
+    assert_eq!(
+        joined(frame["rows"].as_array().unwrap()),
+        ["\u{283c} reviewer checks   40s   app   write ~/.local/share/efr/sess\u{2026}"]
+    );
+    assert_eq!(frame["rows"][0]["segs"][3], json!({"t": "vie"}), "the band stays");
+    assert_eq!(frame["rows"][0]["segs"][4]["fg"], "comment");
+    let mut new = json!({"rows": [{"segs": [{"t": "\u{283c} reviewer checks"}]}]});
+    assert!(correct("TM-Live", 6, &mut new).is_err(), "a board that changed shows");
+}
+
 #[test]
 fn a_diff_sign_at_column_one_moves_to_column_two() {
     let mut row = json!({"segs": [{"t": " "}, {"t": "-", "bold": true}, {"t": " x"}]});

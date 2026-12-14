@@ -7,7 +7,7 @@
 use std::time::Duration;
 
 use efr_protocol::{ContextUse, EffectiveSettings, Mode, OverriddenSettings};
-use efr_test_support::design::{Depth, Frame, assert_rows, expect};
+use efr_test_support::design::{Depth, Frame, assert_rows, check_rows_where, expect};
 use jiff::SignedDuration;
 
 use super::super::{Model, State, Status};
@@ -241,8 +241,40 @@ fn the_size_of_a_tool_input_is_the_detail_live_5() {
 
 #[test]
 fn what_the_reviewer_reviews_is_the_note_live_6() {
-    let state = State::Reviewing("reviewing: write ~/.local/share/efr/sessions.db".to_owned());
+    let state = State::Reviewing("write ~/.local/share/efr/sessions.db".to_owned());
     check("Live", 6, &[Shown::new(state, 40).ctx(31)]);
+}
+
+/// A5 of r017 slice 2: while the reviewer judges, the state names who decides,
+/// `reviewer checks`, and what it reviews ends the row (LN7-Calls 1, frames 2, 3 and 4,
+/// in the lane). The frames draw no model, and at 60 columns no scope and no detail.
+/// NOTE: the fields of a narrow row follow TM-Live 27, where the detail goes when the
+/// model is cut, so the row at 60 is checked with no model, no scope and nothing to
+/// review. The board draws what the reviewer reviews muted, as its "Today" frame draws
+/// it too, while TM-Live 6 gives it the text role: those cells compare by text.
+#[test]
+fn the_reviewer_checks_while_it_judges_ln7_calls_1() {
+    let subject = "curl -LO https://example.com/x";
+    for number in [2, 3, 4] {
+        let board = Frame::load("LN7-Calls", number).unwrap();
+        let options = crate::format::lane_options(&design_options(board.depth, board.cols));
+        let wide = board.cols == 100;
+        let reviewed = if wide { subject } else { "" };
+        let shown = Shown {
+            motion: false,
+            model: None,
+            scope: wide.then_some("app"),
+            ..Shown::new(State::Reviewing(reviewed.to_owned()), 40).ctx(31)
+        };
+        let still = options.glyphs().still;
+        let row = format!("  {}", shown.row(&options).replacen(still, "\u{283c}", 1));
+        let at = board.row("\u{283c} reviewer checks").unwrap();
+        let text = &board.rows[at].text;
+        let from = text.find(subject).map(|byte| text[..byte].chars().count());
+        let text_only = |_: usize, col: usize| from.is_some_and(|from| col >= from);
+        check_rows_where(&board, at..=at, &row, board.depth, text_only)
+            .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
 }
 
 #[test]

@@ -117,7 +117,7 @@
 //! why, the full-rights warning and every program word of a line that runs outside the
 //! sandbox (with the untrusted mark for a program that the sandbox wrote), efr's own
 //! facts and the model's reason, labelled as the model's. While the reviewer of `auto`
-//! judges an exit, the status row says `reviewing: <line>`; its allow or refusal is
+//! judges an exit, the status row says `reviewer checks   <line>`; its allow or refusal is
 //! one muted line before the call's rows, and an unsure verdict is a row of the card
 //! that follows. An exit question that offers an always rule (phase E) shows `a` with
 //! the rule in its keys row; after an `a`, the row asks to confirm the rule
@@ -1931,8 +1931,8 @@ impl TurnView {
                     call.awaiting = true;
                 }
                 let exit = self.exits.get(call_id);
-                let words = sandbox::reviewing(exit, kinds, self.home.as_deref());
-                self.state(State::Reviewing(words));
+                let subject = sandbox::reviewing(exit, kinds, self.home.as_deref());
+                self.state(State::Reviewing(subject));
                 Step::default()
             }
             Event::ExitJudged {

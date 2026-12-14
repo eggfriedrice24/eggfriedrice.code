@@ -2401,7 +2401,7 @@ fn status_row_shows_reviewing() {
     // place of the call's line, and model text cannot turn the row around.
     let frame = crate::testing::bare(&view.frame(wide, at(10)));
     assert!(
-        frame.contains("reviewing   curl -LO https://example.com/tool.tar.gz\u{fffd}"),
+        frame.contains("reviewer checks   curl -LO https://example.com/tool.tar.gz\u{fffd}"),
         "{frame}"
     );
     assert!(!frame.contains("$ curl"), "{frame}");
