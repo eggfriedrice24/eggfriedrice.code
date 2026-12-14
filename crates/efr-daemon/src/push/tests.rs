@@ -34,7 +34,7 @@ fn completed() -> Event {
 /// alike, and which rows are questions.
 #[test]
 fn a_row_names_its_call_its_turn_or_its_event() {
-    let wake = Wake { jobs: "j3".to_owned(), answer: None };
+    let wake = Wake { jobs: "j3".to_owned(), first: Seq::new(5) };
     let question = Event::UserQuestionRequested {
         turn_id: turn(),
         call_id: call(),

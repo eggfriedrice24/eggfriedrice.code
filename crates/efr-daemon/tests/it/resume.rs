@@ -518,8 +518,12 @@ async fn resume_keeps_running_jobs_and_their_notices_follow() {
     let notices = dirs.dirs().runtime().join("notices");
     let read = |name: &str| std::fs::read_to_string(notices.join(name)).unwrap_or_default();
     // NOTE: efrd writes each notice line with one write, after the commit of its event.
+    // NOTE: marked for `efr notice` with the conversation and the seq of its event.
+    let mark = format!("view:{}:", one.conversation_id);
+    let job_line =
+        |line: &str| line.starts_with(&mark) && line.contains("\t\tmuted\tjob j1 stopped by you");
     Wait::new("the notice of the job in pts-2's file")
-        .until(|| read("pts-2").lines().any(|line| line.starts_with("efr: job j1 ")))
+        .until(|| read("pts-2").lines().any(job_line))
         .await
         .unwrap();
     assert!(!read("pts-1").contains("job j1"), "the old terminal gets no job notice");

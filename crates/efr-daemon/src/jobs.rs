@@ -44,8 +44,8 @@ use std::time::Duration;
 use efr_config::JobsSettings;
 use efr_conversation::{JobNoticeInput, NoticeBody, notice_text, notice_text_refused};
 use efr_protocol::{
-    CallId, ConversationId, Event, InputWait, JobFacts, JobId, JobInfo, JobState, JobStopBy,
-    Launch, NoticeKind, Seq, SurfaceChange, TurnId, command_line,
+    CallId, ConversationId, Event, EventEnvelope, InputWait, JobFacts, JobId, JobInfo, JobState,
+    JobStopBy, Launch, NoticeKind, Seq, SurfaceChange, TurnId, command_line,
 };
 use efr_sandbox::{RESULT_FILE, SandboxResult};
 use efr_stdx::paths::Dirs;
@@ -1255,8 +1255,8 @@ impl JobTable {
 
     /// At start, before any job runs: ends each job that the last efrd left running
     /// with `daemon_restart`, and removes every job dir. Returns each `job_ended` that
-    /// it recorded, with its conversation, for [`restart_notices`].
-    pub(crate) async fn recover(&self) -> Result<Vec<(ConversationId, Event)>, DaemonError> {
+    /// it recorded, as committed, for [`restart_notices`].
+    pub(crate) async fn recover(&self) -> Result<Vec<EventEnvelope>, DaemonError> {
         self.recover_with(sweep::sweep_left).await
     }
 
@@ -1264,7 +1264,7 @@ impl JobTable {
     async fn recover_with(
         &self,
         sweeper: fn(u32, u64, i64) -> Vec<String>,
-    ) -> Result<Vec<(ConversationId, Event)>, DaemonError> {
+    ) -> Result<Vec<EventEnvelope>, DaemonError> {
         let rows = self.inner.readers.with(efr_store::jobs::running).await?;
         let dirs = self.inner.dirs.clone();
         // NOTE: a job cgroup of the last efrd holds no job of this one (ADR 0021).
@@ -1344,10 +1344,10 @@ impl JobTable {
                 no_route: 0,
                 command: Some(command_line(&info.command)),
             };
-            let batch = Batch::new().event(info.conversation_id, event.clone());
-            self.inner.writer.append(batch).await?;
+            let batch = Batch::new().event(info.conversation_id, event);
+            let committed = self.inner.writer.append(batch).await?;
             tracing::info!(conversation = %info.conversation_id, job = %info.id, "a job of the last efrd was recorded as stopped");
-            ended.push((info.conversation_id, event));
+            ended.extend(committed.events().iter().cloned());
         }
         let removed = tokio::task::spawn_blocking(move || remove_all_job_dirs(&dirs)).await;
         if removed.is_err() {
@@ -1463,7 +1463,7 @@ impl JobTable {
     pub(crate) async fn recover_by(
         &self,
         sweeper: fn(u32, u64, i64) -> Vec<String>,
-    ) -> Result<Vec<(ConversationId, Event)>, DaemonError> {
+    ) -> Result<Vec<EventEnvelope>, DaemonError> {
         self.recover_with(sweeper).await
     }
 
@@ -1949,14 +1949,16 @@ const SECRET_STOP_SANDBOXED: &str =
 /// recorded at this start, to the notice file of its conversation's terminal under
 /// `dir`, as the reconciliation writes the notice of a prompt that did not run. No
 /// client is connected yet, so no terminal shows the end, and the notices task, which
-/// starts later, never sees these events.
+/// starts later, never sees these events. A path below `home` reads `~/...`.
 pub(crate) async fn restart_notices(
     readers: &Readers,
-    ended: Vec<(ConversationId, Event)>,
+    ended: Vec<EventEnvelope>,
     dir: &Path,
+    home: &Path,
 ) {
     let mut lines = Vec::new();
-    for (conversation_id, event) in ended {
+    for envelope in ended {
+        let Some(conversation_id) = envelope.conversation_id else { continue };
         let summary =
             readers.with(move |conn| efr_store::conversations::get(conn, conversation_id)).await;
         let summary = match summary {
@@ -1967,9 +1969,15 @@ pub(crate) async fn restart_notices(
                 continue;
             }
         };
-        let (Some(tty), Some(line)) =
-            (summary.tty, crate::notices::line(&event, summary.title.as_deref(), None))
-        else {
+        let Some(tty) = summary.tty else { continue };
+        let known = crate::notices::Known {
+            conversation: Some(conversation_id),
+            seq: Some(envelope.seq),
+            tty: Some(&tty),
+            home: Some(home),
+        };
+        let title = summary.title.as_deref();
+        let Some(line) = crate::notices::line_with(&envelope.event, title, None, known) else {
             continue;
         };
         lines.push((tty, line));

@@ -759,7 +759,7 @@ pub async fn start(config: Settings, deps: Deps) -> Result<Daemon, DaemonError> 
     let ended = jobs.recover().await?;
     // NOTE: a job that the last efrd left running ends now, before the notices task
     // starts: its end line goes to the terminal's file here (C1.7).
-    crate::jobs::restart_notices(&readers, ended, &notices_dir).await;
+    crate::jobs::restart_notices(&readers, ended, &notices_dir, home.path()).await;
     // NOTE: boxed, so the start future stays small.
     let excludes_file =
         if isolated_git { None } else { Box::pin(user_excludes_file(&git, &home)).await };

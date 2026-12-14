@@ -11,10 +11,23 @@
 //! `-`, so `/dev/pts/3` is `pts-3`.
 //!
 //! The end of a turn that job notices started (a wake turn) has no prompt of the user
-//! to name, so its line names the jobs and shows the first line of the model's answer,
-//! then `; efr history shows all` ([`Wake`], DV29). The file is 0600 below the runtime
-//! root, and a wake turn needs a live conversation, so its terminal is the one that
-//! the conversation uses now.
+//! to name, so its line names the jobs, then `; ,last shows it` ([`Wake`], DV29). The
+//! line holds no text of the answer: `efr notice` shows the answer (below). The file is
+//! 0600 below the runtime root, and a wake turn needs a live conversation, so its
+//! terminal is the one that the conversation uses now.
+//!
+//! The line of a job row (a job's end, a notice that waits, a port that efr forwards)
+//! and the line of the end of a wake turn are marked for `efr notice` (v0.0.17, ADR
+//! 0032): the first piece is the role word `view:<conversation id>:<first>-<last>` with
+//! an empty text, where `<first>` and `<last>` are the sequence numbers of the events
+//! that the rows show. A job row shows its one event; a wake turn shows its events from
+//! its first `job_notice` to its end. The plugin of 0.0.17 runs `efr notice` with the
+//! marks, and `efr` writes the rows in the form of a turn. The pieces after the mark are
+//! the plain text, which the plugin prints when `efr` fails. A plugin of 0.0.16 paints a
+//! piece of an unknown role as its text, which is empty, so it prints only the plain
+//! text. The plain text of a job row is the protocol's own words
+//! (`efr_protocol::JobFacts::plain`, `job j3 ended after 4m 12s · npm run build`). The
+//! mark is not a part of the text that the line's cut counts.
 //!
 //! A command that a call left running in the hidden shell gets a line too
 //! ([`shell_line`]): when it stays there (`efr: <title>: the hidden shell still runs
@@ -29,7 +42,7 @@
 //!
 //! Each line is one row, muted, as the plugin prints it. A line whose parts have roles of
 //! their own is marked: it is `<role>\t<text>` pieces one after the other, such as
-//! `muted\tefr: job j4 ended after 42s \terror\t(exit 101)\tmuted\t · cargo test`. The
+//! `muted\tjob j4 ended after 42s  \terror\texit 101\tmuted\t · cargo test`. The
 //! plugin reads the marks with no fork and paints each piece in its role (`muted`,
 //! `error`, `warning`); a line with no tab is muted. No text of a line holds a tab: each
 //! piece goes through [`one_line`]. The design draws these lines on `TM-Endings` 11-13.
@@ -62,7 +75,7 @@ use std::time::Duration;
 
 use efr_protocol::{
     ApprovedBy, CallId, ConversationId, ErrorCode, Event, EventEnvelope, HeldReason, InputWait,
-    JobState, JobStopBy, Scope, ShellCommandEnd, TurnId,
+    JobFacts, Scope, Seq, ShellCommandEnd,
 };
 use efr_stdx::text::{INPUT_WAITS, QUESTION_WAITS, elapsed, notice_body, notice_place, one_line};
 use jiff::Timestamp;
@@ -96,32 +109,30 @@ pub(crate) fn file_name(tty: &str) -> Option<String> {
 /// notice has no other place to learn it.
 const LOGIN_HINT: &str = "; run efr login openai";
 
-/// What follows the first line of a job notice turn's answer: the rest is in the
-/// history.
-const HISTORY_HINT: &str = "; efr history shows all";
+/// What follows the head of a finished job notice turn: the answer is in `,last`.
+const LAST_HINT: &str = "; ,last shows it";
+
+/// The role word of the mark of a line that `efr notice` renders, before the
+/// conversation and the range of its events (see the module).
+const VIEW: &str = "view:";
 
 /// A turn that job notices started (a wake turn), for its notice: the jobs that it
-/// names and the first line of its answer.
+/// names and where its events start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Wake {
     /// The ids of the jobs whose notices started the turn, as the turn's prompt names
     /// them: `j3` or `j3, j4`.
     pub(crate) jobs: String,
-    /// The first line of the turn's last answer that is not empty; `None` without one.
-    pub(crate) answer: Option<String>,
+    /// The sequence number of the turn's first `job_notice`, the first event that its
+    /// rows show.
+    pub(crate) first: Seq,
 }
 
-/// The [`Wake`] of the job notice turn `turn`, whose prompt column is `prompt` (such as
-/// `job notice: j3, j4`) and whose events through its end are `page`.
-pub(crate) fn wake_of(turn: TurnId, prompt: &str, page: &[EventEnvelope]) -> Wake {
+/// The [`Wake`] of a job notice turn whose prompt column is `prompt` (such as `job
+/// notice: j3, j4`) and whose first `job_notice` is `first` (the turn's `queued_seq`).
+pub(crate) fn wake_of(prompt: &str, first: Seq) -> Wake {
     let jobs = prompt.strip_prefix(efr_store::conversations::WAKE_PROMPT).unwrap_or(prompt);
-    let answer = page.iter().rev().find_map(|envelope| match &envelope.event {
-        Event::AssistantMessageCompleted { turn_id, text, .. } if *turn_id == turn => {
-            text.lines().map(str::trim).find(|line| !line.is_empty()).map(str::to_owned)
-        }
-        _ => None,
-    });
-    Wake { jobs: jobs.trim().to_owned(), answer }
+    Wake { jobs: jobs.trim().to_owned(), first }
 }
 
 /// What the notice task knows of an event beyond the event itself, for its line.
@@ -129,10 +140,13 @@ pub(crate) fn wake_of(turn: TurnId, prompt: &str, page: &[EventEnvelope]) -> Wak
 pub(crate) struct Known<'a> {
     /// The conversation of the event.
     pub(crate) conversation: Option<ConversationId>,
+    /// The sequence number of the event. With the conversation, it marks the line of a
+    /// row that `efr notice` renders.
+    pub(crate) seq: Option<Seq>,
     /// The terminal that holds the conversation, such as `/dev/pts/4`.
     pub(crate) tty: Option<&'a str>,
-    /// The command line of the job that a `job_ended` ends.
-    pub(crate) command: Option<&'a str>,
+    /// The user's home directory: a path below it in a job row reads `~/...`.
+    pub(crate) home: Option<&'a Path>,
 }
 
 /// The notice for `event` of a conversation titled `title`, if the event deserves one.
@@ -141,9 +155,41 @@ pub(crate) fn line(event: &Event, title: Option<&str>, wake: Option<&Wake>) -> O
     line_with(event, title, wake, Known::default())
 }
 
-/// [`line`], with what the notice task knows of the event: the place of a question and
-/// the command of a job.
+/// [`line`], with what the notice task knows of the event: the place of a question,
+/// the home directory of a job row, and the conversation and the sequence number that
+/// mark the line of a row that `efr notice` renders (see the module).
 pub(crate) fn line_with(
+    event: &Event,
+    title: Option<&str>,
+    wake: Option<&Wake>,
+    known: Known<'_>,
+) -> Option<String> {
+    let text = plain_line(event, title, wake, known)?;
+    let Some((conversation, last)) = known.conversation.zip(known.seq) else {
+        return Some(text);
+    };
+    let first = match event {
+        Event::TurnCompleted { .. } | Event::TurnFailed { .. } => wake.map(|wake| wake.first),
+        Event::JobEnded { .. } | Event::JobNoticeHeld { .. } | Event::JobPortForwarded { .. } => {
+            Some(last)
+        }
+        _ => None,
+    };
+    Some(match first {
+        Some(first) => marked(conversation, first, last, &text),
+        None => text,
+    })
+}
+
+/// `line` behind the mark of the events `first` to `last` of `conversation`, in the
+/// marked form: a line with no role of its own becomes one muted piece.
+fn marked(conversation: ConversationId, first: Seq, last: Seq, line: &str) -> String {
+    let muted = if line.contains('\t') { "" } else { "muted\t" };
+    format!("{VIEW}{conversation}:{first}-{last}\t\t{muted}{line}")
+}
+
+/// The line of `event` with no mark: the plain text of its row.
+fn plain_line(
     event: &Event,
     title: Option<&str>,
     wake: Option<&Wake>,
@@ -158,11 +204,8 @@ pub(crate) fn line_with(
             };
             let head =
                 format!("efr: job notice turn finished ({}): {title}", job_words(&wake.jobs));
-            // NOTE: the hint goes on after the cut, so a long answer cannot push it out.
-            Some(match &wake.answer {
-                Some(answer) => with_extra(&format!("{head}: {answer}"), HISTORY_HINT),
-                None => one_line(&head, MAX_CHARS),
-            })
+            // NOTE: the hint goes on after the cut, so a long title cannot push it out.
+            Some(with_extra(&head, LAST_HINT))
         }
         Event::TurnFailed { error, .. } => {
             // NOTE: the hint goes on after the cut, so a long title cannot push it out.
@@ -183,36 +226,8 @@ pub(crate) fn line_with(
         Event::ApprovalRequested { .. } | Event::UserQuestionRequested { .. } => {
             Some(question_line(named, known))
         }
-        Event::JobEnded {
-            job_id,
-            state,
-            exit_code,
-            stopped_by,
-            quarantined,
-            survivors,
-            launcher_lost,
-            ran_secs,
-            ..
-        } => {
-            let mut extra = String::new();
-            if *launcher_lost {
-                extra.push_str("; its launcher was lost, and its processes may still run");
-            }
-            match survivors.len() {
-                0 => {}
-                1 => extra.push_str("; 1 process of the job may still run"),
-                count => extra.push_str(&format!("; {count} processes of the job may still run")),
-            }
-            if *state == JobState::Exited && stopped_by.is_none() {
-                return Some(exited_line(job_id, *exit_code, *ran_secs, known.command, &extra));
-            }
-            let what = job_end(*state, *exit_code, *stopped_by, *quarantined);
-            Some(with_extra(&format!("efr: job {job_id} {what}: {title}"), &extra))
-        }
-        Event::JobNoticeHeld { job_id, reason, limit, limit_of, .. } => {
-            let extra = format!("; {}", reason.words(*limit, *limit_of, false));
-            let text = format!("efr: job {job_id} waits for your next prompt: {title}");
-            Some(with_extra(&text, &extra))
+        Event::JobEnded { .. } | Event::JobNoticeHeld { .. } => {
+            JobFacts::of(event).map(|facts| job_line(facts, known.home))
         }
         Event::JobPortForwarded { job_id, listen, port, outcome, by_job, reason } => {
             // NOTE: the title comes first, so a long one is cut and the URL at the end
@@ -235,34 +250,28 @@ pub(crate) fn line_with(
 /// The most characters of a command line in a notice, so the rest of the line fits.
 const COMMAND_CHARS: usize = 60;
 
-/// The line of a job whose command ended by itself, as `TM-Endings` 11 and 12 draw it:
-/// `efr: job j3 ended after 4m 12s (exit 0) · npm run build`, muted. A failed exit
-/// code is in the error role, and `· efr jobs` ends the line, where its output is.
-/// `extra` (the processes that may still run) follows the command.
-fn exited_line(
-    job_id: &efr_protocol::JobId,
-    exit_code: Option<i32>,
-    ran_secs: u64,
-    command: Option<&str>,
-    extra: &str,
-) -> String {
-    let head = format!("efr: job {job_id} ended after {}", elapsed(Duration::from_secs(ran_secs)));
-    let mut tail = String::new();
-    if let Some(command) = command.map(|command| one_line(command.trim(), COMMAND_CHARS)) {
-        tail.push_str(&format!(" \u{b7} {command}"));
+/// The plain text of the row of `facts`, as LN7-Notices draws the row without its
+/// mark: `job j3 ended after 4m 12s · npm run build`, muted, with a path below `home` as
+/// `~/...`. The exit code of a failed exit is in the error role (`exit 101`). The
+/// command is cut first, so the end of the line (`· efr jobs`) stays.
+fn job_line(mut facts: JobFacts, home: Option<&Path>) -> String {
+    if let JobFacts::Ended { command: Some(command), .. } = &mut facts {
+        *command = one_line(command.trim(), COMMAND_CHARS);
     }
-    tail.push_str(&one_line(extra, MAX_CHARS));
-    match exit_code {
-        Some(0) => one_line(&format!("{head} (exit 0){tail}"), MAX_CHARS),
-        Some(code) => {
-            tail.push_str(" \u{b7} efr jobs");
-            painted(&[
-                ("muted", &format!("{head} ")),
-                ("error", &format!("(exit {code})")),
-                ("muted", &tail),
-            ])
+    let text = one_line(&facts.plain(elapsed, home), MAX_CHARS);
+    let exit = match &facts {
+        JobFacts::Ended { exit_code: Some(code), .. } if facts.failed() => {
+            Some(format!("exit {code}"))
         }
-        None => one_line(&format!("{head}{tail}"), MAX_CHARS),
+        _ => None,
+    };
+    // NOTE: the words of the end come before the command, so the first `exit 101` of
+    // the text is the code, also when the command holds the same words.
+    match exit.as_deref().and_then(|exit| Some((text.find(exit)?, exit))) {
+        Some((at, exit)) => {
+            painted(&[("muted", &text[..at]), ("error", exit), ("muted", &text[at + exit.len()..])])
+        }
+        None => painted(&[("muted", &text)]),
     }
 }
 
@@ -523,33 +532,6 @@ fn with_extra(text: &str, extra: &str) -> String {
     line
 }
 
-/// How a job ended, in a few words: `ended (exit 0)`, `timed out`, `stopped by you`.
-fn job_end(
-    state: JobState,
-    exit_code: Option<i32>,
-    stopped_by: Option<JobStopBy>,
-    quarantined: bool,
-) -> String {
-    match (state, stopped_by) {
-        (JobState::TimedOut, _) | (_, Some(JobStopBy::TimeLimit)) => "timed out".to_owned(),
-        (JobState::Failed, _) => "failed to start or run".to_owned(),
-        (_, Some(JobStopBy::User)) => "stopped by you".to_owned(),
-        (_, Some(JobStopBy::Model)) => "stopped by the model".to_owned(),
-        (_, Some(JobStopBy::DaemonStop)) => "stopped because efrd stopped".to_owned(),
-        (_, Some(JobStopBy::DaemonRestart)) => "stopped because efrd restarted".to_owned(),
-        (_, Some(JobStopBy::Guard)) if quarantined => {
-            "stopped: it changed git settings (quarantined)".to_owned()
-        }
-        (_, Some(JobStopBy::Guard)) => "stopped: it changed git settings".to_owned(),
-        (_, Some(JobStopBy::FullOff)) => "stopped: full mode was turned off".to_owned(),
-        (_, Some(_)) | (JobState::Stopped, None) => "stopped".to_owned(),
-        (_, None) => match exit_code {
-            Some(code) => format!("ended (exit {code})"),
-            None => "ended".to_owned(),
-        },
-    }
-}
-
 /// The notice for the `count` prompts of `conversation` that waited when the daemon
 /// stopped and were recorded as not run at the next start.
 ///
@@ -743,11 +725,12 @@ async fn notify(state: &State, envelope: &EventEnvelope, left: Option<&Left>) {
     let title = summary.title.as_deref();
     // NOTE: `job_ended` carries the first line of its command (v0.0.17), so the line of
     // a job's end reads no store.
-    let command = match &envelope.event {
-        Event::JobEnded { command, .. } => command.as_deref(),
-        _ => None,
+    let known = Known {
+        conversation: Some(conversation_id),
+        seq: Some(envelope.seq),
+        tty: Some(tty.as_str()),
+        home: Some(state.sandbox.home().path()),
     };
-    let known = Known { conversation: Some(conversation_id), tty: Some(tty.as_str()), command };
     let text = line_with(&envelope.event, title, wake.as_ref(), known).or_else(|| shell(title));
     let Some(text) = text else {
         return;
@@ -767,7 +750,9 @@ async fn notify(state: &State, envelope: &EventEnvelope, left: Option<&Left>) {
 }
 
 /// The [`Wake`] of the turn that `envelope` ends, when it is a `turn_completed` or a
-/// `turn_failed` of a job notice turn; `None` for any other event or turn.
+/// `turn_failed` of a job notice turn; `None` for any other event or turn. It reads the
+/// turn's row only: the first notice of a wake turn makes the row, so its `queued_seq`
+/// is that notice.
 pub(crate) async fn wake_turn(
     readers: &efr_store::Readers,
     conversation_id: ConversationId,
@@ -778,22 +763,11 @@ pub(crate) async fn wake_turn(
     else {
         return None;
     };
-    let (turn_id, through) = (*turn_id, envelope.seq);
+    let turn_id = *turn_id;
     let read = readers
         .with(move |conn| {
-            let Some(turn) = efr_store::conversations::turn(conn, turn_id)? else {
-                return Ok(None);
-            };
-            if !turn.wake {
-                return Ok(None);
-            }
-            let page = efr_store::events::read_turn_range(
-                conn,
-                conversation_id,
-                turn.queued_seq,
-                through,
-            )?;
-            Ok(Some(wake_of(turn.id, &turn.prompt, &page)))
+            let turn = efr_store::conversations::turn(conn, turn_id)?;
+            Ok(turn.filter(|turn| turn.wake).map(|turn| wake_of(&turn.prompt, turn.queued_seq)))
         })
         .await;
     read.unwrap_or_else(|error| {

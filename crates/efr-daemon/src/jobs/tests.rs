@@ -846,18 +846,24 @@ async fn restart_writes_a_notice_for_each_ended_job() {
     started_before(&scene, 3, 0, 0).await;
 
     let ended = scene.table.recover().await.unwrap();
+    let seqs: Vec<_> = ended
+        .iter()
+        .filter(|envelope| envelope.conversation_id == Some(other))
+        .map(|envelope| envelope.seq)
+        .collect();
     let dir = scene.dirs.dirs().runtime().join(crate::notices::NOTICES_DIR);
-    super::restart_notices(scene.store.readers(), ended, &dir).await;
+    super::restart_notices(scene.store.readers(), ended, &dir, Path::new("/home/u")).await;
 
     let text = std::fs::read_to_string(dir.join("pts-5")).unwrap();
     let lines: Vec<&str> = text.lines().collect();
-    let line = |job: &str| {
+    // NOTE: marked for `efr notice` with the event that efrd recorded at this start.
+    let line = |number: u32, seq| {
         format!(
-            "efr: job {job} stopped because efrd restarted: a conversation; its launcher was \
-             lost, and its processes may still run"
+            "view:{other}:{seq}-{seq}\t\tmuted\tjob j{number} stopped because efrd restarted \
+             \u{b7} job {number} \u{b7} processes of the job may still run"
         )
     };
-    assert_eq!(lines, [line("j1"), line("j2")]);
+    assert_eq!(lines, [line(1, seqs[0]), line(2, seqs[1])]);
     let files: Vec<_> =
         std::fs::read_dir(&dir).unwrap().flatten().map(|entry| entry.file_name()).collect();
     assert_eq!(files, ["pts-5"], "the conversation without a terminal gets none");

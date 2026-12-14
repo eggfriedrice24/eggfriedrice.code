@@ -1854,14 +1854,14 @@ A model-side peer holds no `approve` scope at all.
 ### Notices
 
 When a turn finishes or fails, an approval waits (`efr: a question waits in "<title>"
-(/dev/pts/4) · ,resume 019a7c02`, in the warning role), a background job ends (`efr: job
-j3 ended after 4m 12s (exit 0) · npm run build` for a command that ended by itself,
-with the command from `job_ended` (no store read) and a failed exit code in the error role and `· efr
-jobs` at the end; `efr: job j3 stopped by you: <title>` for a job that something
-stopped; with the processes that may still run and a lost launcher),
-or a job's notice waits for the next prompt (`...; the hourly limit of all
-conversations (12) is reached`, in the words of `HeldReason::words`),
-or efr forwards a port of a job or says why not (`efr: <title>: job j1 listens on
+(/dev/pts/4) · ,resume 019a7c02`, in the warning role), a background job ends (`job j3
+ended after 4m 12s · npm run build`, the words of `JobFacts::plain` with the command
+from `job_ended` (no store read) cut to 60 characters, a failed exit code (`exit 101`)
+in the error role and `· efr jobs` at the end; `job j3 stopped by you · npm run dev`
+for a job that something stopped; `· processes of the job may still run` when some
+may), or a job's notice waits for the next prompt (`job j7 waits for your next prompt ·
+the hourly limit of all conversations (12) is reached`, in the words of
+`HeldReason::words`), or efr forwards a port of a job or says why not (`efr: <title>: job j1 listens on
 127.0.0.1:8765 -> http://localhost:8765`; the title comes first, so a cut never takes
 the URL), or a command still runs in the hidden shell after its call answered (`efr:
 <title>: the hidden shell still runs rsync -a ...`, a wait of it that efr keeps for you
@@ -1885,13 +1885,25 @@ and is written; any other is dropped. A terminal whose subscription received a t
 last event never hears about that turn.
 
 The end of a turn that job notices started has no prompt to name. Its line names the
-jobs and adds the first line of the turn's last answer, cut to the line's limit, then
-`; efr history shows all`: `efr: job notice turn finished (job j3): <title>: The tests
-pass.; efr history shows all`. A failed one has its head in the error role and the rest
-muted: `error\tefr: job notice turn failed (job j3)\tmuted\t: <title>: <error>`
-(`notices::Wake`, read from the turn's row and its events through the end). Control and
-format characters go, as in every notice. From v0.0.12 a question of the model
-(`user_question_requested`) gets the same warning row as an approval.
+jobs and the title, then `; ,last shows it`, and holds no text of the answer (v0.0.17):
+`efr: job notice turn finished (job j3): <title>; ,last shows it`. A failed one has its
+head in the error role and the rest muted: `error\tefr: job notice turn failed (job
+j3)\tmuted\t: <title>: <error>` (`notices::Wake`, read from the turn's row alone: the
+first `job_notice` of a wake turn makes the row, so its `queued_seq` is that notice).
+Control and format characters go, as in every notice. From v0.0.12 a question of the
+model (`user_question_requested`) gets the same warning row as an approval.
+
+**The mark of a row that `efr notice` renders (v0.0.17, ADR 0032).** The line of a job
+row (a job's end, a notice that waits, a port that efr forwards) and the line of the
+end of a job notice turn start with a mark: the piece `view:<conversation id>:<first
+seq>-<last seq>` with an empty text, then the plain pieces. A job row marks its one
+event; a wake turn marks its events from its first `job_notice` to its end. The plugin
+of 0.0.17 hands the marks to `efr notice`, which writes the rows in the form of a turn,
+and prints the plain pieces when `efr` fails. A plugin of 0.0.16 paints a piece of an
+unknown role as its empty text, so it prints only the plain text. The mark is not a
+part of the 200 characters that the line's cut counts. A line of a question, of the
+end of a prompt's turn and of the hidden shell has no mark. The job ends that efrd
+records at start (`jobs::restart_notices`) are marked with the seq of their commit.
 
 **The wake of a waiting prompt (v0.0.12).** After each line that it appends to
 `notices/<tty>`, efrd writes one line to the FIFO `notices/<tty>.wake` next to it
