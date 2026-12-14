@@ -48,7 +48,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The delete guard of `auto` and full mode also reads `${HOME:?}` and the other forms
   that keep the value of `$HOME` or `$PWD`, `` `pwd` ``, a plain `rm` behind `xargs`
   of what `find ~` prints, a wrapper behind `find -exec`, `builtin cd`, `chdir`,
-  `env -C`, and a `find -path` pattern that matches each path.
+  the dir option of `env -C`, `sudo -D` and `run0 -D` (also after other options, as
+  in `sudo -u root -D / ...`), and a `find -path` pattern that matches each path.
 - A change of `config.toml` that a full turn makes and that loosens permissions stays
   held after the turn ends. Only `efr config reload` loads it.
 - 3 refused deletes in a row stop the turn, in `auto` and in full mode. The row of a
