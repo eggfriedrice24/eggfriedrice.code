@@ -27,6 +27,8 @@ into the GitHub release notes, and it stops when the section is missing.
   biggest one.
 - The full form of a call shows how many earlier lines of its output it leaves out,
   such as `… 212 earlier lines`.
+- The status row and the prompt corner say when another terminal runs a turn in the
+  same project or folder.
 
 ### Changed
 
