@@ -18,8 +18,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use efr_protocol::{
-    Event, ExitInfo, ForwardOutcome, GuardForm, JobCgroup, JobFacts, JobId, JobInfo, JobState,
-    JobStopBy, JobWords, OUTPUT_HINT, STILL_RUNS, command_line, refused_tries,
+    Event, ExitInfo, ForwardOutcome, GuardForm, JobCgroup, JobFacts, JobId, JobInfo, JobPart,
+    JobState, JobStopBy, JobWords, command_line, refused_tries,
 };
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 use efr_stdx::text::{byte_size, elapsed};
@@ -370,18 +370,25 @@ fn ended_pieces(
     let room = super::lane_room(options).saturating_sub(taken);
     let command = words.command.as_deref().map(one_line);
     let pieces = |output: bool, command: Option<&str>, form: GuardForm| -> Pieces {
-        let mut pieces = vec![(head.to_owned(), Tone::Dim)];
-        if let Some(code) = words.exit {
-            pieces.push(("  ".to_owned(), Tone::Dim));
-            pieces.push((format!("exit {code}"), Tone::Failure));
+        let mut pieces = Pieces::new();
+        for (part, gap, text) in words.parts(form) {
+            let text = match part {
+                JobPart::Head => head.to_owned(),
+                JobPart::Command => match command {
+                    Some(command) => command.to_owned(),
+                    None => continue,
+                },
+                JobPart::Output if !output => continue,
+                _ => one_line(&text),
+            };
+            let gap = gap.text(sep);
+            if part == JobPart::Exit {
+                pieces.push((gap.to_owned(), Tone::Dim));
+                pieces.push((text, Tone::Failure));
+            } else {
+                pieces.push((format!("{gap}{text}"), Tone::Dim));
+            }
         }
-        if let Some(guard) = &words.guard {
-            let before = if guard.stopped { " " } else { sep };
-            pieces.push((format!("{before}{}", one_line(&guard.words(form))), Tone::Dim));
-        }
-        let parts = [command, words.still_runs.then_some(STILL_RUNS)];
-        let parts = parts.into_iter().chain([output.then_some(OUTPUT_HINT)]).flatten();
-        pieces.extend(parts.map(|part| (format!("{sep}{part}"), Tone::Dim)));
         pieces
     };
     let fits = |pieces: &Pieces| pieces_width(pieces, method) <= fit;

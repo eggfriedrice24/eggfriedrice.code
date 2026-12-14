@@ -561,6 +561,18 @@ fn a_job_that_ended_by_itself_is_the_line_of_the_design() {
     assert!(text.ends_with("... \u{b7} efr jobs"), "{text}");
 }
 
+/// A line of pieces over its limit is cut as one text: the roles of its start stay.
+#[test]
+fn a_cut_of_pieces_keeps_their_roles_and_ends_with_the_mark() {
+    let pieces = || vec![("muted", "head  ".to_owned()), ("error", "ex...".to_owned())];
+    assert_eq!(crate::notices::cut_pieces(pieces(), 12), pieces());
+    assert_eq!(
+        crate::notices::cut_pieces(pieces(), 11),
+        [("muted", "head  ".to_owned()), ("error", "ex...".to_owned())]
+    );
+    assert_eq!(crate::notices::cut_pieces(pieces(), 9), [("muted", "head  ...".to_owned())]);
+}
+
 #[test]
 fn held_notice_line_names_reason() {
     let held = |reason, limit, limit_of| Event::JobNoticeHeld {

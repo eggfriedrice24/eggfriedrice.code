@@ -284,26 +284,87 @@ pub const STILL_RUNS: &str = "processes of the job may still run";
 /// output.
 pub const OUTPUT_HINT: &str = "efr jobs";
 
+/// One part of the row of a job event ([`JobWords::parts`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobPart {
+    /// [`JobWords::head`].
+    Head,
+    /// `exit 101`, which a row paints in the error role.
+    Exit,
+    /// [`JobWords::guard`].
+    Guard,
+    /// [`JobWords::reason`].
+    Reason,
+    /// [`JobWords::command`].
+    Command,
+    /// [`STILL_RUNS`].
+    StillRuns,
+    /// [`OUTPUT_HINT`].
+    Output,
+}
+
+/// What comes before a part of a job row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JobGap {
+    /// Nothing: the head.
+    None,
+    /// Two spaces: the exit status after the head.
+    Two,
+    /// One space: the words of the guard after `stopped:`.
+    Space,
+    /// The separator with a space at each side of it.
+    Separator,
+}
+
+impl JobGap {
+    /// The text of the gap, with `separator` the whole text of
+    /// [`Separator`](Self::Separator), such as ` · `.
+    pub fn text(self, separator: &str) -> &str {
+        match self {
+            JobGap::None => "",
+            JobGap::Two => "  ",
+            JobGap::Space => " ",
+            JobGap::Separator => separator,
+        }
+    }
+}
+
 impl JobWords {
-    /// The parts after the head and its exit status, in order, with `separator` (such as
-    /// `·`) between them and a space at each side of it. The words of the guard follow
-    /// the head with a space when the guard stopped the job.
-    pub fn joined(&self, separator: &str) -> String {
-        let mut text = self.head.clone();
+    /// The parts of the row in their order, each with its gap and its words, the guard
+    /// in `form`: the head, two spaces and the exit status, the guard (after a space
+    /// when it stopped the job, else after the separator), then after the separator
+    /// the reason, the command, [`STILL_RUNS`] and [`OUTPUT_HINT`]. The one order of
+    /// [`joined`](Self::joined), of efrd's painted notice and of each row that a client
+    /// fits to its width.
+    pub fn parts(&self, form: GuardForm) -> Vec<(JobPart, JobGap, String)> {
+        let mut parts = vec![(JobPart::Head, JobGap::None, self.head.clone())];
         if let Some(code) = self.exit {
-            text.push_str(&format!("  exit {code}"));
+            parts.push((JobPart::Exit, JobGap::Two, format!("exit {code}")));
         }
-        let sep = format!(" {separator} ");
         if let Some(guard) = &self.guard {
-            text.push_str(if guard.stopped { " " } else { sep.as_str() });
-            text.push_str(&guard.words(GuardForm::Whole));
+            let gap = if guard.stopped { JobGap::Space } else { JobGap::Separator };
+            parts.push((JobPart::Guard, gap, guard.words(form)));
         }
-        let parts = [self.reason.as_deref(), self.command.as_deref()].into_iter().flatten();
-        let flags = [(self.still_runs, STILL_RUNS), (self.output, OUTPUT_HINT)];
-        let parts = parts.chain(flags.into_iter().filter_map(|(on, part)| on.then_some(part)));
-        for part in parts {
-            text.push_str(&sep);
-            text.push_str(part);
+        let texts = [
+            (JobPart::Reason, self.reason.as_deref()),
+            (JobPart::Command, self.command.as_deref()),
+            (JobPart::StillRuns, self.still_runs.then_some(STILL_RUNS)),
+            (JobPart::Output, self.output.then_some(OUTPUT_HINT)),
+        ];
+        parts.extend(texts.into_iter().filter_map(|(part, text)| {
+            text.map(|text| (part, JobGap::Separator, text.to_owned()))
+        }));
+        parts
+    }
+
+    /// The whole row, with `separator` (such as `·`) between the parts and a space at
+    /// each side of it ([`parts`](Self::parts)).
+    pub fn joined(&self, separator: &str) -> String {
+        let sep = format!(" {separator} ");
+        let mut text = String::new();
+        for (_, gap, words) in self.parts(GuardForm::Whole) {
+            text.push_str(gap.text(&sep));
+            text.push_str(&words);
         }
         text
     }

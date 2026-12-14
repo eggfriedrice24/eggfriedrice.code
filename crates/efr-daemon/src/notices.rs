@@ -74,8 +74,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use efr_protocol::{
-    ApprovedBy, CallId, ConversationId, ErrorCode, Event, EventEnvelope, HeldReason, InputWait,
-    JobFacts, Scope, Seq, ShellCommandEnd,
+    ApprovedBy, CallId, ConversationId, ErrorCode, Event, EventEnvelope, GuardForm, HeldReason,
+    InputWait, JobFacts, JobPart, Scope, Seq, ShellCommandEnd,
 };
 use efr_stdx::text::{INPUT_WAITS, QUESTION_WAITS, elapsed, notice_body, notice_place, one_line};
 use jiff::Timestamp;
@@ -227,7 +227,7 @@ fn plain_line(
             Some(question_line(named, known))
         }
         Event::JobEnded { .. } | Event::JobNoticeHeld { .. } => {
-            JobFacts::of(event).map(|facts| job_line(facts, known.home))
+            JobFacts::of(event).map(|facts| job_line(&facts, known.home))
         }
         Event::JobPortForwarded { job_id, listen, port, outcome, by_job, reason } => {
             // NOTE: the title comes first, so a long one is cut and the URL at the end
@@ -253,26 +253,52 @@ const COMMAND_CHARS: usize = 60;
 /// The plain text of the row of `facts`, as LN7-Notices draws the row without its
 /// mark: `job j3 ended after 4m 12s · npm run build`, muted, with a path below `home` as
 /// `~/...`. The exit code of a failed exit is in the error role (`exit 101`). The
-/// command is cut first, so the end of the line (`· efr jobs`) stays.
-fn job_line(mut facts: JobFacts, home: Option<&Path>) -> String {
-    if let JobFacts::Ended { command: Some(command), .. } = &mut facts {
+/// command is cut first, so the end of the line (`· efr jobs`) stays. The parts and
+/// their order are the one list [`efr_protocol::JobWords::parts`].
+fn job_line(facts: &JobFacts, home: Option<&Path>) -> String {
+    let mut words = facts.words(elapsed, home);
+    if let Some(command) = &mut words.command {
         *command = one_line(command.trim(), COMMAND_CHARS);
     }
-    let text = one_line(&facts.plain(elapsed, home), MAX_CHARS);
-    let exit = match &facts {
-        JobFacts::Ended { exit_code: Some(code), .. } if facts.failed() => {
-            Some(format!("exit {code}"))
-        }
-        _ => None,
+    let mut pieces: Vec<(&str, String)> = Vec::new();
+    let mut add = |role: &'static str, text: &str| match pieces.last_mut() {
+        Some((last, line)) if *last == role => line.push_str(text),
+        _ if text.is_empty() => {}
+        _ => pieces.push((role, text.to_owned())),
     };
-    // NOTE: the words of the end come before the command, so the first `exit 101` of
-    // the text is the code, also when the command holds the same words.
-    match exit.as_deref().and_then(|exit| Some((text.find(exit)?, exit))) {
-        Some((at, exit)) => {
-            painted(&[("muted", &text[..at]), ("error", exit), ("muted", &text[at + exit.len()..])])
-        }
-        None => painted(&[("muted", &text)]),
+    for (part, gap, text) in words.parts(GuardForm::Whole) {
+        add("muted", gap.text(" \u{b7} "));
+        add(if part == JobPart::Exit { "error" } else { "muted" }, &text);
     }
+    let pieces = cut_pieces(pieces, MAX_CHARS);
+    let pieces: Vec<(&str, &str)> = pieces.iter().map(|(role, text)| (*role, &**text)).collect();
+    painted(&pieces)
+}
+
+/// The `pieces` of one line cut to `max` characters in all, as [`one_line`] cuts one
+/// text: a longer line keeps `max - 3` characters and ends with `...`.
+fn cut_pieces(pieces: Vec<(&str, String)>, max: usize) -> Vec<(&str, String)> {
+    let total: usize = pieces.iter().map(|(_, text)| text.chars().count()).sum();
+    if total <= max {
+        return pieces;
+    }
+    let mut room = max.saturating_sub(3);
+    let mut cut = Vec::new();
+    for (role, text) in pieces {
+        let kept: String = text.chars().take(room).collect();
+        room -= kept.chars().count();
+        if !kept.is_empty() {
+            cut.push((role, kept));
+        }
+        if room == 0 {
+            break;
+        }
+    }
+    match cut.last_mut() {
+        Some((_, text)) => text.push_str("..."),
+        None => cut.push(("muted", "...".to_owned())),
+    }
+    cut
 }
 
 /// The line of a question that waits, as `TM-Endings` 13 draws it, in the warning

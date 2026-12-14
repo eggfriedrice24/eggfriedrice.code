@@ -5,7 +5,7 @@ use pretty_assertions::assert_eq;
 use rstest::rstest;
 use serde_json::json;
 
-use super::{GuardForm, GuardFound, JobFacts};
+use super::{GuardForm, GuardFound, JobFacts, JobGap, JobPart};
 use crate::{FLOOR_CREATED, HeldReason, JobId, JobState, JobStopBy, SurfaceChange, WakeLimitOf};
 
 /// The running time as `efr_stdx::text::elapsed` writes it, for the cases here.
@@ -191,6 +191,19 @@ fn an_end_that_changed_git_settings_names_them_in_a_part_of_its_own() {
     assert_eq!(words.command.as_deref(), Some("./setup.sh"));
     assert!(words.output && !words.still_runs);
     assert_eq!(words.joined("-"), plain(&facts).replace('\u{b7}', "-"));
+    let parts: Vec<(JobPart, JobGap)> =
+        words.parts(GuardForm::Short).into_iter().map(|(part, gap, _)| (part, gap)).collect();
+    assert_eq!(
+        parts,
+        [
+            (JobPart::Head, JobGap::None),
+            (JobPart::Exit, JobGap::Two),
+            (JobPart::Guard, JobGap::Separator),
+            (JobPart::Command, JobGap::Separator),
+            (JobPart::Output, JobGap::Separator),
+        ]
+    );
+    assert_eq!(words.parts(GuardForm::Short)[2].2, "git settings");
 }
 
 #[rstest]

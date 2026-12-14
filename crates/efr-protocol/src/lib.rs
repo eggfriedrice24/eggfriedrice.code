@@ -85,7 +85,8 @@ pub use ids::{
     QuestionId, RequestId, Seq, TurnId, UndoId,
 };
 pub use jobs::facts::{
-    GuardForm, GuardFound, JobFacts, JobWords, OUTPUT_HINT, STILL_RUNS, refused_tries,
+    GuardForm, GuardFound, JobFacts, JobGap, JobPart, JobWords, OUTPUT_HINT, STILL_RUNS,
+    refused_tries,
 };
 pub use jobs::{
     BATCH_HEAD, BATCH_TAIL, ForwardOutcome, HeldReason, JOB_COMMAND_CHARS, JobCgroup, JobId,
