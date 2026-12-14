@@ -275,14 +275,30 @@ pub(crate) fn netview_words(status: &SandboxStatus) -> String {
     format!("no ({})", one_line(reason))
 }
 
+/// The reason [`ModeFallback::CARRIED_FULL_REASON`] in a narrow lane.
+const CARRIED_FULL_SHORT: &str = "full needs ,mode full here";
+
 /// The note at the start of a turn whose mode fell back, such as `auto is not
 /// available here; this turn runs as cautious: Landlock ABI 6 found`. A turn that asked
 /// for full mode names only why, because full mode itself needs no sandbox: `this turn
-/// runs as auto: a turn that a job notice starts runs with at most auto`.
-pub(crate) fn fallback_note(fallback: &ModeFallback, mode: Mode) -> String {
+/// runs as auto: a turn that a job notice starts runs with at most auto`. `options`
+/// are the options of the lane: when the note of a carried full mode does not fit
+/// there, it says `this turn runs as auto: full needs ,mode full here` (LN8-Pickup).
+pub(crate) fn fallback_note(
+    fallback: &ModeFallback,
+    mode: Mode,
+    options: &RenderOptions,
+) -> String {
     let reason = one_line(&fallback.reason);
     if fallback.asked == Mode::Full {
-        return format!("this turn runs as {mode}: {reason}");
+        let note = format!("this turn runs as {mode}: {reason}");
+        let fit = super::lane_fit(options);
+        if fallback.reason == ModeFallback::CARRIED_FULL_REASON
+            && !fits(&note, fit, options.width_method())
+        {
+            return format!("this turn runs as {mode}: {CARRIED_FULL_SHORT}");
+        }
+        return note;
     }
     format!("{} is not available here; this turn runs as {mode}: {reason}", fallback.asked)
 }

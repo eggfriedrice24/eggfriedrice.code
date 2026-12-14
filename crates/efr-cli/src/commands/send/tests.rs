@@ -922,6 +922,77 @@ async fn a_change_of_conversation_is_the_only_first_line() {
     assert_eq!(captured.stderr(), "=> new conversation at home (the last one was idle for 13 h)\n");
 }
 
+/// LN8-Pickup: the `↪` row of a pick-up names the mode that the turn took from the
+/// conversation when the corner showed another one (`EFR_SHOWN_MODE`); with the same
+/// mode, or with no variable (a plain `efr send`), it has no mode part.
+#[tokio::test]
+async fn a_pick_up_names_the_mode_of_its_turn_when_the_corner_showed_another() {
+    let cases = [
+        (Some("auto"), " - runs as cautious"),
+        (Some("cautious"), ""),
+        (None, ""),
+        (Some("yolo"), ""),
+    ];
+    for (shown, mode) in cases {
+        let env = TestEnv::new();
+        let daemon = env.listen();
+        let vars: Vec<(Var, &str)> = shown.map(|word| (Var::ShownMode, word)).into_iter().collect();
+        let ctx = Context { env: Env::fixed(vars), ..env.context() };
+        let (mut out, captured) = capture();
+        let line = command(&["send", "--", "why does the proxy test still fail?"]);
+        let route = efr_protocol::Routed {
+            scope: efr_protocol::RouteLabel {
+                scope: efr_protocol::RouteScope::Project(
+                    "0192f0c1-7a00-7000-8000-0000000a4401".parse().unwrap(),
+                ),
+                name: Some("app".to_owned()),
+                dir: "/home/user/p/app".into(),
+            },
+            switch: Some(efr_protocol::Switch::PickedUp {
+                title: Some("fix the proxy test".to_owned()),
+                updated_at: now() - jiff::SignedDuration::from_mins(25),
+            }),
+            hint: None,
+        };
+        let settings = EffectiveSettings {
+            mode: Mode::Cautious,
+            mode_pick: Some(Mode::Cautious),
+            ..effective(OverriddenSettings::default())
+        };
+        let result = PromptSendResult {
+            settings: Some(settings),
+            route: Some(Box::new(route)),
+            ..sent(false)
+        };
+        let script = async {
+            let mut conn = daemon.accept().await;
+            let (id, _) = conn.request().await;
+            conn.reply(id, &result).await;
+            let (sub, _) = conn.request().await;
+            let done = Event::TurnCompleted {
+                turn_id: turn(),
+                usage: None,
+                changes: None,
+                context: None,
+                stop: None,
+                undo: None,
+            };
+            conn.item(sub, &item(12, done)).await;
+            conn.until_closed().await;
+        };
+        let (exit, ()) = tokio::join!(run::run(&line, &ctx, &mut out), script);
+        assert_eq!(exit, Exit::Success);
+        assert_eq!(
+            captured.stderr(),
+            format!(
+                "=> picked up \"fix the proxy test\" in app (25 min ago){mode} - ,new starts \
+                 fresh\n"
+            ),
+            "{shown:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn the_repo_hint_shows_with_no_line_of_the_scope() {
     let env = TestEnv::new();

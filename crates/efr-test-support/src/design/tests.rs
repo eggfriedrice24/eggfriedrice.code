@@ -388,6 +388,11 @@ fn the_boards_of_rounds_7_and_8_load_with_the_corrections_of_slice_2() {
     // G5 and G7.
     assert!(texts("LN7-Ends", 11).iter().any(|row| row.contains(" \u{b7} docs/shot.png \u{b7} ")));
     assert!(texts("LN7-Calls", 25)[0].ends_with("exit 101 \u{b7} 3m 02s"));
+    // G12: the `↪` row of a pick-up stands in the lane; at 60 it drops `in app` too.
+    assert_eq!(
+        texts("LN8-Pickup", 10)[1],
+        "  \u{21aa} picked up \"fix the proxy test\" \u{b7} ,new starts fresh"
+    );
     // Today's look and the options that lost are not there.
     for (board, number) in [("LN7-Calls", 1), ("LN7-Calls", 22), ("LN8-Refusals", 30)] {
         assert!(Frame::load(board, number).is_err(), "{board} {number}");

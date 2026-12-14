@@ -13,10 +13,10 @@ use serde_json::json;
 
 use super::{
     Block, COMMAND, DETAIL, LANE, Piece, Spacing, Tone, Wrapped, ago, approval_heading,
-    approval_summary, call_text, code_block, cut, cut_middle, cut_path_middle, cut_pieces,
-    cut_pieces_at_words, cut_words, files, grouped, lane_rows, lines, local_time, markdown_words,
-    one_line, paint, path_cut, row_room, run_heading, size, tilde_in, tokens, took, tool_result,
-    until, usage_line, wrap_command, wrap_spans, wrap_words,
+    approval_summary, call_text, code_block, cut, cut_middle, cut_middle_words, cut_path_middle,
+    cut_pieces, cut_pieces_at_words, cut_words, files, grouped, lane_rows, lines, local_time,
+    markdown_words, one_line, paint, path_cut, row_room, run_heading, size, tilde_in, tokens, took,
+    tool_result, until, usage_line, wrap_command, wrap_spans, wrap_words,
 };
 use crate::testing::{FAILED_UNITS, FROM_SRC, now};
 
@@ -765,6 +765,23 @@ fn a_cut_in_the_middle_keeps_the_end_of_a_line_of_output() {
     // A line that fits stays whole; no room for the end gives the cut of the start.
     assert_eq!(cut_middle("short", 10, 18, MORE, WidthMethod::CodePoint), "short");
     assert_eq!(cut_middle(panic, 12, 18, MORE, WidthMethod::CodePoint), "thread 'tur\u{2026}");
+}
+
+/// The cut in the middle at words (the title of a pick-up, LN8-Pickup): the last words
+/// in at most half of the room, the first words in the rest; whole when it fits; the
+/// cut of `cut_middle` when a side keeps no whole word.
+#[test]
+fn a_middle_cut_at_words_keeps_whole_words_on_both_sides() {
+    let cut = |text: &str, room: usize, more: &str| {
+        cut_middle_words(text, room, more, WidthMethod::CodePoint)
+    };
+    assert_eq!(cut("fix the proxy test", 18, MORE), "fix the proxy test");
+    assert_eq!(cut("fix the proxy test", 16, MORE), "fix the\u{2026}test");
+    assert_eq!(cut("fix the proxy test", 16, "..."), "fix the...test");
+    assert_eq!(cut("fix the proxy test", 17, MORE), "fix the\u{2026}test");
+    assert_eq!(cut("make the proxy test wait for the port", 22, MORE), "make the\u{2026}the port");
+    // One long word: the cut of `cut_middle`.
+    assert_eq!(cut("abcdefghijklmnop", 9, MORE), "abcd\u{2026}mnop");
 }
 
 /// The cut of a command (LN8-Refusals 2): 3/5 of what stays is its start, the rest its

@@ -10,7 +10,7 @@ state and never writes the daemon's database or credentials.
 
 | Command | Protocol | Notes |
 |---|---|---|
-| `efr send [--context-json <json>] [--last-command <text>] [--conversation <id>] [--mode <m>] [--model <id>] [--effort <e>] [--] [prompt]` | `prompt.send`, then `conversation.subscribe` after the prompt's `seq`, with `conversation.history` for the events that a cut snapshot leaves out; from the input row `turn.steer`, `prompt.send`, `turn.interrupt` and `prompt.withdraw` | follows the turn until it ends, and then each prompt queued from its input row; the prompts of `EFR_QUEUED_PROMPTS` (one per line, from a paste of `,` lines) go behind it into its conversation, with the same handover: with the input row all at once, as Tab queues them, and the view follows each one; without the row each one when the turn before it ended; when efrd refuses one, it and those after it go into the row with the note `not queued: <message>`, and those that never went go back to the shell as `, ` lines (`draft.rs`); `efr new` does the same; a reply has no first line of its own: only when the result's `route` names a switch of the terminal's conversation does an event line come (`format/route.rs`), such as `↪ back to "fix the tests" in app (2 h ago)`; when `route.hint` names a git repository at home, one line says so, such as `⌂ ~/p/tool is a git repo but not a project: writes there ask you. efr project add ~/p/tool` (the sentence muted, the command in `code`; a path that is no plain shell word shows in full, in single quotes); typed by hand on a terminal, the context names efr's parent as its shell when that runs on the same terminal (`tty_nr` of `/proc/<ppid>/stat` against the device of stdin) |
+| `efr send [--context-json <json>] [--last-command <text>] [--conversation <id>] [--mode <m>] [--model <id>] [--effort <e>] [--] [prompt]` | `prompt.send`, then `conversation.subscribe` after the prompt's `seq`, with `conversation.history` for the events that a cut snapshot leaves out; from the input row `turn.steer`, `prompt.send`, `turn.interrupt` and `prompt.withdraw` | follows the turn until it ends, and then each prompt queued from its input row; the prompts of `EFR_QUEUED_PROMPTS` (one per line, from a paste of `,` lines) go behind it into its conversation, with the same handover: with the input row all at once, as Tab queues them, and the view follows each one; without the row each one when the turn before it ended; when efrd refuses one, it and those after it go into the row with the note `not queued: <message>`, and those that never went go back to the shell as `, ` lines (`draft.rs`); `efr new` does the same; a reply has no first line of its own: only when the result's `route` names a switch of the terminal's conversation does an event line come (`format/route.rs`), such as `↪ back to "fix the tests" in app (2 h ago)`; a pick-up names the mode of its turn when `EFR_SHOWN_MODE` names another one, `↪ picked up "fix the proxy test" in app (25 min ago) · runs as cautious · ,new starts fresh` (the mode in `text`; no mode part next to a fallback row), and in a narrow lane it drops the age, then the place, then ` starts fresh`, and last cuts the title in its middle at its words (LN8-Pickup); when `route.hint` names a git repository at home, one line says so, such as `⌂ ~/p/tool is a git repo but not a project: writes there ask you. efr project add ~/p/tool` (the sentence muted, the command in `code`; a path that is no plain shell word shows in full, in single quotes); typed by hand on a terminal, the context names efr's parent as its shell when that runs on the same terminal (`tty_nr` of `/proc/<ppid>/stat` against the device of stdin) |
 | `efr send --steer [--context-json <json>] [--conversation <id>] [--] [text]` | `conversations.list` with `tty` to find the terminal's current conversation (the one of its last prompt; an older efrd ignores the filter, and the scan of the pages finds the newest row with the tty), `turn.steer` | `--conversation <id>` skips the lookup; a steer takes no turn settings |
 | `efr new [--context-json <json>] [--last-command <text>] [--mode <m>] [--model <id>] [--effort <e>] [--] [prompt]` | `prompt.send` with `new_conversation` | the prompt is required (exit 2 without one); the plugin's bare `,new` sends nothing and makes the next `,` line run `efr new` |
 | `efr settings [--mode <m>] [--model <id>] [--effort <e>]` | `models.list`; `admin.status` for `--mode auto` and `--mode full` | the mode, model and effort that a prompt with these values would use, one `key = value  # source; choices: ...` line each; a value the daemon would refuse exits 2 with the choices; `--mode auto` with a sandbox that is not available prints a warning on stderr with the reason (turns run as `cautious`); `--mode full` exits 2 with the daemon's text, and prints nothing on stdout, when the config does not allow full mode (`full mode is off; to turn it on, run efr config set permissions.allow_full true ...`) or efrd cannot run it (`full mode cannot run: efrd runs as root`), else it prints two lines on stderr: `full mode for this terminal: no sandbox, no questions` and `efr undo reverts the project and the files efr saw · ,mode default goes back`. A daemon that does not report full mode leaves the check to `permissions.allow_full` as `efr` reads the file; the daemon checks each prompt again. Only the flag checks and warns: `EFR_MODE=full` (the terminal's choice that the plugin hands over) does not |
@@ -84,7 +84,9 @@ is still in the input row when they end (`draft.rs`, below), and `EFR_MODE_FILE`
 `efr` puts the mode that the terminal takes from its conversation (`mode_file.rs`):
 `efr send` and `efr new` after a turn that ran in the conversation's mode because its
 prompt named no mode (never `full`; nothing after a turn that fell back), and `efr
-resume` after a resume of a conversation with a mode (also `full`).
+resume` after a resume of a conversation with a mode (also `full`). It sets
+`EFR_SHOWN_MODE` to the mode that the corner shows: the `↪` row of a pick-up names
+the mode of the turn only when it is another one (`mode_file::runs_as`, LN8-Pickup).
 
 Turn settings: `efr send` and `efr new` ask for a permission mode, a model and a
 reasoning effort with `--mode`, `--model` and `--effort`, else with `EFR_MODE`,
@@ -927,7 +929,9 @@ Replies:
   starts with `this turn runs as <mode>: <reason>`, such as `this turn runs as auto: a
   turn that a job notice starts runs with at most auto` or, for a prompt with no mode
   in a conversation whose pick is `full`, `this turn runs as auto: full mode needs
-  ,mode full in this terminal`: full mode needs no sandbox.
+  ,mode full in this terminal`: full mode needs no sandbox. In a lane where that note
+  does not fit, it is `this turn runs as auto: full needs ,mode full here`, in the view
+  and in `efr history` (LN8-Pickup).
 - Full mode (`docs/permissions.md`, "Full mode"). A turn whose `turn_started` says
   `mode: full` has no line of its own (`,mode full` says it once). Each `exit_judged`
   with the judge `full` and an allow counts what its exit opens, as the reviewer's lines
@@ -2193,7 +2197,8 @@ mode) and on (the warning on stderr once per `,mode full`, and never for a bare
 `EFR_MODE_FILE` (a pick-up takes the mode word with the muted line of `,mode`, never
 `full` and no word that is no mode; `,resume` runs `,mode <word>`, also for `full`, and
 a refusal keeps the mode; a mode file that an interrupted run left never reaches the
-command line), the handover of `EFR_MODE`,
+command line), the mode of the corner in `EFR_SHOWN_MODE` for the one command, the
+handover of `EFR_MODE`,
 `EFR_MODEL` and `EFR_EFFORT` to `,` and `,new` and not to `,!` or `,compact`,
 `,compact` with its focus in `EFR_PROMPT` and no last command (a bare one too, and
 one typed at a terminal with quotes, `$`, `*` and `!!`, which arrive as typed, and

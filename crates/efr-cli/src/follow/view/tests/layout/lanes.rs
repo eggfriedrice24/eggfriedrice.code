@@ -52,6 +52,16 @@ fn row_of(rows: &[String], start: &str) -> usize {
     at.unwrap_or_else(|| panic!("no row starts with {start:?}: {rows:#?}"))
 }
 
+/// The options of a frame of a board, with the ASCII glyphs of a frame that names them.
+fn frame_options(frame: &Frame) -> RenderOptions {
+    let options = design_options(frame.depth, frame.cols);
+    if frame.caption.as_deref().is_some_and(|caption| caption.contains("ASCII")) {
+        options.with_glyphs(&Glyphs::ASCII)
+    } else {
+        options
+    }
+}
+
 /// The row of the plain frame `name` that starts with `start`, without its spaces at
 /// the end.
 fn frame_row(name: &str, start: &str) -> String {
@@ -67,6 +77,7 @@ mod fold;
 mod full;
 mod live;
 mod notices;
+mod pickup;
 mod questions;
 mod refusals;
 
@@ -215,9 +226,10 @@ fn in_a_window_of_140_the_rows_of_work_are_cut_at_99_columns() {
 }
 
 /// The `↪` line of a conversation that the terminal picked up and the `⇄` line of a switch
-/// of model stand in the lane. At 60 columns a line wider than the window is cut after a
-/// whole word with `…`, so no part of it wraps to column 0 (D22, D23). At 100 columns
-/// and through a pipe they stay whole.
+/// of model stand in the lane. At 60 columns the `⇄` line, wider than the window, is cut
+/// after a whole word with `…`, so no part of it wraps to column 0 (D22, D23); the `↪`
+/// line drops its parts instead (LN8-Pickup). At 100 columns and through a pipe they
+/// stay whole.
 #[test]
 fn the_route_rows_stay_in_the_lane_at_60_columns() {
     let scope = efr_protocol::RouteLabel {
@@ -242,9 +254,9 @@ fn the_route_rows_stay_in_the_lane_at_60_columns() {
         from: side("anthropic-api.work-account"),
         to: side("anthropic-api.personal-account"),
     };
-    let acts = |glyphs: &Glyphs| -> Vec<Act> {
-        let route =
-            crate::format::route::switch_line(&picked, &scope, crate::testing::now(), None, glyphs);
+    let acts = |options: &RenderOptions| -> Vec<Act> {
+        let now = crate::testing::now();
+        let route = crate::format::route::switch_line(&picked, &scope, now, None, None, options);
         let mut acts = vec![Act::Route(route)];
         acts.extend(self::acts(turns::rex()));
         acts.insert(2, Sent(10, switched.clone()));
@@ -253,7 +265,7 @@ fn the_route_rows_stay_in_the_lane_at_60_columns() {
     let width = |row: &str| display_width(row, WidthMethod::CodePoint);
     for cols in [60, 100] {
         let options = RenderOptions::new(cols).with_colour(ColourMode::None);
-        let acts = acts(options.glyphs());
+        let acts = acts(&options);
         let size = Size { cols, rows: 60 };
         let Played { screen, .. } =
             played_at(turns::HOME, turns::turn(), LOOK, options, size, &acts);
@@ -262,21 +274,23 @@ fn the_route_rows_stay_in_the_lane_at_60_columns() {
             let row = &rows[row_of(&rows, start)];
             assert_eq!(column(row), 2, "{cols}: {row:?}");
             assert!(width(row) <= usize::from(cols), "{cols}: {row:?}");
-            assert_eq!(row.contains('\u{2026}'), cols == 60, "{cols}: {row:?}");
+            let cut = cols == 60 && start.starts_with('\u{21c4}');
+            assert_eq!(row.contains('\u{2026}'), cut, "{cols}: {row:?}");
+        }
+        if cols == 60 {
+            let row = &rows[row_of(&rows, "\u{21aa} picked up")];
+            let shortest =
+                "\u{21aa} picked up \"find where rex gets started at login\" \u{b7} ,new";
+            assert_eq!(row.trim(), shortest);
         }
         let answer = row_of(&rows, "\u{25cf} rex");
         let work = &rows[..answer];
         assert!(work.iter().all(|row| row.is_empty() || column(row) == 2), "{rows:#?}");
     }
     let piped = RenderOptions::new(60).with_terminal(false);
-    let Played { err, .. } = played_at(
-        turns::HOME,
-        turns::turn(),
-        LOOK,
-        piped,
-        Size::default(),
-        &acts(&Glyphs::UNICODE),
-    );
+    let acts = acts(&piped);
+    let Played { err, .. } =
+        played_at(turns::HOME, turns::turn(), LOOK, piped, Size::default(), &acts);
     assert!(err.contains("(just now) \u{b7} ,new starts fresh\n"), "{err}");
     assert!(
         err.contains("was work-account/claude-opus-5-5 high \u{b7} cache starts cold"),

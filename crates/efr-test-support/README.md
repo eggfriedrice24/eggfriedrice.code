@@ -75,7 +75,12 @@ directories, a store and provider traffic from one place and never from the mach
   corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options
   that lost are not there. G1 cuts the label of LN7-Calls 13 after its last whole word
   (`enable rex and check…`), as a row of work cuts a label, not in the middle of a word
-  as the plan drew it. The phone board AP-Floor is not exported.
+  as the plan drew it. G12 moves the `↪` row of LN8-Pickup 2 columns in, into the
+  lane, where the view writes it (as LN7-Wake draws its `↪` row), so at 60 columns the
+  row with no mode part drops `in app` too, the ASCII row (its mark `=>` is one cell
+  wider) cuts its title at its words, `"fix the...test"`, and no blank row stands
+  between it (or the fallback row under it) and the first call. The phone board
+  AP-Floor is not exported.
   `fixtures/design/lanes/<name>.txt` are plain
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
@@ -130,11 +135,13 @@ directories, a store and provider traffic from one place and never from the mach
   before the answer or while it streams), `wake(conversation, answer)` for the turn of
   LN7-Wake that the notice of job j1 starts (a read of its output in the scratch dir
   of `conversation` under `SCRATCH_ROOT`, then `WAKE_FINISHED`, `WAKE_LONGER` or,
-  with no answer, the failed login of `WAKE_FAILED`), and the commands
-  and purposes of their shell calls
+  with no answer, the failed login of `WAKE_FAILED`), `pickup(mode)` for the turn of
+  LN8-Pickup in the mode of the picked-up conversation `PICKUP_TITLE` (`full` runs as
+  `auto` with the fallback of a carried full mode; a read, then `PICKUP_ANSWER`), and
+  the commands and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
-  `long_cautious()`, `clean_home()`, `refused_deletes()`, `rebuild()` and
-  `stopped_clean()` runs in `auto`
+  `long_cautious()`, `clean_home()`, `refused_deletes()`, `rebuild()`,
+  `stopped_clean()` and `pickup(mode)` runs in `auto`
   (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.
   `Frame::load(board,

@@ -221,7 +221,8 @@ impl Play {
                 &app(),
                 at(0),
                 Some(std::path::Path::new("/home/user")),
-                view.options.glyphs(),
+                None,
+                &view.options,
             );
             let step = view.event_row(&line, size);
             screen.write(&step.out);

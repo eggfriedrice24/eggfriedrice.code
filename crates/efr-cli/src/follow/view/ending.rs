@@ -92,7 +92,8 @@ impl TurnView {
         };
         let fallback = settings.as_ref().and_then(|settings| {
             let fallback = settings.fallback.as_ref()?;
-            Some(sandbox::fallback_note(fallback, settings.mode))
+            let options = self.options_of(Block::Row, size);
+            Some(sandbox::fallback_note(fallback, settings.mode, &options))
         });
         if let Some(note) = fallback {
             let noted = self.row(&[(note, Tone::Dim)], size);

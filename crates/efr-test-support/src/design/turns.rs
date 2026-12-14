@@ -57,9 +57,12 @@
 //!   `anthropic-api`: a read of the output of j1, then [`WAKE_FINISHED`],
 //!   [`WAKE_LONGER`] or, with no answer, the failed login of [`WAKE_FAILED`]. 9 s,
 //!   `ctx 12%`.
+//! - [`pickup`]: the turn of LN8-Pickup, the first of a new terminal that picks up a
+//!   conversation, in the mode of the conversation: a read, then [`PICKUP_ANSWER`]. 8 s,
+//!   `ctx 14%`.
 //!
-//! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`] and
-//! [`stopped_clean`] runs in `auto`, in a project. The scripts hold the events that the build
+//! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`],
+//! [`stopped_clean`] and [`pickup`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
 
@@ -1178,6 +1181,43 @@ fn riding(source: &Event) -> Event {
         text: String::new(),
         facts: Some(Box::new(facts)),
     }
+}
+
+/// The title of the conversation that a new terminal picks up in LN8-Pickup.
+pub const PICKUP_TITLE: &str = "fix the proxy test";
+
+/// How long before the prompt the picked-up conversation last changed, in LN8-Pickup:
+/// `25 min ago`.
+pub const PICKUP_AGE_MINS: i64 = 25;
+
+/// The answer of the turn of LN8-Pickup.
+pub const PICKUP_ANSWER: &str =
+    "The test waits for port 8080, but the proxy binds 8081 since your change.";
+
+/// The turn of LN8-Pickup in the project `~/p/app`, the first of a new terminal that
+/// picks up the conversation [`PICKUP_TITLE`]: it runs in the conversation's `mode`,
+/// a read of `tests/proxy.rs`, then [`PICKUP_ANSWER`]. 8 s, `ctx 14%`. With `mode`
+/// `full` the turn runs as `auto`, with the fallback of a carried full mode.
+pub fn pickup(mode: Mode) -> Vec<(i64, Event)> {
+    let mut start = turn_started("p/app");
+    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
+        settings.mode_pick = Some(mode);
+        settings.mode = mode;
+        if mode == Mode::Full {
+            settings.mode = Mode::Auto;
+            settings.fallback = Some(efr_protocol::ModeFallback {
+                asked: Mode::Full,
+                reason: efr_protocol::ModeFallback::CARRIED_FULL_REASON.to_owned(),
+            });
+        }
+    }
+    vec![
+        (0, start),
+        (1_000, started(1, "read_file", json!({ "path": "tests/proxy.rs" }), false)),
+        (1_100, passed(1, "")),
+        (7_000, answer(0, PICKUP_ANSWER)),
+        (8_000, turn_completed(28_000, None, None)),
+    ]
 }
 
 /// A read of the output file of job `job` as call `n`, which ends well.

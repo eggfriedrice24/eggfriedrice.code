@@ -4,22 +4,11 @@
 //! what it found (LN8-Floor 2), cell by cell at 100 and 60 columns, without colour and
 //! in ASCII.
 
-use efr_render::{Glyphs, RenderOptions};
 use efr_test_support::design::turns::{self, FloorKinds};
 use efr_test_support::design::{Frame, assert_rows, soft_wrap};
 
-use super::{row_of, screen};
+use super::{frame_options, row_of, screen};
 use crate::testing::design_options;
-
-/// The options of `frame`, with the ASCII glyphs of a frame that names them.
-fn frame_options(frame: &Frame) -> RenderOptions {
-    let options = design_options(frame.depth, frame.cols);
-    if frame.caption.as_deref().is_some_and(|caption| caption.contains("ASCII")) {
-        options.with_glyphs(&Glyphs::ASCII)
-    } else {
-        options
-    }
-}
 
 /// The rows of `script` on the screen of `frame` from the row that starts with
 /// `first` to the row that starts with `last`, and the range of those rows in `frame`.

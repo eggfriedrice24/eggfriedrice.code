@@ -2,10 +2,12 @@
 //! turn"): a reply has no first line, and a line comes only when something changed.
 //! `↪` names a change of the terminal's conversation, such as `↪ back to "fix the
 //! tests" in app (2 h ago)`; `⇄` names a switch of model, provider or account, such as
-//! `⇄ b/gpt-5.5 medium  was work/claude-opus-5-5 high`. When both change, `↪` comes
-//! first. Each line is pieces with their tones (TM-Legend 4, 5; TM-Scope 19): the mark
-//! in `accent`, the sentence in `text`, the age and what follows it `muted`, a command
-//! such as `,new` in `code`.
+//! `⇄ b/gpt-5.5 medium  was work/claude-opus-5-5 high`. A pick-up names the mode that
+//! its turn runs in when the corner showed another one (LN8-Pickup): `↪ picked up "fix
+//! the proxy test" in app (25 min ago) · runs as cautious · ,new starts fresh`. When
+//! both change, `↪` comes first. Each line is pieces with their tones (TM-Legend 4, 5;
+//! TM-Scope 19): the mark in `accent`, the sentence in `text`, the age and what follows
+//! it `muted`, a command such as `,new` in `code`.
 //!
 //! The place outside projects is home: the mark `⌂` and the words "at home", "from
 //! home". A prompt at home in a git repository gets the repo hint at most once a day
@@ -18,8 +20,10 @@
 
 use std::path::Path;
 
-use efr_protocol::{AttachHow, NewReason, RepoHint, RouteLabel, RouteScope, Switch, SwitchedModel};
-use efr_render::Glyphs;
+use efr_protocol::{
+    AttachHow, Mode, NewReason, RepoHint, RouteLabel, RouteScope, Switch, SwitchedModel,
+};
+use efr_render::{Glyphs, RenderOptions};
 use jiff::Timestamp;
 
 use super::context::count;
@@ -28,27 +32,31 @@ use super::{Pieces, Tone, one_line};
 
 /// The `↪` line of a change of the terminal's conversation, for a prompt in `scope`
 /// (TM-Scope 19): the mark, the sentence, then the age or the reason in parentheses.
+/// A pick-up names `runs_as`, the mode that its turn runs in when the corner showed
+/// another one ([`crate::mode_file::runs_as`]), and fits the lane of `options`, the
+/// options of the window ([`picked_up_line`]).
 pub(crate) fn switch_line(
     switch: &Switch,
     scope: &RouteLabel,
     now: Timestamp,
     home: Option<&Path>,
-    glyphs: &Glyphs,
+    runs_as: Option<Mode>,
+    options: &RenderOptions,
 ) -> Pieces {
+    let glyphs = options.glyphs();
     let (sentence, rest) = match switch {
         Switch::Back { title, updated_at } => (
             format!("back to {} {}", titled(title.as_deref()), in_scope(scope)),
             format!("({})", age(*updated_at, now)),
         ),
         Switch::PickedUp { title, updated_at } => {
-            let mut line = event_line(
-                glyphs.conversation,
-                &format!("picked up {} {}", titled(title.as_deref()), in_scope(scope)),
-                &format!("({}) {} ", age(*updated_at, now), glyphs.separator),
-            );
-            line.push((",new".to_owned(), Tone::Code));
-            line.push((" starts fresh".to_owned(), Tone::Dim));
-            return line;
+            let picked = PickedUp {
+                title: title.as_deref(),
+                place: in_scope(scope),
+                age: age(*updated_at, now),
+                runs_as,
+            };
+            return picked_up_line(&picked, options);
         }
         Switch::New { from, reason } => {
             let why = match (reason, from) {
@@ -77,6 +85,76 @@ fn event_line(mark: &str, sentence: &str, rest: &str) -> Pieces {
         line.push((format!(" {rest}"), Tone::Dim));
     }
     line
+}
+
+/// The parts of the `↪` row of a pick-up.
+struct PickedUp<'a> {
+    title: Option<&'a str>,
+    /// `in app`, or `at home`.
+    place: String,
+    /// `25 min ago`.
+    age: String,
+    /// The mode of the turn, when the corner showed another one.
+    runs_as: Option<Mode>,
+}
+
+/// The parts that a narrow lane drops from a pick-up row, in their order (LN8-Pickup,
+/// choice A of "Drop order at 60"): the age, then the place, which the corner names,
+/// then ` starts fresh` after `,new`.
+const PICKUP_DROPS: usize = 3;
+
+impl PickedUp<'_> {
+    /// The row without its first `dropped` parts of [`PICKUP_DROPS`], with `title` (in
+    /// quotes) for the title.
+    fn pieces(&self, title: &str, dropped: usize, glyphs: &Glyphs) -> Pieces {
+        let separator = format!(" {} ", glyphs.separator);
+        let mut sentence = format!(" picked up {title}");
+        if dropped < 2 {
+            sentence.push(' ');
+            sentence.push_str(&self.place);
+        }
+        let mut line = vec![(glyphs.conversation.to_owned(), Tone::Accent), (sentence, Tone::Text)];
+        if dropped < 1 {
+            line.push((format!(" ({})", self.age), Tone::Dim));
+        }
+        if let Some(mode) = self.runs_as {
+            line.push((format!("{separator}runs as "), Tone::Dim));
+            line.push((mode.to_string(), Tone::Text));
+        }
+        line.push((separator, Tone::Dim));
+        line.push((",new".to_owned(), Tone::Code));
+        if dropped < 3 {
+            line.push((" starts fresh".to_owned(), Tone::Dim));
+        }
+        line
+    }
+}
+
+/// The `↪` row of a pick-up (LN8-Pickup): `↪ picked up "fix the proxy test" in app (25
+/// min ago) · runs as cautious · ,new starts fresh`, the mark in `accent`, the sentence
+/// and the mode in `text` (the mode is the fact of the row), `,new` in `code`, the rest
+/// muted. A row wider than the lane drops the age, then the place, then ` starts fresh`,
+/// and last cuts the title in its middle: `↪ picked up "fix the proxy test" · runs as
+/// cautious · ,new` in a window of 60 columns. Off a terminal it stays whole.
+fn picked_up_line(picked: &PickedUp<'_>, options: &RenderOptions) -> Pieces {
+    let glyphs = options.glyphs();
+    let lane = super::lane_options(options);
+    let method = lane.width_method();
+    let title = titled(picked.title);
+    for dropped in 0..=PICKUP_DROPS {
+        let line = picked.pieces(&title, dropped, glyphs);
+        if super::pieces_width(&line, method) <= super::lane_fit(&lane) {
+            return line;
+        }
+    }
+    let Some(text) = picked.title.map(one_line) else {
+        return picked.pieces(&title, PICKUP_DROPS, glyphs);
+    };
+    // NOTE: the rest of the row with an empty title in quotes.
+    let rest = super::pieces_width(&picked.pieces("\"\"", PICKUP_DROPS, glyphs), method);
+    let room = super::lane_room(&lane).saturating_sub(rest);
+    let cut = super::cut_middle_words(&text, room, glyphs.more, method);
+    picked.pieces(&format!("\"{cut}\""), PICKUP_DROPS, glyphs)
 }
 
 /// `in app`, or `at home`.

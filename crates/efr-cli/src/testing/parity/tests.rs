@@ -519,3 +519,20 @@ fn the_turn_of_a_job_notice() {
         assert!(rows[1].starts_with("  \u{2713} read "), "{rows:#?}");
     }
 }
+
+/// D24 (LN8-Pickup): a pick-up of a conversation in full mode runs as `auto`, and the
+/// fallback row says so in both, in its short form at 60 columns.
+#[test]
+fn the_fallback_row_of_a_carried_full_mode() {
+    let rows = same_rows(&turns::pickup(efr_protocol::Mode::Full));
+    let fallback =
+        |rows: &[String]| rows.iter().find(|row| row.contains("this turn runs as")).cloned();
+    assert_eq!(
+        fallback(&rows[0]).as_deref(),
+        Some("  this turn runs as auto: full mode needs ,mode full in this terminal")
+    );
+    assert_eq!(
+        fallback(&rows[1]).as_deref(),
+        Some("  this turn runs as auto: full needs ,mode full here")
+    );
+}

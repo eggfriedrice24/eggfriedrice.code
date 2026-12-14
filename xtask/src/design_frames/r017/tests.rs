@@ -172,6 +172,55 @@ fn g5_the_file_of_another_program_is_a_file_in_a_root() {
 }
 
 #[test]
+fn g12_the_pick_up_row_stands_in_the_lane() {
+    let pick = |board_row: &[&str]| {
+        let segs: Vec<Json> = board_row.iter().map(|text| json!({"t": text})).collect();
+        json!({"segs": segs, "fill": null})
+    };
+    let full = [
+        "\u{21aa}",
+        " picked up \"fix the proxy test\" in app",
+        " (25 min ago)",
+        " \u{b7} ",
+        ",new",
+        " starts fresh",
+    ];
+    let read = pick(&["  \u{2713} read tests/proxy.rs"]);
+    let mut wide = frame("LN8-Pickup", 8, 100, &[]);
+    wide["rows"] = json!([pick(&full), pick(&[]), read.clone()]);
+    correct("LN8-Pickup", 8, &mut wide).unwrap();
+    assert_eq!(
+        texts(&wide),
+        [
+            "  \u{21aa} picked up \"fix the proxy test\" in app (25 min ago) \u{b7} ,new starts fresh",
+            "  \u{2713} read tests/proxy.rs"
+        ]
+    );
+    // At 60 the row with no mode part drops its place too; the fallback row under it
+    // stays, and the blank row after it goes.
+    let fallback = pick(&["  this turn runs as auto: full needs ,mode full here"]);
+    let mut narrow = frame("LN8-Pickup", 13, 60, &[]);
+    let row = pick(&[full[0], full[1], full[3], full[4], full[5]]);
+    narrow["rows"] = json!([row, fallback, pick(&[]), read]);
+    correct("LN8-Pickup", 13, &mut narrow).unwrap();
+    assert_eq!(
+        texts(&narrow),
+        [
+            "  \u{21aa} picked up \"fix the proxy test\" \u{b7} ,new starts fresh",
+            "  this turn runs as auto: full needs ,mode full here",
+            "  \u{2713} read tests/proxy.rs"
+        ]
+    );
+    // In ASCII the mark takes one cell more, so the title is cut at its words.
+    let ascii =
+        ["=>", " picked up \"fix the proxy test\"", " - runs as ", "cautious", " - ", ",new"];
+    let mut json = frame("LN8-Pickup", 7, 60, &[]);
+    json["rows"] = json!([pick(&ascii), pick(&[])]);
+    correct("LN8-Pickup", 7, &mut json).unwrap();
+    assert_eq!(texts(&json), ["  => picked up \"fix the...test\" - runs as cautious - ,new"]);
+}
+
+#[test]
 fn g7_a_time_over_a_minute_has_two_digits_of_seconds() {
     let mut json = frame("LN7-Calls", 24, 60, &[("  ", "exit 101"), ("", " \u{b7} 3m 2s")]);
     correct("LN7-Calls", 24, &mut json).unwrap();

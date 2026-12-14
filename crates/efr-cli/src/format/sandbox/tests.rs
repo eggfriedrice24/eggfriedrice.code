@@ -263,7 +263,7 @@ fn the_trace_names_the_roots_that_the_turn_wrote() {
 fn the_fallback_note_names_the_mode_it_runs_as_and_why() {
     let fallback = ModeFallback { asked: Mode::Auto, reason: "Landlock ABI 6".to_owned() };
     assert_eq!(
-        fallback_note(&fallback, Mode::Cautious),
+        fallback_note(&fallback, Mode::Cautious, &lane(60)),
         "auto is not available here; this turn runs as cautious: Landlock ABI 6"
     );
     assert_eq!(
@@ -277,7 +277,7 @@ fn the_fallback_note_of_a_full_wake_turn() {
     // Full mode needs no sandbox: the note names only why the turn runs with less.
     let wake = ModeFallback { asked: Mode::Full, reason: ModeFallback::WAKE_REASON.to_owned() };
     assert_eq!(
-        fallback_note(&wake, Mode::Auto),
+        fallback_note(&wake, Mode::Auto, &lane(60)),
         "this turn runs as auto: a turn that a job notice starts runs with at most auto"
     );
     // And further down, when auto cannot run either.
@@ -286,22 +286,34 @@ fn the_fallback_note_of_a_full_wake_turn() {
         reason: format!("{}; Landlock ABI 6", ModeFallback::WAKE_REASON),
     };
     assert_eq!(
-        fallback_note(&further, Mode::Cautious),
+        fallback_note(&further, Mode::Cautious, &lane(60)),
         "this turn runs as cautious: a turn that a job notice starts runs with at most auto; \
          Landlock ABI 6"
     );
 }
 
+/// The options of the lane of a terminal of `cols` columns.
+fn lane(cols: u16) -> RenderOptions {
+    crate::format::lane_options(&RenderOptions::new(cols))
+}
+
 /// A prompt with no mode in a conversation whose pick is `full` runs as `auto` (efr's
-/// r017 plan, T7).
+/// r017 plan, T7). In a lane where the note does not fit, it has its short form
+/// (LN8-Pickup, A · 60); other reasons keep their words.
 #[test]
 fn the_fallback_note_of_a_carried_full_mode() {
     let carried =
         ModeFallback { asked: Mode::Full, reason: ModeFallback::CARRIED_FULL_REASON.to_owned() };
+    let whole = "this turn runs as auto: full mode needs ,mode full in this terminal";
+    assert_eq!(fallback_note(&carried, Mode::Auto, &lane(100)), whole);
     assert_eq!(
-        fallback_note(&carried, Mode::Auto),
-        "this turn runs as auto: full mode needs ,mode full in this terminal"
+        fallback_note(&carried, Mode::Auto, &lane(60)),
+        "this turn runs as auto: full needs ,mode full here"
     );
+    // The note is 67 cells: the lane of 70 columns holds it, and a pipe never cuts.
+    assert_eq!(fallback_note(&carried, Mode::Auto, &lane(70)), whole);
+    let piped = RenderOptions::new(40).with_terminal(false);
+    assert_eq!(fallback_note(&carried, Mode::Auto, &piped), whole);
 }
 
 #[test]

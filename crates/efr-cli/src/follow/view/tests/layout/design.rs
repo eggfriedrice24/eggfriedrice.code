@@ -104,11 +104,6 @@ impl Play {
         }
     }
 
-    /// The glyphs of the view's options.
-    fn view_glyphs(&self) -> efr_render::Glyphs {
-        *self.view.options.glyphs()
-    }
-
     /// The rows that the scrollback keeps once the view ends, in the form of a TM board
     /// ([`tm_form`]).
     fn committed(&mut self) -> String {
@@ -1657,13 +1652,13 @@ fn the_conversation_line_comes_before_the_model_line_endings_7() {
     let frame = Frame::load("Endings", 7).unwrap();
     for depth in Depth::ALL {
         let mut play = Play::new(depth, 100);
-        let glyphs = play.view_glyphs();
         let line = crate::format::route::switch_line(
             &back,
             &scope,
             crate::testing::now(),
             Some(std::path::Path::new("/home/user")),
-            &glyphs,
+            None,
+            &play.view.options,
         );
         play.view.event_row(&line, play.size);
         play.event(

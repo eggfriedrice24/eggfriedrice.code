@@ -20,10 +20,10 @@ mod shell;
 use std::collections::VecDeque;
 
 use efr_protocol::{
-    ConversationId, ConversationsList, ConversationsListResult, Method, Origin, PromptSend,
+    ConversationId, ConversationsList, ConversationsListResult, Method, Mode, Origin, PromptSend,
     PromptSendResult, RecentCommand, Seq, ShellContext, TurnSettings, TurnSteer, TurnSteerResult,
 };
-use efr_render::{Glyphs, render_trace};
+use efr_render::{RenderOptions, render_trace};
 use efr_stdx::env::Var;
 use efr_transport::client::{Client, ClientError};
 
@@ -263,6 +263,7 @@ async fn send_and_follow(
     let label = result.route.as_ref().map(|route| &route.scope);
     let place = notify::place(label, Some(compose.context.pwd.as_path()));
     let notices = Notices::of(&ctx.settings.notify, &ctx.term, place);
+    let first = first_line(ctx, &result, &options);
     let mut view = TurnView::new(result.turn_id, options)
         .with_home(ctx.home.clone())
         .with_scratch(format::ScratchDir::new(&client.hello().paths.scratch_root, conversation))
@@ -284,7 +285,7 @@ async fn send_and_follow(
     // (`DECISIONS.md`). A line comes only when the terminal's conversation changed. It
     // comes from the prompt.send result, so it stands before the first event; the
     // follow loop writes it in its first frame (DV4, DV52).
-    if let Some(line) = first_line(ctx, &result, glyphs) {
+    if let Some(line) = first {
         let step = view.route_row(&line, size);
         out.err(&step.err);
         out.out(&step.out)?;
@@ -408,12 +409,31 @@ fn warn(ctx: &Context, out: &mut Output, notes: &[String]) {
 }
 
 /// The `↪` line of a reply whose prompt changed the terminal's conversation (TM-Scope
-/// 19); `None` when the conversation did not change, for a prompt from no terminal, and
-/// for a terminal's first prompt.
-fn first_line(ctx: &Context, result: &PromptSendResult, glyphs: &Glyphs) -> Option<Pieces> {
+/// 19), for a window with `options`; `None` when the conversation did not change, for a
+/// prompt from no terminal, and for a terminal's first prompt. A pick-up names the mode
+/// of its turn when the plugin says that the corner showed another one
+/// (`EFR_SHOWN_MODE`, LN8-Pickup).
+fn first_line(ctx: &Context, result: &PromptSendResult, options: &RenderOptions) -> Option<Pieces> {
     let route = result.route.as_ref()?;
     let switch = route.switch.as_ref()?;
-    Some(route::switch_line(switch, &route.scope, ctx.clock.now(), ctx.home.as_deref(), glyphs))
+    let runs_as = result
+        .settings
+        .as_ref()
+        .and_then(|settings| crate::mode_file::runs_as(settings, shown_mode(ctx)));
+    Some(route::switch_line(
+        switch,
+        &route.scope,
+        ctx.clock.now(),
+        ctx.home.as_deref(),
+        runs_as,
+        options,
+    ))
+}
+
+/// The mode that the prompt corner showed when the prompt went (`EFR_SHOWN_MODE`);
+/// `None` without the variable or with a word that is no mode.
+fn shown_mode(ctx: &Context) -> Option<Mode> {
+    ctx.env.var(Var::ShownMode).ok().flatten()?.parse().ok()
 }
 
 /// Adds `text` to the running turn of the conversation, or of the terminal's active

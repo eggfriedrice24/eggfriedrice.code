@@ -536,9 +536,12 @@ _efr_rewrite_line() {
 # _efr_queue) one per line, the terminal's recent command lines (see
 # _efr_recent) as a JSON array, the terminal's turn settings, the file for the text
 # of the input row (see _efr_draft_file), the file for the mode of the conversation
-# (see _efr_take_mode) and whether the prompt has the corner
-# (EFR_CORNER, so the status row does not show the scope and the mode again) in its
-# environment. The last command and the
+# (see _efr_take_mode), whether the prompt has the corner
+# (EFR_CORNER, so the status row does not show the scope and the mode again) and the
+# mode that the corner shows now (EFR_SHOWN_MODE, see _efr_mode_now: the pick-up row
+# names the mode of the conversation only when it is another one) in its
+# environment. _efr_mode_now runs no program: it reads prompt.tsv again only when the
+# file changed. The last command and the
 # recent ones travel on their own, never inside the context: they can hold a secret,
 # and the daemon keeps the context in its event log. Prefix assignments set the variables for
 # this one command, so they never stay in the shell, and an empty one hides a value
@@ -547,15 +550,18 @@ _efr_call() {
   # NOTE: not named prompt, which is zsh's special parameter for PS1.
   local context=$1 last_command=$2 text=$3
   shift 3
-  local REPLY draft= mode_file= recent= queued=${(pj:\n:)_efr_queue}
+  local REPLY draft= mode_file= recent= shown queued=${(pj:\n:)_efr_queue}
   _efr_queue=()
   _efr_draft_file && draft=$REPLY && mode_file=$REPLY.mode
   _efr_recent_json && recent=$REPLY
+  _efr_mode_now
+  shown=$REPLY
   _efr_called=1
   EFR_CONTEXT=$context EFR_LAST_COMMAND=$last_command EFR_RECENT_COMMANDS=$recent \
     EFR_PROMPT=$text EFR_QUEUED_PROMPTS=$queued \
     EFR_MODE=$_efr_turn_mode EFR_MODEL=$_efr_turn_model EFR_EFFORT=$_efr_turn_effort \
-    EFR_DRAFT_FILE=$draft EFR_MODE_FILE=$mode_file EFR_CORNER=$_efr_has_corner efr "$@"
+    EFR_DRAFT_FILE=$draft EFR_MODE_FILE=$mode_file EFR_CORNER=$_efr_has_corner \
+    EFR_SHOWN_MODE=$shown efr "$@"
   local code=$?
   [[ -n $mode_file ]] && _efr_take_mode $mode_file
   return $code

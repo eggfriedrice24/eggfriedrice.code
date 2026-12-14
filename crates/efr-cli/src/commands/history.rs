@@ -1172,7 +1172,7 @@ impl<'a> Transcript<'a> {
                 if let Some(settings) = settings
                     && let Some(fallback) = &settings.fallback
                 {
-                    self.note(&sandbox::fallback_note(fallback, settings.mode));
+                    self.note(&sandbox::fallback_note(fallback, settings.mode, &self.inner));
                 }
             }
             Event::AttachmentsWithheld { attachments, reason, .. } => {

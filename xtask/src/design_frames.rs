@@ -57,6 +57,11 @@
 //! `@` row each (G3); a held notice has no row of its own in the turn (G4); the file of
 //! another program is a file in a root (G5); and a time over 1 minute writes its
 //! seconds with two digits (G7). G6 is in the corrections of the round 5 boards above.
+//! One more makes LN8-Pickup agree with the other boards: its `↪` row stands in the
+//! lane, 2 columns in, as the `↪` head row of LN7-Wake does, so at 60 columns the row
+//! with no mode part drops `in app` too (in ASCII, whose mark is wider, the title is cut
+//! at its words), and no blank row stands between it and the first call (G12, D24 of
+//! slice 2).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

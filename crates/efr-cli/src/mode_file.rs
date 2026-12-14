@@ -40,6 +40,19 @@ pub(crate) fn carried(settings: &EffectiveSettings) -> Option<Mode> {
     took.then_some(settings.mode)
 }
 
+/// The mode that the `↪` row of a pick-up names (LN8-Pickup): the mode that the turn
+/// took from the conversation's pick ([`carried`]) when the prompt corner showed
+/// another one, `shown` (`EFR_SHOWN_MODE`). `None` without `shown`, such as for a plain
+/// `efr send`, and for a turn that fell back: its fallback row already names the mode,
+/// such as `this turn runs as auto: full mode needs ,mode full in this terminal`.
+pub(crate) fn runs_as(settings: &EffectiveSettings, shown: Option<Mode>) -> Option<Mode> {
+    let shown = shown?;
+    if settings.fallback.is_some() {
+        return None;
+    }
+    carried(settings).filter(|mode| *mode != shown)
+}
+
 /// Hands `mode` to the plugin's file, when the plugin named one.
 pub(crate) async fn hand_over(ctx: &Context, mode: Mode) {
     let path = match ctx.env.path(Var::ModeFile) {

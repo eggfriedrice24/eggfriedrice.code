@@ -825,6 +825,28 @@ pub(crate) fn cut_middle(
     format!("{head}{more}{}", all.get(from..).unwrap_or_default().concat())
 }
 
+/// `text` cut in its middle at its words to `room` columns: its last words in at most
+/// half of the room after `more`, and before `more` as many of its first words as fit,
+/// such as `fix the…test` for `fix the proxy test` in 12 columns. Whole when it fits;
+/// the cut of [`cut_middle`] when a side keeps no whole word.
+pub(crate) fn cut_middle_words(text: &str, room: usize, more: &str, method: WidthMethod) -> String {
+    if fits(text, room, method) {
+        return text.to_owned();
+    }
+    let left = room.saturating_sub(text_width(more, method));
+    let end = left / 2;
+    let tail = text
+        .char_indices()
+        .filter(|(_, c)| *c == ' ')
+        .map(|(at, _)| &text[at + 1..])
+        .find(|tail| !tail.is_empty() && fits(tail, end, method));
+    let head = tail.and_then(|tail| {
+        let head = words_cut(text, left - text_width(tail, method), "", method, false)?;
+        Some(format!("{head}{more}{tail}"))
+    });
+    head.unwrap_or_else(|| cut_middle(text, room, end, more, method))
+}
+
 /// A command cut in its middle to `room` columns, as [`cut_middle`] cuts it, with 3/5
 /// of what stays from its start and the rest from its end: the program, then the
 /// target, such as `sudo rm -rf --no-p…stem "$HOME"/` (LN8-Refusals 2). Whole when it

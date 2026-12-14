@@ -1,14 +1,14 @@
 use std::path::{Path, PathBuf};
 
 use efr_protocol::{
-    AttachHow, NewReason, ProjectId, RepoHint, RouteLabel, RouteScope, Switch, SwitchedModel,
+    AttachHow, Mode, NewReason, ProjectId, RepoHint, RouteLabel, RouteScope, Switch, SwitchedModel,
 };
-use efr_render::Glyphs;
+use efr_render::{Glyphs, RenderOptions, WidthMethod, display_width};
 use efr_test_support::design::{Depth, Frame, assert_rows};
 use jiff::Timestamp;
 use pretty_assertions::assert_eq;
 
-use super::{Pieces, age, attached, hint_line, model_line, scope_mark, switch_line};
+use super::{Pieces, Tone, age, attached, hint_line, model_line, scope_mark, switch_line};
 use crate::format::ending::{plain, rows};
 use crate::testing::design_options;
 
@@ -40,8 +40,13 @@ fn outside(dir: &str) -> RouteLabel {
     RouteLabel { scope: RouteScope::Outside, name: None, dir: PathBuf::from(dir) }
 }
 
+/// The options of a pipe: a row there is never cut, so a pick-up keeps every part.
+fn piped() -> RenderOptions {
+    RenderOptions::new(100).with_terminal(false)
+}
+
 fn line(switch: &Switch, scope: &RouteLabel) -> Pieces {
-    switch_line(switch, scope, now(), Some(Path::new(HOME)), &Glyphs::UNICODE)
+    switch_line(switch, scope, now(), Some(Path::new(HOME)), None, &piped())
 }
 
 fn shown(switch: &Switch, scope: &RouteLabel) -> String {
@@ -211,7 +216,8 @@ fn switch_lines_say_what_changed_in_words() {
 
 #[test]
 fn switch_lines_have_an_ascii_form() {
-    let ascii = switch_line(&picked("t", 25), &app(), now(), Some(Path::new(HOME)), &Glyphs::ASCII);
+    let options = piped().with_glyphs(&Glyphs::ASCII);
+    let ascii = switch_line(&picked("t", 25), &app(), now(), Some(Path::new(HOME)), None, &options);
     assert_eq!(plain(&ascii), r#"=> picked up "t" in app (25 min ago) - ,new starts fresh"#);
     let hint = hint_line(
         &RepoHint { root: PathBuf::from("/home/u/p/tool") },
@@ -219,6 +225,75 @@ fn switch_lines_have_an_ascii_form() {
         &Glyphs::ASCII,
     );
     assert!(plain(&hint).starts_with("~ ~/p/tool is a git repo"), "{}", plain(&hint));
+}
+
+/// LN8-Pickup: the `↪` row of a pick-up names the mode of the turn before `,new`, and
+/// a narrow lane drops the age, then the place, then ` starts fresh`, and last cuts
+/// the title in its middle.
+#[test]
+fn a_pick_up_names_its_mode_and_drops_its_parts_in_a_narrow_lane() {
+    let pick = |cols: u16, title: &str, scope: &RouteLabel, runs_as: Option<Mode>| {
+        let options = RenderOptions::new(cols);
+        let pieces = switch_line(&picked(title, 25), scope, now(), None, runs_as, &options);
+        plain(&pieces)
+    };
+    let title = "fix the proxy test";
+    let cautious = Some(Mode::Cautious);
+    assert_eq!(
+        pick(100, title, &app(), cautious),
+        r#"↪ picked up "fix the proxy test" in app (25 min ago) · runs as cautious · ,new starts fresh"#
+    );
+    // The lane of 60 columns has 58: the age, the place and ` starts fresh` go.
+    assert_eq!(
+        pick(60, title, &app(), cautious),
+        r#"↪ picked up "fix the proxy test" · runs as cautious · ,new"#
+    );
+    // With no mode the age and the place go.
+    assert_eq!(
+        pick(60, title, &app(), None),
+        r#"↪ picked up "fix the proxy test" · ,new starts fresh"#
+    );
+    assert_eq!(
+        pick(70, title, &app(), None),
+        r#"↪ picked up "fix the proxy test" in app · ,new starts fresh"#
+    );
+    // The place at home goes as the name of a project does.
+    assert_eq!(
+        pick(60, title, &outside(HOME), cautious),
+        r#"↪ picked up "fix the proxy test" · runs as cautious · ,new"#
+    );
+    // Last, the title is cut in its middle; the mode and `,new` stay.
+    let long = "make the proxy test wait for the port that the proxy binds";
+    let row = pick(60, long, &app(), cautious);
+    assert_eq!(row, r#"↪ picked up "make the…binds" · runs as cautious · ,new"#);
+    assert!(display_width(&row, WidthMethod::CodePoint) <= 57, "{row}");
+    // Off a terminal the row stays whole.
+    let piped = switch_line(&picked(long, 25), &app(), now(), None, cautious, &piped());
+    assert!(plain(&piped).ends_with("in app (25 min ago) · runs as cautious · ,new starts fresh"));
+}
+
+/// LN8-Pickup: the mode is in the text colour, the fact of the row; the rest of the
+/// row keeps its tones.
+#[test]
+fn the_mode_of_a_pick_up_is_in_the_text_colour() {
+    let options = RenderOptions::new(100);
+    let cautious = Some(Mode::Cautious);
+    let pieces = switch_line(&picked("t", 25), &app(), now(), None, cautious, &options);
+    let tones: Vec<(&str, Tone)> =
+        pieces.iter().map(|(text, tone)| (text.as_str(), *tone)).collect();
+    assert_eq!(
+        tones,
+        [
+            ("↪", Tone::Accent),
+            (r#" picked up "t" in app"#, Tone::Text),
+            (" (25 min ago)", Tone::Dim),
+            (" · runs as ", Tone::Dim),
+            ("cautious", Tone::Text),
+            (" · ", Tone::Dim),
+            (",new", Tone::Code),
+            (" starts fresh", Tone::Dim),
+        ]
+    );
 }
 
 #[test]

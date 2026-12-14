@@ -4,7 +4,7 @@ use efr_protocol::{EffectiveSettings, Mode, ModeFallback, OverriddenSettings};
 use efr_stdx::env::{Env, Var};
 use pretty_assertions::assert_eq;
 
-use super::{carried, hand_over};
+use super::{carried, hand_over, runs_as};
 use crate::context::Context;
 use crate::testing::TestEnv;
 
@@ -54,6 +54,28 @@ fn a_turn_that_ran_in_the_pick_hands_its_mode_over_and_never_full() {
         ..ran(Mode::Cautious, Some(Mode::Auto), false)
     };
     assert_eq!(carried(&fell_back), None, "a turn that fell back hands nothing over");
+}
+
+/// LN8-Pickup: the `↪` row names the mode of the turn only when the corner showed
+/// another one, and never next to a fallback row.
+#[test]
+fn the_pick_up_row_names_the_mode_only_when_the_corner_showed_another() {
+    let cautious = ran(Mode::Cautious, Some(Mode::Cautious), false);
+    assert_eq!(runs_as(&cautious, Some(Mode::Auto)), Some(Mode::Cautious));
+    assert_eq!(runs_as(&cautious, Some(Mode::Cautious)), None, "the same mode");
+    assert_eq!(runs_as(&cautious, None), None, "no EFR_SHOWN_MODE: a plain efr send");
+    let named = ran(Mode::Cautious, Some(Mode::Auto), true);
+    assert_eq!(runs_as(&named, Some(Mode::Auto)), None, "the prompt named its mode");
+    assert_eq!(runs_as(&ran(Mode::Auto, None, false), Some(Mode::Cautious)), None, "no pick");
+    // A conversation in full: the fallback row names the mode, not the `↪` row.
+    let capped = EffectiveSettings {
+        fallback: Some(ModeFallback {
+            asked: Mode::Full,
+            reason: ModeFallback::CARRIED_FULL_REASON.to_owned(),
+        }),
+        ..ran(Mode::Auto, Some(Mode::Full), false)
+    };
+    assert_eq!(runs_as(&capped, Some(Mode::Cautious)), None);
 }
 
 fn with_mode_file(env: &TestEnv, path: &std::path::Path) -> Context {

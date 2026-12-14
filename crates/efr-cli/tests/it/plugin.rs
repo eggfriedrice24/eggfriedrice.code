@@ -39,7 +39,7 @@ fi
 if [ -f "$EFR_ARGS.mode" ] && [ -n "$EFR_MODE_FILE" ]; then
   mkdir -p "${EFR_MODE_FILE%/*}" && mv "$EFR_ARGS.mode" "$EFR_MODE_FILE"
 fi
-for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_MODE_FILE EFR_CORNER EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT; do
+for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_MODE_FILE EFR_CORNER EFR_SHOWN_MODE EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT; do
   eval "isset=\${$var+x} value=\${$var-}"
   if [ -n "$isset" ]; then printf 'set:%s' "$value"; else printf unset:; fi > "$record.$var"
 done
@@ -74,6 +74,8 @@ struct Call {
     mode_file: Option<String>,
     /// `1` when the prompt has efr's corner, else `0`.
     corner: Option<String>,
+    /// The mode that the corner showed when the command ran.
+    shown_mode: Option<String>,
     /// The words of `,resume`.
     resume_words: Option<String>,
     /// The prompts to queue behind the prompt, one per line.
@@ -111,6 +113,7 @@ impl Call {
             draft_file: var("EFR_DRAFT_FILE"),
             mode_file: var("EFR_MODE_FILE"),
             corner: var("EFR_CORNER"),
+            shown_mode: var("EFR_SHOWN_MODE"),
             resume_words: var("EFR_RESUME_WORDS"),
             queued_prompts: var("EFR_QUEUED_PROMPTS"),
             clip_event: var("EFR_CLIP_EVENT"),
@@ -1415,6 +1418,27 @@ fn e2e_a_prompt_tells_efr_whether_the_prompt_line_has_the_corner() {
         .map(|call| call.corner.as_deref())
         .collect();
     assert_eq!(corners, [Some("0"), Some("1")]);
+}
+
+/// D24 (LN8-Pickup): each call hands efr the mode that the corner shows now, so the
+/// pick-up row names the mode of the conversation only when it is another one. The
+/// variable goes with the one command and never stays in the shell.
+#[test]
+fn e2e_a_prompt_tells_efr_the_mode_that_the_corner_shows() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let script = ", one\n,mode auto\n, two\nprint -r -- \"shown ${EFR_SHOWN_MODE-unset}\"\n";
+    let stdout = run_in(&home, script);
+    let calls = home.calls();
+    let shown: Vec<Option<&str>> = calls
+        .iter()
+        .filter(|call| call.args.first().is_some_and(|arg| arg == "send"))
+        .map(|call| call.shown_mode.as_deref())
+        .collect();
+    assert_eq!(shown, [Some("cautious"), Some("auto")]);
+    assert!(stdout.contains("shown unset\n"), "{stdout}");
 }
 
 #[test]

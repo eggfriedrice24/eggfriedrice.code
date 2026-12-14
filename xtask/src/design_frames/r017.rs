@@ -1,7 +1,7 @@
 //! The Lanes boards of round 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2):
 //! the frames that stay, by number and caption, and the corrections G1 to G5 and G7 of
-//! the plan of slice 2 (section 6.2). G6 corrects a board of round 5, in
-//! [`super::correct_lanes`].
+//! the plan of slice 2 (section 6.2), with G12, which puts the `↪` row of LN8-Pickup in
+//! the lane. G6 corrects a board of round 5, in [`super::correct_lanes`].
 //!
 //! A board draws today's look and the options that lost next to the one that won, so
 //! only the frames of [`KEPT`] stay. Each kept frame names its caption: when a board is
@@ -334,6 +334,8 @@ pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Resul
         )?,
         // G7: a time over 1 minute writes its seconds with two digits.
         ("LN7-Calls", 23..=25) => replace_text(rows, " \u{b7} 3m 2s", " \u{b7} 3m 02s")?,
+        // G12: the `↪` row of a pick-up stands in the lane (D24).
+        ("LN8-Pickup", 3..=14) => pickup_in_lane(rows, cols)?,
         _ => {}
     }
     Ok(())
@@ -365,6 +367,45 @@ fn one_row_refusal(rows: &mut Vec<Json>, cols: u64) -> anyhow::Result<()> {
     let last = segs_mut(&mut rows[at]).last().context("a refusal row has no text")?;
     let text = format!("{}{wrapped}", last["t"].as_str().unwrap_or_default());
     last["t"] = json!(text);
+    Ok(())
+}
+
+/// G12: the `↪` row of a pick-up moves 2 columns in, into the lane, where the view
+/// writes it, as it writes every row of work and the `↪` head row of LN7-Wake (r016).
+/// In a window of 60 columns the lane has 58 cells, so the row with no mode part (59
+/// cells) also drops its place, by the drop order of the board: the age, then `in app`.
+/// In ASCII the mark `=>` takes one cell more, so at 60 columns the title is cut in its
+/// middle at its words, the last step of that order. And as a row of the lane, it has no
+/// blank row between it (or the fallback row under it) and the first call, as
+/// TM-Endings 2 and LN7-Wake draw it.
+fn pickup_in_lane(rows: &mut Vec<Json>, cols: u64) -> anyhow::Result<()> {
+    let at = row_at(rows, "\u{21aa} picked up ").or_else(|_| row_at(rows, "=> picked up "))?;
+    let blank = rows[at..]
+        .iter()
+        .position(|row| text_of(row).is_empty())
+        .context("no blank row after the pick-up row")?;
+    rows.remove(at + blank);
+    let ascii = text_of(&rows[at]).starts_with("=>");
+    let row = &mut rows[at];
+    if ascii && cols < 100 {
+        // NOTE: the mark `=>` takes 2 cells, so the shortest row is 59 cells: the
+        // title is cut in its middle at its words.
+        replace_text(
+            std::slice::from_mut(row),
+            " picked up \"fix the proxy test\"",
+            " picked up \"fix the...test\"",
+        )?;
+    }
+    if cols < 100 {
+        let place =
+            segs_mut(row).find(|seg| seg["t"].as_str().is_some_and(|t| t.ends_with("\" in app")));
+        if let Some(seg) = place {
+            let text = seg["t"].as_str().unwrap_or_default().trim_end_matches(" in app").to_owned();
+            seg["t"] = json!(text);
+        }
+    }
+    let segs = row["segs"].as_array_mut().context("a row has no segments")?;
+    segs.insert(0, json!({"t": "  "}));
     Ok(())
 }
 
