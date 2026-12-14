@@ -704,7 +704,10 @@ impl JobLaunch {
         }
         // NOTE: the launcher opened every bind source; the job blocks no plan any more.
         drop(prepared.guard);
-        let snapshot = snapshot.map(|(taken, limits)| (taken.starts_job(), limits));
+        // NOTE: the number of the job's key in the job table, which its end hands to
+        // `after_job`.
+        let number = new.info.id.number().unwrap_or(0);
+        let snapshot = snapshot.map(|(taken, limits)| (taken.starts_job(number), limits));
         // NOTE: a job writes on, so the call that starts it proves nothing.
         let changes = match &snapshots {
             Some(snapshots) => snapshots.after_call(snapshot, &Reach::Unconfined).await.0,

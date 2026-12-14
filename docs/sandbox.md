@@ -2288,7 +2288,9 @@ undone: 1 file restored, 1 file moved to ~/.local/share/efr/undo-trash/u-0193...
   turn. While the job runs, the turn says `not covered: <project> (job j1 runs)`. When
   the job wrote in the project and ended in its turn, the turn says `not covered:
   <project> (job j1 wrote in it)`, or `(jobs j1, j2 wrote in it)`. efrd knows which
-  jobs wrote there from the snapshot record, with no read of its store.
+  jobs wrote there from the snapshot record, with no read of its store. When the job
+  wrote nothing in the project and ended in its turn, the record is complete, and the
+  turn says nothing of the project.
 - Undo works for a turn of every mode with a snapshot. The hint `efr undo reverts this
   turn` shows only after an `auto` or `full` turn. In `manual` and `cautious`, a line
   runs in your own shell, and writes outside the project are not covered; the preview

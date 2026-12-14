@@ -62,17 +62,24 @@ impl Snapshots {
                 let compared = self.changes_since(&path, &before, &limits, true).await;
                 drop(pin);
                 let compared = compared.ok()?;
-                let (changes, tree) = (compared.changes, compared.tree?);
-                let skip = self.touched_since(&path, conversation, turn, since).await;
-                let own: Vec<RootChange> =
-                    changes.into_iter().filter(|change| !change.names_any(&skip)).collect();
+                // NOTE: the compare writes no tree when nothing changed.
+                let own: Vec<RootChange> = if compared.changes.is_empty() {
+                    Vec::new()
+                } else {
+                    let skip = self.touched_since(&path, conversation, turn, since).await;
+                    compared.changes.into_iter().filter(|change| !change.names_any(&skip)).collect()
+                };
                 if own.is_empty() {
+                    // NOTE: a job that ended in its turn with no write of its own leaves
+                    // no gap.
+                    self.close_job(turn, &path, job);
                     return None;
                 }
+                let tree = compared.tree?;
                 if self.lock_turns().contains_key(&turn) {
                     // NOTE: the turn still runs: the job is a call that ran on, and its
                     // number names it at the end of the turn.
-                    self.mark(turn, &path, Gap::Job(Some(job)));
+                    self.mark(turn, &path, Gap::JobWrote(job));
                     self.touch(turn, &path, &own, &tree, true).await;
                 } else if let Err(error) =
                     self.join_ended(conversation, turn, &path, &own, &tree).await

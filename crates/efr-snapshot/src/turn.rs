@@ -144,8 +144,11 @@ pub(crate) struct Kept {
     /// ([`Gap::RanOn`]).
     pub(crate) ran_on: bool,
     /// The numbers of the jobs of the turn that wrote in the root while the turn ran
-    /// ([`Gap::Job`]).
+    /// ([`Gap::JobWrote`]).
     pub(crate) jobs: BTreeSet<u32>,
+    /// The numbers of the jobs that a call of the turn started in the root and whose
+    /// end the turn did not see yet ([`Gap::JobStarts`]).
+    pub(crate) open_jobs: BTreeSet<u32>,
     /// What the turn's first snapshot took of the project's refs; `None` for a root
     /// that is no git work tree.
     pub(crate) mirror: Option<Mirror>,
@@ -253,9 +256,12 @@ pub(crate) enum Gap {
     /// A call ran on past its answer, such as one past its timeout, and can write after
     /// the snapshot after it.
     RanOn,
-    /// A job of the turn can write after the snapshot of its call: its start call
-    /// (`None`), or the job, which wrote in the root while the turn ran.
-    Job(Option<u32>),
+    /// The call that starts the job with this number: the job can write after the
+    /// snapshot of its call. An end of the job in the turn with no write in the root
+    /// closes the gap ([`Snapshots::close_job`]).
+    JobStarts(u32),
+    /// The job with this number wrote in the root while the turn ran.
+    JobWrote(u32),
 }
 
 /// What a running turn has of one root, for a look from outside.
@@ -345,6 +351,7 @@ impl Snapshots {
                     unfinished: false,
                     ran_on: false,
                     jobs: BTreeSet::new(),
+                    open_jobs: BTreeSet::new(),
                     mirror,
                     handed: Vec::new(),
                     mixed: BTreeSet::new(),
@@ -447,13 +454,33 @@ impl Snapshots {
                 kept.failed = true;
                 match gap {
                     Gap::RanOn => kept.ran_on = true,
-                    Gap::Job(Some(job)) => {
+                    Gap::JobStarts(job) => {
+                        kept.open_jobs.insert(job);
+                    }
+                    Gap::JobWrote(job) => {
+                        kept.open_jobs.remove(&job);
                         kept.jobs.insert(job);
                     }
-                    Gap::Failed | Gap::Job(None) => {}
+                    Gap::Failed => {}
                 }
             }
         }
+    }
+
+    /// Closes the gap of the job `job` in `root` for the running turn `turn`: the job
+    /// ended and wrote nothing in the root. When each gap of the root was the start of
+    /// such a job, the record of the root is complete again, so the end of the turn
+    /// says nothing of it. One check of sets in memory; no store is read.
+    pub(crate) fn close_job(&self, turn: TurnId, root: &Path, job: u32) {
+        self.with_kept(turn, root, |_, kept| {
+            // NOTE: `unfinished` with no call that ran on and no job that wrote means
+            // that each gap was the start of a job.
+            let only_starts = kept.unfinished && !kept.ran_on && kept.jobs.is_empty();
+            if kept.open_jobs.remove(&job) && kept.open_jobs.is_empty() && only_starts {
+                kept.failed = false;
+                kept.unfinished = false;
+            }
+        });
     }
 
     /// Adds the paths of `changes` to the turn's `touched` paths of `root`, and moves

@@ -18,13 +18,13 @@ fn actions(root: &RootPlan) -> Vec<(String, PlanAction)> {
     root.entries.iter().map(|entry| (entry.path.clone(), entry.action.clone())).collect()
 }
 
-/// The start call of a job in turn `n` of `dir`, as efrd runs it: the snapshot before,
-/// the snapshot after that knows the job runs on, and the snapshot of the job's roots
-/// right after the start, which the job's end compares with.
-async fn start_job(world: &World, n: u128, dir: &Path) -> CallSnapshot {
+/// The start call of the job `job` in turn `n` of `dir`, as efrd runs it: the snapshot
+/// before, the snapshot after that knows the job runs on, and the snapshot of the job's
+/// roots right after the start, which the job's end compares with.
+async fn start_job(world: &World, n: u128, dir: &Path, job: u32) -> CallSnapshot {
     let call =
         world.snapshots.before_call(conversation(1), turn(n), vec![root(dir)], limits()).await;
-    world.snapshots.after_call(call.starts_job(), limits()).await;
+    world.snapshots.after_call(call.starts_job(job), limits()).await;
     world.snapshots.before_call(conversation(1), turn(n), vec![root(dir)], limits()).await
 }
 
@@ -35,19 +35,33 @@ fn jobs_of(end: &TurnEnd) -> Vec<(&Path, &[u32])> {
 }
 
 /// E4: the end of a turn names the jobs that alone left a root not complete, because
-/// they wrote in it while the turn ran: one job, two jobs, and no job that wrote nothing.
+/// they wrote in it while the turn ran: one job, two jobs, and a quiet job beside one
+/// that wrote. A job that ended in the turn with no write leaves no gap, so with only
+/// such jobs the record is complete; a job that still runs keeps the gap with no name.
 #[tokio::test]
 async fn the_turn_end_names_the_jobs_that_wrote_in_a_root_while_it_ran() {
-    for (writers, quiet) in [(vec![1], vec![]), (vec![1, 2], vec![]), (vec![], vec![1])] {
+    let cases: [(&[u32], &[u32], &[u32]); 6] = [
+        (&[1], &[], &[]),
+        (&[1, 2], &[], &[]),
+        (&[2], &[1], &[]),
+        (&[], &[1], &[]),
+        (&[], &[1, 2], &[]),
+        (&[], &[1], &[2]),
+    ];
+    for (writers, quiet, running) in cases {
         let world = World::new();
         let dir = world.dir("p");
         write(&dir.join("a.txt"), "a\n");
         let since = world.clock.now();
         let mut jobs = Vec::new();
-        for job in writers.iter().chain(&quiet) {
-            jobs.push((*job, start_job(&world, 1, &dir).await));
+        // NOTE: the quiet jobs end first, so no job's compare sees a file of a writer.
+        for job in quiet.iter().chain(writers).chain(running) {
+            jobs.push((*job, start_job(&world, 1, &dir, *job).await));
         }
         for (job, kept) in jobs {
+            if running.contains(&job) {
+                continue;
+            }
             if writers.contains(&job) {
                 write(&dir.join(format!("job{job}.txt")), "by the job\n");
             }
@@ -55,11 +69,14 @@ async fn the_turn_end_names_the_jobs_that_wrote_in_a_root_while_it_ran() {
         }
         let end = world.snapshots.turn_end(turn(1), limits()).await;
 
-        let unfinished = (dir.clone(), NOT_COVERED_UNFINISHED.to_owned());
-        assert_eq!(end.not_covered, [unfinished], "writers: {writers:?}");
+        let case = format!("writers {writers:?}, quiet {quiet:?}, running {running:?}");
+        let gap = !writers.is_empty() || !running.is_empty();
+        let unfinished = vec![(dir.clone(), NOT_COVERED_UNFINISHED.to_owned())];
+        assert_eq!(end.not_covered, if gap { unfinished } else { Vec::new() }, "{case}");
+        assert_eq!(end.kept, !gap, "{case}");
         let named: Vec<(&Path, &[u32])> =
-            if writers.is_empty() { Vec::new() } else { vec![(dir.as_path(), &writers[..])] };
-        assert_eq!(jobs_of(&end), named, "writers: {writers:?}");
+            if writers.is_empty() { Vec::new() } else { vec![(dir.as_path(), writers)] };
+        assert_eq!(jobs_of(&end), named, "{case}");
     }
 }
 
@@ -71,7 +88,7 @@ async fn a_call_that_ran_on_beside_a_job_leaves_the_job_unnamed() {
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "a\n");
     let since = world.clock.now();
-    let kept = start_job(&world, 1, &dir).await;
+    let kept = start_job(&world, 1, &dir, 1).await;
     let call =
         world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
     world.snapshots.after_call(call.runs_on(true), limits()).await;
@@ -89,7 +106,7 @@ async fn job_writes_join_start_turn_at_end() {
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "a\n");
     let since = world.clock.now();
-    let kept = start_job(&world, 1, &dir).await;
+    let kept = start_job(&world, 1, &dir, 1).await;
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     assert!(end.changes.is_none(), "{end:?}");
     world.clock.advance(Duration::from_secs(30));
@@ -136,7 +153,7 @@ async fn job_end_leaves_later_turn_paths_alone() {
     write(&dir.join("a.txt"), "a\n");
     write(&dir.join("later.txt"), "before\n");
     let since = world.clock.now();
-    let kept = start_job(&world, 1, &dir).await;
+    let kept = start_job(&world, 1, &dir, 1).await;
     world.snapshots.turn_end(turn(1), limits()).await;
     world.clock.advance(Duration::from_secs(30));
     // The next turn writes one path in the same root while the job runs.
@@ -169,7 +186,7 @@ async fn a_job_that_changed_nothing_keeps_the_record_after_its_turn() {
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "a\n");
     let since = world.clock.now();
-    let kept = start_job(&world, 1, &dir).await;
+    let kept = start_job(&world, 1, &dir, 1).await;
     world.snapshots.turn_end(turn(1), limits()).await;
     assert_eq!(world.snapshots.after_job(kept, 1, since, limits()).await, None);
     let names = refs(&world.only_store(), &world.home()).await;

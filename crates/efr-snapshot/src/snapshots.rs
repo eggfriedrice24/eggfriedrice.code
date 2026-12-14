@@ -126,8 +126,8 @@ pub struct CallSnapshot {
     pub(crate) owner: Option<Snapshots>,
     /// True when the call's command may still write after the snapshot after it.
     runs_on: bool,
-    /// True when the call starts a background job: what runs on is the job.
-    starts_job: bool,
+    /// The number of the background job that the call starts: what runs on is the job.
+    starts_job: Option<u32>,
     /// The facts of each root of `before` for the proof, by its path.
     facts: HashMap<PathBuf, RootFacts>,
     /// Why a root that the call asked for has no snapshot: the strongest reason.
@@ -167,13 +167,15 @@ impl CallSnapshot {
         self
     }
 
-    /// Says that the call starts a background job, which writes after the call: as
-    /// [`runs_on`](Self::runs_on), but no call ran on, so the end of the turn can name
-    /// the jobs that wrote in the root ([`TurnEnd::jobs`](crate::TurnEnd::jobs)).
+    /// Says that the call starts the background job `job` (its number), which writes
+    /// after the call: as [`runs_on`](Self::runs_on), but no call ran on, so the end of
+    /// the turn can name the jobs that wrote in the root
+    /// ([`TurnEnd::jobs`](crate::TurnEnd::jobs)), and a job that ends in the turn with no
+    /// write leaves the root complete ([`Snapshots::after_job`]).
     #[must_use]
-    pub fn starts_job(mut self) -> Self {
+    pub fn starts_job(mut self, job: u32) -> Self {
         self.runs_on = true;
-        self.starts_job = true;
+        self.starts_job = Some(job);
         self
     }
 
@@ -191,7 +193,7 @@ impl CallSnapshot {
     /// Marks each root of the snapshot as not complete for its turn.
     fn mark_unfinished(&self, owner: &Snapshots) {
         let Some(turn) = self.turn else { return };
-        let gap = if self.starts_job { Gap::Job(None) } else { Gap::RanOn };
+        let gap = self.starts_job.map_or(Gap::RanOn, Gap::JobStarts);
         for (root, _, _) in &self.before {
             owner.mark(turn, root.path(), gap);
         }
@@ -367,7 +369,7 @@ impl Snapshots {
             before: Vec::new(),
             owner: Some(self.clone()),
             runs_on: false,
-            starts_job: false,
+            starts_job: None,
             facts: HashMap::new(),
             missed: None,
         };

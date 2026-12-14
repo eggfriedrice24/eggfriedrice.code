@@ -100,11 +100,16 @@ auto spec, section 10).
   marked `runs_on` (a command that runs past its timeout) marks its roots as not
   complete for the turn. What its command writes after the call is in no record: the
   turn's changes do not count it, and undo leaves it, also with `--force`. The start
-  call of a job is marked `starts_job`: its roots are not complete either, but no call
-  ran on. The end of a job that wrote in a root while its turn runs records the job's
-  number in that root (`Kept::jobs`). `TurnEnd::jobs` names, for each root with
-  `a call did not finish` where no call ran on, the jobs that wrote in it, so efrd can
-  name them. This costs no git command and no store read.
+  call of a job is marked `starts_job` with the job's number: its roots are not
+  complete either, but no call ran on. The end of a job that wrote in a root while its
+  turn runs records the job's number in that root (`Kept::jobs`). The end of a job that
+  wrote nothing in a root while its turn runs closes its gap there
+  (`Snapshots::close_job`): when each gap of the root was the start of such a job, the
+  record of the root is complete again, and the turn's end says nothing of it.
+  `TurnEnd::jobs` names, for each root with `a call did not finish` where no call ran
+  on, the jobs that wrote in it, so efrd can name them. This costs no git command and
+  no store read; a job end with no change also skips the list of the refs of other
+  turns.
 - The mirror (`mirror.rs`): at the turn's first snapshot of a root with trusted git
   dirs (`Root::with_git`), the store fetches the project's `refs/heads/*`,
   `refs/tags/*`, `refs/stash` and a detached `HEAD` into
