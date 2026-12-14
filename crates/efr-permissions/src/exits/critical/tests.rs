@@ -490,6 +490,7 @@ fn a_refusal_of_the_empty_reading_names_its_expansions(
 #[case::run0("run0 --chdir $X rm -rf .", HOME, "$X")]
 #[case::sudo_sh("sudo -u root -D $X sh -c 'rm -rf *'", HOME, "$X")]
 #[case::git_clean("cd $X && git clean -fdx", HOME, "$X")]
+#[case::last_cd_decides("cd $A && cd $B && rm -rf *", HOME, "$B")]
 fn the_names_of_a_cd_go_with_the_dirs_of_the_walk(
     #[case] line: &str,
     #[case] tree: &str,

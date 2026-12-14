@@ -650,16 +650,23 @@ fn after_cd(
 type DirNames = HashMap<PathBuf, Vec<String>>;
 
 /// Notes in `names` the names of `to`, the dir where a `cd` to `cd` goes from `from` in
-/// the empty reading, once for each dir, as the walk adds each dir once: the names of a
-/// word that efr cannot read, which goes to `~`; for a relative word the names of
-/// `from`; none for an absolute word. So `cd $BUILD && rm -rf *` deletes `~` if
-/// `$BUILD` is empty, and a target below a dir of the walk takes its names into its
-/// group (efr's r017 slice 2 plan, D23).
+/// the empty reading: the names of a word that efr cannot read, which goes to `~`; for
+/// a relative word the names of `from`; none for an absolute word. So `cd $BUILD && rm
+/// -rf *` deletes `~` if `$BUILD` is empty, and a target below a dir of the walk takes
+/// its names into its group (efr's r017 slice 2 plan, D23). A readable word notes a dir
+/// once, as the walk adds each dir once; a word that efr cannot read notes `~` again,
+/// because the last such `cd` decides where the line is: `cd $A && cd $B && rm -rf *`
+/// deletes `~` if `$B` is empty, whatever `$A` holds. A dir with no names, such as the
+/// start of the line, keeps none: the line can be there whatever the names hold.
 fn note_names(names: &mut DirNames, cd: &CdTarget, from: Option<&Path>, to: Option<&Path>) {
-    let Some(to) = to.filter(|to| !names.contains_key(*to)) else { return };
+    let Some(to) = to else { return };
     let word = Word { text: &cd.word, raw: &cd.raw };
     let (text, _) = known_read(word);
-    let group = if text.contains(OPAQUE) {
+    let opaque = text.contains(OPAQUE);
+    if names.get(to).is_some_and(|group| !opaque || group.is_empty()) {
+        return;
+    }
+    let group = if opaque {
         empty_names(word, &text)
     } else if is_relative(&text) {
         from.and_then(|from| names.get(from)).cloned().unwrap_or_default()
