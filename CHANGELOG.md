@@ -32,6 +32,8 @@ into the GitHub release notes, and it stops when the section is missing.
   same project or folder.
 - efr waits when Ghostty asks for clipboard access, and Esc gives up.
 - An attachment that goes as a path says why, on its chip and to the model.
+- The row of a new protected path in the quarantine says what the path does, such as
+  `~/.config/autostart (a program in it runs at login)`.
 
 ### Changed
 
