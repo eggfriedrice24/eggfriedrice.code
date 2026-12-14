@@ -806,6 +806,25 @@ fn tool_attachment() -> Attachment {
     }
 }
 
+/// A PDF over the limit of the model, which goes as a path with its reason.
+fn as_path_attachment() -> Attachment {
+    Attachment {
+        id: AttachmentId::nth(5),
+        name: "scan.pdf".into(),
+        media_type: "application/pdf".into(),
+        bytes: 6_400_000,
+        sha256: "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096".into(),
+        kind: AttachmentKind::Pdf { pages: None },
+        origin: AttachmentOrigin::Phone,
+        copy: Some(
+            "/home/me/.local/share/efr/scratch/2026-10-20-disk/attachments/a5-scan.pdf".into(),
+        ),
+        sent: None,
+        reason: Some(AttachmentReason::PdfTooLarge),
+        reason_limit: Some(PDF_LIMIT_BYTES),
+    }
+}
+
 /// One attachment of each kind and each origin, for `attachments.json`.
 fn attachment_samples() -> Vec<Attachment> {
     let scratch = "/home/me/.local/share/efr/scratch/2026-10-20-disk/attachments";
@@ -843,19 +862,7 @@ fn attachment_samples() -> Vec<Attachment> {
             reason_limit: None,
         },
         tool_attachment(),
-        Attachment {
-            id: AttachmentId::nth(5),
-            name: "scan.pdf".into(),
-            media_type: "application/pdf".into(),
-            bytes: 6_400_000,
-            sha256: "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096".into(),
-            kind: AttachmentKind::Pdf { pages: None },
-            origin: AttachmentOrigin::Phone,
-            copy: Some(format!("{scratch}/a5-scan.pdf").into()),
-            sent: None,
-            reason: Some(AttachmentReason::PdfTooLarge),
-            reason_limit: Some(PDF_LIMIT_BYTES),
-        },
+        as_path_attachment(),
         Attachment {
             id: AttachmentId::nth(6),
             name: "data.bin".into(),
@@ -3091,7 +3098,7 @@ pub(crate) fn event_samples() -> Vec<Event> {
             context: Some(shell_context()),
             settings: default_mode_settings(),
             steers: vec![Seq::new(45)],
-            attachments: vec![image_attachment()],
+            attachments: vec![image_attachment(), as_path_attachment()],
         },
         Event::PromptWithdrawn { turn_id: queued_turn_id(), origin: Origin::Shell },
         Event::PromptHeld { turn_id: turn_id() },

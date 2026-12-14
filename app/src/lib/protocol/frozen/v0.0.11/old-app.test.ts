@@ -142,6 +142,32 @@ describe("the app of 0.0.11", () => {
     }
   });
 
+  it.each([
+    "events/tool_call_completed",
+    "events/turn_completed",
+    "events/turn_failed",
+    "events/turn_interrupted",
+    "events/prompt_queued",
+    "events/job_ended",
+    "events/job_notice",
+    "events/job_notice_held",
+    "events/sandbox_surface_changed",
+    "events/surface_question_requested",
+  ])("reads %s of 0.0.17 as the event that it knows with no error", (name) => {
+    const value = protocolFixture(name);
+    expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(true);
+    expect(eventProblem(value)).toBeUndefined();
+  });
+
+  it("reads a notice that an hourly limit held with its closed set of reasons", () => {
+    const value = protocolFixture("events/job_notice_held");
+    expect(isJsonObject(value) && value["limit_of"]).toBe("daemon");
+    expect(isJsonObject(value) && value["reason"]).toBe("wake_limit");
+    expect(problem(eventSchema, value)).toBeUndefined();
+    const event: unknown = eventSchema.parse(value);
+    expect(isJsonObject(event) && ("limit" in event || "limit_of" in event)).toBe(false);
+  });
+
   it("skips the events of the model's question as events of a kind that it does not know", () => {
     for (const name of ["events/user_question_requested", "events/user_question_answered"]) {
       const value = protocolFixture(name);

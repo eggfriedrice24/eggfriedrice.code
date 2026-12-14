@@ -33,7 +33,11 @@ const CHANGED_EVENTS = [
 /**
  * The events that 0.0.17 gave new members: the mode of the conversation, a prompt for
  * the config's mode, and at the end of a turn the files of another program and the
- * names of the git refs that the turn moved (`ref_names` of `undo.roots`).
+ * names of the git refs that the turn moved (`ref_names` of `undo.roots`). Then the
+ * kind of a refusal and an interrupted call, the entries that only a forced undo
+ * reverts, the reason of an attachment that goes as a path, the command of a job and
+ * the facts of its notice, the limit that held a notice, and what a new protected path
+ * does.
  */
 const CHANGED_IN_0_0_17 = [
   ["events/turn_started", "mode_pick"],
@@ -44,6 +48,20 @@ const CHANGED_IN_0_0_17 = [
   ["events/turn_completed", "ref_names"],
   ["events/turn_failed", "ref_names"],
   ["events/turn_interrupted", "ref_names"],
+  ["events/tool_call_completed", "refusal_kind"],
+  ["events/tool_call_completed", "interrupted"],
+  ["events/turn_interrupted", "stopped_call"],
+  ["events/turn_completed", "forced"],
+  ["events/turn_failed", "forced"],
+  ["events/turn_interrupted", "forced"],
+  ["events/prompt_queued", "reason_limit"],
+  ["events/job_ended", "command"],
+  ["events/job_ended", "does"],
+  ["events/job_notice", "facts"],
+  ["events/job_notice_held", "limit"],
+  ["events/job_notice_held", "limit_of"],
+  ["events/sandbox_surface_changed", "does"],
+  ["events/surface_question_requested", "does"],
 ] as const;
 
 /** The SHA-256 of each frozen file, as `git show v0.0.12:app/src/lib/protocol/<file>`. */
@@ -82,6 +100,7 @@ describe("the app of 0.0.12", () => {
       const value = protocolFixture(name);
       expect(OLD_EVENT_KINDS.has(isJsonObject(value) ? String(value["kind"]) : "")).toBe(true);
       expect(problem(eventSchema, value)).toBeUndefined();
+      expect(JSON.stringify(value)).toContain(`"${member}"`);
       expect(JSON.stringify(eventSchema.parse(value))).not.toContain(`"${member}"`);
     },
   );

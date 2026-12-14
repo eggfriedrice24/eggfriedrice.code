@@ -55,6 +55,22 @@
         "width": 2000,
         "height": 1125
       }
+    },
+    {
+      "id": "a5",
+      "name": "scan.pdf",
+      "media_type": "application/pdf",
+      "bytes": 6400000,
+      "sha256": "baa5a0964d3320fbc0c6a922140453c8513ea24ab8fd0577034804a967248096",
+      "kind": {
+        "kind": "pdf"
+      },
+      "origin": {
+        "kind": "phone"
+      },
+      "copy": "/home/me/.local/share/efr/scratch/2026-10-20-disk/attachments/a5-scan.pdf",
+      "reason": "pdf_too_large",
+      "reason_limit": 5242880
     }
   ]
 }
