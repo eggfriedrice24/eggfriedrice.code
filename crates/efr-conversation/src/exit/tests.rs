@@ -700,6 +700,43 @@ fn a_host_need_names_its_host_and_no_upload_pattern() {
     assert!(record.facts.hosts[0].named_in_user_messages);
 }
 
+/// H08: the record of a socket need says `missing` when efrd's fact says that the
+/// socket is not there; with no fact it still counts as one that exists.
+#[test]
+fn a_socket_need_of_a_missing_path_records_that_it_does_not_exist() {
+    let engine = engine();
+    let socket = "/home/u/.cache/app/app.sock";
+    let needs = Needs { sockets: vec![socket.to_owned()], ..Needs::default() };
+    let exists = |facts: Option<CallFacts>| {
+        let mut requirements = shell("app-ctl status").with_needs(needs.clone());
+        if let Some(facts) = facts {
+            requirements = requirements.with_facts(facts);
+        }
+        let decision = decide(&engine, requirements.clone());
+        let launch = grant(&decision);
+        let action = Action {
+            tool: "shell",
+            decision: &decision,
+            requirements: &requirements,
+            launch: &launch,
+            cwd: Path::new(APP),
+            scope: &Scope::Project(app()),
+            scratch: Path::new(SCRATCH),
+            engine: &engine,
+            payload: None,
+        };
+        // The question of a connect keeps its lines: it names the socket already.
+        let info = question(&decision, &requirements, &launch);
+        assert!(info.facts.is_empty(), "{:?}", info.facts);
+        let record = record(action, &[], &TurnExits::default());
+        let target = record.facts.targets.iter().find(|target| target.path == Path::new(socket));
+        target.expect("the socket is a target of the record").exists
+    };
+    let missing = CallFacts { targets: vec![(socket.into(), None)], ..CallFacts::default() };
+    assert!(!exists(Some(missing)));
+    assert!(exists(None), "no fact counts as a socket that exists");
+}
+
 /// The review of fix batch A: an outside exit that the model asked for with
 /// `needs.outside` named the field, so the line said `reviewer allowed: needs.outside`.
 #[test]

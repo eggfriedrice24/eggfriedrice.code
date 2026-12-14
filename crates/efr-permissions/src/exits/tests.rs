@@ -176,17 +176,36 @@ fn the_program_facts_name_the_words_that_the_shell_runs_itself() {
 }
 
 #[test]
-fn the_facts_name_the_write_paths_of_needs() {
+fn the_facts_name_every_target_of_needs() {
     let locations = crate::Locations::new("/home/u").unwrap();
     let needs = efr_protocol::Needs {
         write: vec!["~/gen.txt".to_owned(), "out".to_owned(), "/p/out".to_owned()],
-        unmask: vec!["~/.env".to_owned()],
+        sockets: vec!["/run/user/1000/app.sock".to_owned(), "$SSH_AUTH_SOCK".to_owned()],
+        unmask: vec!["~/.env".to_owned(), "/p/out".to_owned()],
+        device: Some("/dev/ttyUSB0".to_owned()),
         ..efr_protocol::Needs::default()
     };
     let request =
         FactRequest::default().with_needs(Some(&needs), Some(Path::new("/p")), &locations);
     let paths = |list: &[&str]| list.iter().map(PathBuf::from).collect::<Vec<_>>();
-    assert_eq!(request.targets, paths(&["/home/u/gen.txt", "/p/out"]));
+    // H08: each path once; a variable gets its value first and has no fact of its own.
+    assert_eq!(
+        request.targets,
+        paths(&[
+            "/home/u/gen.txt",
+            "/p/out",
+            "/run/user/1000/app.sock",
+            "/home/u/.env",
+            "/dev/ttyUSB0",
+        ])
+    );
+    // A node that every contained call has is no target.
+    let null = efr_protocol::Needs {
+        device: Some("/dev/null".to_owned()),
+        ..efr_protocol::Needs::default()
+    };
+    let request = FactRequest::default().with_needs(Some(&null), None, &locations);
+    assert!(request.targets.is_empty(), "{request:?}");
     let unchanged = FactRequest::default().with_needs(None, None, &locations);
     assert!(unchanged.targets.is_empty());
 }

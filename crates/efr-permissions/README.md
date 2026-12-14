@@ -263,7 +263,10 @@ Modules:
   request rule is keyed on `needs.hosts`: every host in one ecosystem of
   `REGISTRY_HOSTS`. `tool_fact_requests` tells the daemon which facts a file tool
   needs, from its declared paths, and `FactRequest::with_needs` does the same for the
-  needs of a shell call; `FactRequest::with_programs` asks for the program of the one
+  needs of a shell call: it asks the kind of every target of an exit (the paths of
+  `needs.write`, `needs.sockets` and `needs.unmask`, and a host device of
+  `needs.device`), so the exit record says `exists: false` for a missing socket too
+  (H08, 0.0.17); `FactRequest::with_programs` asks for the program of the one
   command of an `outside` or login line, from the strict split. `lenient_commands`
   reads a line through a lenient split that never fails, for the delete guard and the
   rows of a job; it reads substitutions 64 levels deep. `exits/placed.rs` holds

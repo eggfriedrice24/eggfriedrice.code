@@ -920,7 +920,20 @@ fn question_facts(decision: &Decision, requirements: &Requirements, home: &Path)
     for need in decision.exits() {
         let Some(target) = &need.target else { continue };
         let shown = tilde(target, home);
-        match requirements.facts.as_ref().and_then(|facts| facts.target(target)) {
+        // NOTE: every target has its fact for the record (H08), but only the target of
+        // an exit that can write gets these lines: a read or a connect opens no file
+        // below a directory, and the question names its path already.
+        let reads = matches!(
+            need.kind,
+            ExitKind::Socket
+                | ExitKind::Bus
+                | ExitKind::DesktopIpc
+                | ExitKind::Privilege
+                | ExitKind::Device
+                | ExitKind::MaskedRead
+        );
+        let fact = requirements.facts.as_ref().and_then(|facts| facts.target(target));
+        match fact.filter(|_| !reads) {
             Some(None) => push(format!("{shown} does not exist yet")),
             Some(Some(TargetKind::Dir)) => {
                 let opened = need.grants.iter().any(|grant| match grant {

@@ -660,9 +660,10 @@ pub(crate) fn link_names(mut needs: Vec<ExitNeed>, facts: Option<&CallFacts>) ->
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct FactRequest {
-    /// Paths whose kind a fact gives: the paths of `needs.write`
-    /// ([`FactRequest::with_needs`]). The daemon adds the declared write paths and the
-    /// parents of each target up to the first one that exists.
+    /// Paths whose kind a fact gives: the target of each exit of `needs`, the paths of
+    /// `needs.write`, `needs.sockets` and `needs.unmask` and a host device of
+    /// `needs.device` ([`FactRequest::with_needs`]). The daemon adds the declared write
+    /// paths and the parents of each target up to the first one that exists.
     pub targets: Vec<PathBuf>,
     /// The program words of a line that runs outside the sandbox or gets a login, each
     /// once, also behind wrappers such as `env` and `sudo`
@@ -738,9 +739,11 @@ fn commands_of(line: &str, behind: bool) -> Vec<Vec<String>> {
 }
 
 impl FactRequest {
-    /// Adds the paths of `needs.write`, resolved as [`exits`] resolves them. Without
-    /// a fact, a missing target counts as an existing file, and a grant that binds only
-    /// that file cannot start.
+    /// Adds the target of each exit of `needs`, resolved as [`exits`] resolves them:
+    /// the paths of `needs.write`, `needs.sockets` and `needs.unmask`, and a host device
+    /// of `needs.device`. Without a fact, a missing target counts as an existing file:
+    /// a grant that binds only that file cannot start, and the exit record says that
+    /// the target exists.
     #[must_use]
     pub fn with_needs(
         mut self,
@@ -782,8 +785,19 @@ impl FactRequest {
                 if !self.sockets.contains(&path) {
                     self.sockets.push(path.clone());
                 }
-                once(&mut self.real_paths, &mut real, path);
+                once(&mut self.real_paths, &mut real, path.clone());
+                once(&mut self.targets, &mut targets, path);
             }
+        }
+        // NOTE: the other targets of the exits (H08), so the record says `exists: false`
+        // for a path that is missing, not the default of a target with no fact.
+        let unmasked = needs.unmask.iter().take(Needs::MAX_UNMASK).filter(plain);
+        for path in unmasked.filter_map(|word| resolve(word, start.as_deref(), locations)) {
+            once(&mut self.targets, &mut targets, path);
+        }
+        let device = needs.device.as_deref().and_then(|device| normalize(Path::new(device.trim())));
+        if let Some(path) = device.filter(|path| devices::is_host_device(path)) {
+            once(&mut self.targets, &mut targets, path);
         }
         self
     }

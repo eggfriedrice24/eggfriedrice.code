@@ -173,6 +173,9 @@ turns.
   copy is not covered (a masked file, a directory over the limits) and absent when no
   exit has a file to copy. The engine's `ExitNeed::notes` (what a login opens, what a
   publish runs, that a line runs outside with all rights) join the question's facts.
+  The record says whether each target exists. The question says it only for an exit
+  that can write: a socket, a bus, a desktop, a device or a masked read names its path
+  already, and its grant opens no file below a directory.
   A contained call whose exits carry a login (`ExitNeed::carries_login`) follows the
   one-command rule (`exits::login_line_problem`), as a line that runs outside does.
 - The classifier (`turn/review.rs`) decides alone when the turn runs in `auto`,

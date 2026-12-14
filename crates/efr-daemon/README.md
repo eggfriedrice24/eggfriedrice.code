@@ -1086,7 +1086,8 @@ spec; `docs/sandbox.md` for the user's view):
   full call collects them also when the probe says that the sandbox is not available:
   efrd always builds the sandbox service, and the facts need no sandbox. In `auto` the
   request comes from the declared needs only (`FactRequest::with_needs`; ADR 0029):
-  what each target of `needs.write` is, the remotes of the turn's project for a call
+  what each target of an exit is (`needs.write`, `needs.sockets`, `needs.unmask` and a
+  host device of `needs.device`, with `kind_of`), the remotes of the turn's project for a call
   with `needs.hosts`, and where the one command of an `outside` or login line leads
   and whether it changed in the turn. efrd reads no line for a fact. A word that the shell runs itself
   (`FactRequest::builtins`) leads to `builtin`, never to a file of its name on the

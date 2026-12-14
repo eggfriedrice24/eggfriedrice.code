@@ -55,6 +55,34 @@ async fn targets_parents_and_programs_are_collected() {
     );
 }
 
+/// H08: efrd asks the kind of every target of an exit, not only of a write, so the
+/// record of a socket need of a missing path says `exists: false`.
+#[tokio::test]
+async fn a_missing_socket_of_needs_has_the_fact_that_it_is_missing() {
+    let dir = tempfile::tempdir().unwrap();
+    let home = dir.path().canonicalize().unwrap();
+    let there = home.join("there.sock");
+    let _listener = std::os::unix::net::UnixListener::bind(&there).unwrap();
+    let missing = home.join("gone/app.sock");
+    let needs = efr_protocol::Needs {
+        sockets: vec![missing.display().to_string(), there.display().to_string()],
+        ..efr_protocol::Needs::default()
+    };
+    let locations = efr_permissions::Locations::new(&home).unwrap();
+    let request = FactRequest::default().with_needs(Some(&needs), Some(&home), &locations);
+    let input = FactInput {
+        request: &request,
+        writes: &[],
+        command_dir: Some(&home),
+        shell_path: "",
+        turn_start: Timestamp::UNIX_EPOCH,
+    };
+    let facts = collect(&input).await;
+    assert_eq!(facts.target(&missing), Some(None));
+    assert_eq!(facts.target(&home.join("gone")), Some(None));
+    assert_eq!(facts.target(&there), Some(Some(TargetKind::Other)));
+}
+
 #[test]
 fn a_program_resolves_through_absolute_path_entries_only() {
     let dir = tempfile::tempdir().unwrap();
