@@ -164,20 +164,34 @@ struct Seen {
     stamps: HashSet<PathBuf>,
 }
 
-/// What `lstat` says of a path that no copy holds: its inode, size, change and status
-/// times. Its bytes are never read.
-pub(crate) type Stamp = (u64, u64, i64, i64, i64, i64);
-
-/// The [`Stamp`] of `meta`.
-fn stamp_of(meta: &fs::Metadata) -> Stamp {
-    use std::os::unix::fs::MetadataExt as _;
-    (meta.ino(), meta.size(), meta.mtime(), meta.mtime_nsec(), meta.ctime(), meta.ctime_nsec())
+/// What `lstat` says of a path that no copy holds. Its bytes are never read. A walk
+/// gives one path one kind, so a stamp of one kind is compared with one of the same
+/// kind.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Stamp {
+    /// Its inode, size, change and status times: the same while the path does not
+    /// change.
+    Stat { ino: u64, size: u64, mtime: (i64, i64), ctime: (i64, i64) },
+    /// Its inode alone, for a `.git` that a walk leaves out: the same while the same
+    /// entry stays, whatever git writes in it.
+    Entry { ino: u64 },
 }
 
-/// The [`Stamp`] of `meta` with only its inode: the same while the same entry stays.
+/// The [`Stamp::Stat`] of `meta`.
+fn stamp_of(meta: &fs::Metadata) -> Stamp {
+    use std::os::unix::fs::MetadataExt as _;
+    Stamp::Stat {
+        ino: meta.ino(),
+        size: meta.size(),
+        mtime: (meta.mtime(), meta.mtime_nsec()),
+        ctime: (meta.ctime(), meta.ctime_nsec()),
+    }
+}
+
+/// The [`Stamp::Entry`] of `meta`.
 fn identity_stamp(meta: &fs::Metadata) -> Stamp {
     use std::os::unix::fs::MetadataExt as _;
-    (meta.ino(), 0, 0, 0, 0, 0)
+    Stamp::Entry { ino: meta.ino() }
 }
 
 impl Prepared {

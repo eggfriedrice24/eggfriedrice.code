@@ -15,7 +15,7 @@ use efr_test_support::{TestClock, TestRng};
 use pretty_assertions::assert_eq;
 
 use crate::home::{
-    HomeLimits, Prepared, Reader, Target, after, changed, collect_trash, coverage, prepare,
+    HomeLimits, Prepared, Reader, Stamp, Target, after, changed, collect_trash, coverage, prepare,
     root_holds,
 };
 
@@ -564,7 +564,7 @@ fn a_copy_keeps_the_first_entry_of_each_path_in_the_old_order() {
                 new.push(entry);
             }
             let path = some_path(&rng);
-            let stamp = (pick(&rng, 3), 0, 0, 0, 0, 0);
+            let stamp = Stamp::Entry { ino: pick(&rng, 3) };
             if !old.stamps.iter().any(|(known, _)| *known == path) {
                 old.stamps.push((path.clone(), stamp));
             }
@@ -585,7 +585,7 @@ fn the_changed_paths_of_a_copy_are_those_of_the_old_search() {
         let mut prepared = Prepared::default();
         for _ in 0..pick(rng, 12) {
             prepared.not_covered.push((some_path(rng), some_reason(rng)));
-            prepared.stamps.push((some_path(rng), (pick(rng, 2), 0, 0, 0, 0, 0)));
+            prepared.stamps.push((some_path(rng), Stamp::Entry { ino: pick(rng, 2) }));
             if pick(rng, 3) == 0 {
                 prepared.shown.push((some_path(rng), some_path(rng)));
             }
