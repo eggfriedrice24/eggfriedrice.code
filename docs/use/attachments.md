@@ -117,10 +117,12 @@ you type during the read come back to the line.
 
 ## The row of a prompt
 
-A prompt with attachments gets one row at the start of its turn, and `efr history`
-shows it too. Each file shows its kind (`image`, `pdf`, `text` or `file`), its name and
-its size, and an image also shows its pixels. The name links to the copy of the file.
-[The turn view](turn-view.md) shows the row and tells when it says `as a path`.
+A prompt with attachments gets a row at the start of its turn, and `efr history` shows
+it too. Each file shows its kind (`image`, `pdf`, `text` or `file`), its name and its
+size, and an image also shows its pixels. The name links to the copy of the file. An
+image or a PDF that goes as a path says why, such as `as a path · locked PDF`, and then
+each file gets its own row. [The turn view](turn-view.md) shows the rows and tells when
+they say `as a path`.
 
 ## What a model reads
 
@@ -135,8 +137,8 @@ its size, and an image also shows its pixels. The name links to the copy of the 
   and removes EXIF, GPS, XMP, C2PA and comment data from each image. A GIF keeps only
   its first frame. A GIF or WebP that is too large, and an animated WebP, go as a path.
 - A cut or broken image, an image over 50 megapixels and a PDF that a provider would
-  refuse go as a path. The row of the prompt says `as a path`, and a broken image shows
-  as the kind `file`.
+  refuse go as a path. The row of the prompt says `as a path` and why, such as `as a
+  path · broken image` or `as a path · over 100 pages`.
 - A HEIC photo goes as a path from the terminal. The phone app makes a photo into a
   JPEG first.
 - When a provider refuses a file, efr sends the request again with the path of that

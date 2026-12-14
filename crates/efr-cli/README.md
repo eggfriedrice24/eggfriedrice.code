@@ -1738,9 +1738,15 @@ Attachments (ADR 0026, `docs/use/attachments.md`):
   for a listed image and no text is `error` with its own text, not the text of an
   empty clipboard. `--drain` reads a late reply to its end and prints an
   empty kind.
-- `format/attach.rs` writes the row of a prompt with attachments (the kind, the name,
-  the pixels of an image, the size, `as a path`) and the rows of
-  `attachments_withheld`. The name is an OSC 8 link to the copy
+- `format/attach.rs` writes the rows of a prompt with attachments (the kind, the name,
+  the pixels of an image, the size, `as a path`, all in `muted`) and the rows of
+  `attachments_withheld`. A file that goes as a path says why after ` · `: the words of
+  `AttachmentReason::words` with the `reason_limit` of its event, or for a file that
+  the turn's model does not read, `efr_protocol::unread_words`; a broken image has the
+  kind word `image`. When a chip says why, each file has its own `@` row and a row
+  wider than the lane breaks before `as a path`; else the chips are one comma row that
+  breaks only between two chips. Each next row starts 2 columns in, and off a terminal
+  no row breaks (LN7-Attach). The name is an OSC 8 link to the copy
   (`efr_render::file_url_exact`), but with OSC 8 off or over SSH (`TermFacts::ssh`, the
   `SSH_CONNECTION` of the `efr` that prints). `follow/view/ending.rs` holds the row
   with the `⇄` line of the turn's start, and the follow view starts at the seq before

@@ -821,26 +821,38 @@ changed:
   medium · cache starts cold`.
 - When both changed, `↪` comes first.
 
-A prompt with attachments (`@path` in a `,` line) gets one row for them, after these
-lines and before the reply. `efr history` shows the same row under the model row of
+A prompt with attachments (`@path` in a `,` line) gets a row for them, after these
+lines and before the reply. `efr history` shows the same rows under the model row of
 the prompt:
 
 ```text
   @ image shot.png 1920x1080 2.1 MB, pdf report.pdf 3.4 MB, text data.csv 48 KB as a path
-  @ pdf manual.pdf 18 MB as a path
+```
+
+When efr can tell why an image or a PDF goes as a path, each file gets its own row:
+
+```text
+  @ image shot.png 2.1 MB as a path · broken image
+  @ pdf report.pdf 3.4 MB
+  @ pdf manual.pdf 18 MB as a path · over 5 MiB
 ```
 
 - Each file shows its kind (`image`, `pdf`, `text` or `file`), its name and its size.
   An image also shows its pixels.
 - `as a path` tells that the model of the turn gets the path of the file, not its
   content, and it can open the file with a tool. A text file and each other file always
-  go as a path. An image or a PDF goes as a path when the model does not read that
-  kind, or when efr cannot send it as content, such as a PDF over 5 MiB.
+  go as a path, with no reason. An image or a PDF goes as a path when the model does
+  not read that kind, or when efr cannot send it as content.
+- The reason after `·` is one of: `broken image`, `too many pixels`, `too large`,
+  `animated`, `locked PDF`, `over 5 MiB`, `over 100 pages`, `pages not counted`, `the
+  model reads no images` and `the model reads no PDF`. A turn of an older efr shows
+  `as a path` with no reason.
 - The name is a link to the copy of the file in `$SCRATCH/attachments`: Ctrl+click
   opens it in the viewer of your system. A rule of your window manager can make that
   viewer window float. There is no link when OSC 8 links are off, and when `efr` runs
   over SSH: the copy is on the other machine.
-- A row that is too wide goes on 2 columns in. A file never breaks across two rows.
+- A row that is too wide goes on 2 columns in. A file never breaks across two rows: a
+  row breaks only between two files, or before `as a path` in a row of one file.
 
 When efr stops to send a file as content, one row says so where it happens, also in
 `efr history`:
