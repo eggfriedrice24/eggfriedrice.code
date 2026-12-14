@@ -317,13 +317,11 @@ fn the_lanes_boards_have_the_corrections_of_the_plan() {
     // In `auto` the push asks nothing; only the cautious frame has the approval.
     assert!(texts("LN5-Long", 2).iter().all(|row| !row.starts_with("? allow network")));
     assert!(texts("LN5-Long", 3).contains(&"? allow network (github.com) for git push".to_owned()));
-    // F5: the programs and the command row of a real error with no purpose.
+    // F5: the programs and the command row of a real error with no purpose; G9: no time
+    // for a failure under 0.1 s.
     assert_eq!(
         texts("LN6-Fail", 9)[..2],
-        [
-            "  \u{2717} rg  exit 2 \u{b7} 0.0s",
-            "      $ rg -n 'Exec=(imv' ~/.local/share/applications"
-        ]
+        ["  \u{2717} rg  exit 2", "      $ rg -n 'Exec=(imv' ~/.local/share/applications"]
     );
     // F6: the running row shows whole seconds from 1 s.
     assert!(texts("LN6-Rules", 3)[0].ends_with("started  3s   ctx 38%"));

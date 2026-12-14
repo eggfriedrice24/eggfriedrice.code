@@ -5,7 +5,7 @@ expression: text
 (no title) · 019a9b1c · 3 turns
 
 › fix the bug  12:00
-  ✗ $ cargo test  exit 130 · 0.0s
+  ✗ $ cargo test  exit 130
   ■ interrupted
 
 › look at the logs first  12:00

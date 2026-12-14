@@ -459,7 +459,8 @@ Replies:
   A call that went well is muted but its mark, with its time after two spaces from 2 s
   on (`ROW_TIME`; `format::took` without `.0`: `2.4s`, `9s`, `2m 12s`); a file tool
   shows no time. A failed call has what it ran in `text`, `exit 2` or `failed` in
-  `error`, then ` · ` and its time, which always shows, and keeps the last three lines
+  `error`, then ` · ` and its time from 0.1 s on (`full::FULL_TIME`: under it the time
+  reads `0.0s`, which tells nothing, so the row has none), and keeps the last three lines
   of its output with text in them under it, 4 columns in, muted (LN6-Fail 9 and 10),
   with the spaces at their start and the home directory as `~` (from the last
   `tool_call_output_updated`, else from the output that the model got, without efr's
@@ -499,7 +500,7 @@ Replies:
   ```text
   ✓ write the imv config  4.1s
       $ mkdir -p ~/.config/imv && cat >…  (here-doc, 3 lines)
-  ✗ rg  exit 2 · 0.0s
+  ✗ rg  exit 2
       $ rg -n 'Exec=(imv' ~/.local/share/applications
   ```
 

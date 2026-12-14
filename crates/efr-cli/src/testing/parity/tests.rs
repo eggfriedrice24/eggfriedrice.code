@@ -287,6 +287,26 @@ fn a_read_of_a_turn_in_the_home_directory() {
     }
 }
 
+/// D14: a call that failed in under 0.1 s shows no time; at 0.1 s it does.
+#[test]
+fn a_call_that_failed_in_under_a_tenth_of_a_second() {
+    let script = vec![
+        (0, turn_started()),
+        (100, started(1, "shell", json!({ "command": "rg -n missing" }))),
+        (140, ended(1, Some(2), None)),
+        (200, started(2, "shell", json!({ "command": "rg -n gone" }))),
+        (320, ended(2, Some(2), None)),
+        completed(None, TurnUndoInfo::default()),
+    ];
+    for rows in same_rows(&script) {
+        assert_eq!(row(&rows, "\u{2717} $ rg -n missing"), "  \u{2717} $ rg -n missing  exit 2");
+        assert_eq!(
+            row(&rows, "\u{2717} $ rg -n gone"),
+            "  \u{2717} $ rg -n gone  exit 2 \u{b7} 0.1s"
+        );
+    }
+}
+
 /// D21 (LN7-Calls 5): a delete of more files than efrd lists counts them all on its row.
 #[test]
 fn a_call_that_deleted_more_files_than_efrd_lists() {

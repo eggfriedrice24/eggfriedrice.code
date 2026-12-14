@@ -41,7 +41,8 @@
 //! the plan of slice 2 (section 6.1) is made here too: the allow row of the imv turn
 //! leads with the reviewer, as the newer board LN7-Calls draws it (G6). One more makes
 //! two boards agree: the command row of the imv write at 60 columns is cut after its
-//! last whole word that fits, as LN6-Rex 4 cuts the rex probe (G8).
+//! last whole word that fits, as LN6-Rex 4 cuts the rex probe (G8). And the rg error
+//! of LN6-Fail 9 failed in under 0.1 s, so its row has no time (G9, D14 of slice 2).
 //!
 //! The Lanes boards of rounds 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2,
 //! from the same folder) keep the frames of `r017::KEPT`, each by number and caption.
@@ -391,7 +392,8 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
             "The steer goes into pending while finish() already runs,\u{2026}",
         )?,
         // F5: a real error with no purpose and a command over 40 columns shows its
-        // programs in the text role, and its command row under it.
+        // programs in the text role, and its command row under it. G9: the call failed
+        // in under 0.1 s, so its row shows no time (D14 of the plan of slice 2).
         ("LN6-Fail", 9) => {
             let command = "rg -n 'Exec=(imv' ~/.local/share/applications";
             if text_of(&rows[0]) != format!("  \u{2717} $ {command}  exit 2 \u{b7} 0.0s") {
@@ -402,8 +404,7 @@ pub(crate) fn correct_lanes(board: &str, frame: u64, rows: &mut Vec<Json>) -> an
                 {"t": "\u{2717}", "fg": "red", "bold": true},
                 {"t": " "},
                 {"t": "rg  "},
-                {"t": "exit 2", "fg": "red"},
-                {"t": " \u{b7} 0.0s", "fg": "comment"}
+                {"t": "exit 2", "fg": "red"}
             ], "fill": null, "live": false, "dim": false});
             let row = json!({"segs": [
                 {"t": "      "},

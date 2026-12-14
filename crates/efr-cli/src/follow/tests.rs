@@ -1081,7 +1081,7 @@ async fn without_keys_a_hidden_wait_is_a_note_and_nobody_answers() {
     assert_eq!(
         err,
         "the command waits for hidden input, such as a password; efr cannot ask for it here\n\
-         \u{2717} $ sudo true  exit 1 \u{b7} 0.0s\n"
+         \u{2717} $ sudo true  exit 1\n"
     );
 }
 

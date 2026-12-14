@@ -1,4 +1,4 @@
-  ✗ rg  exit 2 · 0.0s
+  ✗ rg  exit 2
       $ rg -n 'Exec=(imv' ~/.local/share/applications
     regex parse error:
         Exec=(imv

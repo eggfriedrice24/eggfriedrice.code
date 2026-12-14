@@ -201,6 +201,8 @@ fn a_lane_note_at_60_keeps_every_word_that_fits() {
     assert!(correct_lanes("LN5-Long", 5, &mut moved).is_err(), "a board that changed shows");
 }
 
+/// F5 and G9: the rg error shows its programs and its command row, and no time, as it
+/// failed in under 0.1 s.
 #[test]
 fn the_rg_error_shows_its_programs() {
     let command = "rg -n 'Exec=(imv' ~/.local/share/applications";
@@ -212,7 +214,7 @@ fn the_rg_error_shows_its_programs() {
     assert_eq!(
         joined(&error),
         [
-            "  \u{2717} rg  exit 2 \u{b7} 0.0s".to_owned(),
+            "  \u{2717} rg  exit 2".to_owned(),
             format!("      $ {command}"),
             "    regex parse error:".to_owned()
         ]

@@ -62,7 +62,9 @@ directories, a store and provider traffic from one place and never from the mach
   the light frames and the rounds that lost are not there. The boards LN5-Imv,
   LN5-Long, LN6-Depths, LN6-Full and LN6-Rules were fixed for 0.0.17 (r017 slice 2,
   D10): they draw the corrections of r016 themselves, so only F4 and F5 stay, with G6
-  and G8 for the allow row and the command row of LN5-Imv 2 and 4.
+  and G8 for the allow row and the command row of LN5-Imv 2 and 4, and G9, which takes
+  the time `0.0s` from the rg error of LN6-Fail 9 (a failure under 0.1 s shows no
+  time, D14).
   `LN7-<board>.jsonl` and `LN8-<board>.jsonl` (r017 slice 2, from the same folder)
   keep the frames of the kept list of the xtask, each by number and caption, with the
   corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options

@@ -13,7 +13,7 @@
 //! ✓ $ cat ~/.config/imv/config
 //! ✓ write the imv config  new ~/.config/imv/config +3
 //!     $ mkdir -p ~/.config/imv && cat…  (here-doc, 3 lines)
-//! ✗ rg  exit 2 · 0.0s
+//! ✗ rg  exit 2
 //!     $ rg -n 'Exec=(imv' ~/.local/share/applications
 //! ```
 

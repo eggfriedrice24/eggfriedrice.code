@@ -48,8 +48,11 @@ fn a_call_that_went_well_is_one_muted_row_with_its_time() {
     );
 }
 
+/// A failure is loud and says its time from 0.1 s on. D14 of plan r017 slice 2: under
+/// 0.1 s the time is `0.0s`, which tells nothing, so the row has none, in the folded
+/// form and in the full form.
 #[test]
-fn a_failure_is_loud_and_always_says_its_time() {
+fn a_failure_is_loud_and_says_its_time_from_a_tenth_of_a_second() {
     let options = RenderOptions::new(80);
     let call = shell("cargo test -p app");
     let exited = Outcome::Exited(101);
@@ -57,12 +60,22 @@ fn a_failure_is_loud_and_always_says_its_time() {
         readable(&call.row(Some(at(6_200)), exited, None, &options)),
         "\\e[1;31m✗\\e[0m \\e[2m$\\e[0m cargo test -p app  \\e[31mexit 101\\e[0m \\e[2m· 6.2s\\e[0m\n"
     );
+    assert_eq!(row(&call, Some(40), Outcome::Exited(2), 80), "✗ $ cargo test -p app  exit 2\n");
     assert_eq!(
-        row(&call, Some(40), Outcome::Exited(2), 80),
-        "✗ $ cargo test -p app  exit 2 · 0.0s\n"
+        row(&call, Some(120), Outcome::Exited(2), 80),
+        "✗ $ cargo test -p app  exit 2 · 0.1s\n"
     );
+    assert_eq!(row(&call, Some(40), Outcome::Failed, 80), "✗ $ cargo test -p app  failed\n");
     assert_eq!(row(&call, None, Outcome::Failed, 80), "✗ $ cargo test -p app  failed\n");
     assert!(exited.failed() && Outcome::Failed.failed() && !Outcome::Ran.failed());
+    let plain = RenderOptions::new(80).with_colour(ColourMode::None);
+    let full = |millis: i64| {
+        let full = call.full(Some(at(millis)), Outcome::Exited(2), None, &[], &plain);
+        let written = format::full::full_call(&full, None, None, &plain);
+        bare(&written.rows)
+    };
+    assert_eq!(full(40), "✗ $ cargo test -p app  exit 2\n");
+    assert_eq!(full(120), "✗ $ cargo test -p app  exit 2 · 0.1s\n");
 }
 
 #[test]

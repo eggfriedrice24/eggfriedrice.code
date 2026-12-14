@@ -908,7 +908,9 @@ impl Call {
     /// What follows the label of the row of a call that ended at `end` as `outcome`
     /// says: how it ended, its image, its time, as pieces after the gap. The time of a
     /// call that went well, and of a quiet probe, shows from `from`: [`ROW_TIME`] in
-    /// the folded form, `format::full::FULL_TIME` in the full form.
+    /// the folded form, `format::full::FULL_TIME` in the full form. The time of a call
+    /// that failed shows from `FULL_TIME` in both forms: `0.0s` tells nothing (D14 of
+    /// plan r017 slice 2).
     fn suffix(
         &self,
         end: Option<Timestamp>,
@@ -941,7 +943,7 @@ impl Call {
                 };
                 suffix.push((GAP.to_owned(), Tone::Plain));
                 suffix.push((what, format::Piece::FailedExit.tone()));
-                if let Some(took) = took {
+                if let Some(took) = took.filter(|took| *took >= full::FULL_TIME) {
                     suffix.push((" ".to_owned(), Tone::Plain));
                     suffix.push((format!("{separator} {}", format::row_time(took)), Tone::Dim));
                 }
