@@ -2100,7 +2100,15 @@ impl TurnView {
                 self.whole_note(&line, size)
             }
             Event::JobNotice { turn_id, woke: true, .. } => self.wake_mark(*turn_id, size),
-            Event::JobNotice { job_id, .. } => self.whole_note(&jobs::notice_rides(job_id), size),
+            Event::JobNotice { job_id, facts, .. } => {
+                let options = self.options_of(Block::Row, size);
+                let rows = jobs::riding_rows(facts.as_deref(), self.home.as_deref(), &options);
+                if rows.is_empty() {
+                    self.whole_note(&jobs::notice_rides(job_id), size)
+                } else {
+                    self.job_rows(&rows, size)
+                }
+            }
             Event::CacheDeleteApplied { paths, freed_bytes, .. } => {
                 let line = sandbox::cache_freed(paths, *freed_bytes, self.home.as_deref());
                 self.whole_note(&line, size)

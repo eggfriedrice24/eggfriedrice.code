@@ -1197,13 +1197,18 @@ impl<'a> Transcript<'a> {
             Event::TerminalAttached { tty, how, .. } => {
                 self.note(&format::route::attached(tty, *how));
             }
-            Event::JobNotice { turn_id, woke, job_id, text, .. } => {
+            Event::JobNotice { turn_id, woke, job_id, text, facts, .. } => {
                 // Each notice of a turn that notices started says so; the mark shows once.
                 if *woke && self.woken.insert(*turn_id) {
                     self.out.push_str(self.spacing.before(Block::Prompt));
                     let _ = writeln!(self.out, "{}", jobs::wake_painted(self.options));
                 } else if !*woke {
-                    self.note(&jobs::notice_rides(job_id));
+                    let rows = jobs::riding_rows(facts.as_deref(), self.home, &self.inner);
+                    if rows.is_empty() {
+                        self.note(&jobs::notice_rides(job_id));
+                    } else {
+                        self.job_rows(&rows);
+                    }
                 }
                 if self.verbose {
                     self.indented(text);

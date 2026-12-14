@@ -490,3 +490,14 @@ fn the_rows_of_job_events() {
             .ends_with("the sandbox refused 2 tries to reach the network; it still runs")
     );
 }
+
+/// D3 (LN7-Notices "At the next prompt"): the notices that ride in the turn of a prompt
+/// open it in both, each as the row of its facts, before the first call.
+#[test]
+fn the_rows_of_notices_that_ride_in_a_turn() {
+    for rows in same_rows(&turns::notices_turn()) {
+        let marks: String = rows.iter().take(5).filter_map(|row| row.chars().nth(2)).collect();
+        assert_eq!(marks, "\u{2713}\u{2717}\u{25a0}\u{21b3}\u{21b3}", "{rows:#?}");
+        assert!(rows[5].starts_with("  \u{2713} read "), "{rows:#?}");
+    }
+}

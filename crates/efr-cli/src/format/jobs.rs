@@ -494,6 +494,18 @@ pub(crate) fn notice_rides(job_id: &JobId) -> String {
     format!("the model also reads a notice of job {job_id}; it is not your input")
 }
 
+/// The rows of a `job_notice` that rides in the turn of a prompt: the row of the
+/// `facts` of its source event ([`notice_row`]), which open the turn (LN7-Notices "At
+/// the next prompt"). Empty with no facts or a kind that this build does not know: the
+/// caller shows [`notice_rides`].
+pub(crate) fn riding_rows(
+    facts: Option<&JobFacts>,
+    home: Option<&Path>,
+    options: &RenderOptions,
+) -> String {
+    facts.map(|facts| notice_row(facts, home, options)).unwrap_or_default()
+}
+
 /// The rows in the lane of a job event of the conversation, which belongs to no turn
 /// ([`notice_row`]): the end of a job (after the row of the batch of matched lines that
 /// waited at its end, when there is one), a batch of matched lines, a notice that did
