@@ -122,6 +122,8 @@ into the GitHub release notes, and it stops when the section is missing.
   of the conversation: `↪ job j1 (CPU monitor): a job notice started this turn (not
   your input)`. A long answer shows its first rows and `… 5 more rows · ,last shows
   all`.
+- The question, the job row and the phone strip for a new protected folder name the
+  folder, not "git settings".
 
 ### Fixed
 
