@@ -80,7 +80,9 @@
 #                  the environment is ignored when the plugin loads: only `,mode full`
 #                  makes a terminal full
 #   ,model [id]    the same for the model (`efr models` lists them): `,model: b/gpt-5.5
-#                  medium for this terminal from the next prompt`
+#                  medium for this terminal from the next prompt`. While a model is
+#                  picked, the plugin exports EFR_TERMINAL_MODEL, and `efr models`
+#                  marks that model with `+`
 #   ,effort [e]    the same for the reasoning effort
 #   ,<word> ...    a `,` word that names no plugin command and nothing that zsh
 #                  could run is a prompt that starts with the word: `,run make`
@@ -1051,18 +1053,33 @@ _efr_turn_setting() {
     else
       typeset -g -- "$var="
     fi
+    [[ $name == model ]] && _efr_export_terminal_model
     _efr_settings || return
     _efr_said_setting $name default
   elif [[ -n $value ]]; then
     # One word with `=`, so a value that starts with `-` stays a value for efr.
     _efr_settings "--$name=$value" || return
     typeset -g -- "$var=$value"
+    [[ $name == model ]] && _efr_export_terminal_model
     _efr_said_setting $name set
   else
     _efr_settings || return
     _efr_print_setting $name
   fi
 }
+
+# Exports EFR_TERMINAL_MODEL while this terminal has a `,model` pick, so `efr models`
+# marks the row of that model with `+`, and unsets it when the pick is cleared. The
+# plugin also runs it when it loads, so a shell that started from this one, with its
+# own pick or none, shows no stale mark.
+_efr_export_terminal_model() {
+  if [[ -n $_efr_turn_model ]]; then
+    export EFR_TERMINAL_MODEL=$_efr_turn_model
+  else
+    unset EFR_TERMINAL_MODEL
+  fi
+}
+_efr_export_terminal_model
 
 # Prints the line of the setting $1 from reply, the output of `efr settings`. A value
 # that this terminal set reached efr as a flag or a variable; the line says so in the

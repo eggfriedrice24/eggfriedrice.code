@@ -1,13 +1,21 @@
-//! `efr models` (TM-Commands frame 2): the daemon's model list, grouped by account the
-//! way `,model` takes them, in the order of `catalogs` (by kind, as `efr status` and the
-//! phone show them; a signed-out account stands inside its kind). Each account has a head, `work · anthropic-api · from the
-//! backend, fetched 5m ago`, and a row for each model: `*` before the default, the id,
-//! the window (and the largest one that the config's list of models can set), and the
-//! efforts with the model's default effort underlined. An account that logged out keeps
-//! its head with `signed out`, and its rows are muted. A last muted line says what the
-//! marks mean and how `,model` picks one. A turn on a model goes to the first account
-//! with a login that lists it. With `--names`, only the ids, each once, one per line,
-//! which the zsh plugin completes `,model` from.
+//! `efr models` (TM-Commands frame 2, LN7-Models): the daemon's model list, grouped by
+//! account the way `,model` takes them, in the order of `catalogs` (by kind, as `efr
+//! status` and the phone show them; a signed-out account stands inside its kind). Each
+//! account has a head, `work · anthropic-api · from the backend, fetched 5m ago`, and a
+//! row for each model: `*` before the default, the id, the window (and the largest one
+//! that the config's list of models can set), muted, and the efforts, muted, with the
+//! model's default effort underlined. An account that logged out keeps its head with
+//! `signed out`, and its rows are muted. A last muted line says what the marks mean and
+//! how `,model` picks one. A turn on a model goes to the first account with a login that
+//! lists it. With `--names`, only the ids, each once, one per line, which the zsh plugin
+//! completes `,model` from.
+//!
+//! When this terminal has a `,model` pick (`EFR_TERMINAL_MODEL`, which the plugin
+//! exports while the pick is set), each row has a second mark column: `+` before the
+//! model of the pick, found as `efr settings` finds it, so `*+` marks a model that is
+//! both. The legend is then two rows, the marks and then how to pick or clear the
+//! choice (LN7-Models). With no pick the rows have one mark column and the legend one
+//! row, as before.
 //!
 //! The daemon lists the models of the accounts with a login; `admin.status` names the
 //! accounts that logged out, so the listing asks for it too. A daemon that cannot
@@ -23,8 +31,10 @@ use efr_protocol::{
     Origin,
 };
 use efr_render::{Attrs, RenderOptions, Role};
+use efr_stdx::env::Var;
 
 use crate::cli::ModelsArgs;
+use crate::commands::settings::find_model;
 use crate::context::Context;
 use crate::error::CliError;
 use crate::format::accounts::account_of;
@@ -66,8 +76,11 @@ pub(crate) async fn run(
                 Vec::new()
             }
         };
+    // NOTE: a value that is not UTF-8 counts as no pick: the mark is a hint, and the
+    // list still shows.
+    let terminal = ctx.env.var(Var::TerminalModel).ok().flatten();
     let options = ctx.render_options(effective_width(ctx.screen.size()));
-    out.out(&listing(&list, &signed_out, ctx.clock.now(), &options))
+    out.out(&listing(&list, &signed_out, terminal.as_deref(), ctx.clock.now(), &options))
 }
 
 /// What `,model` takes, one on each line, for the completion of the zsh plugin: each id
@@ -118,14 +131,29 @@ struct Account<'a> {
     signed_out: bool,
 }
 
+/// The marks before the id of a model row.
+#[derive(Clone, Copy)]
+struct Marks<'a> {
+    /// This terminal has a `,model` pick: each row has the column of `+`.
+    picked: bool,
+    /// The model of the pick, when the list has it.
+    model: Option<&'a ModelInfo>,
+}
+
 /// The listing: a block for each account at `now`, apart by a blank line, then the
-/// muted line of the marks. `signed_out` names the accounts that logged out.
+/// muted rows of the marks. `signed_out` names the accounts that logged out, and
+/// `terminal` is this terminal's `,model` pick.
 pub(crate) fn listing(
     list: &ModelsListResult,
     signed_out: &[String],
+    terminal: Option<&str>,
     now: Timestamp,
     options: &RenderOptions,
 ) -> String {
+    let marks = Marks {
+        picked: terminal.is_some(),
+        model: terminal.and_then(|value| find_model(value, &list.models)),
+    };
     let fallback = list.catalog.as_ref().and_then(|catalog| catalog.provider.as_deref());
     // NOTE: efrd marks an account that `[accounts]` names with no login in `models.list`;
     // an older one lists only the accounts with a login, and `admin.status` names the
@@ -174,11 +202,13 @@ pub(crate) fn listing(
     efr_protocol::order_by_list(&mut accounts, |account| account.provider.unwrap_or(""), &order);
     let mut out = String::new();
     for account in &accounts {
-        block(&mut out, list, account, now, options);
+        block(&mut out, list, account, marks, now, options);
         out.push('\n');
     }
     if !list.models.is_empty() {
-        let _ = writeln!(out, "{}", paint(&legend(&accounts, options), Tone::Dim, options));
+        for row in legend(&accounts, marks.picked, options) {
+            let _ = writeln!(out, "{}", paint(&row, Tone::Dim, options));
+        }
     } else if out.ends_with("\n\n") {
         // No model, so no legend: the blank line that stands before it goes too.
         out.pop();
@@ -191,6 +221,7 @@ fn block(
     out: &mut String,
     list: &ModelsListResult,
     account: &Account<'_>,
+    marks: Marks<'_>,
     now: Timestamp,
     options: &RenderOptions,
 ) {
@@ -246,75 +277,84 @@ fn block(
     let window_width =
         windows.iter().map(|window| window.width()).max().unwrap_or(0).max(WINDOW_COLUMNS);
     for ((model, id), window) in account.models.iter().zip(&ids).zip(&windows) {
-        let cells = format!(
-            "{id}{}  {window}{}  ",
-            " ".repeat(id_width - id.width()),
-            " ".repeat(window_width - window.width())
-        );
-        let mut pieces: Vec<(String, Tone, bool)> = Vec::new();
-        if model.default {
-            pieces.push(("*".to_owned(), Tone::Accent, false));
-            pieces.push((format!(" {cells}"), Tone::Text, false));
-        } else {
-            pieces.push((format!("  {cells}"), Tone::Text, false));
+        let mut pieces: Vec<(String, Ink)> = Vec::new();
+        let mark = |on: bool, glyph: &str| {
+            if on { (glyph.to_owned(), Ink::Mark) } else { (" ".to_owned(), Ink::Text) }
+        };
+        pieces.push(mark(model.default, "*"));
+        if marks.picked {
+            pieces.push(mark(marks.model.is_some_and(|picked| std::ptr::eq(picked, *model)), "+"));
         }
+        pieces.push((format!(" {id}{}  ", " ".repeat(id_width - id.width())), Ink::Text));
+        pieces.push((format!("{window}{}  ", " ".repeat(window_width - window.width())), Ink::Dim));
         pieces.extend(efforts(model));
         match model.source {
             ModelSource::Builtin => {}
             ModelSource::Config => {
-                let from = format!("{dot}from {}", config_table(account.provider));
-                pieces.push((from, Tone::Dim, false));
+                pieces.push((format!("{dot}from {}", config_table(account.provider)), Ink::Dim));
             }
-            _ => pieces.push((format!("{dot}from elsewhere"), Tone::Dim, false)),
+            _ => pieces.push((format!("{dot}from elsewhere"), Ink::Dim)),
         }
         if account.signed_out {
             // NOTE: the rows of an account that logged out are muted, with no marks.
-            let text: String = pieces.iter().map(|(text, ..)| text.as_str()).collect();
+            let text: String = pieces.iter().map(|(text, _)| text.as_str()).collect();
             let _ = writeln!(out, "{}", paint(&text, Tone::Dim, options));
             continue;
         }
-        for (text, tone, underline) in &pieces {
-            if *underline {
-                out.push_str(&options.paint_with(Role::Text, UNDERLINE, text));
-            } else {
-                out.push_str(&paint(text, *tone, options));
-            }
+        for (text, ink) in &pieces {
+            out.push_str(&match ink {
+                Ink::Text => paint(text, Tone::Text, options),
+                Ink::Dim => paint(text, Tone::Dim, options),
+                Ink::Mark => options.paint_with(Role::Accent, Attrs::BOLD, text),
+                Ink::DefaultEffort => options.paint_with(Role::Text, UNDERLINE, text),
+            });
         }
         out.push('\n');
     }
 }
 
+/// How a piece of a model row looks (LN7-Models): the marks in the accent colour and
+/// bold, the id in the text colour, the window and the efforts muted, and the default
+/// effort underlined in the text colour.
+#[derive(Clone, Copy)]
+enum Ink {
+    Text,
+    Dim,
+    Mark,
+    DefaultEffort,
+}
+
 /// The underline of the default effort.
 const UNDERLINE: Attrs = Attrs { underline: true, ..Attrs::NONE };
 
-/// The efforts of `model`, each with whether it is underlined: `efforts` muted, then the
-/// efforts in `text` with the model's default effort underlined; `no efforts` for a
-/// model of the catalog that takes none, `efforts unknown` for one that efr does not
-/// know.
-fn efforts(model: &ModelInfo) -> Vec<(String, Tone, bool)> {
+/// The efforts of `model`: `efforts` and each effort muted, with the model's default
+/// effort underlined in the text colour; `no efforts` for a model of the catalog that
+/// takes none, `efforts unknown` for one that efr does not know.
+fn efforts(model: &ModelInfo) -> Vec<(String, Ink)> {
     if model.efforts.is_empty() {
         let words = match model.source {
             ModelSource::Builtin => "no efforts",
             _ => "efforts unknown",
         };
-        return vec![(words.to_owned(), Tone::Dim, false)];
+        return vec![(words.to_owned(), Ink::Dim)];
     }
-    let mut pieces = vec![("efforts".to_owned(), Tone::Dim, false)];
+    let mut pieces = vec![("efforts".to_owned(), Ink::Dim)];
     for effort in &model.efforts {
         let effort = format::one_line(effort);
-        pieces.push((" ".to_owned(), Tone::Text, false));
-        let underline = model.default_effort.as_deref() == Some(effort.as_str());
-        pieces.push((effort, Tone::Text, underline));
+        pieces.push((" ".to_owned(), Ink::Dim));
+        let default = model.default_effort.as_deref() == Some(effort.as_str());
+        pieces.push((effort, if default { Ink::DefaultEffort } else { Ink::Dim }));
     }
     pieces
 }
 
-/// The muted last line: what `*` and the underline mean, and how `,model` picks a model,
-/// with the first model that is not the default as the example. Its account has the
-/// name that `,model` takes (`accounts::command_name`).
-fn legend(accounts: &[Account<'_>], options: &RenderOptions) -> String {
+/// The muted last rows: what the marks and the underline mean, and how `,model` picks a
+/// model, with the first model that is not the default as the example. Its account has
+/// the name that `,model` takes (`accounts::command_name`). With no pick (`picked` is
+/// false) it is one row; with a pick, two (LN7-Models): the marks, with `+` for this
+/// terminal, then how to pick and how `,model default` clears the choice.
+fn legend(accounts: &[Account<'_>], picked: bool, options: &RenderOptions) -> Vec<String> {
     let dot = separator(options);
-    let mut line = format!("* the default{dot}underlined: the default effort");
     let ids: Vec<&str> = accounts.iter().filter_map(|account| account.provider).collect();
     let example = accounts.iter().filter(|account| !account.signed_out).find_map(|account| {
         let model = account.models.iter().find(|model| !model.default)?;
@@ -324,10 +364,24 @@ fn legend(accounts: &[Account<'_>], options: &RenderOptions) -> String {
             None => id,
         })
     });
-    if let Some(example) = example {
-        let _ = write!(line, "{dot},model {example} picks one");
+    let picks = example.map(|example| format!(",model {example} picks one"));
+    if !picked {
+        let mut line = format!("* the default{dot}underlined: the default effort");
+        if let Some(picks) = picks {
+            let _ = write!(line, "{dot}{picks}");
+        }
+        return vec![line];
     }
-    line
+    let marks = format!(
+        "* the default of config.toml{dot}+ this terminal (,model){dot}underlined: the default \
+         effort"
+    );
+    let clears = ",model default clears the choice";
+    let how = match picks {
+        Some(picks) => format!("{picks}{dot}{clears}"),
+        None => clears.to_owned(),
+    };
+    vec![marks, how]
 }
 
 /// The config's list of models of `provider` (or of its kind, for an account), which

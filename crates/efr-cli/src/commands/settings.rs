@@ -264,7 +264,7 @@ pub(crate) fn resolve(
 
 /// The entry of `value` in `models`: a plain model id, or `provider/model`, the model
 /// in the list of the provider that the prompt names (`efr_protocol::provider_named`).
-fn find_model<'a>(value: &str, models: &'a [ModelInfo]) -> Option<&'a ModelInfo> {
+pub(crate) fn find_model<'a>(value: &str, models: &'a [ModelInfo]) -> Option<&'a ModelInfo> {
     let (provider, model) = crate::turn_settings::split_model(value);
     match provider {
         None => models.iter().find(|info| info.id == model),

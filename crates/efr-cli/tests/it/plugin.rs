@@ -41,7 +41,7 @@ fi
 if [ -f "$EFR_ARGS.mode" ] && [ -n "$EFR_MODE_FILE" ]; then
   mkdir -p "${EFR_MODE_FILE%/*}" && mv "$EFR_ARGS.mode" "$EFR_MODE_FILE"
 fi
-for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_MODE_FILE EFR_CORNER EFR_SHOWN_MODE EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT; do
+for var in EFR_CONTEXT EFR_LAST_COMMAND EFR_RECENT_COMMANDS EFR_PROMPT EFR_MODE EFR_MODEL EFR_EFFORT EFR_DRAFT_FILE EFR_MODE_FILE EFR_CORNER EFR_SHOWN_MODE EFR_RESUME_WORDS EFR_QUEUED_PROMPTS EFR_CLIP_EVENT EFR_TERMINAL_MODEL; do
   eval "isset=\${$var+x} value=\${$var-}"
   if [ -n "$isset" ]; then printf 'set:%s' "$value"; else printf unset:; fi > "$record.$var"
 done
@@ -84,6 +84,8 @@ struct Call {
     queued_prompts: Option<String>,
     /// The paste event that `efr clip` reads.
     clip_event: Option<String>,
+    /// The `,model` pick of the terminal, which the plugin exports for `efr models`.
+    terminal_model: Option<String>,
 }
 
 impl Call {
@@ -119,6 +121,7 @@ impl Call {
             resume_words: var("EFR_RESUME_WORDS"),
             queued_prompts: var("EFR_QUEUED_PROMPTS"),
             clip_event: var("EFR_CLIP_EVENT"),
+            terminal_model: var("EFR_TERMINAL_MODEL"),
         }
     }
 
@@ -3927,6 +3930,40 @@ fn e2e_copy_runs_efr_copy_with_its_words_and_hands_nothing_over() {
     let calls = home.calls();
     assert_eq!(args(&calls), [vec!["send"]]);
     assert_eq!(calls[0].prompt.as_deref(), Some("cozy reading list for winter"));
+}
+
+/// The plugin exports the `,model` pick in EFR_TERMINAL_MODEL for `efr models`, and
+/// unsets it for `,model default`. A shell that started from a terminal with a pick
+/// inherits the variable; the plugin of the new shell has no pick, so it unsets it.
+#[test]
+fn e2e_a_model_pick_is_exported_for_efr_models_until_it_is_cleared() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let env = [("EFR_TERMINAL_MODEL", "claude-opus-5-5")];
+    run_with(&home, &env, "efr models\n,model gpt-5.4\nefr models\n,model default\nefr models");
+    let calls = home.calls();
+    assert_eq!(
+        args(&calls),
+        [
+            vec!["models"],
+            vec!["settings", "--model=gpt-5.4"],
+            vec!["models"],
+            vec!["settings"],
+            vec!["models"]
+        ]
+    );
+    let models: Vec<Option<&str>> = calls
+        .iter()
+        .filter(|call| call.args == ["models"])
+        .map(|call| call.terminal_model.as_deref())
+        .collect();
+    assert_eq!(models, [None, Some("gpt-5.4"), None]);
+    // A pick that the shell got from EFR_MODEL is this terminal's pick from the start.
+    let home = Home::new();
+    run_with(&home, &[("EFR_MODEL", "b/gpt-5.5")], "efr models");
+    assert_eq!(home.calls()[0].terminal_model.as_deref(), Some("b/gpt-5.5"));
 }
 
 /// Ctrl+O on an empty line runs `,last`; with text on the line it runs the widget that

@@ -2,8 +2,8 @@ use efr_protocol::{
     AdminStatusResult, CatalogOrigin, CatalogStatus, Method, ModelInfo, ModelSource,
     ModelsListResult, Origin, ProviderStatus,
 };
-use efr_render::RenderOptions;
-use efr_test_support::design::{Depth, Frame, assert_rows};
+use efr_render::{Glyphs, RenderOptions};
+use efr_test_support::design::{Depth, Frame, assert_rows, check_rows_where, soft_wrap};
 use jiff::SignedDuration;
 use pretty_assertions::assert_eq;
 
@@ -15,7 +15,7 @@ use crate::testing::{TestEnv, bare, capture, command, design_options, models, no
 
 /// The listing in a pipe: no colour, no underline.
 fn plain(list: &ModelsListResult, signed_out: &[String]) -> String {
-    listing(list, signed_out, now(), &RenderOptions::new(100).with_terminal(false))
+    listing(list, signed_out, None, now(), &RenderOptions::new(100).with_terminal(false))
 }
 
 /// A model of the catalog of `provider` with a window of 200k and the efforts `efforts`,
@@ -79,21 +79,117 @@ fn personal() -> Vec<String> {
 }
 
 /// TM-Commands frame 2, rows 1 to 13 (row 0 and row 14 are the user's prompt), in the
-/// three depths. The underline of the default effort stays without colour.
+/// three depths: a terminal with no `,model` pick (T14). The rows of the models of the
+/// accounts with a login compare by their text: LN7-Models draws their look in 0.0.17
+/// (the marks bold, the window and the efforts muted), and
+/// `a_pick_marks_its_model_as_ln7_models_draws_it` checks that look cell by cell. The
+/// heads, the muted rows of the account that logged out and the legend keep their look.
 #[test]
 fn efr_models_is_the_design() {
+    /// The rows of the check that are model rows of an account with a login.
+    const MODEL_ROWS: [usize; 4] = [1, 2, 3, 10];
     let frame = Frame::load("TM-Commands", 2).unwrap();
     for depth in Depth::ALL {
         let options = design_options(depth, frame.cols);
-        let out = listing(&accounts(), &personal(), now(), &options);
-        assert_rows(&frame, 1..=13, &out, depth);
+        let out = listing(&accounts(), &personal(), None, now(), &options);
+        let text_only = |row: usize, _| MODEL_ROWS.contains(&row);
+        if let Err(problem) = check_rows_where(&frame, 1..=13, &out, depth, text_only) {
+            panic!("the output differs from the design: {problem}");
+        }
     }
+}
+
+/// The list of LN7-Models: the account `work` with three Claude models whose default
+/// effort is `medium`, and the ChatGPT account `b` with one.
+fn ln7_models() -> ModelsListResult {
+    let mut list = accounts();
+    list.models.retain(|model| model.provider.as_deref() != Some("anthropic-api.personal"));
+    for model in &mut list.models {
+        if !model.efforts.is_empty() && model.id.starts_with("claude") {
+            model.default_effort = Some("medium".to_owned());
+        }
+    }
+    list
+}
+
+/// LN7-Models frames 1 to 4 (rows 1 to 10 at 100 columns, 1 to 15 at 60, where the
+/// terminal wraps the long rows) and frame 5 in ASCII: the pick `claude-sonnet-5` gets
+/// `+` in a column of its own, and the legend is two rows.
+#[test]
+fn a_pick_marks_its_model_as_ln7_models_draws_it() {
+    for number in 1..=5 {
+        let frame = Frame::load("LN7-Models", number).unwrap();
+        let last = if frame.cols == 100 { 10 } else { 15 };
+        let depths: &[Depth] =
+            if frame.depth == Depth::NoColor { &[Depth::NoColor] } else { &Depth::ALL };
+        for &depth in depths {
+            let mut options = design_options(depth, frame.cols);
+            if number == 5 {
+                options = options.with_glyphs(&Glyphs::ASCII);
+            }
+            let out = listing(&ln7_models(), &[], Some("claude-sonnet-5"), now(), &options);
+            assert_rows(&frame, 1..=last, &soft_wrap(&out, frame.cols), depth);
+        }
+    }
+}
+
+#[test]
+fn a_model_that_is_the_default_and_the_pick_shows_both_marks() {
+    let out = listing(&ln7_models(), &[], Some("claude-opus-5-5"), now(), &plain_options());
+    assert!(out.contains("\n*+ claude-opus-5-5 "), "{out}");
+    assert!(out.contains("\n   claude-sonnet-5 "), "{out}");
+}
+
+/// A pick of `account/model` marks the row of that account, not the first account
+/// that lists the model.
+#[test]
+fn the_pick_of_an_account_marks_the_row_of_that_account() {
+    let mut list = ln7_models();
+    let mut other = list.models[1].clone();
+    other.provider = Some("anthropic-api.home".to_owned());
+    list.models.push(other);
+    list.catalogs.push(CatalogStatus {
+        provider: Some("anthropic-api.home".to_owned()),
+        origin: CatalogOrigin::Builtin,
+        fetched_at: None,
+        label: None,
+        signed_out: false,
+        limits: None,
+    });
+    let out = listing(&list, &[], Some("home/claude-sonnet-5"), now(), &plain_options());
+    let home = out.split_once("\nhome ").unwrap().1;
+    assert!(home.contains("\n + claude-sonnet-5 "), "{out}");
+    assert!(out.contains("\n   claude-sonnet-5 "), "the row of work has no +: {out}");
+    // The same id with no account marks the first account that lists it, where a turn
+    // on it goes.
+    let out = listing(&list, &[], Some("claude-sonnet-5"), now(), &plain_options());
+    assert_eq!(out.matches(" + claude-sonnet-5 ").count(), 1, "{out}");
+    assert!(out.split_once("\nhome ").unwrap().0.contains(" + claude-sonnet-5 "), "{out}");
+}
+
+/// A pick that the list does not have, such as a model of an account that logged out
+/// since, keeps the column and the two rows of the legend, with no `+`.
+#[test]
+fn a_pick_that_the_list_does_not_have_marks_no_row() {
+    let out = listing(&ln7_models(), &[], Some("gone-model"), now(), &plain_options());
+    assert!(!out.lines().any(|line| line.starts_with(" +") || line.starts_with("*+")), "{out}");
+    assert!(out.contains("\n*  claude-opus-5-5 "), "{out}");
+    assert!(out.ends_with(
+        "* the default of config.toml · + this terminal (,model) · underlined: the default \
+         effort\n,model work/claude-sonnet-5 picks one · ,model default clears the choice\n"
+    ));
+}
+
+/// The options of a pipe.
+fn plain_options() -> RenderOptions {
+    RenderOptions::new(100).with_terminal(false)
 }
 
 #[test]
 fn a_pipe_gets_the_same_rows_without_colour() {
     let out = plain(&accounts(), &personal());
-    let terminal = listing(&accounts(), &personal(), now(), &design_options(Depth::Ansi16, 100));
+    let terminal =
+        listing(&accounts(), &personal(), None, now(), &design_options(Depth::Ansi16, 100));
     assert_eq!(out, bare(&terminal));
     assert!(!out.contains('\x1b'));
 }
@@ -266,7 +362,7 @@ fn text_from_the_daemon_cannot_drive_the_terminal() {
     list.models[0].efforts = vec!["\x1b[2J".to_owned()];
     let signed_out = ["openai-subscription.b\x1b[2J".to_owned()];
     let options = design_options(Depth::Ansi16, 100);
-    let out = bare(&listing(&list, &signed_out, now(), &options));
+    let out = bare(&listing(&list, &signed_out, None, now(), &options));
     assert!(!out.contains('\x1b'), "{out}");
     assert!(!names(&list).contains('\x1b'));
 }
