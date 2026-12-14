@@ -258,7 +258,7 @@ fn history_cuts_the_command_of_a_refused_delete_first() {
         {
             let board = Frame::load("LN8-Refusals", number).unwrap();
             let (depth, cols) = (board.depth, board.cols);
-            let real = history(&page, depth, cols, false, false);
+            let real = history(page, depth, cols, false, false);
             let refused: Vec<&str> = real
                 .split_inclusive('\n')
                 .filter(|row| bare(row).trim_start().starts_with("! "))
