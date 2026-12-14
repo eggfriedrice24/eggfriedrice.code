@@ -5,7 +5,7 @@
 
 use efr_protocol::{CallId, Event, FileChanges, looks_secret};
 
-use super::call::{Call, LastLines, Outcome};
+use super::call::{Call, LastLines, Outcome, Refusal};
 use super::input;
 use super::left::Left;
 use super::status::State;
@@ -73,9 +73,9 @@ impl TurnView {
             refusal,
             changes,
             diff,
-            quiet,
             left_running,
             attachments,
+            refusal_kind,
             ..
         } = event
         else {
@@ -148,6 +148,8 @@ impl TurnView {
         // NOTE: a call that the reviewer or the floor refused is one row that says so,
         // with what it asked for in place of efrd's reason (the spec row "efr rows").
         let words = self.kept.refusals.remove(call_id);
+        // NOTE: the parts of efrd's text do not fit the words that take its place.
+        let kind = refusal_kind.as_deref().filter(|_| words.is_none());
         let refusal = &words.or_else(|| refusal.clone());
         let verdict = self.kept.proof.verdict(event, !notes.is_empty());
         let step = match self.call.take().filter(|call| call.call_id == *call_id) {
@@ -159,15 +161,8 @@ impl TurnView {
                 call.read(attachments);
                 call.changed(changes.as_ref());
                 call.traced(trace);
-                let outcome = Outcome::of_end(
-                    refusal.as_deref(),
-                    setup,
-                    *exit_code,
-                    moved.as_ref(),
-                    *left_running,
-                    *is_error,
-                    *quiet,
-                );
+                let refusal = refusal.as_deref().map(|text| Refusal { text, kind });
+                let outcome = Outcome::of_end(refusal, setup, moved.as_ref(), event);
                 let changed = Changed { changes: changes.as_ref(), diff: diff.as_deref() };
                 let ended = Ended { outcome, verdict };
                 self.call_block(&call, ended, &lines, &notes, changed, size)

@@ -82,7 +82,7 @@ use std::time::Duration;
 
 use efr_protocol::{
     Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, Event, FileChanges, JobId,
-    JudgeKind, Verdict,
+    JudgeKind, ONE_COMMAND_SHORT, RefusalKind, Verdict,
 };
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
@@ -148,11 +148,18 @@ const REFUSED: &str = "refused";
 /// · `: with less room the row ends at `refused`.
 const MIN_REASON: usize = 8;
 
+/// The fewest columns that the label of a refused call keeps before its reason gives
+/// way, a command with its `$ `: the first part of a one-command reason shows while the
+/// label keeps them, else its short words (D38 of plan r017 slice 2); the command of a
+/// refused delete is cut in its middle down to them before its words drop the
+/// parenthesis (LN8-Refusals 2).
+const LABEL_FLOOR: usize = 16;
+
 /// The reason of a call that efr refused or whose sandbox could not start, on one line;
 /// `None` for another outcome and for an empty reason.
 fn refusal_reason(outcome: Outcome<'_>) -> Option<String> {
     let why = match outcome {
-        Outcome::Refused(reason) => format::one_line(reason),
+        Outcome::Refused(refusal) => format::one_line(refusal.text),
         Outcome::NotStarted(reason) => format!(
             "the sandbox could not start: {}; efr checks it again",
             format::one_line(reason)
@@ -210,7 +217,7 @@ pub(crate) enum Outcome<'a> {
     /// The tool failed without an exit code.
     Failed,
     /// efr refused it before it ran, for this reason.
-    Refused(&'a str),
+    Refused(Refusal<'a>),
     /// Its sandbox could not start, for this reason.
     NotStarted(&'a str),
     /// It answered the model while its command still runs in the hidden shell
@@ -222,20 +229,40 @@ pub(crate) enum Outcome<'a> {
     Denied,
 }
 
+/// Why efr refused a call: the whole text of its `refusal`, and the parts of that text
+/// when efrd gives them (`refusal_kind`, v0.0.17), from which its row fits the words to
+/// its room (D5 and D23 of plan r017 slice 2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Refusal<'a> {
+    /// The whole text for a person.
+    pub(crate) text: &'a str,
+    /// Its parts; `None` for a refusal of another kind, from an older efrd, and for the
+    /// words of the reviewer or of the floor that take the place of efrd's text.
+    pub(crate) kind: Option<&'a RefusalKind>,
+}
+
+#[cfg(test)]
+impl<'a> Refusal<'a> {
+    /// A refusal with `text` and no parts.
+    pub(crate) fn of(text: &'a str) -> Refusal<'a> {
+        Refusal { text, kind: None }
+    }
+}
+
 impl<'a> Outcome<'a> {
-    /// How a call that ran ended, from its `tool_call_completed`: a refusal first, then
-    /// a sandbox that could not start, a command left running, a move to a job, an exit
-    /// code that is not 0 (of a quiet probe when efrd says `quiet`, D8) and a failure
-    /// without one.
+    /// How a call that ran ended, from its `tool_call_completed` (`end`): a refusal
+    /// first, then a sandbox that could not start (`setup`), a command left running, a
+    /// move to a job, an exit code that is not 0 (of a quiet probe when efrd says
+    /// `quiet`, D8) and a failure without one.
     pub(crate) fn of_end(
-        refusal: Option<&'a str>,
+        refusal: Option<Refusal<'a>>,
         setup: Option<&'a str>,
-        exit_code: Option<i32>,
         moved: Option<&'a JobId>,
-        left_running: bool,
-        is_error: bool,
-        quiet: bool,
+        end: &Event,
     ) -> Outcome<'a> {
+        let Event::ToolCallCompleted { exit_code, left_running, is_error, quiet, .. } = *end else {
+            return Outcome::Ran;
+        };
         match (refusal, setup, exit_code, moved) {
             (Some(reason), ..) => Outcome::Refused(reason),
             (None, Some(reason), ..) => Outcome::NotStarted(reason),
@@ -882,8 +909,7 @@ impl Call {
         let mark = outcome.mark(options);
         let suffix = match outcome {
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
-                let short = matches!(outcome, Outcome::Refused(_));
-                self.fit_reason(&mark, refusal_reason(outcome), short, options)
+                self.fit_reason(&mark, outcome, options)
             }
             _ => self.suffix(end, outcome, ROW_TIME, options),
         };
@@ -991,41 +1017,57 @@ impl Call {
         suffix
     }
 
-    /// The suffix of a refused call ([`refused_suffix`]) with `why`, its reason
-    /// ([`refusal_reason`]), cut to the room that `mark`, the label and `refused` leave
-    /// in the lane, so the label keeps its room. With `short` (a refusal, not a sandbox
-    /// that could not start) the reason is first its short words ([`short_reason`]): `!
-    /// write the imv desktop file  refused · write ~/…/applications/imv.desktop`. A path
-    /// in the reason is cut in its middle when that fits, else the reason is cut after
-    /// its last whole word. With no room for a word of the reason, the row ends at
-    /// `refused`; a reason of [`MIN_REASON`] columns or less stays whole. The full form
-    /// keeps the whole reason.
+    /// The suffix of a call that ended as `outcome`, refused or with a sandbox that
+    /// could not start ([`refused_suffix`]), with its reason ([`refusal_reason`]) cut to
+    /// the room that `mark`, the label and `refused` leave in the lane, so the label
+    /// keeps its room. A refusal (not a sandbox that could not start) shows first its
+    /// short words ([`short_reason`]): `! write the imv desktop file  refused · write
+    /// ~/…/applications/imv.desktop`. A one-command refusal keeps the first part of its
+    /// reason while the label keeps [`LABEL_FLOOR`] columns, else it says
+    /// [`ONE_COMMAND_SHORT`] while the label keeps them; the label gives the room (D38
+    /// of plan r017 slice 2). Else a path in the reason is cut in its middle when that
+    /// fits, else the reason is cut after its last whole word. With no room for a word
+    /// of the reason, the row ends at `refused`; a reason of [`MIN_REASON`] columns or
+    /// less stays whole. The full form keeps the whole reason.
     fn fit_reason(
         &self,
         mark: &Painted,
-        why: Option<String>,
-        short: bool,
+        outcome: Outcome<'_>,
         options: &RenderOptions,
     ) -> Vec<Painted> {
         // NOTE: a pipe cuts nothing and keeps the whole reason (D18).
-        let why = match why {
+        let why = match refusal_reason(outcome) {
             Some(why) if options.is_terminal() => why,
             why => return refused_suffix(why.as_deref(), options),
         };
         let method = options.width_method();
         let glyphs = options.glyphs();
-        let why = if short { short_reason(&why).to_owned() } else { why };
+        let refusal = match outcome {
+            Outcome::Refused(refusal) => Some(refusal),
+            _ => None,
+        };
+        let why = if refusal.is_some() { short_reason(&why).to_owned() } else { why };
         let lead = text_width(glyphs.separator, method) + 1;
         let label = self.label_pieces(self.text.label(glyphs, method).as_ref());
-        // NOTE: the mark and its space, the label, `refused` and the space before the
-        // reason.
-        let taken = text_width(&mark.0, method)
+        // NOTE: the mark and its space, `refused` and the space before the reason.
+        let fixed = text_width(&mark.0, method)
             + 1
-            + format::pieces_width(&label, method)
             + format::pieces_width(&refused_suffix(None, options), method)
             + 1;
+        let taken = fixed + format::pieces_width(&label, method);
         if taken + lead + text_width(&why, method) <= format::lane_fit(options) {
             return refused_suffix(Some(&why), options);
+        }
+        if refusal.is_some_and(|refusal| refusal.kind == Some(&RefusalKind::OneCommand)) {
+            // NOTE: the label is cut to its room by `layout`.
+            let keeps = |reason: &str| {
+                let left = format::lane_room(options)
+                    .checked_sub(fixed + lead + text_width(reason, method));
+                left.is_some_and(|left| left >= LABEL_FLOOR)
+            };
+            if let Some(reason) = [why.as_str(), ONE_COMMAND_SHORT].into_iter().find(|r| keeps(r)) {
+                return refused_suffix(Some(reason), options);
+            }
         }
         // NOTE: a reason as short as the fewest columns stays whole, such as `network`:
         // the label gives the room then, as it does for any row that does not fit.

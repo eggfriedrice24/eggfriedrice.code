@@ -73,7 +73,9 @@ directories, a store and provider traffic from one place and never from the mach
   `LN7-<board>.jsonl` and `LN8-<board>.jsonl` (r017 slice 2, from the same folder)
   keep the frames of the kept list of the xtask, each by number and caption, with the
   corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options
-  that lost are not there. The phone board AP-Floor is not exported.
+  that lost are not there. G1 cuts the label of LN7-Calls 13 after its last whole word
+  (`enable rex and check…`), as a row of work cuts a label, not in the middle of a word
+  as the plan drew it. The phone board AP-Floor is not exported.
   `fixtures/design/lanes/<name>.txt` are plain
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
@@ -108,7 +110,9 @@ directories, a store and provider traffic from one place and never from the mach
   the home directory), `suite()` for the call of LN7-Calls 6 (a failed test run whose
   output has `SUITE_EARLIER`, 212, lines with text before its last 3), `rex_status()`
   for the call of LN7-Calls 4 (`REX_STATUS` in the sandbox with the view of the session
-  bus, so the full form shows its `sandbox:` row), and the commands
+  bus, so the full form shows its `sandbox:` row), `rex_one_command()` for the call of
+  LN7-Calls 3 (efr refuses `REX_ENABLE` with `ONE_COMMAND_REFUSAL` and the kind
+  `one_command`), and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()` and `clean_home()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that

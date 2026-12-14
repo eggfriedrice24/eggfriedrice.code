@@ -429,3 +429,13 @@ fn a_call_that_deleted_more_files_than_efrd_lists() {
         );
     }
 }
+
+/// D5 (LN7-Calls 3): a one-command refusal has the short words at 60 columns in both.
+#[test]
+fn a_one_command_refusal() {
+    let mut script = turns::rex_one_command();
+    script.push(completed(None, TurnUndoInfo::default()));
+    let rows = same_rows(&script);
+    let short = "  ! enable rex and check that\u{2026}  refused \u{b7} one command only";
+    assert_eq!(row(&rows[1], "! enable rex"), short);
+}

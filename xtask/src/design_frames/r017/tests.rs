@@ -51,7 +51,7 @@ fn g1_a_refusal_of_several_commands_is_one_row_with_its_label_cut() {
     wide["caption"] = json!("100");
     wide["cols"] = json!(100);
     correct("LN7-Calls", 13, &mut wide).unwrap();
-    let label = "  ! enable rex and check tha\u{2026}"; // spellchecker:disable-line
+    let label = "  ! enable rex and check\u{2026}";
     let reason = "  refused \u{b7} a command that must run outside the sandbox must run alone";
     assert_eq!(texts(&wide), [format!("{label}{reason}")]);
     let mut narrow = row("\u{b7} one command", " only");

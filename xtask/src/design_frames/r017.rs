@@ -347,12 +347,17 @@ fn row_at(rows: &[Json], start: &str) -> anyhow::Result<usize> {
 }
 
 /// G1: the refusal row and the row that it wrapped onto become one row, with the label
-/// cut as the plan gives it.
+/// cut as the plan gives it: by the cut of a label in a row of work, after its last
+/// whole word that fits.
 fn one_row_refusal(rows: &mut Vec<Json>, cols: u64) -> anyhow::Result<()> {
     let label = "enable rex and check that it runs";
-    // NOTE: the label of the board is cut in the middle of a word.
-    let wide = "enable rex and check tha\u{2026}"; // spellchecker:disable-line
-    let cut = if cols >= 100 { wide } else { "enable rex and check that\u{2026}" };
+    // NOTE: at 100 the label has 25 cells after the first part of the reason, and the
+    // word `that` does not fit: the row has 4 cells less than the plan drew.
+    let cut = if cols >= 100 {
+        "enable rex and check\u{2026}"
+    } else {
+        "enable rex and check that\u{2026}"
+    };
     let at = row_at(rows, "  ! enable rex")?;
     let wrapped = rows.get(at + 1).map(text_of).context("the refusal does not wrap")?;
     rows.remove(at + 1);

@@ -67,6 +67,7 @@ mod fold;
 mod full;
 mod live;
 mod questions;
+mod refusals;
 
 /// The column of the first character of `row` that is not a space.
 fn column(row: &str) -> usize {

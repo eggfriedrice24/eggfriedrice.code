@@ -229,6 +229,22 @@ fn verbose_counts_the_earlier_lines_of_a_long_output() {
     }
 }
 
+/// `efr history` of a one-command refusal, cell by cell against LN7-Calls 3 (frames 13,
+/// 14, 15, with G1; D5 of r017 slice 2): the row of the view, with the short words at
+/// 60 columns.
+#[test]
+fn history_shows_the_short_words_of_a_one_command_refusal() {
+    let start = "! enable rex";
+    for number in [13, 14, 15] {
+        let board = Frame::load("LN7-Calls", number).unwrap();
+        let (depth, cols) = (board.depth, board.cols);
+        let real = history(&page_of(turns::rex_one_command(), None), depth, cols, false, false);
+        let at = board.row(start).unwrap();
+        check_rows_where(&board, at..=at, &rows_from(&real, start, 1), depth, |_, _| false)
+            .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+    }
+}
+
 /// `efr history -v` of a call with the view of the session bus, cell by cell against
 /// LN7-Calls 4 (frames 16, 17, 18; D6 of r017 slice 2): its `sandbox:` row stands
 /// between its command and its output at the output column, names the view, and at 60

@@ -476,7 +476,12 @@ Replies:
   ~/.local/share/applications/imv.desktop`. `fit_reason` cuts the why to the room that
   the mark, the label and `refused` leave: a path in its middle, else after its last
   whole word. A why of `MIN_REASON` (8) columns or less stays whole; with less room
-  than that the row ends at `refused`. A pipe, the full form and `efr history -v` keep
+  than that the row ends at `refused`. A refusal with the kind `one_command`
+  (`refusal_kind`, D5 and D38 of r017 slice 2) keeps the first part of its reason while
+  the label keeps `LABEL_FLOOR` (16) columns, else it says `one command only` while the
+  label keeps them, and the label is cut to its room (LN7-Calls 3: `! enable rex and
+  check that…  refused · one command only` at 60 columns); with less room the rule
+  above holds. A pipe, the full form and `efr history -v` keep
   the whole text. A call that the
   user denied, or whose approval expired, never ran: its muted row says `did not run`
   and follows the line of the answer at once. No blank line stands between calls, and

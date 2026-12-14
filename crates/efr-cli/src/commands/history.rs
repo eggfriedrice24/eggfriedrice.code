@@ -72,7 +72,7 @@ use crate::context::Context;
 use crate::error::CliError;
 use crate::follow::call_files::{self, CallFiles};
 use crate::follow::{
-    Approval, Call, CallEdit, LastLines, Outcome, answered_rows, approval_card, call_diff,
+    Approval, Call, CallEdit, LastLines, Outcome, Refusal, answered_rows, approval_card, call_diff,
     decision_words, expired_words, output_lines, plain_marks,
 };
 use crate::format::Pieces;
@@ -1215,9 +1215,8 @@ impl<'a> Transcript<'a> {
                 refusal,
                 changes,
                 diff,
-                quiet,
-                left_running,
                 attachments,
+                refusal_kind,
                 ..
             } => {
                 self.known.add(attachments);
@@ -1247,19 +1246,15 @@ impl<'a> Transcript<'a> {
                     // NOTE: the row of the view (TM-Commands frame 4), with no diff and no
                     // tail: `--verbose` adds the tails.
                     let words = self.refusals.remove(call_id);
+                    // NOTE: the parts of efrd's text do not fit the words that take its
+                    // place.
+                    let kind = refusal_kind.as_deref().filter(|_| words.is_none());
                     let refusal = words.as_ref().or(refusal.as_ref());
                     let outcome = if self.denied.contains(call_id) && refusal.is_none() {
                         Outcome::Denied
                     } else {
-                        Outcome::of_end(
-                            refusal.map(String::as_str),
-                            setup,
-                            *exit_code,
-                            moved.as_ref(),
-                            *left_running,
-                            *is_error,
-                            *quiet,
-                        )
+                        let refusal = refusal.map(|text| Refusal { text, kind });
+                        Outcome::of_end(refusal, setup, moved.as_ref(), event)
                     };
                     // NOTE: the same proof as the view's decides the fold; the lines of a
                     // job and the needs of `--verbose` are notes under the call.

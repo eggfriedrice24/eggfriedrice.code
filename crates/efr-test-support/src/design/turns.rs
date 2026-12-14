@@ -38,6 +38,8 @@
 //!   with text before its last 3.
 //! - [`rex_status`]: the call of LN7-Calls 4, a read of rex in the sandbox with the view
 //!   of the session bus, so `-v` shows its `sandbox:` row.
+//! - [`rex_one_command`]: the call of LN7-Calls 3, which efr refuses because a line
+//!   outside the sandbox is one command alone.
 //!
 //! Each turn but [`long_cautious`] and [`clean_home`] runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
@@ -49,8 +51,9 @@ use efr_protocol::{
     ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
     EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource, FileChange,
     FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall,
-    Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply, Risk,
-    RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer, Verdict,
+    Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply,
+    RefusalKind, Risk, RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer,
+    Verdict,
 };
 use serde_json::{Value, json};
 
@@ -729,6 +732,28 @@ pub fn rex_status() -> Vec<(i64, Event)> {
     ]
 }
 
+/// The whole text of a refusal by the rule that a line outside the sandbox is one
+/// command alone, as efrd writes it (efr-permissions `ONE_COMMAND`).
+pub const ONE_COMMAND_REFUSAL: &str = "a command that must run outside the sandbox must run alone; run the other parts in a separate call, or name a narrower need, which lets the whole line run in the sandbox";
+
+/// The turn of LN7-Calls 3 (frames 13, 14, 15), in the project `~/p/app`, up to its
+/// call: efr refuses [`REX_ENABLE`] for [`REX_ENABLE_PURPOSE`] by the rule that a line
+/// outside the sandbox is one command alone ([`ONE_COMMAND_REFUSAL`], with the kind
+/// `one_command`).
+pub fn rex_one_command() -> Vec<(i64, Event)> {
+    let enable = json!({ "purpose": REX_ENABLE_PURPOSE, "command": REX_ENABLE });
+    let refusal = End {
+        refusal: Some(ONE_COMMAND_REFUSAL),
+        kind: Some(RefusalKind::OneCommand),
+        ..End::default()
+    };
+    vec![
+        (0, turn_started("p/app")),
+        (3_000, started(3, "shell", enable, false)),
+        (3_010, ended(3, refusal)),
+    ]
+}
+
 /// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of
 /// `notes.txt`, which another program also changed, so only `efr undo --force` reverts
 /// it. 6 s, `ctx 3%`.
@@ -1046,6 +1071,8 @@ fn viewed(n: u8, input: Value) -> Event {
 struct End {
     exit_code: Option<i32>,
     refusal: Option<&'static str>,
+    /// The parts of `refusal`.
+    kind: Option<RefusalKind>,
     changes: Option<FileChanges>,
     diff: Option<&'static str>,
     proof: Option<CallProof>,
@@ -1069,7 +1096,7 @@ fn ended(n: u8, end: End) -> Event {
         quiet: end.quiet,
         left_running: false,
         attachments: Vec::new(),
-        refusal_kind: None,
+        refusal_kind: end.kind.map(Box::new),
         interrupted: false,
     }
 }

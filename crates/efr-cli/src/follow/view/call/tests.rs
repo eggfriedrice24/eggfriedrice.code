@@ -6,7 +6,9 @@ use jiff::SignedDuration;
 use pretty_assertions::assert_eq;
 use serde_json::json;
 
-use super::{Call, LastLines, Outcome, blocked_rows, last_lines, note, notes, output_lines, tail};
+use super::{
+    Call, LastLines, Outcome, Refusal, blocked_rows, last_lines, note, notes, output_lines, tail,
+};
 use crate::format;
 use crate::testing::{bare, call, now, readable};
 
@@ -83,7 +85,7 @@ fn a_failure_is_loud_and_says_its_time_from_a_tenth_of_a_second() {
 fn a_refusal_says_why_after_its_word() {
     let options = RenderOptions::new(100);
     let call = shell("curl -sI https://example.com");
-    let refused = Outcome::Refused("no network in the sandbox");
+    let refused = Outcome::Refused(Refusal::of("no network in the sandbox"));
     assert_eq!(
         readable(&call.row(Some(at(3_000)), refused, None, &options)),
         "\\e[33m!\\e[0m \\e[2m$\\e[0m \\e[2mcurl -sI https://example.com\\e[0m  \\e[33mrefused\\e[0m \\e[2m· no network in the sandbox\\e[0m\n"
@@ -139,7 +141,7 @@ fn the_rows_take_the_ascii_glyphs_outside_a_utf8_locale() {
     let options = RenderOptions::new(80).with_colour(ColourMode::None).with_glyphs(&Glyphs::ASCII);
     let call = shell("make");
     let rows: Vec<String> =
-        [Outcome::Ran, Outcome::Exited(2), Outcome::Refused("no"), Outcome::Denied]
+        [Outcome::Ran, Outcome::Exited(2), Outcome::Refused(Refusal::of("no")), Outcome::Denied]
             .into_iter()
             .map(|outcome| bare(&call.row(Some(at(1_500)), outcome, None, &options)))
             .collect();
@@ -240,7 +242,7 @@ fn a_long_command_shows_by_its_purpose_with_its_command_row() {
     );
     assert_eq!(bare(&failed).lines().count(), 2);
     // A refusal is one row: no command row.
-    let refused = row(&call, None, Outcome::Refused("session bus"), 100);
+    let refused = row(&call, None, Outcome::Refused(Refusal::of("session bus")), 100);
     assert_eq!(refused, "! write the imv config  refused \u{b7} session bus\n");
 }
 
@@ -275,7 +277,8 @@ fn the_end_of_a_row_follows_the_label_on_its_row() {
     // A long reason follows on the same row too, and the row is cut at the room of the
     // lane (D22): the reason, so the label keeps its room; with no room for a word of
     // the reason the row ends at `refused`.
-    let refused = Outcome::Refused("a command that must run outside the sandbox must run alone");
+    let refused =
+        Outcome::Refused(Refusal::of("a command that must run outside the sandbox must run alone"));
     let shown = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 40);
     assert_eq!(shown, "! $ cd ~/proj && find . -type\u{2026}  refused\n");
     let wide = row(&shell("cd ~/proj && find . -type f | sort"), None, refused, 60);
@@ -285,6 +288,51 @@ fn the_end_of_a_row_follows_the_label_on_its_row() {
     // A command of several lines shows by its programs and counts its commands.
     let several = row(&shell("cd src\nmake"), None, Outcome::Ran, 40);
     assert_eq!(several, "\u{2713} cd, make\n    $ cd src  (2 commands)\n");
+}
+
+/// D38 of plan r017 slice 2: a one-command refusal keeps the first part of its reason
+/// while the label keeps 16 columns, else its short words while the label keeps them
+/// (the rows of G1), else today's cut. A short label is never cut for the reason, and a
+/// pipe keeps the whole text.
+#[test]
+fn a_one_command_refusal_keeps_its_label_16_columns() {
+    use efr_protocol::RefusalKind;
+    use efr_test_support::design::turns::{ONE_COMMAND_REFUSAL, REX_ENABLE, REX_ENABLE_PURPOSE};
+    let rex = shell_with(&json!({ "purpose": REX_ENABLE_PURPOSE, "command": REX_ENABLE }));
+    let kind = RefusalKind::OneCommand;
+    let refused = Outcome::Refused(Refusal { text: ONE_COMMAND_REFUSAL, kind: Some(&kind) });
+    let first = "a command that must run outside the sandbox must run alone";
+    assert_eq!(
+        lane_row(&rex, refused, 100),
+        format!("! enable rex and check\u{2026}  refused \u{b7} {first}\n")
+    );
+    assert_eq!(
+        lane_row(&rex, refused, 60),
+        "! enable rex and check that\u{2026}  refused \u{b7} one command only\n"
+    );
+    // At 40 columns even the short words leave the label 7 columns: today's cut.
+    assert_eq!(lane_row(&rex, refused, 40), "! enable rex and check that\u{2026}  refused\n");
+    // A label of 10 columns keeps its row whole with the short words.
+    let short = shell("cd a; ls");
+    assert_eq!(lane_row(&short, refused, 60), "! $ cd a; ls  refused \u{b7} one command only\n");
+    assert_eq!(lane_row(&short, refused, 100), format!("! $ cd a; ls  refused \u{b7} {first}\n"));
+    // Without the kind the reason is cut as before.
+    let unknown = Outcome::Refused(Refusal::of(ONE_COMMAND_REFUSAL));
+    assert_eq!(
+        lane_row(&rex, unknown, 60),
+        "! enable rex and check that it runs  refused \u{b7} a command\u{2026}\n"
+    );
+    // A pipe keeps the whole text.
+    let piped = RenderOptions::new(60).with_terminal(false);
+    let whole = bare(&rex.row(None, refused, None, &piped));
+    assert!(whole.ends_with(&format!("refused \u{b7} {ONE_COMMAND_REFUSAL}\n")), "{whole}");
+}
+
+/// The row of `call` that ended as `outcome`, plain, as the view writes it in the lane of
+/// a window of `columns` columns.
+fn lane_row(call: &Call, outcome: Outcome<'_>, columns: u16) -> String {
+    let options = RenderOptions::new(columns).with_colour(ColourMode::None);
+    bare(&call.row(None, outcome, None, &format::lane_options(&options)))
 }
 
 #[test]

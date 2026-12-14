@@ -210,8 +210,8 @@ use waits::{HIDDEN_INPUT_SANDBOXED, echo_prefix, program, silence_hint};
 
 pub(crate) use asking::{Approval, answered_rows, approval_card, decision_words, expired_words};
 pub(crate) use call::{
-    Call, Edit as CallEdit, LastLines, Outcome, deleted as call_deleted, diff as call_diff,
-    output_lines,
+    Call, Edit as CallEdit, LastLines, Outcome, Refusal, deleted as call_deleted,
+    diff as call_diff, output_lines,
 };
 pub(crate) use status::{TICK, spinner};
 
