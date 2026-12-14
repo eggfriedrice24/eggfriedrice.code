@@ -23,6 +23,24 @@ pub struct ShellStatusResult {
     /// the conversation has no hidden shell.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<BusyShell>,
+    /// The `shell` call of a running turn that the hidden shell runs now. Its turn view
+    /// answers it, so `efr shell` takes no keys for it. Never set together with `busy`.
+    /// From v0.0.17; absent when no call runs, and from an older efrd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub call: Option<ShellCall>,
+}
+
+/// The `shell` call of a running turn that runs in the hidden shell now
+/// (`ShellStatusResult.call`, v0.0.17).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ShellCall {
+    /// The call.
+    pub call_id: CallId,
+    /// The first 200 characters of the command line. The model wrote it, so a client
+    /// shows it as text that a program wrote, on one line.
+    pub command: String,
+    /// When the command started.
+    pub since: Timestamp,
 }
 
 /// A command that a `shell` call left running in the hidden shell: the shell takes no

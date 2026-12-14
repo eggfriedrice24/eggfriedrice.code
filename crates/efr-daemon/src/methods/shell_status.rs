@@ -21,6 +21,6 @@ pub(crate) async fn handle(
     let ShellStatus { conversation_id } = params;
     ensure_exists(state, conversation_id).await?;
     let busy = state.shells.busy(conversation_id).and_then(crate::tools::busy_shell);
-    responder.item(&ShellStatusResult { busy }).await?;
+    responder.item(&ShellStatusResult { busy, call: None }).await?;
     Ok(())
 }

@@ -303,6 +303,7 @@ import type {
   ServerEndFrame,
   ServerFrame,
   ServerItemFrame,
+  ShellCall,
   ShellCommandEnd,
   ShellContext,
   ShellInterrupt,
@@ -3220,8 +3221,15 @@ export const sandboxSurfaceRespondResultSchema = z.object({
 
 export const shellInterruptResultSchema = z.object({}) satisfies z.ZodType<ShellInterruptResult>;
 
+export const shellCallSchema = z.object({
+  call_id: callIdSchema,
+  command: z.string(),
+  since: z.iso.datetime({ offset: true }),
+}) satisfies z.ZodType<ShellCall>;
+
 export const shellStatusResultSchema = z.object({
   busy: busyShellSchema.nullable().exactOptional(),
+  call: shellCallSchema.nullable().exactOptional(),
 }) satisfies z.ZodType<ShellStatusResult>;
 
 export const resentSteersSchema = z.object({

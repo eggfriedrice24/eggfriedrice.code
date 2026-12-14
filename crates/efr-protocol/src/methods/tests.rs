@@ -742,7 +742,7 @@ fn a_recent_command_reads_with_only_its_command_and_shows_it_in_debug_by_length(
 #[test]
 fn a_free_hidden_shell_is_an_empty_status_and_a_busy_one_round_trips() {
     let free: ShellStatusResult = serde_json::from_value(json!({})).unwrap();
-    assert_eq!(free, ShellStatusResult { busy: None });
+    assert_eq!(free, ShellStatusResult { busy: None, call: None });
     assert_eq!(serde_json::to_value(&free).unwrap(), json!({}));
     let busy = json!({
         "busy": {
@@ -768,6 +768,17 @@ fn a_free_hidden_shell_is_an_empty_status_and_a_busy_one_round_trips() {
     assert_eq!(shell.approved_by, Some(ApprovedBy::Reviewer));
     assert_eq!(shell.input, InputWait::Visible);
     assert_eq!(serde_json::to_value(&read).unwrap(), with);
+}
+
+#[test]
+fn a_call_of_the_turn_in_the_hidden_shell_round_trips() {
+    let wire = json!({
+        "call": { "call_id": TURN, "command": "read -r name", "since": "2026-10-21T10:00:00Z" }
+    });
+    let read: ShellStatusResult = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(read.busy, None);
+    assert_eq!(read.call.as_ref().map(|call| call.command.as_str()), Some("read -r name"));
+    assert_eq!(serde_json::to_value(&read).unwrap(), wire);
 }
 
 #[test]

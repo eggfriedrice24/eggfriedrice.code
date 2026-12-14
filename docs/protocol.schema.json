@@ -14105,6 +14105,30 @@
       ],
       "type": "object"
     },
+    "ShellCall": {
+      "description": "The `shell` call of a running turn that runs in the hidden shell now\n(`ShellStatusResult.call`, v0.0.17).",
+      "properties": {
+        "call_id": {
+          "$ref": "#/$defs/CallId",
+          "description": "The call."
+        },
+        "command": {
+          "description": "The first 200 characters of the command line. The model wrote it, so a client\nshows it as text that a program wrote, on one line.",
+          "type": "string"
+        },
+        "since": {
+          "description": "When the command started.",
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "call_id",
+        "command",
+        "since"
+      ],
+      "type": "object"
+    },
     "ShellCommandEnd": {
       "description": "How a command that a `shell` call left running in the hidden shell ended\n([`Event::ShellCommandEnded`]).",
       "oneOf": [
@@ -14280,6 +14304,17 @@
             }
           ],
           "description": "The command that holds the hidden shell. Absent when the shell is free, or when\nthe conversation has no hidden shell."
+        },
+        "call": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ShellCall"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `shell` call of a running turn that the hidden shell runs now. Its turn view\nanswers it, so `efr shell` takes no keys for it. Never set together with `busy`.\nFrom v0.0.17; absent when no call runs, and from an older efrd."
         }
       },
       "type": "object"

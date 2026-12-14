@@ -176,7 +176,7 @@ pub use methods::question_respond::{QuestionRespond, QuestionRespondResult};
 pub use methods::sandbox_explain::{SandboxExplain, SandboxExplainResult, SandboxPathRole};
 pub use methods::sandbox_surface_respond::{SandboxSurfaceRespond, SandboxSurfaceRespondResult};
 pub use methods::shell_interrupt::{ShellInterrupt, ShellInterruptResult};
-pub use methods::shell_status::{BusyShell, ShellStatus, ShellStatusResult};
+pub use methods::shell_status::{BusyShell, ShellCall, ShellStatus, ShellStatusResult};
 pub use methods::turn_interrupt::{
     ResentSteers, TurnInterrupt, TurnInterruptResult, WithdrawnSteer,
 };

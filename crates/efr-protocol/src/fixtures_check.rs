@@ -64,7 +64,7 @@ use crate::{
     SandboxSurfaceRespond, SandboxSurfaceRespondResult, Scope, ScopeName, ScratchDirUsage,
     ScratchUsage, ScreenSnapshot, SearchHit, SearchIndexState, SearchKind, SearchLine,
     SearchPartial, SearchRow, SearchStats, SecretFile, SecretText, SentForm, Seq, ServerFrame,
-    ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
+    ShellCall, ShellCommandEnd, ShellContext, ShellInterrupt, ShellInterruptResult, ShellStatus,
     ShellStatusResult, Size, SnapshotPhase, StopReason, StoppedCall, StoredCopyReason,
     SurfaceChange, Switch, SwitchCost, SwitchedModel, TargetFact, TextRange, TurnId, TurnInterrupt,
     TurnInterruptResult, TurnSettings, TurnSteer, TurnSteerResult, TurnStop, TurnUndo,
@@ -2479,6 +2479,18 @@ fn answer_fixtures() -> Vec<Fixture> {
                     looks_secret: true,
                     prompt: "me@build's password: ".into(),
                     approved_by: Some(ApprovedBy::YourRule),
+                }),
+                call: None,
+            },
+        ),
+        fixture(
+            "shell_status_result_call.json",
+            &ShellStatusResult {
+                busy: None,
+                call: Some(ShellCall {
+                    call_id: call_id(),
+                    command: "read -r name".into(),
+                    since: at("2026-10-03T10:00:01Z"),
                 }),
             },
         ),

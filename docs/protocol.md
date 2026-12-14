@@ -1520,3 +1520,8 @@ No protocol version has shipped yet.
   runs at login`, and `a new protected path` when `does` is absent or unknown. Both
   are absent from an older efrd, and `dir` is absent for a file. New fixture
   `path_does.json`; the fixtures of these 3 events now carry a new protected folder.
+- Version 1, additive (unreleased, v0.0.17): the result of `shell.status` gains an
+  optional `call` (`call_id`, `command`, `since`): the `shell` call of a running turn
+  that the hidden shell runs now. Its turn view answers it, so `efr shell` takes no
+  keys for it. It is never set together with `busy`. Absent when no call runs, and
+  from an older efrd. New fixture `shell_status_result_call.json`.

@@ -151,7 +151,7 @@ async fn a_free_shell_says_so_and_subscribes_to_nothing() {
 async fn a_wait_shows_its_prompt_row_and_the_answer_goes_hidden_with_its_call() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)), call: None };
     let (result, out, err) = run(&setup, true, status, |mut conn, seen| async move {
         let sub = subscribed(&mut conn).await;
         shows(&seen, "u@h's password:").await;
@@ -188,7 +188,7 @@ async fn ctrl_c_stops_the_command_and_a_second_asks_to_close_the_shell() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
     let signal = Arc::clone(&setup.interrupt);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         let sub = subscribed(&mut conn).await;
         shows(&seen, "it waits for no input now").await;
@@ -216,7 +216,7 @@ async fn a_refused_stop_is_a_note_and_the_command_stays() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
     let signal = Arc::clone(&setup.interrupt);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         subscribed(&mut conn).await;
         shows(&seen, "esc leaves it").await;
@@ -237,7 +237,7 @@ async fn a_refused_stop_is_a_note_and_the_command_stays() {
 async fn esc_leaves_the_command_and_the_typed_text_goes() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         subscribed(&mut conn).await;
         shows(&seen, "esc leaves it").await;
@@ -269,7 +269,7 @@ async fn background(conn: &mut Conn) -> (RequestId, efr_protocol::CallBackground
 async fn ctrl_b_moves_the_command_into_a_job() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::None, true)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::None, true)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         subscribed(&mut conn).await;
         shows(&seen, "ctrl+b moves it to a background job").await;
@@ -295,7 +295,7 @@ async fn ctrl_b_moves_the_command_into_a_job() {
 async fn ctrl_b_asks_first_outside_the_sandbox_and_a_refusal_is_a_note() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::None, false)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         subscribed(&mut conn).await;
         shows(&seen, "esc leaves it").await;
@@ -332,7 +332,7 @@ async fn ctrl_b_asks_first_outside_the_sandbox_and_a_refusal_is_a_note() {
 #[tokio::test]
 async fn the_terminal_modes_come_back_after_an_error_and_after_sigterm() {
     let setup = Setup::new();
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)), call: None };
     let (result, _, _) = run(&setup, true, status, |mut conn, seen| async move {
         let sub = subscribed(&mut conn).await;
         shows(&seen, "esc leaves it").await;
@@ -345,7 +345,7 @@ async fn the_terminal_modes_come_back_after_an_error_and_after_sigterm() {
 
     let setup = Setup::new();
     let terminate = Arc::clone(&setup.terminate);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)), call: None };
     let (result, _, _) = run(&setup, true, status, |mut conn, seen| async move {
         subscribed(&mut conn).await;
         shows(&seen, "esc leaves it").await;
@@ -363,7 +363,7 @@ async fn the_terminal_modes_come_back_after_an_error_and_after_sigterm() {
 #[tokio::test]
 async fn without_a_terminal_a_password_is_refused_and_a_question_is_a_note() {
     let setup = Setup::new();
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, false)), call: None };
     let (result, out, _) = run(&setup, false, status, |mut conn, _| async move {
         assert!(conn.until_closed().await.is_empty(), "no subscription, no answer");
     })
@@ -372,7 +372,7 @@ async fn without_a_terminal_a_password_is_refused_and_a_question_is_a_note() {
     assert!(out.contains("u@h's password:"), "{out}");
 
     let setup = Setup::new();
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Visible, false)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Visible, false)), call: None };
     let (result, _, err) = run(&setup, false, status, |mut conn, _| async move {
         conn.until_closed().await;
     })
@@ -385,7 +385,7 @@ async fn without_a_terminal_a_password_is_refused_and_a_question_is_a_note() {
 async fn a_password_prompt_in_the_sandbox_takes_no_answer() {
     let setup = Setup::new();
     let keys = Arc::clone(&setup.keys);
-    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, true)) };
+    let status = ShellStatusResult { busy: Some(busy(InputWait::Hidden, true)), call: None };
     let (result, out, _) = run(&setup, true, status, |mut conn, seen| async move {
         let sub = subscribed(&mut conn).await;
         shows(&seen, "efr does not type secrets into the sandbox").await;

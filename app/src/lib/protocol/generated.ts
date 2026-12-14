@@ -8826,6 +8826,12 @@ export interface ShellStatusResult {
    * the conversation has no hidden shell.
    */
   busy?: BusyShell | null;
+  /**
+   * The `shell` call of a running turn that the hidden shell runs now. Its turn view
+   * answers it, so `efr shell` takes no keys for it. Never set together with `busy`.
+   * From v0.0.17; absent when no call runs, and from an older efrd.
+   */
+  call?: ShellCall | null;
 }
 /**
  * A command that a `shell` call left running in the hidden shell: the shell takes no
@@ -8866,6 +8872,25 @@ export interface BusyShell {
    * wrote, on one line. Absent when the command does not wait.
    */
   prompt?: string;
+  /**
+   * When the command started.
+   */
+  since: string;
+}
+/**
+ * The `shell` call of a running turn that runs in the hidden shell now
+ * (`ShellStatusResult.call`, v0.0.17).
+ */
+export interface ShellCall {
+  /**
+   * The call.
+   */
+  call_id: CallId;
+  /**
+   * The first 200 characters of the command line. The model wrote it, so a client
+   * shows it as text that a program wrote, on one line.
+   */
+  command: string;
   /**
    * When the command started.
    */
