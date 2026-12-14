@@ -145,6 +145,10 @@ auto spec, section 10).
   `.env` that a shell call made is not one. It holds their count and the first path in
   the form of the changes row, and a path below a deeper root counts for that root
   alone. It costs no git command more: `turn_end` finds the ignored paths already.
+  `TurnEnd::forced` lists the entries of the changes that only a forced undo reverts:
+  each entry whose path, or the old path of a rename, is mixed. It comes from the same
+  merge as the changes, so a rename is one entry, a mixed path that is back at its old
+  content is none, and a path below a deeper root counts once. It costs no git command.
   `Snapshots::finish_turn` returns only the changes.
 - `Snapshots::turn_diff`: a finished turn's changes and unified diff, for
   `conversation.diff`, with every root's paths under its prefix. When one root lies

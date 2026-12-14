@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use efr_protocol::ChangeKind;
 
-use super::{counts, skipped};
+use super::counts;
 use crate::changes::RootChange;
 
 fn change(path: &str, from: Option<&str>) -> RootChange {
@@ -43,7 +43,7 @@ fn only_the_refs_that_hold_changed_paths_count() {
 #[test]
 fn a_change_that_names_a_skipped_path_on_either_side_stays_out() {
     let skip: BTreeSet<String> = ["later.txt".to_owned()].into();
-    assert!(skipped(&change("later.txt", None), &skip));
-    assert!(skipped(&change("new.txt", Some("later.txt")), &skip));
-    assert!(!skipped(&change("job.txt", None), &skip));
+    assert!(change("later.txt", None).names_any(&skip));
+    assert!(change("new.txt", Some("later.txt")).names_any(&skip));
+    assert!(!change("job.txt", None).names_any(&skip));
 }

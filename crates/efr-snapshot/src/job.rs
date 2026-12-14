@@ -64,7 +64,7 @@ impl Snapshots {
                 let (changes, tree) = (compared.changes, compared.tree?);
                 let skip = self.touched_since(&path, conversation, turn, since).await;
                 let own: Vec<RootChange> =
-                    changes.into_iter().filter(|change| !skipped(change, &skip)).collect();
+                    changes.into_iter().filter(|change| !change.names_any(&skip)).collect();
                 if own.is_empty() {
                     return None;
                 }
@@ -213,11 +213,6 @@ fn counts(name: &str) -> bool {
     } else {
         TURN_KINDS.contains(&kind)
     }
-}
-
-/// True when `change` names a path of `skip`.
-fn skipped(change: &RootChange, skip: &BTreeSet<String>) -> bool {
-    skip.contains(&change.path) || change.from.as_ref().is_some_and(|from| skip.contains(from))
 }
 
 #[cfg(test)]

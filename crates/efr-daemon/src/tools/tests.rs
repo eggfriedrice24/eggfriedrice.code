@@ -1998,6 +1998,52 @@ async fn turn_end_names_a_home_copy_whose_call_did_not_finish() {
     assert_eq!(undo.not_covered, ["~/notes.md (the call did not finish)"]);
 }
 
+/// D22: a home file of the changes row needs `--force` when the newest copy that holds
+/// it got no "after", as the home plan of an undo decides: a copy of an interrupted call
+/// after the write counts, one before it does not.
+#[tokio::test]
+async fn turn_end_counts_a_home_file_whose_newest_copy_did_not_finish_as_forced() {
+    for interrupted_last in [true, false] {
+        let (_temp, root) = canonical_temp();
+        let kept = kept(&root, Settings::default()).await;
+        let notes = kept.home.join("notes.md");
+        let todo = kept.home.join("todo.md");
+        std::fs::write(&notes, "old\n").unwrap();
+        std::fs::write(&todo, "old\n").unwrap();
+        let write = |path: &Path, n: u128| {
+            let input = json!({"path": path, "content": "new\n"});
+            let mut write = call_of(2, n, "write_file", input, &kept.home);
+            write.context = write.context.with_exits(vec![home_write(path)]);
+            write
+        };
+        // NOTE: the copy before a call of `notes.md`, then an interrupt drops the call
+        // before its copy after.
+        let interrupt = async |n: u128| {
+            let copying = kept.toolbox.copy_before(&write(&notes, n).context).await.unwrap();
+            assert!(copying.is_some());
+        };
+        let mut sink = |_: &str, _: u64| {};
+        if !interrupted_last {
+            interrupt(1).await;
+        }
+        kept.toolbox.invoke(write(&notes, 2), &mut sink).await;
+        kept.toolbox.invoke(write(&todo, 3), &mut sink).await;
+        if interrupted_last {
+            interrupt(4).await;
+        }
+        let id = |n: u128| uuid::Uuid::from_u128(n);
+        let conversation = ConversationId::from_uuid(id(1));
+        let changes = kept.toolbox.turn_changes(conversation, TurnId::from_uuid(id(2))).await;
+
+        assert_eq!(changes.changes.unwrap().count(), 2, "interrupted last: {interrupted_last}");
+        let forced = changes.undo.unwrap().forced;
+        let expected =
+            efr_protocol::ForcedFiles { count: 1, first: "~/notes.md".to_owned(), plain: 1 };
+        let expected = interrupted_last.then_some(expected);
+        assert_eq!(forced.as_deref(), expected.as_ref(), "interrupted last: {interrupted_last}");
+    }
+}
+
 #[tokio::test]
 async fn turn_end_reports_what_a_stopped_call_changed() {
     let (_temp, root) = canonical_temp();

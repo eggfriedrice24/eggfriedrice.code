@@ -26,8 +26,8 @@ use efr_config::{IgnoredFiles, Settings};
 use efr_conversation::{CallContext, SnapshotRecord};
 use efr_permissions::{CoverAsk, Coverage, Engine};
 use efr_protocol::{
-    CallProof, ChangeKind, FileChange, FileChanges, Grant, MAX_NOT_COVERED, Mode, OtherFiles,
-    RootFiles, Scope, SnapshotPhase, TurnId, TurnUndoInfo,
+    CallProof, ChangeKind, FileChange, FileChanges, ForcedFiles, Grant, MAX_NOT_COVERED, Mode,
+    OtherFiles, RootFiles, Scope, SnapshotPhase, TurnId, TurnUndoInfo,
 };
 use efr_sandbox::WorktreeCheck;
 use efr_scope::Home;
@@ -698,6 +698,36 @@ fn other_files(roots: &[(PathBuf, OtherFiles)]) -> Option<OtherFiles> {
         files: all.files.saturating_add(root.files),
         first: all.first.min(root.first),
     })
+}
+
+/// The list `changes` of a call or a turn with the home files `home` added; `None` when
+/// both are empty.
+pub(crate) fn with_home(
+    changes: Option<FileChanges>,
+    home: Vec<FileChange>,
+) -> Option<FileChanges> {
+    if home.is_empty() {
+        return changes;
+    }
+    Some(changes.unwrap_or_default().with_files(home))
+}
+
+/// What only `efr undo --force` reverts of the changes row `changes` of a turn: the
+/// entries of the roots in `forced` ([`TurnEnd::forced`](efr_snapshot::TurnEnd::forced))
+/// and the home files of `home` whose newest copy got no "after". `plain` counts the
+/// other entries of the row, so a client adds or takes away nothing. `None` when no
+/// entry needs `--force`.
+pub(crate) fn forced_files(
+    forced: Option<FileChanges>,
+    home: Vec<FileChange>,
+    changes: Option<&FileChanges>,
+) -> Option<Box<ForcedFiles>> {
+    let forced = with_home(forced, home)?;
+    let first = forced.files.first()?.path.clone();
+    let count = forced.count();
+    let plain = changes.map_or(0, FileChanges::count).saturating_sub(count);
+    let number = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+    Some(Box::new(ForcedFiles { count: number(count), first, plain: number(plain) }))
 }
 
 /// How many files of `changes` lie below the root of `prefix`: the paths with that

@@ -246,6 +246,22 @@ struct HomeTally {
     /// `files`: a call that changes thousands of home files adds each one in O(1), and
     /// the lists keep their order.
     seen: TallySeen,
+    /// The newest copy of each target name of the copies, as the end of the turn names
+    /// it. The undo of a home file follows the newest copy that holds it, so a file
+    /// whose newest copy got no "after" needs `--force` ([`HomeTally::unfinished`]).
+    newest: HashMap<String, NewestCopy>,
+    /// How many copies the turn started.
+    copies: u64,
+}
+
+/// The newest copy of one target name of a turn ([`HomeTally::newest`]).
+#[derive(Debug, Clone, Copy)]
+struct NewestCopy {
+    /// The place of the copy in the order of the turn's copies.
+    order: u64,
+    call: CallId,
+    /// True when the copy got its "after".
+    done: bool,
 }
 
 /// What the lists of a [`HomeTally`] hold, for a look-up in O(1).
@@ -271,9 +287,38 @@ impl HomeTally {
         }
     }
 
+    /// Notes the copy before the call `call` of the targets `names`: it waits for its
+    /// "after", and it is the newest copy of each name.
+    fn start_copy(&mut self, call: CallId, names: Vec<String>) {
+        let order = self.copies;
+        self.copies = self.copies.saturating_add(1);
+        for name in &names {
+            self.newest.insert(name.clone(), NewestCopy { order, call, done: false });
+        }
+        self.pending.push((call, names));
+    }
+
+    /// True when the newest copy that holds the home file `shown` (in the form of the
+    /// end of the turn) got no "after", so only a forced undo reverts the file: the copy
+    /// of its call did not finish, or a job wrote it. A copy holds the files at and
+    /// below its target.
+    fn unfinished(&self, shown: &str) -> bool {
+        let newest = Path::new(shown)
+            .ancestors()
+            .filter_map(|target| self.newest.get(target.to_str()?))
+            .max_by_key(|copy| copy.order);
+        newest.is_some_and(|copy| !copy.done)
+    }
+
     /// Adds the changed files of the copy after the call `call`: a covered file to
     /// `changed`, else its line to `not_covered`. The copy no longer waits.
     fn add_after(&mut self, call: CallId, changed: &[FileBackup], shown: impl Fn(&Path) -> String) {
+        let names = self.pending.iter().filter(|(pending, _)| *pending == call);
+        for name in names.flat_map(|(_, names)| names) {
+            if let Some(copy) = self.newest.get_mut(name).filter(|copy| copy.call == call) {
+                copy.done = true;
+            }
+        }
         self.pending.retain(|(pending, _)| *pending != call);
         for backup in changed {
             match backup.reason {
@@ -1471,7 +1516,7 @@ impl DaemonToolbox {
             .collect();
         self.tally(call.turn_id, |tally| {
             tally.records.push(record);
-            tally.pending.push((call.call_id, names));
+            tally.start_copy(call.call_id, names);
         });
         Ok(Some(Copying { copy, before: prepared, masks, limits }))
     }
@@ -1622,7 +1667,7 @@ impl DaemonToolbox {
             }
         };
         let names: Vec<String> = paths.iter().map(|path| self.shown_home(path)).collect();
-        self.tally(call.turn_id, |tally| tally.pending.push((call.call_id, names)));
+        self.tally(call.turn_id, |tally| tally.start_copy(call.call_id, names));
         Some(Copying { copy, before: prepared, masks, limits })
     }
 
@@ -1979,15 +2024,18 @@ impl Toolbox for DaemonToolbox {
             name_running_jobs(undo, jobs, conversation_id, turn_id);
         }
         let mut records = snapshot::records(&ended);
-        records.extend(tally.records);
+        records.extend(std::mem::take(&mut tally.records));
         // NOTE: one place counts the files outside the roots: the copy before the first
         // call that changed a file against the copy after the last one (D42).
-        let files: Vec<HomeChange> = tally.files.into_iter().filter(HomeChange::changed).collect();
+        let files: Vec<HomeChange> =
+            std::mem::take(&mut tally.files).into_iter().filter(HomeChange::changed).collect();
         let files = self.count_home(&files, &HashSet::new()).await;
-        let changes = match (ended.end.changes, files.is_empty()) {
-            (changes, true) => changes,
-            (changes, false) => Some(changes.unwrap_or_default().with_files(files)),
-        };
+        let forced: Vec<FileChange> =
+            files.iter().filter(|file| tally.unfinished(&file.path)).cloned().collect();
+        let changes = snapshot::with_home(ended.end.changes, files);
+        if let Some(undo) = &mut undo {
+            undo.forced = snapshot::forced_files(ended.end.forced, forced, changes.as_ref());
+        }
         TurnChanges { changes, undo, snapshots: records, stopped: ended.end.stopped }
     }
 
@@ -2255,7 +2303,7 @@ fn with_home_files(mut outcome: ToolOutcome, files: Vec<FileChange>) -> ToolOutc
     if files.is_empty() {
         return outcome;
     }
-    outcome.changes = Some(outcome.changes.take().unwrap_or_default().with_files(files));
+    outcome.changes = snapshot::with_home(outcome.changes.take(), files);
     if !matches!(outcome.proof, Some(CallProof::Off | CallProof::TooLarge)) {
         outcome.proof = None;
     }

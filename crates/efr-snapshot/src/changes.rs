@@ -33,6 +33,14 @@ pub(crate) struct RootChange {
     pub(crate) binary: bool,
 }
 
+impl RootChange {
+    /// True when `paths` holds the path of this change, or the path that a renamed file
+    /// had: a rename is one change of two paths.
+    pub(crate) fn names_any(&self, paths: &BTreeSet<String>) -> bool {
+        paths.contains(&self.path) || self.from.as_ref().is_some_and(|from| paths.contains(from))
+    }
+}
+
 /// One raw record before its line counts are known.
 #[derive(Debug)]
 struct Raw {

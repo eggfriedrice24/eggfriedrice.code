@@ -5,7 +5,8 @@ use efr_config::Settings;
 use efr_conversation::CallContext;
 use efr_permissions::{Engine, Locations};
 use efr_protocol::{
-    BusKind, CallId, CallProof, ChangeKind, ConversationId, Grant, ProjectId, Scope, TurnId,
+    BusKind, CallId, CallProof, ChangeKind, ConversationId, FileChange, FileChanges, ForcedFiles,
+    Grant, ProjectId, Scope, TurnId,
 };
 use efr_scope::{Git, Home};
 use efr_snapshot::{
@@ -15,7 +16,9 @@ use efr_test_support::TestClock;
 use efr_tools::{WrittenDiff, WrittenFile, WrittenKind, written_diff};
 use pretty_assertions::assert_eq;
 
-use super::{CallSnapshots, Reach, proof_of, reach, with_shown_header, with_shown_paths};
+use super::{
+    CallSnapshots, Reach, forced_files, proof_of, reach, with_shown_header, with_shown_paths,
+};
 
 /// The registered project of the tests, `<home>/p`.
 fn project_id() -> ProjectId {
@@ -423,7 +426,7 @@ async fn in_repository(
 async fn proof_of_git(
     lines: &[&[&str]],
     reach: &Reach,
-) -> (Option<efr_protocol::FileChanges>, Option<CallProof>) {
+) -> (Option<FileChanges>, Option<CallProof>) {
     let (_temp, snapshots, call, repo) = in_repository(Settings::default()).await;
     std::fs::write(repo.join("b.txt"), "b\n").unwrap();
     let before = snapshots.before_call(&call, &[]).await;
@@ -531,4 +534,36 @@ fn a_grant_past_the_files_takes_the_proof_away() {
     };
     assert_eq!(paths, [PathBuf::from("/p/app"), PathBuf::from("/var/tmp/out")]);
     assert!(matches!(reach(false, &roots, &[]), Reach::Unconfined));
+}
+
+/// D22: the entries that only `efr undo --force` reverts count the roots and the home
+/// files of the changes row together, the first is the first in the row's order, and
+/// `plain` is the rest of the row.
+#[test]
+fn the_forced_entries_count_the_roots_and_the_home_files_of_the_row() {
+    let file = |path: &str| FileChange {
+        path: path.to_owned(),
+        kind: ChangeKind::Modified,
+        from: None,
+        added: 1,
+        removed: 1,
+        binary: false,
+        uncounted: false,
+    };
+    let row = FileChanges::from_files(
+        ["main.rs", "lib.rs", "notes.txt", "~/notes.md"].map(file).to_vec(),
+    );
+    let roots = FileChanges::from_files(vec![file("notes.txt")]);
+
+    let both = forced_files(Some(roots.clone()), vec![file("~/notes.md")], Some(&row));
+    let expected = ForcedFiles { count: 2, first: "notes.txt".to_owned(), plain: 2 };
+    assert_eq!(both.as_deref(), Some(&expected));
+    let home = forced_files(None, vec![file("~/notes.md")], Some(&row));
+    let expected = ForcedFiles { count: 1, first: "~/notes.md".to_owned(), plain: 3 };
+    assert_eq!(home.as_deref(), Some(&expected));
+    let all = FileChanges::from_files(vec![file("notes.txt")]);
+    let only = forced_files(Some(roots), Vec::new(), Some(&all));
+    let expected = ForcedFiles { count: 1, first: "notes.txt".to_owned(), plain: 0 };
+    assert_eq!(only.as_deref(), Some(&expected), "no plain entry: no hint");
+    assert_eq!(forced_files(None, Vec::new(), Some(&row)), None);
 }

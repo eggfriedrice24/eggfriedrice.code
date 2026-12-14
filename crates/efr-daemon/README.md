@@ -1772,7 +1772,13 @@ A model-side peer holds no `approve` scope at all.
   (`SandboxService::launcher_runs`, plan PB39). `other_files` sums the files of
   another program of the roots (`TurnEnd::other_files`) and keeps the first path of
   all; it is absent while a job of the turn runs, because the job's files join the
-  turn's record only at the job's end. `TurnChanges::stopped` is `TurnEnd::stopped`:
+  turn's record only at the job's end. `forced` (`tools/snapshot.rs`, `forced_files`)
+  counts the entries of the changes row that only `efr undo --force` reverts: those of
+  the roots in `TurnEnd::forced`, and each home file whose newest copy got no "after"
+  (the copy of an interrupted call, or of a job). The tally of the turn keeps the
+  newest copy of each target name in memory, so this reads no store. `first` is the
+  first such path in the order of the row, and `plain` is the rest of the row, so a
+  client adds or takes away nothing. `TurnChanges::stopped` is `TurnEnd::stopped`:
   what the call that an interrupt stopped changed in the roots up to the end of the
   turn. Its home files are not in it; they are in `not_covered` as a call that did
   not finish.

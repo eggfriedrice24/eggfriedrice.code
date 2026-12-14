@@ -76,6 +76,12 @@ pub struct TurnEnd {
     /// `None` when no such call changed a file, and for a call whose compare after it
     /// failed.
     pub stopped: Option<FileChanges>,
+    /// The entries of [`changes`](Self::changes) that only a forced undo reverts: those
+    /// whose path, or the path that a renamed file had, another program or a job of the
+    /// turn changed too (the mixed paths of the record). A rename is one entry, and a
+    /// path that is back at its old content is none. `None` when no entry needs
+    /// `--force`.
+    pub forced: Option<FileChanges>,
 }
 
 /// The reason in [`TurnEnd::not_covered`] for a root whose snapshot failed in the turn.
@@ -519,10 +525,12 @@ impl Snapshots {
         let mut end = TurnEnd::default();
         let mut shown = Vec::new();
         let mut stopped = Vec::new();
+        let mut forced = Vec::new();
         let mut others = Vec::new();
         let mut left_seen = HashSet::new();
         for root in ended {
             stopped.extend(root.stopped);
+            forced.extend(root.forced);
             end.snapshots.extend(root.snapshots);
             for left in root.left_out {
                 push_once(&mut end.left_out, &mut left_seen, left);
@@ -535,6 +543,9 @@ impl Snapshots {
         }
         end.changes = changes::merge(shown);
         end.stopped = changes::merge(stopped);
+        // NOTE: the same merge as the changes row, so a path below a deeper root
+        // counts once there too.
+        end.forced = changes::merge(forced);
         end.other_files = changes::others(others, &all);
         end
     }
@@ -644,9 +655,22 @@ impl Snapshots {
             let store = Store::new(self.dir(), &path);
             match self.own_changes(&store, &kept.pre.tree, &post.tree, plain, &kept.touched).await {
                 Ok(own) => {
+                    let forced: Vec<RootChange> = own
+                        .changes
+                        .iter()
+                        .filter(|change| change.names_any(&kept.mixed))
+                        .cloned()
+                        .collect();
+                    let shown = || Shown {
+                        root: path.clone(),
+                        shown: root.shown().to_owned(),
+                        changes: Vec::new(),
+                    };
+                    if !forced.is_empty() {
+                        end.forced = Some(Shown { changes: forced, ..shown() });
+                    }
                     if !own.changes.is_empty() {
-                        let (root, shown) = (path.clone(), root.shown().to_owned());
-                        end.changes = Some(Shown { root, shown, changes: own.changes });
+                        end.changes = Some(Shown { changes: own.changes, ..shown() });
                     }
                     others = own.others;
                     others.retain(|path| !ignored.contains(path));
@@ -876,6 +900,8 @@ struct RootEnd {
     changes: Option<Shown>,
     /// What the stopped calls changed in the root ([`TurnEnd::stopped`]).
     stopped: Option<Shown>,
+    /// The entries of `changes` that only a forced undo reverts ([`TurnEnd::forced`]).
+    forced: Option<Shown>,
     snapshots: Vec<SnapshotInfo>,
     left_out: Vec<(PathBuf, LeftOutReason)>,
     /// The entries of `left_out`, so a check for one costs O(1).

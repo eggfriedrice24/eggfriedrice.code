@@ -24,6 +24,15 @@ async fn row(world: &World, n: u128, end: &TurnEnd) -> Vec<String> {
     diff.changes.files.iter().map(|file| file.path.clone()).collect()
 }
 
+/// The paths of the entries of the changes row that only a forced undo reverts, after a
+/// check that their count is that of the list.
+fn forced_row(end: &TurnEnd) -> Vec<String> {
+    let forced = end.forced.clone().unwrap_or_default();
+    let paths: Vec<String> = forced.files.iter().map(|file| file.path.clone()).collect();
+    assert_eq!(forced.count(), paths.len() as u64, "{forced:?}");
+    paths
+}
+
 /// The action of the plan's entry for `path`.
 fn action(plan: &UndoPlan, path: &str) -> PlanAction {
     let entries = plan.roots.iter().flat_map(|root| &root.entries);
@@ -192,6 +201,7 @@ async fn a_file_that_a_call_and_another_program_both_changed_needs_force_and_goe
     write(&dir.join("c.txt"), "by another program\n");
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     assert_eq!(row(&world, 1, &end).await, ["a.txt", "b.txt", "c.txt", "d.txt"]);
+    assert_eq!(forced_row(&end), ["a.txt", "b.txt", "c.txt"], "the entries that need force");
 
     let undo = plan(&world, 1, false, 1).await;
     for name in ["a.txt", "b.txt", "c.txt"] {
@@ -207,6 +217,38 @@ async fn a_file_that_a_call_and_another_program_both_changed_needs_force_and_goe
         let kept = (name.to_owned(), b"by another program\n".to_vec());
         assert!(trash.contains(&kept), "{name}: {trash:?}");
     }
+}
+
+/// D22: the entries that only a forced undo reverts count as the changes row does: a
+/// mixed path that is back at its old content is no entry, and a renamed file whose old
+/// path another program changed is one entry.
+#[tokio::test]
+async fn the_entries_that_need_force_count_as_the_changes_row_does() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "old\n");
+    write(&dir.join("c.txt"), "one\ntwo\nthree\nfour\nfive\n");
+    write(&dir.join("e.txt"), "old\n");
+    call(&world, 1, &dir, false, || {
+        write(&dir.join("a.txt"), "by the call\n");
+        write(&dir.join("e.txt"), "by the call\n");
+    })
+    .await;
+    // NOTE: another program puts `a.txt` back and edits `c.txt`, which the next call
+    // renames.
+    write(&dir.join("a.txt"), "old\n");
+    write(&dir.join("c.txt"), "one\ntwo\nthree\nfour\nFIVE\n");
+    call(&world, 1, &dir, false, || std::fs::rename(dir.join("c.txt"), dir.join("d.txt")).unwrap())
+        .await;
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+    assert_eq!(row(&world, 1, &end).await, ["d.txt", "e.txt"]);
+    assert_eq!(forced_row(&end), ["d.txt"]);
+    let renamed = &end.forced.as_ref().unwrap().files[0];
+    assert_eq!((renamed.kind, renamed.from.as_deref()), (ChangeKind::Renamed, Some("c.txt")));
+    let undo = plan(&world, 1, false, 1).await;
+    assert!(forced(&undo, "c.txt").is_some(), "the old path of the rename needs force");
+    assert!(forced(&undo, "e.txt").is_none(), "{undo:#?}");
 }
 
 #[tokio::test]
@@ -252,7 +294,9 @@ async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
     world.clock.advance(Duration::from_secs(30));
     write(&dir.join("job.txt"), "by the job\n");
     world.snapshots.after_job(job, since, limits()).await.unwrap();
-    world.snapshots.turn_end(turn(1), limits()).await;
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+    assert_eq!(row(&world, 1, &end).await, ["a.txt", "job.txt"]);
+    assert_eq!(forced_row(&end), ["job.txt"], "a path that only a job changed needs force");
 
     let undo = plan(&world, 1, false, 1).await;
     assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "{undo:#?}");
