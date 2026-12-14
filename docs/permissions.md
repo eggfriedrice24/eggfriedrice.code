@@ -333,9 +333,9 @@ records the decision.
   grant. The reads that stay: your `ask` and `deny` rules, efr's built-in deny of its
   own secret and config, the one-command rule, the delete guard, the refusal of
   `sudo` with no need, and two labels (`privilege` and a publish, below).
-- The floors hold, as in `manual` and `cautious`: a secret is denied unless a rule of yours names
-  it; efr's config, efr's own programs (`efrd`, `efr`, `efr-sbx` and its copy) and
-  efr's own dirs (`$XDG_RUNTIME_DIR/efr`, `~/.local/state/efr`, and
+- The floors hold, as in `manual` and `cautious`: a secret is denied unless a rule of
+  yours names it; efr's config, efr's own programs (`efrd`, `efr`, `efr-sbx` and its
+  copy) and efr's own dirs (`$XDG_RUNTIME_DIR/efr`, `~/.local/state/efr`, and
   `~/.local/share/efr` except `$SCRATCH` and efr's trash) are denied; a change of the
   settings asks you.
 - A privileged program (`sudo`, `doas`, `su`, `pkexec`, `run0`) needs
@@ -819,15 +819,15 @@ What efr still does, with no question:
 ### The delete guard
 
 Before a shell call of `auto` or of full mode runs, efr reads its line for deletes of
-a tree that only you may risk. It reads `rm -r`, a pattern of a plain `rm`, `find` with `-delete` or an
-`-exec` of `rm`, `shred`, `srm` or `wipe`, the sources of `mv`, the destination of
-`rsync --del*`, `chmod -R`, `chown -R`, `chgrp -R`, `setfacl -R`, `shred -u`, `srm`,
-`wipe`, and `git clean -fd`, also through an alias that the line sets, such as
-`git -c alias.c=clean c -fd`. An alias that efr cannot read, such as a shell command
-with `!`, counts as a `git clean` of the whole work tree. It looks behind `sudo`, `env`, `nice`, `timeout`,
-`setsid`, `nohup` and `xargs`, into each substitution, into a branch that never runs
-(`false && rm -rf ~`), and one level into the literal string of `sh -c`, `bash -c`,
-`zsh -c` and `eval`.
+a tree that only you may risk. It reads `rm -r`, a pattern of a plain `rm`,
+`shred -u`, `srm`, `wipe`, `find` with `-delete` or with an `-exec` of one of these
+programs, the sources of `mv`, the destination of `rsync --del*`, `chmod -R`,
+`chown -R`, `chgrp -R`, `setfacl -R`, and `git clean -fd`, also through an alias that
+the line sets, such as `git -c alias.c=clean c -fd`. An alias that efr cannot read,
+such as a shell command with `!`, counts as a `git clean` of the whole work tree. It
+looks behind `sudo`, `env`, `nice`, `timeout`, `setsid`, `nohup` and `xargs`, into each
+substitution, into a branch that never runs (`false && rm -rf ~`), and one level into
+the literal string of `sh -c`, `bash -c`, `zsh -c` and `eval`.
 
 A delete is critical when its target is:
 
@@ -1077,12 +1077,12 @@ ends. The engine decides a job as follows.
   socket of a container engine or a service manager. Outside `auto`, the engine
   refuses a job when the strict split finds a program that runs commands as another
   user, when a declared write path is a file that runs code later (not in full mode),
-  or when the line matches a row that outlives a job: `systemd-run`, a `systemctl` start, change or
-  enable, `docker run`, `podman run`, `crontab` other than `-l`, `at`, `batch`, linger
-  and `busctl call`. The model gets `this cannot run as a job; run that part in the
-  foreground, and the rest as a job`. Your yes does not change this. The engine reads
-  only the line: outside `auto`, a program that an approved job starts runs with your
-  rights and can still do these things. A desktop program that types, a bus or a
+  or when the line matches a row that outlives a job: `systemd-run`, a `systemctl`
+  start, change or enable, `docker run`, `podman run`, `crontab` other than `-l`,
+  `at`, `batch`, linger and `busctl call`. The model gets `this cannot run as a job;
+  run that part in the foreground, and the rest as a job`. Your yes does not change
+  this. The engine reads only the line: outside `auto`, a program that an approved job
+  starts runs with your rights and can still do these things. A desktop program that types, a bus or a
   masked file no longer refuses a job outside `auto`: you approve each such job.
 - A job's question is local only: a phone never answers it. While you are away, it
   expires, and no job starts. A `n` starts no job.
@@ -1130,9 +1130,9 @@ records the decision. The rules:
   question from a hostile file could lead you to type the words that lift a refusal.
   When efr refuses what your answer asked for, the model tells you; send it as a
   message.
-- The model's question pauses the turn in every mode, `auto` and `full` too. In a full turn,
-  the gate before each call runs first: a full turn whose gate went off stops and asks
-  nothing.
+- The model's question pauses the turn in every mode, `auto` and `full` too. In a
+  full turn, the gate before each call runs first: a full turn whose gate went off
+  stops and asks nothing.
 - While a client that can answer follows the conversation (a terminal that reads keys,
   or a phone that says so), the question waits as an approval
   (`conversation.approval_timeout_secs`, no end by default). While you are away, or no

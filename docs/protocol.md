@@ -1420,9 +1420,10 @@ No protocol version has shipped yet.
   `mode_pick`: the newest mode that a prompt of the zsh plugin picked in the
   conversation, which a later local prompt with no mode runs in, at most as `auto`;
   absent means no pick. A pick of `full` that runs as `auto` sets `fallback` with
-  `asked: "full"` and the reason `full mode needs ,mode full in this terminal`. The `settings` of `prompt.send` and of `prompt_queued` gain
-  `default_mode` (false when absent): the prompt asks for the mode of efrd's config and,
-  from the zsh plugin, ends the pick. `prompt.send` refuses `default_mode` together with
+  `asked: "full"` and the reason `full mode needs ,mode full in this terminal`. The
+  `settings` of `prompt.send` and of `prompt_queued` gain `default_mode` (false when
+  absent): the prompt asks for the mode of efrd's config and, from the zsh plugin,
+  ends the pick. `prompt.send` refuses `default_mode` together with
   `mode` (`invalid`). A phone prompt ignores `default_mode`. The fixtures
   `events/turn_started.json` and `prompt_send_result.json` now set `mode_pick`, and
   `events/prompt_queued.json` sets `default_mode`.

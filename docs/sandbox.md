@@ -1271,9 +1271,10 @@ it.
   config ("Logins"). The proxy checks the address (a global address only) and the
   upload budget, not the bytes of the tunnel. An entry of the allow list for the host
   changes none of this. A host of your LAN or tailnet resolves to a private address,
-  which the proxy refuses, so it needs `needs.network`, as `mosh` does for its UDP. `ssh://host:443` is an error, because the proxy carries
-  only TLS on port 443. The ssh login is a grant of its own ("Logins"). A run of `ssh`
-  outside the sandbox needs `needs.outside`.
+  which the proxy refuses, so it needs `needs.network`, as `mosh` does for its UDP.
+  `ssh://host:443` is an error, because the proxy carries only TLS on port 443. The
+  ssh login is a grant of its own ("Logins"). A run of `ssh` outside the sandbox needs
+  `needs.outside`.
 - `git push` and a publish run in the sandbox with the grants of their hosts and their
   login. With a login grant, a publish runs only by name.
 
