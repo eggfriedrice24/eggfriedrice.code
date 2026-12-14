@@ -187,6 +187,11 @@ into the GitHub release notes, and it stops when the section is missing.
   `(job j1 wrote in it)`. Before, the row said `(a call did not finish)`.
 - The undo preview leaves out ignored files of another program, such as the output of
   a build. It now lists the files that the muted row of the turn counts.
+- A command that prints a part of a line and then works no longer reads as a wait for
+  input.
+- `efr shell` no longer says that the hidden shell is free while a call of the turn
+  runs in it.
+- `efr conversation delete` no longer names a terminal that is gone.
 
 ## [0.0.16] - 2026-12-09
 
