@@ -153,6 +153,8 @@ table names the same set. An empty value counts as unset.
 | `EFR_DRAFT_FILE` | An absolute path. `efr send` and `efr new` write the text that is still in the input row of a turn there when they end. The zsh plugin sets it and puts the text back on the command line. |
 | `EFR_MODE_FILE` | An absolute path. `efr send` writes the mode there that a turn took from the conversation, and `efr resume` the mode of the conversation that it resumed. The zsh plugin sets it and gives the mode to the terminal. |
 | `EFR_CORNER` | A flag. On when the user's zsh prompt has efr's corner (`efr_corner`), which shows the scope and the permission mode. The zsh plugin sets it for `efr send` and `efr new`; the status row of the turn then shows neither of them again. |
+| `EFR_SHOWN_MODE` | The permission mode that the prompt of the terminal showed when you sent the prompt. The zsh plugin sets it for the one `efr` command. The pick-up row of a turn names the mode of the conversation only when it is not this mode. |
+| `EFR_TERMINAL_MODEL` | The model that you picked for this terminal with `,model`. The zsh plugin exports it while the pick is set. `efr models` marks its row with `+`. |
 | `EFR_RESUME_WORDS` | Private. The words of `,resume` that are not an option, such as the words of a search, which the zsh plugin hands to `efr resume`. |
 | `EFR_QUEUED_PROMPTS` | Private. The prompts that `efr send` and `efr new` queue behind the prompt, one per line. The zsh plugin hands them over for a paste whose lines are all `,` prompts. |
 | `EFR_CLIP_EVENT` | Private. The paste event of the terminal (OSC 5522) that the zsh plugin hands to `efr clip`, with the one-time password of the clipboard read. |

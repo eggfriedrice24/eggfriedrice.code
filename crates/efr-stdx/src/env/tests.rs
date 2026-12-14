@@ -160,6 +160,8 @@ fn all_lists_every_variant() {
         Var::DraftFile,
         Var::ModeFile,
         Var::Corner,
+        Var::ShownMode,
+        Var::TerminalModel,
         Var::ResumeWords,
         Var::QueuedPrompts,
         Var::ClipEvent,
@@ -197,6 +199,8 @@ fn all_lists_every_variant() {
             | Var::DraftFile
             | Var::ModeFile
             | Var::Corner
+            | Var::ShownMode
+            | Var::TerminalModel
             | Var::ResumeWords
             | Var::QueuedPrompts
             | Var::ClipEvent => {

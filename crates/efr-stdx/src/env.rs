@@ -120,6 +120,15 @@ pub enum Var {
     /// scope and the permission mode of the next prompt. The zsh plugin sets it for
     /// `efr send` and `efr new`, so the status row of the turn does not show them again.
     Corner,
+    /// `EFR_SHOWN_MODE`: the permission mode that the prompt of the terminal showed when
+    /// the user sent the prompt. The zsh plugin sets it for the one `efr` command, so
+    /// the pick-up row of a turn names the mode of the conversation only when it is not
+    /// the mode that the user saw.
+    ShownMode,
+    /// `EFR_TERMINAL_MODEL`: the model that the user picked for this terminal with
+    /// `,model`. The zsh plugin exports it while the pick is set, and `efr models` marks
+    /// its row.
+    TerminalModel,
     /// `EFR_RESUME_WORDS`: the words of `,resume` that are not an option, which the zsh
     /// plugin hands to `efr resume` in the environment, never in its arguments.
     /// Private: see [`Var::PRIVATE`].
@@ -168,6 +177,8 @@ impl Var {
         Var::DraftFile,
         Var::ModeFile,
         Var::Corner,
+        Var::ShownMode,
+        Var::TerminalModel,
         Var::ResumeWords,
         Var::QueuedPrompts,
         Var::ClipEvent,
@@ -230,6 +241,8 @@ impl Var {
             Var::DraftFile => "EFR_DRAFT_FILE",
             Var::ModeFile => "EFR_MODE_FILE",
             Var::Corner => "EFR_CORNER",
+            Var::ShownMode => "EFR_SHOWN_MODE",
+            Var::TerminalModel => "EFR_TERMINAL_MODEL",
             Var::ResumeWords => "EFR_RESUME_WORDS",
             Var::QueuedPrompts => "EFR_QUEUED_PROMPTS",
             Var::ClipEvent => "EFR_CLIP_EVENT",
