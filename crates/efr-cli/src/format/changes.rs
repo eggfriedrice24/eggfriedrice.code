@@ -519,13 +519,14 @@ fn files(count: usize) -> String {
 /// `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`
 /// (TM-Endings 17): the count in `text`, the counts in colour, then muted the roots
 /// that hold the files and the files outside the roots that efr copied first, and the
-/// hint. For a turn that only moved refs: `moved 1 ref  in app · efr undo reverts this
-/// turn`. Empty when the turn changed no file or ref that undo covers, or undo cannot
-/// take the turn back now. The count leaves out the files outside the roots that
-/// `changes` lists (protocol v0.0.16 on), as `and 2 in ~` names them.
+/// hint. For a turn that only moved refs, the row of [`refs_row`] in `room` columns.
+/// Empty when the turn changed no file or ref that undo covers, or undo cannot take the
+/// turn back now. The count leaves out the files outside the roots that `changes` lists
+/// (protocol v0.0.16 on), as `and 2 in ~` names them.
 pub(crate) fn undo_line(
     changes: Option<&FileChanges>,
     undo: &TurnUndoInfo,
+    room: usize,
     options: &RenderOptions,
 ) -> Vec<Painted> {
     if !undo.undoable {
@@ -543,17 +544,8 @@ pub(crate) fn undo_line(
     let roots: Vec<String> =
         undo.roots.iter().filter(|root| root.files > 0).map(|root| one_line(&root.shown)).collect();
     let (mut pieces, mut place) = match (count, home) {
-        (0, 0) => {
-            // NOTE: a turn that only moved refs, such as `git reset --soft HEAD~1`.
-            let moved: Vec<&RootFiles> = undo.roots.iter().filter(|root| root.refs > 0).collect();
-            let refs: u32 = moved.iter().map(|root| root.refs).sum();
-            if refs == 0 {
-                return Vec::new();
-            }
-            let names: Vec<String> = moved.iter().map(|root| one_line(&root.shown)).collect();
-            let unit = if refs == 1 { "ref" } else { "refs" };
-            (vec![(format!("moved {refs} {unit}"), Tone::Text)], format!("in {}", joined(&names)))
-        }
+        // NOTE: a turn that only moved refs, such as `git reset --soft HEAD~1`.
+        (0, 0) => return refs_row(&undo.roots, room, options),
         (0, home) => (vec![(format!("changed {}", files(home)), Tone::Text)], "in ~".to_owned()),
         (count, home) => {
             let (added, removed) =
@@ -575,6 +567,70 @@ pub(crate) fn undo_line(
     pieces.push(("  ".to_owned(), Tone::Plain));
     pieces.push((place, Tone::Dim));
     pieces
+}
+
+/// The window width below which the row of a turn that only moved refs names a tag
+/// with no word `tag`.
+const NARROW: u16 = 80;
+
+/// The changes row of a turn that only moved refs (LN7-Ends, "Refs only"), in the form
+/// of the changes row of files: `2 refs moved  main, tag v0.0.17 · efr undo reverts
+/// them`, the count in `text`, then muted the refs by name and the hint. Below
+/// [`NARROW`] columns, or when the row is wider than `room`, a tag loses its word `tag`
+/// (`main, v0.0.17`); when it is still too wide, the names go. An efrd before v0.0.17
+/// names no ref, so the row names the roots: `2 refs moved  in app`. Empty when no ref
+/// moved.
+fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Painted> {
+    let moved: Vec<&RootFiles> = roots.iter().filter(|root| root.refs > 0).collect();
+    let refs = moved.iter().map(|root| root.refs).fold(0, u32::saturating_add);
+    if refs == 0 {
+        return Vec::new();
+    }
+    let method = options.width_method();
+    let (unit, them) = if refs == 1 { ("ref", "it") } else { ("refs", "them") };
+    let counted = (format!("{refs} {unit} moved"), Tone::Text);
+    let hint = (format!(" {} efr undo reverts {them}", options.glyphs().separator), Tone::Dim);
+    let names: Vec<&str> =
+        moved.iter().flat_map(|root| &root.ref_names).map(String::as_str).collect();
+    let places = if names.is_empty() {
+        let roots: Vec<String> = moved.iter().map(|root| one_line(&root.shown)).collect();
+        vec![format!("in {}", joined(&roots))]
+    } else {
+        let rest = usize::try_from(refs).unwrap_or(usize::MAX).saturating_sub(names.len());
+        let rest = if rest > 0 { format!(" (+{rest} more)") } else { String::new() };
+        let listed = |tag: bool| {
+            let shown: Vec<String> = names.iter().map(|name| ref_label(name, tag)).collect();
+            format!("{}{rest}", shown.join(", "))
+        };
+        // NOTE: below 80 columns a tag has no word (LN7-Ends at 60), as `efr status`
+        // keeps only the total of its scratch row there.
+        let wide = options.width() >= NARROW;
+        if wide { vec![listed(true), listed(false)] } else { vec![listed(false)] }
+    };
+    let fixed = text_width(&counted.0, method) + 2 + text_width(&hint.0, method);
+    let place =
+        places.into_iter().find(|place| super::fits(place, room.saturating_sub(fixed), method));
+    let mut row = vec![counted];
+    if let Some(place) = place {
+        row.push(("  ".to_owned(), Tone::Plain));
+        row.push((place, Tone::Dim));
+    }
+    row.push(hint);
+    row
+}
+
+/// A ref as the row of a turn that only moved refs names it: a branch by its name, a
+/// tag as `tag v0.0.17` (as `v0.0.17` without `tag`), `stash`, `HEAD`, and another
+/// ref by its name below `refs/`.
+fn ref_label(name: &str, tag: bool) -> String {
+    let label = if let Some(branch) = name.strip_prefix("refs/heads/") {
+        branch.to_owned()
+    } else if let Some(name) = name.strip_prefix("refs/tags/") {
+        if tag { format!("tag {name}") } else { name.to_owned() }
+    } else {
+        name.strip_prefix("refs/").unwrap_or(name).to_owned()
+    };
+    one_line(&label)
 }
 
 /// `a`, `a and b`, `a, b and c`.

@@ -1730,6 +1730,37 @@ fn history_names_the_files_of_another_program() {
     assert!(text.contains(row), "{text}");
 }
 
+/// LN7-Ends, "Refs only": a turn that only moved refs names them, at 100 columns with
+/// the word `tag`, at 60 without it.
+#[test]
+fn history_names_the_refs_of_a_turn_that_only_moved_refs() {
+    let root = efr_protocol::RootFiles {
+        refs: 2,
+        ref_names: vec!["refs/heads/main".into(), "refs/tags/v0.0.17".into()],
+        ..efr_protocol::RootFiles::new("app", 0)
+    };
+    let page = page_of(vec![Event::TurnCompleted {
+        turn_id: turn(),
+        usage: None,
+        context: None,
+        changes: None,
+        stop: None,
+        undo: Some(efr_protocol::TurnUndoInfo {
+            undoable: true,
+            roots: vec![root],
+            ..Default::default()
+        }),
+    }]);
+    for (width, row) in [
+        (100, "2 refs moved  main, tag v0.0.17 \u{b7} efr undo reverts them"),
+        (60, "2 refs moved  main, v0.0.17 \u{b7} efr undo reverts them"),
+    ] {
+        let options = RenderOptions::new(width).with_terminal(false);
+        let text = transcript(conversation(), &page, &shown_in(&options));
+        assert!(text.contains(row), "at {width}: {text}");
+    }
+}
+
 /// LN7-Ends and plan T4: a turn whose call changed a file gets the changes row, and the
 /// muted row of the files of another program below it, also in `,last` and `efr
 /// history`. At 60 columns the row names no path.

@@ -1976,6 +1976,7 @@ export const otherFilesSchema = z.object({
 
 export const rootFilesSchema = z.object({
   files: z.uint32(),
+  ref_names: z.array(z.string()).exactOptional(),
   refs: z.uint32().exactOptional(),
   shown: z.string(),
 }) satisfies z.ZodType<RootFiles>;

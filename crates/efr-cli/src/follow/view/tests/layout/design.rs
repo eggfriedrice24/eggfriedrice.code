@@ -1411,7 +1411,7 @@ fn the_changes_line_of_a_turn_is_the_board() {
         // TM-Endings 17, row 3: the line of a turn that `efr undo` can take back.
         let undo = efr_protocol::TurnUndoInfo {
             undoable: true,
-            roots: vec![efr_protocol::RootFiles { shown: "app".to_owned(), files: 4, refs: 0 }],
+            roots: vec![efr_protocol::RootFiles::new("app", 4)],
             home_files: 2,
             not_covered: Vec::new(),
             not_covered_more: 0,
@@ -1419,7 +1419,7 @@ fn the_changes_line_of_a_turn_is_the_board() {
         };
         let twelve = changes(vec![file("a.rs", ChangeKind::Modified, 12, 3)]);
         let twelve = FileChanges { more: 3, ..twelve };
-        let line = painted(&undo_line(Some(&twelve), &undo, &options), &options);
+        let line = painted(&undo_line(Some(&twelve), &undo, usize::MAX, &options), &options);
         check(&Frame::load("Endings", 17).unwrap(), 3..4, &line, depth, all);
     }
 }

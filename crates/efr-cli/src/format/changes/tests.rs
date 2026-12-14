@@ -7,7 +7,7 @@ use super::{
     DiffParts, TurnFiles, call_fact, cut_fact, diff_parts, more_lines, short_path, stat, turn_line,
     turn_row,
 };
-use crate::format::Tone;
+use crate::format::{Painted, Tone};
 use crate::testing::readable;
 
 fn file(path: &str, kind: ChangeKind, added: u32, removed: u32) -> FileChange {
@@ -344,16 +344,17 @@ fn the_stat_lists_each_file_with_its_counts() {
     insta::assert_snapshot!(shown.join("\n"));
 }
 
+/// [`super::undo_line`] at 80 columns with no limit of room.
+fn undo_line(changes: Option<&FileChanges>, info: &efr_protocol::TurnUndoInfo) -> Vec<Painted> {
+    super::undo_line(changes, info, usize::MAX, &options())
+}
+
 fn undo(roots: &[(&str, u32)], home_files: u32) -> efr_protocol::TurnUndoInfo {
     efr_protocol::TurnUndoInfo {
         undoable: true,
         roots: roots
             .iter()
-            .map(|(shown, files)| efr_protocol::RootFiles {
-                shown: (*shown).to_owned(),
-                files: *files,
-                refs: 0,
-            })
+            .map(|(shown, files)| efr_protocol::RootFiles::new(*shown, *files))
             .collect(),
         home_files,
         not_covered: Vec::new(),
@@ -368,8 +369,7 @@ fn the_undo_line_names_the_roots_and_the_home_files() {
         vec![file("a.rs", ChangeKind::Modified, 1, 0), file("b.rs", ChangeKind::Added, 0, 0)],
         0,
     );
-    let line =
-        |changes: Option<&FileChanges>, info| text(&super::undo_line(changes, &info, &options()));
+    let line = |changes: Option<&FileChanges>, info| text(&undo_line(changes, &info));
     assert_eq!(
         line(Some(&two), undo(&[("a", 1), ("b", 1)], 3)),
         "changed 2 files  +1  in a, b and 3 in ~ \u{b7} efr undo reverts this turn"
@@ -383,7 +383,7 @@ fn the_undo_line_names_the_roots_and_the_home_files() {
     assert_eq!(line(Some(&two), off), "", "undo cannot take it back now");
     // TM-Endings 17: the count in text, the counts in colour, the rest muted.
     let four = changes(vec![file("a.rs", ChangeKind::Modified, 12, 3)], 3);
-    let pieces = super::undo_line(Some(&four), &undo(&[("app", 4)], 2), &options());
+    let pieces = undo_line(Some(&four), &undo(&[("app", 4)], 2));
     assert_eq!(pieces[0], ("changed 4 files".to_owned(), Tone::Text));
     assert_eq!(
         pieces.last(),
@@ -393,8 +393,7 @@ fn the_undo_line_names_the_roots_and_the_home_files() {
 
 #[test]
 fn the_undo_line_counts_a_file_outside_the_roots_once() {
-    let line =
-        |changes: Option<&FileChanges>, info| text(&super::undo_line(changes, &info, &options()));
+    let line = |changes: Option<&FileChanges>, info| text(&undo_line(changes, &info));
     let both = changes(
         vec![file("a.rs", ChangeKind::Modified, 1, 0), file("~/notes.md", ChangeKind::Added, 6, 0)],
         0,
@@ -439,16 +438,52 @@ fn the_not_covered_line_counts_what_it_leaves_out() {
     );
 }
 
-#[test]
-fn the_undo_line_of_a_turn_that_only_moved_refs_names_them() {
+/// The undo info of a turn that moved `refs` refs of `app`, which names `names`.
+fn refs_moved(refs: u32, names: &[&str]) -> efr_protocol::TurnUndoInfo {
     let mut info = undo(&[], 0);
-    info.roots = vec![efr_protocol::RootFiles { shown: "app".to_owned(), files: 0, refs: 1 }];
+    info.roots = vec![efr_protocol::RootFiles {
+        refs,
+        ref_names: names.iter().map(|name| (*name).to_owned()).collect(),
+        ..efr_protocol::RootFiles::new("app", 0)
+    }];
+    info
+}
+
+/// LN7-Ends, "Refs only" at 100 and 60: the count in text, the refs by name and the
+/// hint muted; below 80 columns a tag has no word `tag`.
+#[test]
+fn the_row_of_a_turn_that_only_moved_refs_names_them() {
+    let info = refs_moved(2, &["refs/heads/main", "refs/tags/v0.0.17"]);
+    for (width, row) in [
+        (100, "2 refs moved  main, tag v0.0.17 \u{b7} efr undo reverts them"),
+        (60, "2 refs moved  main, v0.0.17 \u{b7} efr undo reverts them"),
+    ] {
+        let options = RenderOptions::new(width);
+        let room = crate::format::lane_fit(&crate::format::lane_options(&options));
+        let pieces = super::undo_line(None, &info, room, &options);
+
+        assert_eq!(text(&pieces), row, "at {width}");
+        assert_eq!(pieces[0], ("2 refs moved".to_owned(), Tone::Text));
+        assert!(pieces[1..].iter().all(|(_, tone)| matches!(tone, Tone::Plain | Tone::Dim)));
+    }
+}
+
+#[test]
+fn the_row_of_moved_refs_counts_the_rest_and_drops_the_names_with_no_room() {
+    let info = refs_moved(5, &["refs/heads/main", "refs/stash", "HEAD"]);
     assert_eq!(
-        text(&super::undo_line(None, &info, &options())),
-        "moved 1 ref  in app \u{b7} efr undo reverts this turn"
+        text(&undo_line(None, &info)),
+        "5 refs moved  main, stash, HEAD (+2 more) \u{b7} efr undo reverts them"
     );
-    info.roots[0].refs = 0;
-    assert!(super::undo_line(None, &info, &options()).is_empty(), "nothing to take back");
+    let one = refs_moved(1, &["refs/heads/main"]);
+    let narrow = super::undo_line(None, &one, 30, &options());
+    assert_eq!(text(&narrow), "1 ref moved \u{b7} efr undo reverts it");
+    // An efrd before v0.0.17 names no ref: the row names the root.
+    assert_eq!(
+        text(&undo_line(None, &refs_moved(1, &[]))),
+        "1 ref moved  in app \u{b7} efr undo reverts it"
+    );
+    assert!(undo_line(None, &refs_moved(0, &[])).is_empty(), "nothing to take back");
 }
 
 fn evals() -> DiffGroups {

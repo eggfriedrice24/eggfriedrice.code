@@ -600,7 +600,9 @@ impl TurnView {
         let counted = std::mem::take(&mut self.ending.counted);
         if let Some((changes, mut undo)) = undoable.clone().filter(|_| counted.is_none()) {
             undo.home_files = undo.home_files.saturating_sub(own);
-            let line = format::changes::undo_line(changes.as_ref(), &undo, &self.options_now());
+            let room = format::lane_fit(&self.options_of(Block::End, self.size));
+            let line =
+                format::changes::undo_line(changes.as_ref(), &undo, room, &self.options_now());
             lines.extend(Some(line).filter(|line| !line.is_empty()));
         }
         // NOTE: the files of another program stand below the changes row (LN7-Ends).

@@ -971,7 +971,12 @@ Replies:
   b`, `a, b and c`; with home files the roots joined by commas), and the home files.
   The count leaves out each file of `changes` that no entry of `undo.roots` counts
   (from v0.0.16 `changes` lists the home files too), so a home file counts once.
-  Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Then `not covered: target/ (ignored, large), refs of app
+  Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Only moved
+  refs, in the form of the changes row (LN7-Ends): `2 refs moved  main, tag v0.0.17 ·
+  efr undo reverts them`, the refs by name from `undo.roots[].ref_names` (a branch by
+  its name, `tag <name>`, `stash`, `HEAD`, and `(+N more)`); below 80 columns, or when
+  the row does not fit the lane, a tag has no word `tag`, and then the names go; from
+  an older efrd, which names no ref, `in <root>`. Then `not covered: target/ (ignored, large), refs of app
   (shallow)`, at most five names and `and N more`. These lines show whole, also after a
   failure or an interrupt. Another turn keeps the line of its files. A completed turn
   with a changes row shows the changes row in place of the first of these lines

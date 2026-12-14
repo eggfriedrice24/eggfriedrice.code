@@ -76,6 +76,8 @@ into the GitHub release notes, and it stops when the section is missing.
   `changed by a job or another program; --force reverts it`, and `efr undo` without
   `--force` counts it as a path that only `--force` acts on. `--force` reverts it, and
   the undo trash keeps its bytes.
+- The end row of a turn that only moved git refs names them, in the form of the
+  changes row: `2 refs moved  main, tag v0.0.17 · efr undo reverts them`.
 - `__pycache__`, `.pytest_cache` and `node_modules/.cache` are left out of the
   snapshots in every project. Each project takes one full snapshot after the update.
 

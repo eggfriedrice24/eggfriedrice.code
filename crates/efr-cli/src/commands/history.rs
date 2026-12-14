@@ -1781,7 +1781,8 @@ impl<'a> Transcript<'a> {
             }
             return;
         };
-        self.pieces(&changes::undo_line(changes, undo, self.options));
+        let room = format::lane_fit(&self.inner);
+        self.pieces(&changes::undo_line(changes, undo, room, self.options));
         let lines: Vec<String> = self
             .other_files_line(undo)
             .into_iter()
