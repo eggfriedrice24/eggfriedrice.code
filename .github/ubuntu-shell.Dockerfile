@@ -44,6 +44,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends iproute2 \
     && rm -rf /var/lib/apt/lists/* \
     && ss --version && ip -V
 
+# python3 for the tests that run a Python script, which skip without it. The runner
+# image has it; the base image does not, so the tests skipped here and ran only in CI.
+RUN apt-get update && apt-get install -y --no-install-recommends python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && python3 --version
+
 # The image's own user holds uid 1000; the runner user takes the host's ids instead,
 # so the files it writes into the mounted checkout and caches belong to the host user.
 RUN if id ubuntu >/dev/null 2>&1; then userdel -r ubuntu; fi \
