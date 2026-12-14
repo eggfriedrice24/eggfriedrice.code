@@ -844,6 +844,9 @@ pub(crate) struct TurnView {
     pending: String,
     /// Something changed since the last frame.
     dirty: bool,
+    /// The view erased its live zone for a stop of its own ([`suspend`](Self::suspend))
+    /// and the process did not run on since (SIGCONT, [`continued`](Self::continued)).
+    suspended: bool,
     /// The status row, once the follow loop started the view on a terminal.
     status: Option<Status>,
     /// The turn ended or the view was closed: the live zone and the status row are gone.
@@ -943,6 +946,7 @@ impl TurnView {
             notice: None,
             pending: String::new(),
             dirty: false,
+            suspended: false,
             status: None,
             ended: false,
             end_progress: None,
@@ -1475,7 +1479,7 @@ impl TurnView {
     /// The process runs again after a stop (Ctrl+Z, then `fg`). The shell wrote its
     /// lines below the live zone and showed the cursor, so the next frame starts a new
     /// live zone below them, hides the cursor again and sends the progress bar again.
-    pub(crate) fn resumed(&mut self) {
+    fn resumed(&mut self) {
         self.live.forget();
         self.cursor_hidden = false;
         self.progress_sent = None;
@@ -1494,7 +1498,21 @@ impl TurnView {
         let mut out = self.live.erase();
         out.push_str(&self.restore());
         self.resumed();
+        self.suspended = true;
         out
+    }
+
+    /// The process runs again (SIGCONT). After a stop of the view's own
+    /// ([`suspend`](Self::suspend)) the next frame already starts a new live zone, and
+    /// a frame of a tick can have drawn it before the signal came: a second
+    /// [`resumed`](Self::resumed) would draw the zone again below it and leave that
+    /// first copy above. After a stop from outside, such as `kill -STOP`, the live zone
+    /// stayed, so the next frame starts a new one below the shell's lines.
+    pub(crate) fn continued(&mut self) {
+        if !std::mem::take(&mut self.suspended) {
+            self.resumed();
+        }
+        self.dirty = true;
     }
 
     /// What a sudden way out must write to leave the terminal as it was: the cursor

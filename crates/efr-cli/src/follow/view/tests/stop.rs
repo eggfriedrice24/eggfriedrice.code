@@ -41,7 +41,7 @@ fn fixture() -> Vec<u8> {
     frames.push_str(&view.event(&updated(0, ANSWER), SIZE, false).out);
     frames.push_str(&view.frame(SIZE, at(1_000)));
     let stop = view.suspend();
-    view.resumed();
+    view.continued();
     let after = view.frame(SIZE, at(9_000));
     let size = format!("{} {}", SIZE.cols, SIZE.rows);
     [size.as_str(), &frames, &stop, &after].join("\0").into_bytes()
@@ -82,6 +82,36 @@ fn the_stop_leaves_no_row_of_the_live_zone_and_fg_draws_it_below_the_shells_line
     );
     assert!(answer > 2, "{lines:#?}");
     assert_eq!(lines.iter().filter(|line| line.contains("The build fails")).count(), 1);
+}
+
+/// Smoke F1 of r017 slice 2: after `fg` a tick can draw a frame before the loop takes
+/// SIGCONT. That frame is the new live zone, and the frame after the signal updates it
+/// in place, so the screen shows the zone once.
+#[test]
+fn a_frame_before_the_signal_of_fg_is_the_one_live_zone() {
+    let options = RenderOptions::new(SIZE.cols).with_colour(ColourMode::Ansi16);
+    let method = options.width_method();
+    let mut view = TurnView::new(turn(), options).with_look(LOOK);
+    view.start();
+    let mut screen = Screen::new(SIZE.cols, SIZE.rows, method);
+    screen.write("$ , why does the build fail\n");
+    screen.write(&view.envelope(&sent(11, 0, turn_started()), SIZE, false).out);
+    screen.write(&view.event(&updated(0, ANSWER), SIZE, false).out);
+    screen.write(&view.frame(SIZE, at(1_000)));
+    screen.write(&view.suspend());
+    screen.write("zsh: suspended (signal)  efr\n$ fg\n");
+    screen.write(&view.frame(SIZE, at(9_000)));
+    view.continued();
+    screen.write(&view.frame(SIZE, at(9_100)));
+
+    let lines = screen.lines();
+    assert_eq!(
+        lines.iter().filter(|line| line.contains("The build fails")).count(),
+        1,
+        "{lines:#?}"
+    );
+    let answer = lines.iter().position(|line| line.contains("The build fails")).unwrap();
+    assert!(answer > 2, "{lines:#?}");
 }
 
 /// Writes the fixture from what the view writes now.

@@ -926,7 +926,7 @@ impl Follower<'_> {
                             self.suspend(out, view)?;
                         }
                         Some(()) = resumes.next() => {
-                            view.resumed();
+                            view.continued();
                             if let Some((reader, _)) = &self.keys {
                                 reader.resumed();
                             }
