@@ -378,6 +378,7 @@ async fn print(
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
         links: None,
+        last_undone: false,
     };
     out.out(&history::transcript(id, &page, &shown))
 }

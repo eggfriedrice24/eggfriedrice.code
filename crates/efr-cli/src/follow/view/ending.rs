@@ -631,6 +631,9 @@ impl TurnView {
             undo: undo.as_ref(),
             order: &order,
             not_covered: &not_covered,
+            // NOTE: the view ends the turn that it follows before an undo can take it
+            // back.
+            undone: false,
         };
         // NOTE: the names go when the changes row does not fit the window (D22).
         let room = format::lane_fit(&self.options_of(Block::End, self.size));

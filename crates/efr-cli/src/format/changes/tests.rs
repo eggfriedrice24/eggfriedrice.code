@@ -379,7 +379,16 @@ fn the_stat_lists_each_file_with_its_counts() {
 
 /// [`super::undo_line`] at 80 columns with no limit of room.
 fn undo_line(changes: Option<&FileChanges>, info: &efr_protocol::TurnUndoInfo) -> Vec<Painted> {
-    super::undo_line(changes, info, usize::MAX, &options())
+    undo_line_in(changes, info, usize::MAX)
+}
+
+/// [`super::undo_line`] with its hint, at 80 columns, in `room` columns.
+fn undo_line_in(
+    changes: Option<&FileChanges>,
+    info: &efr_protocol::TurnUndoInfo,
+    room: usize,
+) -> Vec<Painted> {
+    super::undo_line(changes, info, all(true), room, &options())
 }
 
 fn undo(roots: &[(&str, u32)], home_files: u32) -> efr_protocol::TurnUndoInfo {
@@ -450,9 +459,8 @@ fn the_undo_line_leaves_out_its_place_when_it_does_not_fit() {
     let mut files: Vec<FileChange> =
         (0..212).map(|n| file(&format!("dist/{n}.js"), ChangeKind::Deleted, 0, 0)).collect();
     files.push(file("package.json", ChangeKind::Modified, 2, 1));
-    let all = changes(files, 0);
-    let line =
-        |room| text(&super::undo_line(Some(&all), &undo(&[("app", 213)], 0), room, &options()));
+    let changed = changes(files, 0);
+    let line = |room| text(&undo_line_in(Some(&changed), &undo(&[("app", 213)], 0), room));
     assert_eq!(line(98), "changed 213 files  +2 -1  in app \u{b7} efr undo reverts this turn");
     assert_eq!(line(58), "changed 213 files  +2 -1  efr undo reverts this turn");
 }
@@ -542,6 +550,7 @@ fn the_undo_hint_counts_what_plain_undo_reverts() {
             undo: Some(info),
             order: &order,
             not_covered: &not_covered,
+            undone: false,
         };
         let rows = super::end_rows(&facts, room, &options());
         (rows.changed.map(|row| text(&row)).unwrap_or_default(), rows.muted)
@@ -589,6 +598,38 @@ fn the_undo_hint_counts_what_plain_undo_reverts() {
     assert_eq!(rows(false, &all, 98).0, "changed 3 files  +9 -2  in app");
 }
 
+/// O1 of plan r017 slice 2: a turn that `efr undo` already took back has no undo hint,
+/// on the changes row, on the line of `efr undo` and on the row of a turn that only
+/// moved refs. The other rows stay.
+#[test]
+fn a_turn_that_undo_took_back_has_no_hint() {
+    let one = changes(vec![file("a.rs", ChangeKind::Modified, 1, 0)], 0);
+    let mut order = TurnFiles::default();
+    order.add(&one, true);
+    let others = efr_protocol::OtherFiles { files: 1, first: "docs/shot.png".to_owned() };
+    let info = efr_protocol::TurnUndoInfo { other_files: Some(others), ..undo(&[("app", 1)], 0) };
+    let refs = refs_moved(2, &["refs/heads/main", "refs/tags/v0.0.17"]);
+    let row = |completed, changes, info, undone| {
+        let facts = super::EndFacts {
+            completed,
+            changes,
+            undo: Some(info),
+            order: &order,
+            not_covered: &[],
+            undone,
+        };
+        let rows = super::end_rows(&facts, 98, &options());
+        (rows.changed.map(|row| text(&row)).unwrap_or_default(), rows.muted.len())
+    };
+    assert_eq!(
+        row(true, Some(&one), &info, false).0,
+        "1 file changed  +1  a.rs \u{b7} efr undo reverts it"
+    );
+    assert_eq!(row(true, Some(&one), &info, true), ("1 file changed  +1  a.rs".to_owned(), 1));
+    assert_eq!(row(false, Some(&one), &info, true).0, "changed 1 file  +1  in app");
+    assert_eq!(row(true, None, &refs, true).0, "2 refs moved  main, tag v0.0.17");
+}
+
 #[test]
 fn the_not_covered_line_counts_what_it_leaves_out() {
     assert_eq!(super::not_covered_line(&[], 0), None);
@@ -622,7 +663,7 @@ fn the_row_of_a_turn_that_only_moved_refs_names_them() {
     ] {
         let options = RenderOptions::new(width);
         let room = crate::format::lane_fit(&crate::format::lane_options(&options));
-        let pieces = super::undo_line(None, &info, room, &options);
+        let pieces = super::undo_line(None, &info, all(true), room, &options);
 
         assert_eq!(text(&pieces), row, "at {width}");
         assert_eq!(pieces[0], ("2 refs moved".to_owned(), Tone::Text));
@@ -638,7 +679,7 @@ fn the_row_of_moved_refs_counts_the_rest_and_drops_the_names_with_no_room() {
         "5 refs moved  main, stash, HEAD (+2 more) \u{b7} efr undo reverts them"
     );
     let one = refs_moved(1, &["refs/heads/main"]);
-    let narrow = super::undo_line(None, &one, 30, &options());
+    let narrow = super::undo_line(None, &one, all(true), 30, &options());
     assert_eq!(text(&narrow), "1 ref moved \u{b7} efr undo reverts it");
     // An efrd before v0.0.17 names no ref: the row names the root.
     assert_eq!(

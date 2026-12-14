@@ -1370,7 +1370,7 @@ fn painted(pieces: &[crate::format::Painted], options: &efr_render::RenderOption
 
 #[test]
 fn the_changes_line_of_a_turn_is_the_board() {
-    use crate::format::changes::{turn_line, undo_line};
+    use crate::format::changes::{UndoHint, turn_line, undo_line};
     let three = changes(vec![
         file("crates/efr-daemon/src/turn.rs", ChangeKind::Modified, 20, 6),
         file("crates/efr-daemon/tests/steer.rs", ChangeKind::Added, 3, 0),
@@ -1428,7 +1428,10 @@ fn the_changes_line_of_a_turn_is_the_board() {
         };
         let twelve = changes(vec![file("a.rs", ChangeKind::Modified, 12, 3)]);
         let twelve = FileChanges { more: 3, ..twelve };
-        let line = painted(&undo_line(Some(&twelve), &undo, usize::MAX, &options), &options);
+        let line = painted(
+            &undo_line(Some(&twelve), &undo, Some(UndoHint::All), usize::MAX, &options),
+            &options,
+        );
         check(&Frame::load("Endings", 17).unwrap(), 3..4, &line, depth, all);
     }
 }

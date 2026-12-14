@@ -105,6 +105,7 @@ fn history(
         head: Some(&head),
         file_links: true,
         links: None,
+        last_undone: false,
     };
     print(CONVERSATION.parse().unwrap(), page, &shown).text
 }
@@ -544,6 +545,7 @@ fn verbose_names_the_files_of_its_links() {
         head: Some(&head),
         file_links: true,
         links: Some(dir),
+        last_undone: false,
     };
     let printed = print(CONVERSATION.parse().unwrap(), &page, &shown);
     let ids: Vec<_> = printed.files.iter().map(|(call_id, _)| *call_id).collect();
@@ -632,6 +634,7 @@ fn the_head_row_of_the_last_turn_fits_the_window() {
             head: Some(&head),
             file_links: true,
             links: None,
+            last_undone: false,
         };
         let page = page_of(turns::imv_first(), None);
         let text = print(CONVERSATION.parse().unwrap(), &page, &shown).text;

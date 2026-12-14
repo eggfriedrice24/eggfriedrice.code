@@ -36,6 +36,7 @@ fn shown_in(options: &RenderOptions) -> Shown<'_> {
         head: None,
         file_links: true,
         links: None,
+        last_undone: false,
     }
 }
 
@@ -1921,7 +1922,8 @@ fn history_shows_each_undo_as_one_line_and_snapshots_when_verbose() {
     let plain = transcript(conversation(), &page, &Shown { home, ..shown_in(&options) });
     for line in [
         "changed ~/.zshrc \u{b7} efr undo reverts it\n",
-        "changed 1 file  in ~ \u{b7} efr undo reverts this turn\n  not covered: target/ (ignored, large)\n",
+        // NOTE: the undo of the page took the turn back: its line has no hint (O1).
+        "changed 1 file  in ~\n  not covered: target/ (ignored, large)\n",
         &format!(
             "undid turn {}: 2 files restored, 1 moved to the undo trash, 1 skipped (changed \
              after the turn)\n",
@@ -1940,6 +1942,45 @@ fn history_shows_each_undo_as_one_line_and_snapshots_when_verbose() {
         "{verbose}"
     );
     assert!(verbose.contains("snapshot after the turn of project: "), "{verbose}");
+}
+
+/// O1 of plan r017 slice 2: a turn whose newest `undo_applied` is an undo has no undo
+/// hint; after a redo the hint is back. `--last` drops the `undo_applied` from its page,
+/// so `Shown::last_undone` says it.
+#[test]
+fn history_shows_no_undo_hint_for_a_turn_that_undo_took_back() {
+    let options = RenderOptions::new(80).with_terminal(false);
+    let shown = |page: Vec<EventEnvelope>, last_undone| {
+        let page = ConversationHistoryResult { events: page, next_cursor: None };
+        transcript(conversation(), &page, &Shown { last_undone, ..shown_in(&options) })
+    };
+    let hinted = "changed 1 file  in ~ \u{b7} efr undo reverts this turn\n";
+    let undone = shown(undo_events(), false);
+    assert!(undone.contains("changed 1 file  in ~\n") && !undone.contains(hinted), "{undone}");
+    let mut redone = undo_events();
+    let mut redo = redone.last().unwrap().clone();
+    if let Event::UndoApplied { redo: slot, .. } = &mut redo.event {
+        *slot = true;
+    }
+    redo.seq = Seq::new(redo.seq.get() + 1);
+    redone.push(redo);
+    assert!(shown(redone, false).contains(hinted));
+    // NOTE: the page of `--last`: the events of the turn, with its start.
+    let started = Event::TurnStarted {
+        turn_id: turn(),
+        cwd: "/home/user".into(),
+        scope: Scope::Machine,
+        settings: None,
+        unread_attachments: Vec::new(),
+    };
+    let mut last = vec![envelope(0, started)];
+    last.extend(undo_events().into_iter().filter(|envelope| envelope.event.turn_id().is_some()));
+    assert!(shown(last.clone(), false).contains(hinted));
+    let shown_last = shown(last, true);
+    assert!(
+        shown_last.contains("changed 1 file  in ~\n") && !shown_last.contains(hinted),
+        "{shown_last}"
+    );
 }
 
 /// A turn that started job j1, the job's end, and a turn that its notice started.

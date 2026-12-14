@@ -119,7 +119,7 @@ pub(crate) async fn run(
     let Some((conversation_id, picked)) = chosen else {
         return out.out("no conversations yet\n");
     };
-    let page = if args.last {
+    let (page, undone) = if args.last {
         last_turn(&client, conversation_id, args.limit).await?
     } else {
         let method = Method::ConversationHistory(ConversationHistory {
@@ -127,7 +127,7 @@ pub(crate) async fn run(
             cursor,
             limit: args.limit,
         });
-        client.call(method).await?
+        (client.call(method).await?, false)
     };
     let size = ctx.screen.size();
     let options = ctx.render_options(effective_width(size));
@@ -145,6 +145,7 @@ pub(crate) async fn run(
         head: head.as_ref(),
         file_links: !ctx.term.ssh,
         links: links.as_deref(),
+        last_undone: undone,
     };
     let mut text = String::new();
     if let Some(picked) = Picked::said(picked) {
@@ -161,12 +162,12 @@ pub(crate) async fn run(
 /// The events of the last turn of `conversation` that started: the newest page, and the
 /// pages before it until one holds the start of that turn, at most [`LAST_PAGES`] pages
 /// of `limit` events. Only the events of that turn stay. An empty page when no turn
-/// started.
+/// started. With it, true when `efr undo` took the turn back ([`undone_turns`]).
 async fn last_turn(
     client: &Client,
     conversation: ConversationId,
     limit: Option<u32>,
-) -> Result<ConversationHistoryResult, CliError> {
+) -> Result<(ConversationHistoryResult, bool), CliError> {
     let mut events: Vec<EventEnvelope> = Vec::new();
     let mut cursor = None;
     let mut turn = None;
@@ -196,10 +197,28 @@ async fn last_turn(
         }
     }
     let Some(turn) = turn else {
-        return Ok(ConversationHistoryResult::default());
+        return Ok((ConversationHistoryResult::default(), false));
     };
+    // NOTE: an `undo_applied` is no event of the turn that it took back (O1).
+    let undone = undone_turns(&events).contains(&turn);
     events.retain(|envelope| envelope.event.turn_id() == Some(turn));
-    Ok(ConversationHistoryResult { events, next_cursor: None })
+    Ok((ConversationHistoryResult { events, next_cursor: None }, undone))
+}
+
+/// The turns of `events` that `efr undo` took back: each turn whose newest
+/// `undo_applied` is an undo, not a redo (O1 of plan r017 slice 2).
+fn undone_turns(events: &[EventEnvelope]) -> HashSet<TurnId> {
+    let mut undone = HashSet::new();
+    for envelope in events {
+        if let Event::UndoApplied { undone_turn_id, redo, .. } = &envelope.event {
+            if *redo {
+                undone.remove(undone_turn_id);
+            } else {
+                undone.insert(*undone_turn_id);
+            }
+        }
+    }
+    undone
 }
 
 /// The turn of the last `turn_started` of `events`.
@@ -339,6 +358,10 @@ pub(crate) struct Shown<'a> {
     /// The directory of the files behind the link of a long command of the full form
     /// (D15); `None` when no such link goes out.
     pub(crate) links: Option<&'a Path>,
+    /// `efr undo` took back the last turn, which `--last` shows alone: its page no
+    /// longer holds the `undo_applied` (O1). A transcript of a whole page finds its
+    /// undone turns on the page.
+    pub(crate) last_undone: bool,
 }
 
 /// A transcript and the files that its links need.
@@ -434,7 +457,11 @@ pub(crate) fn print(
         );
         let _ = writeln!(out, "{}", format::paint(&earlier, Tone::Dim, options));
     }
-    let mut transcript = Transcript::new(conversation_id, shown, out);
+    let mut undone = undone_turns(&page.events);
+    if shown.last_undone {
+        undone.extend(last_started(&page.events));
+    }
+    let mut transcript = Transcript::new(conversation_id, shown, out, undone);
     for group in in_turn_order(&page.events) {
         transcript.home_changes(&group);
         transcript.web_group(&group);
@@ -702,6 +729,9 @@ struct Transcript<'a> {
     /// The paths that the calls of the turn changed, in the order of the calls, and
     /// whether a shell call changed one, for the changes row at its end.
     changed: TurnFiles,
+    /// The turns that `efr undo` took back ([`undone_turns`]): their end rows give no
+    /// undo hint (O1).
+    undone: HashSet<TurnId>,
 }
 
 /// The rows that a text of the model has to be a lane note in a transcript (D37): a
@@ -736,7 +766,12 @@ struct WebSteps {
 struct Noted(Option<StoredCopyReason>);
 
 impl<'a> Transcript<'a> {
-    fn new(conversation_id: ConversationId, shown: &Shown<'a>, out: String) -> Transcript<'a> {
+    fn new(
+        conversation_id: ConversationId,
+        shown: &Shown<'a>,
+        out: String,
+        undone: HashSet<TurnId>,
+    ) -> Transcript<'a> {
         let width = shown.options.width();
         Transcript {
             options: shown.options,
@@ -788,6 +823,7 @@ impl<'a> Transcript<'a> {
             links: shown.links,
             files: Vec::new(),
             changed: TurnFiles::default(),
+            undone,
         }
     }
 
@@ -1612,14 +1648,14 @@ impl<'a> Transcript<'a> {
             }
             // NOTE: the end lines of the view (TM-Commands frame 4, TM-Endings): the stop
             // reason, what the turn changed, then how it ended.
-            Event::TurnCompleted { stop, changes, undo, usage, context, .. } => {
+            Event::TurnCompleted { turn_id, stop, changes, undo, usage, context, .. } => {
                 self.flush_calls();
                 self.unread_steers();
                 let glyphs = self.options.glyphs();
                 if let Some(stop) = stop {
                     self.pieces(&ending::stop_line(stop, glyphs));
                 }
-                self.end_rows(true, changes.as_ref(), undo.as_ref());
+                self.end_rows(*turn_id, true, changes.as_ref(), undo.as_ref());
                 // NOTE: with `--verbose` the tokens stand on the done row.
                 let took = self.took();
                 let verbose = self.verbose;
@@ -1627,22 +1663,22 @@ impl<'a> Transcript<'a> {
                     ending::done_line(took, usage.as_ref(), context.as_ref(), verbose, glyphs);
                 self.outcome(line);
             }
-            Event::TurnInterrupted { changes, undo, usage, context, .. } => {
+            Event::TurnInterrupted { turn_id, changes, undo, usage, context, .. } => {
                 self.flush_calls();
                 // NOTE: an interrupt sends the steers that the model did not read again
                 // as the next prompt, or the user takes them back: that prompt or the
                 // note of `steering_withdrawn` shows them.
                 self.steers.clear();
-                self.end_rows(false, changes.as_ref(), undo.as_ref());
+                self.end_rows(*turn_id, false, changes.as_ref(), undo.as_ref());
                 let line =
                     ending::interrupted_line(self.took(), context.as_ref(), self.options.glyphs());
                 self.outcome(line);
                 self.usage(usage.as_ref());
             }
-            Event::TurnFailed { error, changes, undo, usage, account_out, .. } => {
+            Event::TurnFailed { turn_id, error, changes, undo, usage, account_out, .. } => {
                 self.flush_calls();
                 self.unread_steers();
-                self.end_rows(false, changes.as_ref(), undo.as_ref());
+                self.end_rows(*turn_id, false, changes.as_ref(), undo.as_ref());
                 let failed = ending::failed_line(self.took(), self.options.glyphs());
                 // NOTE: an account that was out keeps its reason on the row of the
                 // outcome; the offer is not repeated: it is stale once a switch or a
@@ -1750,9 +1786,10 @@ impl<'a> Transcript<'a> {
     /// (`changes::end_rows`): the changes row, the line of `efr undo` or the count of the
     /// files, then muted the files of another program and what undo does not cover
     /// (`not covered: tools (job j1 runs)`). The files of the turn's calls go in the order
-    /// of the calls.
+    /// of the calls. A turn that `efr undo` took back has no undo hint (O1).
     fn end_rows(
         &mut self,
+        turn: TurnId,
         completed: bool,
         changes: Option<&FileChanges>,
         undo: Option<&TurnUndoInfo>,
@@ -1764,6 +1801,7 @@ impl<'a> Transcript<'a> {
             undo,
             order: &order,
             not_covered: undo.map_or(&[], |undo| undo.not_covered.as_slice()),
+            undone: self.undone.contains(&turn),
         };
         let rows = changes::end_rows(&facts, format::lane_fit(&self.inner), self.options);
         if let Some(row) = &rows.changed {

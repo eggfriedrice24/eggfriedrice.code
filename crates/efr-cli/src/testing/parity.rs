@@ -97,6 +97,7 @@ impl Played<'_> {
             head: None,
             file_links: false,
             links: None,
+            last_undone: false,
         };
         let page = ConversationHistoryResult { events: envelopes(script), next_cursor: None };
         lane_rows(transcript(super::conversation(), &page, &shown).lines())

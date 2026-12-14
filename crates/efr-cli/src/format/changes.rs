@@ -541,6 +541,9 @@ pub(crate) struct EndFacts<'a> {
     /// What no snapshot covers, by name, for the `not covered:` row. The view leaves out
     /// a name whose reason the line of a file at home took.
     pub(crate) not_covered: &'a [String],
+    /// `efr undo` already took the turn back, and no redo followed (O1 of plan r017
+    /// slice 2): the rows give no undo hint.
+    pub(crate) undone: bool,
 }
 
 /// The end rows of a turn before its outcome row, as [`end_rows`] builds them.
@@ -571,17 +574,20 @@ pub(crate) fn lists_files(completed: bool, changes: Option<&FileChanges>) -> boo
 /// the line of `efr undo` ([`undo_line`]), and one that it cannot the count of its files
 /// ([`count_line`]): the rows of the calls above name them. When some entries need
 /// `--force`, the hint counts the others for every kind of call, and goes when there
-/// are none ([`UndoHint::of`], decision D10). For a turn that undo can take back the
+/// are none ([`UndoHint::of`], decision D10). A turn that undo already took back has no
+/// hint. For a turn that undo can take back the
 /// muted rows follow: the `--force` row ([`forced_row`]), the row of the files of
 /// another program, then the `not covered:` row.
 pub(crate) fn end_rows(facts: &EndFacts<'_>, room: usize, options: &RenderOptions) -> EndRows {
     let undo = facts.undo.filter(|undo| undo.undoable);
+    let hint =
+        |plain: bool| undo.filter(|_| !facts.undone).and_then(|undo| UndoHint::of(undo, plain));
     let changed = match (facts.changes, undo) {
         (Some(changes), _) if lists_files(facts.completed, Some(changes)) => {
-            let hint = undo.and_then(|undo| UndoHint::of(undo, facts.order.shell_changed()));
+            let hint = hint(facts.order.shell_changed());
             turn_row(changes, facts.order, hint, room, options)
         }
-        (changes, Some(undo)) => undo_line(changes, undo, room, options),
+        (changes, Some(undo)) => undo_line(changes, undo, hint(true), room, options),
         (changes, None) => changes.map(count_line).unwrap_or_default(),
     };
     let forced = undo
@@ -624,16 +630,17 @@ fn files(count: usize) -> String {
 /// `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`
 /// (TM-Endings 17): the count in `text`, the counts in colour, then muted the roots
 /// that hold the files and the files outside the roots that efr copied first, and the
-/// hint (`efr undo reverts 2` when the others need `--force`, none when all do;
-/// [`UndoHint::of`]). When the line is wider than `room`, the place goes: `changed 213 files  +2 -1
-/// efr undo reverts this turn` (LN8-Refusals 3 at 60). For a turn that only moved refs,
-/// the row of [`refs_row`] in `room` columns. Empty when the turn changed no file or ref
-/// that undo covers, or undo cannot take the turn back now. The count leaves out the
-/// files outside the roots that `changes` lists (protocol v0.0.16 on), as `and 2 in ~`
-/// names them.
+/// `hint` (`efr undo reverts this turn`, or `efr undo reverts 2` when the others need
+/// `--force`). When the line is wider than `room`, the place goes: `changed 213 files
+/// +2 -1  efr undo reverts this turn` (LN8-Refusals 3 at 60). For a turn that only
+/// moved refs, the row of [`refs_row`] in `room` columns. Empty when the turn changed no
+/// file or ref that undo covers, or undo cannot take the turn back now. The count
+/// leaves out the files outside the roots that `changes` lists (protocol v0.0.16 on),
+/// as `and 2 in ~` names them.
 pub(crate) fn undo_line(
     changes: Option<&FileChanges>,
     undo: &TurnUndoInfo,
+    hint: Option<UndoHint>,
     room: usize,
     options: &RenderOptions,
 ) -> Vec<Painted> {
@@ -653,7 +660,7 @@ pub(crate) fn undo_line(
         undo.roots.iter().filter(|root| root.files > 0).map(|root| one_line(&root.shown)).collect();
     let (pieces, place) = match (count, home) {
         // NOTE: a turn that only moved refs, such as `git reset --soft HEAD~1`.
-        (0, 0) => return refs_row(&undo.roots, room, options),
+        (0, 0) => return refs_row(&undo.roots, hint.is_some(), room, options),
         (0, home) => (vec![(format!("changed {}", files(home)), Tone::Text)], "in ~".to_owned()),
         (count, home) => {
             let (added, removed) =
@@ -668,7 +675,7 @@ pub(crate) fn undo_line(
             (pieces, place)
         }
     };
-    let hint = UndoHint::of(undo, true).map(|hint| hint.words("this turn"));
+    let hint = hint.map(|hint| hint.words("this turn"));
     let row = |place: &str| {
         let tail = match (place.is_empty(), &hint) {
             (true, None) => return pieces.clone(),
@@ -690,11 +697,12 @@ pub(crate) fn undo_line(
 
 /// The changes row of a turn that only moved refs (LN7-Ends, "Refs only"), in the form
 /// of the changes row of files: `2 refs moved  main, tag v0.0.17 · efr undo reverts
-/// them`, the count in `text`, then muted the refs by name and the hint. Below
-/// [`NARROW`] columns, or when the row is wider than `room`, a tag loses its word `tag`
-/// (`main, v0.0.17`); when it is still too wide, the names go. An efrd before v0.0.17 names no ref, so the row names the roots: `2 refs moved
-/// in app`. Empty when no ref moved.
-fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Painted> {
+/// them`, the count in `text`, then muted the refs by name and, with `hint`, the hint.
+/// Below [`NARROW`] columns, or when the row is wider than `room`, a tag loses its word
+/// `tag` (`main, v0.0.17`); when it is still too wide, the names go. An efrd before
+/// v0.0.17 names no ref, so the row names the roots: `2 refs moved in app`. Empty when
+/// no ref moved.
+fn refs_row(roots: &[RootFiles], hint: bool, room: usize, options: &RenderOptions) -> Vec<Painted> {
     let moved: Vec<&RootFiles> = roots.iter().filter(|root| root.refs > 0).collect();
     let refs = moved.iter().map(|root| root.refs).fold(0, u32::saturating_add);
     if refs == 0 {
@@ -703,7 +711,8 @@ fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Pa
     let method = options.width_method();
     let (unit, them) = if refs == 1 { ("ref", "it") } else { ("refs", "them") };
     let counted = (format!("{refs} {unit} moved"), Tone::Text);
-    let hint = (format!(" {} efr undo reverts {them}", options.glyphs().separator), Tone::Dim);
+    let hint = hint
+        .then(|| (format!(" {} efr undo reverts {them}", options.glyphs().separator), Tone::Dim));
     let names: Vec<&str> =
         moved.iter().flat_map(|root| &root.ref_names).map(String::as_str).collect();
     let places = if names.is_empty() {
@@ -725,7 +734,9 @@ fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Pa
             vec![listed(true), listed(false)]
         }
     };
-    let fixed = text_width(&counted.0, method) + 2 + text_width(&hint.0, method);
+    let fixed = text_width(&counted.0, method)
+        + 2
+        + hint.as_ref().map_or(0, |hint| text_width(&hint.0, method));
     let place =
         places.into_iter().find(|place| super::fits(place, room.saturating_sub(fixed), method));
     let mut row = vec![counted];
@@ -733,7 +744,7 @@ fn refs_row(roots: &[RootFiles], room: usize, options: &RenderOptions) -> Vec<Pa
         row.push(("  ".to_owned(), Tone::Plain));
         row.push((place, Tone::Dim));
     }
-    row.push(hint);
+    row.extend(hint);
     row
 }
 
