@@ -40,20 +40,26 @@
 //!   of the session bus, so `-v` shows its `sandbox:` row.
 //! - [`rex_one_command`]: the call of LN7-Calls 3, which efr refuses because a line
 //!   outside the sandbox is one command alone.
+//! - [`refused_deletes`]: the calls of LN8-Refusals 1 A and 2 in `full`, the lines of
+//!   [`REFUSED_DELETES`] that the delete guard refuses.
+//! - [`rebuild`]: the turn of LN8-Refusals 1 B in `full`: a read, a refused delete, a
+//!   delete of 318 files, a build, then the answer. 49 s, `ctx 5%`.
 //!
-//! Each turn but [`long_cautious`] and [`clean_home`] runs in `auto`, in a project. The scripts hold the events that the build
+//! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`] and [`rebuild`]
+//! runs in `auto`, in a project. The scripts hold the events that the build
 //! has a use for so far. A step that tests more rows of a frame adds the events of
 //! those rows.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use efr_protocol::{
     ActionFacts, ApprovalDecision, CallId, CallProof, ChainStep, ChangeKind, ContextUse,
-    EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource, FileChange,
-    FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode, MovedCall,
-    Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption, QuestionReply,
-    RefusalKind, Risk, RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage, UserAnswer,
-    Verdict,
+    DeleteForm, EffectiveSettings, Event, ExitFacts, ExitInfo, ExitKind, ExitRecord, ExitSource,
+    FileChange, FileChanges, ForcedFiles, Grant, JobId, JobInfo, JobState, JudgeKind, Launch, Mode,
+    MovedCall, Origin, OverriddenSettings, PathClassName, QuestionId, QuestionOption,
+    QuestionReply, RefusalKind, Risk, RootFiles, Scope, TargetFact, TurnId, TurnUndoInfo, Usage,
+    UserAnswer, Verdict,
 };
 use serde_json::{Value, json};
 
@@ -662,16 +668,12 @@ pub const YAY_FILES: u32 = 1_812;
 /// files (efrd lists 50 and counts the rest), then the delete of the home directory,
 /// which efr refuses. No call runs in the sandbox.
 pub fn clean_home() -> Vec<(i64, Event)> {
-    let mut start = turn_started("p/app");
-    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
-        settings.mode = Mode::Full;
-    }
     let deleted = (1..=YAY_FILES)
         .map(|n| file(&format!("~/.cache/yay/pkg/{n:04}"), ChangeKind::Deleted, 0, 0))
         .collect();
     let changes = Some(FileChanges::from_files(deleted));
     vec![
-        (0, start),
+        (0, full_turn_started()),
         (1_000, started(1, "shell", json!({ "command": "du -sh ~/* | sort -h | tail -5" }), false)),
         (1_400, completed(1, 0, false)),
         (2_000, started(2, "shell", json!({ "command": YAY_DELETE }), false)),
@@ -743,7 +745,7 @@ pub const ONE_COMMAND_REFUSAL: &str = "a command that must run outside the sandb
 pub fn rex_one_command() -> Vec<(i64, Event)> {
     let enable = json!({ "purpose": REX_ENABLE_PURPOSE, "command": REX_ENABLE });
     let refusal = End {
-        refusal: Some(ONE_COMMAND_REFUSAL),
+        refusal: Some(ONE_COMMAND_REFUSAL.into()),
         kind: Some(RefusalKind::OneCommand),
         ..End::default()
     };
@@ -752,6 +754,99 @@ pub fn rex_one_command() -> Vec<(i64, Event)> {
         (3_000, started(3, "shell", enable, false)),
         (3_010, ended(3, refusal)),
     ]
+}
+
+/// The refused deletes of LN8-Refusals 1 and 2, in the order of their rows: frames 2
+/// to 5 (the first 5), 8 to 11 (the next 3) and 18 to 22 (the last 3). Each is the
+/// command, the tree that it deletes and the names whose empty value makes the delete,
+/// as groups (`RefusalKind::Delete`).
+pub const REFUSED_DELETES: [(&str, &str, &[&[&str]]); 11] = [
+    (r#"rm -rf "$BUILD"/*"#, "/", &[&["$BUILD"]]),
+    ("rm -rf $DIR/", "/", &[&["$DIR"]]),
+    (r#"rm -rf "$HOME/$SUB""#, "~", &[&["$SUB"]]),
+    ("cd $BUILD && rm -rf *", "~", &[&["$BUILD"]]),
+    (
+        r#"rm -rf "$(git rev-parse --path-format=absolute --show-toplevel)"/*"#,
+        "/",
+        &[&["$(git rev-parse \u{2026})"]],
+    ),
+    (r#"rm -rf "$ROOT/$NAME"/*"#, "/", &[&["$ROOT", "$NAME"]]),
+    (r#"rm -rf "$OUT"/* "$CACHE"/*"#, "/", &[&["$OUT"], &["$CACHE"]]),
+    (r#"rm -rf "$A"/* "$B"/* "$C"/*"#, "/", &[&["$A"], &["$B"], &["$C"]]),
+    (r#"sudo rm -rf --no-preserve-root --one-file-system "$HOME"/"#, "~", &[]),
+    (r#"sudo rm -rf "$HOME/$OLD_CHECKOUT"/"#, "~", &[&["$OLD_CHECKOUT"]]),
+    ("find / -xdev -name node_modules -prune -o -type f -delete", "/", &[]),
+];
+
+/// The frames of LN8-Refusals 1 A and 2 (100, 60 and 40 columns, in truecolor and
+/// without colour), each with the index in [`REFUSED_DELETES`] of its first row.
+pub const REFUSED_DELETE_FRAMES: [(&[u32], usize); 3] =
+    [(&[2, 3, 4, 5], 0), (&[8, 9, 10, 11], 5), (&[18, 19, 20, 21, 22], 8)];
+
+/// The kind of the refusal of a delete of `tree` (`/` or `~`), or of a delete of it
+/// when the names of a group of `if_empty` are empty, as the delete guard writes it.
+pub fn delete_kind(tree: &str, if_empty: &[&[&str]]) -> RefusalKind {
+    let why = if tree == "~" { "your home directory" } else { "the root directory" };
+    RefusalKind::Delete {
+        tree: tree.to_owned(),
+        why: why.to_owned(),
+        if_empty: if_empty
+            .iter()
+            .map(|group| group.iter().map(|&name| name.to_owned()).collect())
+            .collect(),
+    }
+}
+
+/// The calls of LN8-Refusals 1 and 2 in `full`, in the project `~/p/app`: efr refuses
+/// each line of [`REFUSED_DELETES`], with its kind and its whole words as its
+/// `refusal`.
+pub fn refused_deletes() -> Vec<(i64, Event)> {
+    let mut script = vec![(0, full_turn_started())];
+    for (n, &(command, tree, if_empty)) in (1..).zip(REFUSED_DELETES.iter()) {
+        let at = i64::from(n) * 1_000;
+        script.push((at, started(n, "shell", json!({ "command": command }), false)));
+        script.push((at + 10, refused_delete(n, delete_kind(tree, if_empty))));
+    }
+    script
+}
+
+/// The answer of the turn of LN8-Refusals 1 B.
+pub const REBUILD_ANSWER: &str =
+    "The build output is new. `$BUILD` was not set in the hidden shell, so I wrote the path.";
+
+/// The files that `rm -rf build/*` deletes in the turn of LN8-Refusals 1 B.
+pub const REBUILD_FILES: u32 = 318;
+
+/// The turn of LN8-Refusals 1 B (frames 12 to 15) in `full`, in the project `~/p/app`:
+/// a read of the Makefile, the refused `rm -rf "$BUILD"/*`, the delete of
+/// [`REBUILD_FILES`] files with the path written out, a build of 41 s, then
+/// [`REBUILD_ANSWER`]. 49 s, `ctx 5%`.
+pub fn rebuild() -> Vec<(i64, Event)> {
+    let (command, tree, if_empty) = REFUSED_DELETES[0];
+    let deleted = (1..=REBUILD_FILES)
+        .map(|n| file(&format!("build/{n:03}.o"), ChangeKind::Deleted, 0, 0))
+        .collect();
+    let changes = Some(FileChanges::from_files(deleted));
+    let shell = |n: u8, command: &str| started(n, "shell", json!({ "command": command }), false);
+    vec![
+        (0, full_turn_started()),
+        (1_000, shell(1, "cat Makefile | head -20")),
+        (1_200, completed(1, 0, false)),
+        (2_000, shell(2, command)),
+        (2_010, refused_delete(2, delete_kind(tree, if_empty))),
+        (3_000, shell(3, "rm -rf build/*")),
+        (3_600, ended(3, End { exit_code: Some(0), changes, ..End::default() })),
+        (4_000, shell(4, "make -j8")),
+        (45_000, completed(4, 0, false)),
+        (47_000, answer(0, REBUILD_ANSWER)),
+        (49_000, turn_completed(10_000, None, None)),
+    ]
+}
+
+/// The end of call `n`, a delete that efr refused as `kind`, with its whole words.
+fn refused_delete(n: u8, kind: RefusalKind) -> Event {
+    let refusal = kind.delete_words(DeleteForm::Whole).map(Cow::Owned);
+    ended(n, End { refusal, kind: Some(kind), ..End::default() })
 }
 
 /// The first turn of LN8-Ends (frames 2, 3, 5, 6), in the project `~/p/app`: an edit of
@@ -1021,6 +1116,15 @@ fn turn_started(project: &str) -> Event {
     }
 }
 
+/// The start of a turn in `full` in the project `~/p/app`.
+fn full_turn_started() -> Event {
+    let mut start = turn_started("p/app");
+    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
+        settings.mode = Mode::Full;
+    }
+    start
+}
+
 /// The settings of every turn of the scripts: `auto`, with the model of the frames.
 pub fn auto() -> EffectiveSettings {
     EffectiveSettings {
@@ -1070,7 +1174,7 @@ fn viewed(n: u8, input: Value) -> Event {
 #[derive(Default)]
 struct End {
     exit_code: Option<i32>,
-    refusal: Option<&'static str>,
+    refusal: Option<Cow<'static, str>>,
     /// The parts of `refusal`.
     kind: Option<RefusalKind>,
     changes: Option<FileChanges>,
@@ -1089,7 +1193,7 @@ fn ended(n: u8, end: End) -> Event {
         is_error: end.refusal.is_some() || end.exit_code.is_some_and(|code| code != 0),
         exit_code: end.exit_code,
         sandbox: None,
-        refusal: end.refusal.map(str::to_owned),
+        refusal: end.refusal.map(Cow::into_owned),
         changes: end.changes,
         diff: end.diff.map(str::to_owned),
         proof: end.proof,
@@ -1121,7 +1225,7 @@ fn passed(n: u8, output: &'static str) -> Event {
 }
 
 fn refused(n: u8, reason: &'static str) -> Event {
-    ended(n, End { refusal: Some(reason), ..End::default() })
+    ended(n, End { refusal: Some(reason.into()), ..End::default() })
 }
 
 /// A shell call that changed `file`.

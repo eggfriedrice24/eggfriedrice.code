@@ -245,6 +245,33 @@ fn history_shows_the_short_words_of_a_one_command_refusal() {
     }
 }
 
+/// `efr history` of the refused deletes of LN8-Refusals 1 A and 2, cell by cell (D23 of
+/// r017 slice 2): the rows of the view at 100, 60 and 40 columns. `-v` keeps the whole
+/// words.
+#[test]
+fn history_cuts_the_command_of_a_refused_delete_first() {
+    let page = page_of(turns::refused_deletes(), None);
+    for (numbers, first) in turns::REFUSED_DELETE_FRAMES {
+        for &number in numbers {
+            let board = Frame::load("LN8-Refusals", number).unwrap();
+            let (depth, cols) = (board.depth, board.cols);
+            let real = history(&page, depth, cols, false, false);
+            let refused: Vec<&str> = real
+                .split_inclusive('\n')
+                .filter(|row| bare(row).trim_start().starts_with("! "))
+                .collect();
+            let at = board.row("! ").unwrap();
+            let drawn =
+                board.texts().iter().filter(|row| row.trim_start().starts_with("! ")).count();
+            let rows = refused[first..first + drawn].concat();
+            check_rows_where(&board, at..at + drawn, &rows, depth, |_, _| false)
+                .unwrap_or_else(|problem| panic!("{number}: {problem}"));
+        }
+    }
+    let verbose = bare(&history(&page, Depth::TrueColor, 60, false, true));
+    assert!(verbose.contains("refused \u{b7} deletes ~ (your home directory)"), "{verbose}");
+}
+
 /// `efr history -v` of a call with the view of the session bus, cell by cell against
 /// LN7-Calls 4 (frames 16, 17, 18; D6 of r017 slice 2): its `sandbox:` row stands
 /// between its command and its output at the output column, names the view, and at 60

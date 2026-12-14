@@ -439,3 +439,13 @@ fn a_one_command_refusal() {
     let short = "  ! enable rex and check that\u{2026}  refused \u{b7} one command only";
     assert_eq!(row(&rows[1], "! enable rex"), short);
 }
+
+/// D23 (LN8-Refusals 2): both cut the command of a refused delete the same way.
+#[test]
+fn a_refused_delete() {
+    let mut script = turns::refused_deletes();
+    script.push(completed(None, TurnUndoInfo::default()));
+    let rows = same_rows(&script);
+    let sudo = "  ! $ sudo rm -rf --no-p\u{2026}stem \"$HOME\"/  refused \u{b7} deletes ~";
+    assert_eq!(row(&rows[1], "! $ sudo rm -rf --no-p"), sudo);
+}

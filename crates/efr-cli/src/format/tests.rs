@@ -767,6 +767,23 @@ fn a_cut_in_the_middle_keeps_the_end_of_a_line_of_output() {
     assert_eq!(cut_middle(panic, 12, 18, MORE, WidthMethod::CodePoint), "thread 'tur\u{2026}");
 }
 
+/// The cut of a command (LN8-Refusals 2): 3/5 of what stays is its start, the rest its
+/// end, with no space before the mark; whole when it fits.
+#[test]
+fn a_command_keeps_more_of_its_start_than_of_its_end() {
+    let cut = |text: &str, room: usize, more: &str| {
+        super::cut_command(text, room, more, WidthMethod::CodePoint)
+    };
+    let sudo = r#"sudo rm -rf --no-preserve-root --one-file-system "$HOME"/"#;
+    assert_eq!(cut(sudo, 50, MORE), "sudo rm -rf --no-preserve-roo\u{2026}file-system \"$HOME\"/");
+    assert_eq!(cut(sudo, 32, MORE), "sudo rm -rf --no-p\u{2026}stem \"$HOME\"/");
+    assert_eq!(cut(sudo, 12, MORE), "sudo r\u{2026}OME\"/"); // spellchecker:disable-line
+    // The space at the end of the start goes: 7 columns of the start keep 6.
+    assert_eq!(cut(r#"rm -rf "$BUILD"/*"#, 13, MORE), "rm -rf\u{2026}LD\"/*");
+    assert_eq!(cut(r#"rm -rf "$BUILD"/*"#, 13, ASCII), "rm -rf...D\"/*");
+    assert_eq!(cut("rm -rf $DIR/", 12, MORE), "rm -rf $DIR/");
+}
+
 #[test]
 fn a_cut_after_a_word_ends_the_command_row_and_the_purpose() {
     let words = |text: &str, room: usize| cut_words(text, room, MORE, WidthMethod::CodePoint);

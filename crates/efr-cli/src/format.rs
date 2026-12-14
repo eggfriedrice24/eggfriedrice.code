@@ -809,6 +809,15 @@ pub(crate) fn cut_middle(
     format!("{head}{more}{}", all.get(from..).unwrap_or_default().concat())
 }
 
+/// A command cut in its middle to `room` columns, as [`cut_middle`] cuts it, with 3/5
+/// of what stays from its start and the rest from its end: the program, then the
+/// target, such as `sudo rm -rf --no-p…stem "$HOME"/` (LN8-Refusals 2). Whole when it
+/// fits.
+pub(crate) fn cut_command(command: &str, room: usize, more: &str, method: WidthMethod) -> String {
+    let kept = room.saturating_sub(text_width(more, method));
+    cut_middle(command, room, kept - kept * 3 / 5, more, method)
+}
+
 /// `text` with its first path of 3 parts or more cut in its middle at a `/` to fit
 /// `room` columns: the first part of the path, `more` in place of the directories after
 /// it, and as many of its last parts as fit, such as `write ~/…/applications/imv.desktop`

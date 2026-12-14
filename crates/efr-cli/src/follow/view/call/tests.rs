@@ -328,6 +328,50 @@ fn a_one_command_refusal_keeps_its_label_16_columns() {
     assert!(whole.ends_with(&format!("refused \u{b7} {ONE_COMMAND_REFUSAL}\n")), "{whole}");
 }
 
+/// D23 of plan r017 slice 2, the rows that no board draws: ASCII, a line with a group of
+/// names and more groups (T13), a purpose for a label, a pipe.
+#[test]
+fn a_refused_delete_row_in_ascii_with_mixed_groups_and_with_a_purpose() {
+    use efr_protocol::{DeleteForm, RefusalKind};
+    use efr_test_support::design::turns::delete_kind;
+    let build = delete_kind("/", &[&["$BUILD"]]);
+    let words = build.delete_words(DeleteForm::Whole).unwrap();
+    let refused = |kind| Outcome::Refused(Refusal { text: &words, kind: Some(kind) });
+    let call = shell(r#"rm -rf "$BUILD"/*"#);
+    let ascii = RenderOptions::new(60).with_colour(ColourMode::None).with_glyphs(&Glyphs::ASCII);
+    assert_eq!(
+        bare(&call.row(None, refused(&build), None, &format::lane_options(&ascii))),
+        "! $ rm -rf...D\"/*  refused - deletes / if $BUILD is empty\n"
+    );
+    // T13: the row names the first group; a pipe keeps the whole words.
+    let mixed: RefusalKind = delete_kind("/", &[&["$A", "$B"], &["$C"]]);
+    let whole = mixed.delete_words(DeleteForm::Whole).unwrap();
+    assert_eq!(whole, "deletes / if $A and $B are empty, or if $C is empty");
+    let refused_mixed = Outcome::Refused(Refusal { text: &whole, kind: Some(&mixed) });
+    let call = shell(r#"rm -rf "$A/$B"/* "$C"/*"#);
+    assert_eq!(
+        lane_row(&call, refused_mixed, 100),
+        "! $ rm -rf \"$A/$B\"/* \"$C\"/*  refused \u{b7} deletes / if $A and $B are empty\n"
+    );
+    let piped = RenderOptions::new(100).with_terminal(false);
+    let row = bare(&call.row(None, refused_mixed, None, &piped));
+    assert!(row.ends_with(&format!("refused \u{b7} {whole}\n")), "{row}");
+    // A purpose stays the label and is cut after a whole word; it never becomes `$ …`,
+    // so with less than 10 columns for it the names give way to `if empty`.
+    let home = delete_kind("~", &[&["$OLD_CHECKOUT"]]);
+    let home_words = home.delete_words(DeleteForm::Whole).unwrap();
+    let input = json!({
+        "purpose": "remove the old checkout of the app",
+        "command": r#"sudo rm -rf "$HOME/$OLD_CHECKOUT"/ && echo removed the old checkout"#,
+    });
+    let call = shell_with(&input);
+    let refused_home = Outcome::Refused(Refusal { text: &home_words, kind: Some(&home) });
+    assert_eq!(
+        lane_row(&call, refused_home, 60),
+        "! remove the old checkout\u{2026}  refused \u{b7} deletes ~ if empty\n"
+    );
+}
+
 /// The row of `call` that ended as `outcome`, plain, as the view writes it in the lane of
 /// a window of `columns` columns.
 fn lane_row(call: &Call, outcome: Outcome<'_>, columns: u16) -> String {

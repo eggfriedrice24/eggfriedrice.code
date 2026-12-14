@@ -112,10 +112,15 @@ directories, a store and provider traffic from one place and never from the mach
   for the call of LN7-Calls 4 (`REX_STATUS` in the sandbox with the view of the session
   bus, so the full form shows its `sandbox:` row), `rex_one_command()` for the call of
   LN7-Calls 3 (efr refuses `REX_ENABLE` with `ONE_COMMAND_REFUSAL` and the kind
-  `one_command`), and the commands
+  `one_command`), `refused_deletes()` for the calls of LN8-Refusals 1 A and 2 in
+  `full` (each line of `REFUSED_DELETES` with its kind from `delete_kind`;
+  `REFUSED_DELETE_FRAMES` names the frames and their first line), `rebuild()` for the
+  turn of LN8-Refusals 1 B in `full` (the refused `rm -rf "$BUILD"/*` between a read, a
+  delete of 318 files and a build), and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
-  `long_cautious()` and `clean_home()` runs in `auto` (`auto()`), in a project, so its calls that changed nothing fold. A step that
+  `long_cautious()`, `clean_home()`, `refused_deletes()` and `rebuild()` runs in `auto`
+  (`auto()`), in a project, so its calls that changed nothing fold. A step that
   tests more rows of a frame adds the events of those rows.
   `Frame::load(board,
   number)` reads a frame;

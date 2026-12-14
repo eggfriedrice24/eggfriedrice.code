@@ -481,7 +481,17 @@ Replies:
   the label keeps `LABEL_FLOOR` (16) columns, else it says `one command only` while the
   label keeps them, and the label is cut to its room (LN7-Calls 3: `! enable rex and
   check that…  refused · one command only` at 60 columns); with less room the rule
-  above holds. A pipe, the full form and `efr history -v` keep
+  above holds. A refused delete (the kind `delete`, D23, LN8-Refusals) shows `$ ` and
+  its command, or its purpose when the purpose is its label, then `refused` and the
+  words of the kind (`RefusalKind::delete_words`): `! $ rm -rf "$BUILD"/*  refused ·
+  deletes / if $BUILD is empty`. When the row does not fit (`call::delete_row`), the
+  command is cut in its middle down to `LABEL_FLOOR` columns, with 3/5 of what stays
+  from its start (`format::cut_command`); then the words drop their parenthesis
+  (`deletes ~`); then the command is cut down to `COMMAND_FLOOR` (10) columns, then
+  keeps only its program (`$ sudo…`), then `$ …`; only then the names become `if
+  empty`. `!`, `refused` and the tree never go. A line with a group of two names or
+  more and other groups shows its first group (T13). A pipe, the full form and `efr
+  history -v` keep
   the whole text. A call that the
   user denied, or whose approval expired, never ran: its muted row says `did not run`
   and follows the line of the answer at once. No blank line stands between calls, and

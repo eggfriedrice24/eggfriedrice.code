@@ -81,8 +81,8 @@ use std::collections::HashSet;
 use std::time::Duration;
 
 use efr_protocol::{
-    Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, Event, FileChanges, JobId,
-    JudgeKind, ONE_COMMAND_SHORT, RefusalKind, Verdict,
+    Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, DeleteForm, Event,
+    FileChanges, JobId, JudgeKind, ONE_COMMAND_SHORT, RefusalKind, Verdict,
 };
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
@@ -154,6 +154,11 @@ const MIN_REASON: usize = 8;
 /// refused delete is cut in its middle down to them before its words drop the
 /// parenthesis (LN8-Refusals 2).
 const LABEL_FLOOR: usize = 16;
+
+/// The fewest columns that the command of a refused delete keeps, with its `$ `, once
+/// its words have no parenthesis: below them it keeps only its program, `$ sudo…`, then
+/// `$ …` (LN8-Refusals 2).
+const COMMAND_FLOOR: usize = 10;
 
 /// The reason of a call that efr refused or whose sandbox could not start, on one line;
 /// `None` for another outcome and for an empty reason.
@@ -907,6 +912,12 @@ impl Call {
         let (name, lines) = self.named();
         let tone = outcome.text_tone();
         let mark = outcome.mark(options);
+        if let Outcome::Refused(Refusal { kind: Some(kind), .. }) = outcome
+            && options.is_terminal()
+            && let Some(rows) = self.delete_row(&mark, outcome, kind, options)
+        {
+            return rows;
+        }
         let suffix = match outcome {
             Outcome::Refused(_) | Outcome::NotStarted(_) => {
                 self.fit_reason(&mark, outcome, options)
@@ -1081,6 +1092,86 @@ impl Call {
         let shown = format::path_cut(&why, left, glyphs.more, method)
             .unwrap_or_else(|| format::cut_words(&why, left, glyphs.more, method));
         refused_suffix(Some(&shown), options)
+    }
+
+    /// The row of a shell call that efr refused as a delete of a whole tree, on a
+    /// terminal (D23 of plan r017 slice 2, LN8-Refusals): `!`, `$ ` and the command (or
+    /// the purpose that is its label), `refused` and the words of `kind`. In the order of
+    /// the board, the row gives way so: the command is cut in its middle down to
+    /// [`LABEL_FLOOR`] columns, keeping more of its start (`format::cut_command`); the
+    /// words drop their parenthesis; the command is cut down to [`COMMAND_FLOOR`]
+    /// columns, then keeps only its program (`$ sudo…`), then `$ …`; only then the names
+    /// become `if empty`. `!`, `refused` and the tree never go. A line with a group of
+    /// names and more groups shows its first group (T13). `None` for another kind and
+    /// for a call of another tool.
+    fn delete_row(
+        &self,
+        mark: &Painted,
+        outcome: Outcome<'_>,
+        kind: &RefusalKind,
+        options: &RenderOptions,
+    ) -> Option<String> {
+        let RefusalKind::Delete { if_empty, .. } = kind else { return None };
+        let glyphs = options.glyphs();
+        let method = options.width_method();
+        let label = self.text.label(glyphs, method)?;
+        let command = self.text.lines.first().map_or("", String::as_str);
+        let groups = if_empty.iter().filter(|group| !group.is_empty()).count();
+        let (main, end): (&[DeleteForm], &[DeleteForm]) = if groups == 0 {
+            (&[DeleteForm::Whole, DeleteForm::NoParenthesis], &[DeleteForm::NoParenthesis])
+        } else if groups > 1 && if_empty.iter().any(|group| group.len() > 1) {
+            (&[DeleteForm::FirstGroup], &[DeleteForm::FirstGroup, DeleteForm::IfEmpty])
+        } else {
+            (&[DeleteForm::Whole], &[DeleteForm::Whole, DeleteForm::IfEmpty])
+        };
+        let tone = outcome.text_tone();
+        // NOTE: a purpose stays the label, and the layout cuts it after a whole word.
+        let row = |text: String, suffix: Vec<Painted>| match &label {
+            format::Label::Purpose(purpose) => {
+                let body = Body::Spans(vec![(purpose.clone(), outcome.purpose_tone())]);
+                layout(mark.clone(), "", body, suffix, options)
+            }
+            _ => layout(mark.clone(), "$", Body::Spans(vec![(text, tone)]), suffix, options),
+        };
+        let whole = match &label {
+            format::Label::Purpose(purpose) => text_width(purpose, method),
+            _ => "$ ".len() + text_width(command, method),
+        };
+        // The suffix of `form` and the room that it leaves the label, the `$ ` with it.
+        let fit = |form: DeleteForm| {
+            let suffix = refused_suffix(kind.delete_words(form).as_deref(), options);
+            let taken = text_width(&mark.0, method) + 1 + format::pieces_width(&suffix, method);
+            let left = format::lane_room(options).checked_sub(taken);
+            (suffix, left)
+        };
+        let cut =
+            |left: usize| format::cut_command(command, left - "$ ".len(), glyphs.more, method);
+        for &form in main {
+            let (suffix, left) = fit(form);
+            let Some(left) = left else { continue };
+            // NOTE: a row that fits the window stays whole (`format::lane_fit`).
+            if left + 1 >= whole {
+                return Some(row(command.to_owned(), suffix));
+            }
+            if left >= LABEL_FLOOR {
+                return Some(row(cut(left), suffix));
+            }
+        }
+        let program = command.split_whitespace().next().unwrap_or_default();
+        let short = [format!("{program}{}", glyphs.more), glyphs.more.to_owned()];
+        for &form in end {
+            let (suffix, left) = fit(form);
+            let Some(left) = left else { continue };
+            if left >= COMMAND_FLOOR {
+                return Some(row(cut(left), suffix));
+            }
+            let start = short.iter().find(|text| "$ ".len() + text_width(text, method) <= left);
+            if let Some(start) = start.filter(|_| !matches!(label, format::Label::Purpose(_))) {
+                return Some(row(start.clone(), suffix));
+            }
+        }
+        let last = end.last().copied().unwrap_or(DeleteForm::IfEmpty);
+        Some(row(glyphs.more.to_owned(), fit(last).0))
     }
 
     /// The first line of the command of a call that moved to a job, cut at its words to
