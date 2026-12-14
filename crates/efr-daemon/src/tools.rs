@@ -1024,8 +1024,7 @@ impl DaemonToolbox {
             if let Some((taken, _)) = snapshot {
                 taken.discard();
             }
-            remove_call_dir(prepared.run.dir.clone()).await;
-            crate::sandbox::remove_made(prepared.made).await;
+            prepared.not_started().await;
             return ToolOutcome::error(stop);
         }
         let watch = Stopwatch::start();
@@ -1122,7 +1121,7 @@ impl DaemonToolbox {
                 // one that runs on past its timeout still needs it.
                 if ended {
                     let watch = Stopwatch::start();
-                    remove_call_dir(prepared.run.dir.clone()).await;
+                    crate::sandbox::remove_call_dir(prepared.run.dir.clone()).await;
                     tracing::debug!(phase = "call_dir_remove", elapsed_ms = %watch, "phase=call_dir_remove elapsed_ms={}", watch);
                 }
                 outcome(result)
@@ -2140,15 +2139,6 @@ fn made_dir_note(dir: &Path, home: &Path) -> String {
          of it without -p fails; the directory stays.]",
         efr_permissions::tilde(dir, home)
     )
-}
-
-/// Removes the dir of a sandboxed call that ended. A dir that cannot go stays in efr's
-/// runtime root, which the next boot empties.
-async fn remove_call_dir(dir: PathBuf) {
-    let removed = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir)).await;
-    if let Ok(Err(error)) = removed {
-        tracing::debug!(error = %error, "a sandboxed call's dir stays");
-    }
 }
 
 /// A call's sink as the tools see it: output and input waits go to the conversation,

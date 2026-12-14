@@ -228,11 +228,30 @@ pub(crate) struct Prepared {
     /// The reach socket of a call with a reach plan, served until the call ends (DS42).
     pub(crate) reach: Option<ReachCall>,
     /// The targets of write grants that efrd made for the call, which a call that does
-    /// not start removes again ([`remove_made`]). A call that fails removes only the
-    /// files: a directory stays for the next call.
+    /// not start removes again ([`Prepared::not_started`]). A call that fails removes
+    /// only the files: a directory stays for the next call.
     pub(crate) made: Vec<fs::Made>,
     /// Counts the call as running until it drops; `None` for a job.
     _running: Option<Running>,
+}
+
+impl Prepared {
+    /// Cleans up after a prepared call that does not start: removes its call dir
+    /// ([`remove_call_dir`]) and the targets that efrd made for its write grants
+    /// ([`remove_made`]).
+    pub(crate) async fn not_started(self) {
+        remove_call_dir(self.run.dir.clone()).await;
+        remove_made(self.made).await;
+    }
+}
+
+/// Removes the dir of a sandboxed call that ended. A dir that cannot go stays in efr's
+/// runtime root, which the next boot empties.
+pub(crate) async fn remove_call_dir(dir: PathBuf) {
+    let removed = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&dir)).await;
+    if let Ok(Err(error)) = removed {
+        tracing::debug!(error = %error, "a sandboxed call's dir stays");
+    }
 }
 
 /// What [`SandboxService::prepare_job`] needs besides a call's input.

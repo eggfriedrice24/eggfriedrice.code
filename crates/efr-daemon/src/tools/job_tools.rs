@@ -437,8 +437,7 @@ impl DaemonToolbox {
                 Ok(socket) => Some(socket),
                 Err(error) => {
                     tracing::warn!(%error, call_id = %call.context.call_id, "a job's forward socket could not be bound");
-                    super::remove_call_dir(prepared.run.dir.clone()).await;
-                    crate::sandbox::remove_made(prepared.made).await;
+                    prepared.not_started().await;
                     let reason = efr_stdx::with_causes(&error);
                     return ToolOutcome::error(format!(
                         "[the job could not start: {reason}. The command did not run.]"
@@ -668,8 +667,7 @@ impl JobLaunch {
             if let Some((taken, _)) = snapshot {
                 taken.discard();
             }
-            super::remove_call_dir(prepared.run.dir.clone()).await;
-            crate::sandbox::remove_made(prepared.made).await;
+            prepared.not_started().await;
             return Err(Box::new(ToolOutcome::error(stop)));
         }
         sandbox
@@ -689,8 +687,7 @@ impl JobLaunch {
                 if let Some((taken, _)) = snapshot {
                     taken.discard();
                 }
-                super::remove_call_dir(prepared.run.dir.clone()).await;
-                crate::sandbox::remove_made(prepared.made).await;
+                prepared.not_started().await;
                 return Err(Box::new(ToolOutcome::error(format!(
                     "[the job could not start: {error}. The command did not run.]"
                 ))));
