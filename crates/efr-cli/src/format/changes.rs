@@ -402,7 +402,9 @@ impl TurnFiles {
 /// changed them (`order`; a path not in it comes last), at most [`LINE_FILES`] and then
 /// how many more. When the row is wider than `room`, a path outside the project is cut
 /// in its middle and keeps its file name whole (`~/…/imv.desktop`); when the row is
-/// still too wide, the names go. Empty when the turn changed no file.
+/// still too wide, the first names stay and ` (+N)` counts the files with no name
+/// (`main.rs (+2)`, LN8-Ends 2 at 60), and when not even the first name fits so, the
+/// names go ([`fit_names`]). Empty when the turn changed no file.
 pub(crate) fn turn_row(
     changes: &FileChanges,
     order: &TurnFiles,
@@ -421,20 +423,12 @@ pub(crate) fn turn_row(
         let them = if count == 1 { "it" } else { "them" };
         (format!(" {} efr undo reverts {them}", glyphs.separator), Tone::Dim)
     });
-    let (mut names, rest) = match changes.files.as_slice() {
-        [one] if count == 1 => (vec![path(one, glyphs)], String::new()),
+    let mut names = match changes.files.as_slice() {
+        [one] if count == 1 => vec![path(one, glyphs)],
         files => {
             let mut files: Vec<&FileChange> = files.iter().collect();
             files.sort_by_key(|file| order.place(&file.path));
-            let names: Vec<String> =
-                files.iter().take(LINE_FILES).map(|file| shown_name(&file.path)).collect();
-            let rest = count.saturating_sub(names.len());
-            let rest = if rest > 0 && !names.is_empty() {
-                format!(" (+{rest} more)")
-            } else {
-                String::new()
-            };
-            (names, rest)
+            files.iter().take(LINE_FILES).map(|file| shown_name(&file.path)).collect()
         }
     };
     let mut row = counted.clone();
@@ -442,7 +436,7 @@ pub(crate) fn turn_row(
         let fixed = super::pieces_width(&counted, method)
             + 2
             + hint.as_ref().map_or(0, |hint| text_width(&hint.0, method));
-        if let Some(named) = fit_names(&mut names, &rest, room.saturating_sub(fixed), options) {
+        if let Some(named) = fit_names(&mut names, count, room.saturating_sub(fixed), options) {
             row.push(("  ".to_owned(), Tone::Plain));
             row.push((named, Tone::Dim));
         }
@@ -451,18 +445,22 @@ pub(crate) fn turn_row(
     row
 }
 
-/// `names` and `rest` as the text of the names of the changes row, in `room` columns:
-/// joined by `, ` as they are when they fit, else with each path outside the project
-/// cut in its middle until they fit, its file name whole (`~/…/imv.desktop`). `None`
-/// when they do not fit even so.
+/// `names` of `count` files as the text of the names of the changes row, in `room`
+/// columns: joined by `, `, then ` (+N more)` for the files with no name, as they are
+/// when they fit, else with each path outside the project cut in its middle until they
+/// fit, its file name whole (`~/…/imv.desktop`). When they do not fit even so, as many
+/// names as fit from the first, then ` (+N)` for all files with no name in the row:
+/// `main.rs (+2)`. `None` when not even the first name fits so.
 fn fit_names(
     names: &mut [String],
-    rest: &str,
+    count: usize,
     room: usize,
     options: &RenderOptions,
 ) -> Option<String> {
     let method = options.width_method();
     let more = options.glyphs().more;
+    let hidden = count.saturating_sub(names.len());
+    let rest = if hidden > 0 { format!(" (+{hidden} more)") } else { String::new() };
     let joined = |names: &[String]| format!("{}{rest}", names.join(", "));
     for at in 0..names.len() {
         let text = joined(names);
@@ -483,7 +481,14 @@ fn fit_names(
         }
     }
     let text = joined(names);
-    super::fits(&text, room, method).then_some(text)
+    if super::fits(&text, room, method) {
+        return Some(text);
+    }
+    // NOTE: the first names that fit, and the count of all files with no name.
+    (1..names.len()).rev().find_map(|shown| {
+        let text = format!("{} (+{})", names[..shown].join(", "), count.saturating_sub(shown));
+        super::fits(&text, room, method).then_some(text)
+    })
 }
 
 /// What the end rows of a turn come from ([`end_rows`]).
@@ -582,10 +587,12 @@ fn files(count: usize) -> String {
 /// `changed 4 files  +12 -3  in app and 2 in ~ · efr undo reverts this turn`
 /// (TM-Endings 17): the count in `text`, the counts in colour, then muted the roots
 /// that hold the files and the files outside the roots that efr copied first, and the
-/// hint. For a turn that only moved refs, the row of [`refs_row`] in `room` columns.
-/// Empty when the turn changed no file or ref that undo covers, or undo cannot take the
-/// turn back now. The count leaves out the files outside the roots that `changes` lists
-/// (protocol v0.0.16 on), as `and 2 in ~` names them.
+/// hint. When the line is wider than `room`, the place goes: `changed 213 files  +2 -1
+/// efr undo reverts this turn` (LN8-Refusals 3 at 60). For a turn that only moved refs,
+/// the row of [`refs_row`] in `room` columns. Empty when the turn changed no file or ref
+/// that undo covers, or undo cannot take the turn back now. The count leaves out the
+/// files outside the roots that `changes` lists (protocol v0.0.16 on), as `and 2 in ~`
+/// names them.
 pub(crate) fn undo_line(
     changes: Option<&FileChanges>,
     undo: &TurnUndoInfo,
@@ -606,7 +613,7 @@ pub(crate) fn undo_line(
     let home = usize::try_from(undo.home_files).unwrap_or(usize::MAX);
     let roots: Vec<String> =
         undo.roots.iter().filter(|root| root.files > 0).map(|root| one_line(&root.shown)).collect();
-    let (mut pieces, mut place) = match (count, home) {
+    let (pieces, place) = match (count, home) {
         // NOTE: a turn that only moved refs, such as `git reset --soft HEAD~1`.
         (0, 0) => return refs_row(&undo.roots, room, options),
         (0, home) => (vec![(format!("changed {}", files(home)), Tone::Text)], "in ~".to_owned()),
@@ -623,13 +630,22 @@ pub(crate) fn undo_line(
             (pieces, place)
         }
     };
-    if !place.is_empty() {
-        place.push(' ');
+    let row = |place: &str| {
+        let tail = if place.is_empty() {
+            UNDO_HINT.to_owned()
+        } else {
+            format!("{place} {separator} {UNDO_HINT}")
+        };
+        let mut row = pieces.clone();
+        row.push(("  ".to_owned(), Tone::Plain));
+        row.push((tail, Tone::Dim));
+        row
+    };
+    let placed = row(&place);
+    if place.is_empty() || super::pieces_width(&placed, options.width_method()) <= room {
+        return placed;
     }
-    let _ = write!(place, "{separator} {UNDO_HINT}");
-    pieces.push(("  ".to_owned(), Tone::Plain));
-    pieces.push((place, Tone::Dim));
-    pieces
+    row("")
 }
 
 /// The changes row of a turn that only moved refs (LN7-Ends, "Refs only"), in the form

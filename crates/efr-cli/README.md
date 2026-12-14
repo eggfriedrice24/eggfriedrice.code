@@ -391,7 +391,9 @@ Replies:
   file) comes when undo can take the turn back and a shell call changed a file
   (`call_block` sets the flag). When the row does not fit the window, each path
   outside the project is cut in its middle with its file name whole
-  (`~/…/imv.desktop`, `fit_names`); when the row still does not fit, the names go. The
+  (`~/…/imv.desktop`, `fit_names`); when the row still does not fit, the first names
+  that fit stay and ` (+N)` counts every file with no name (`main.rs (+2)`, LN8-Ends 2
+  at 60), and when not even the first name fits so, the names go. The
   changes row takes the place of the line of `efr undo` of a completed turn, also when
   no call of the turn changed a file, such as a turn whose only write is by a job. A
   turn that changed no file has no such row. An interrupted or failed turn that undo
@@ -974,6 +976,8 @@ Replies:
   (`format::changes::undo_line`, as pieces: the count in `text`, the counts in
   colour, the rest muted): the files of the roots by their shown names (`a`, `a and
   b`, `a, b and c`; with home files the roots joined by commas), and the home files.
+  When the line does not fit the lane, such as at 60 columns, the place goes:
+  `changed 213 files  +2 -1  efr undo reverts this turn` (LN8-Refusals 3).
   The count leaves out each file of `changes` that no entry of `undo.roots` counts
   (from v0.0.16 `changes` lists the home files too), so a home file counts once.
   Only home files: `changed 1 file  in ~ · efr undo reverts this turn`. Only moved

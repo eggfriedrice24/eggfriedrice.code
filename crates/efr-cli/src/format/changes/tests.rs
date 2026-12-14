@@ -289,6 +289,32 @@ fn the_changes_row_names_files_in_the_order_of_the_calls() {
     assert!(shell.shell_changed());
 }
 
+/// The changes row at a narrow width (plan r017 slice 2, R2; LN8-Ends 2 at 60): when not
+/// all names fit, the first names that fit stay and ` (+N)` counts every file with no
+/// name; the names go only when not even the first one fits so. ` (+N more)` stays for a
+/// row whose three names all fit.
+#[test]
+fn the_changes_row_keeps_the_first_names_that_fit() {
+    let three = vec![
+        file("src/main.rs", ChangeKind::Modified, 4, 1),
+        file("src/lib.rs", ChangeKind::Modified, 3, 1),
+        file("notes.txt", ChangeKind::Modified, 2, 0),
+    ];
+    let mut order = TurnFiles::default();
+    for one in &three {
+        order.add(&changes(vec![one.clone()], 0), false);
+    }
+    let files = changes(three, 0);
+    let row = |files: &FileChanges, room| text(&turn_row(files, &order, false, room, &options()));
+    assert_eq!(row(&files, 98), "3 files changed  +9 -2  main.rs, lib.rs, notes.txt");
+    assert_eq!(row(&files, 45), "3 files changed  +9 -2  main.rs, lib.rs (+1)");
+    assert_eq!(row(&files, 40), "3 files changed  +9 -2  main.rs (+2)");
+    assert_eq!(row(&files, 35), "3 files changed  +9 -2");
+    let five = FileChanges { more: 2, ..files.clone() };
+    assert_eq!(row(&five, 98), "5 files changed  +9 -2  main.rs, lib.rs, notes.txt (+2 more)");
+    assert_eq!(row(&five, 50), "5 files changed  +9 -2  main.rs, lib.rs (+3)");
+}
+
 #[test]
 fn a_later_path_drops_the_directories_it_shares_with_the_first() {
     assert_eq!(short_path("crates/a/tests/steer.rs", "crates/a/src/turn.rs"), "tests/steer.rs");
@@ -409,6 +435,20 @@ fn the_undo_line_counts_a_file_outside_the_roots_once() {
         line(Some(&home), undo(&[], 1)),
         "changed 1 file  in ~ \u{b7} efr undo reverts this turn"
     );
+}
+
+/// LN8-Refusals 3: the undo line keeps its place while it fits, and loses it at 60
+/// columns (the room of the lane is 58).
+#[test]
+fn the_undo_line_leaves_out_its_place_when_it_does_not_fit() {
+    let mut files: Vec<FileChange> =
+        (0..212).map(|n| file(&format!("dist/{n}.js"), ChangeKind::Deleted, 0, 0)).collect();
+    files.push(file("package.json", ChangeKind::Modified, 2, 1));
+    let all = changes(files, 0);
+    let line =
+        |room| text(&super::undo_line(Some(&all), &undo(&[("app", 213)], 0), room, &options()));
+    assert_eq!(line(98), "changed 213 files  +2 -1  in app \u{b7} efr undo reverts this turn");
+    assert_eq!(line(58), "changed 213 files  +2 -1  efr undo reverts this turn");
 }
 
 #[test]
