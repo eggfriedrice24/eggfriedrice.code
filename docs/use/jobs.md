@@ -81,6 +81,10 @@ the rest as a job`. Your yes does not change this.
   shell.
 - In `auto`, a job writes where the sandbox of its turn writes. A job in the sandbox
   cannot commit: the agent commits in the foreground.
+- In `auto`, a job with a view of the mounts (`needs.view`) keeps the view of its
+  start. So `df` in such a job shows the sizes of the disks at the start of the job,
+  and efr does not update them while the job runs. The tool text tells the agent
+  this.
 - efr writes the job's output to `$SCRATCH/jobs/<id>.out`. The file keeps the first
   1 MiB and the last 8 MiB of the output. A command in the sandbox can read this file,
   but it cannot change it.
@@ -110,10 +114,10 @@ Some programs keep their output in a buffer when it goes to a file. Run them wit
 In `auto`, a job runs in the sandbox with its own network. When such a job listens on
 a TCP port, efr listens on the same port of your `127.0.0.1` and sends each
 connection to the job. So your browser opens the job's server at
-`http://localhost:8765`. The view shows:
+`http://localhost:8765`. The view shows a row in the lane:
 
 ```text
-job j1 listens on 127.0.0.1:8765 -> http://localhost:8765
+  · job j1 listens on 127.0.0.1:8765 -> http://localhost:8765
 ```
 
 Nobody is asked: a forward only lets your programs connect to the job. The job gets
@@ -133,7 +137,7 @@ efr does not forward some ports, and the view says why:
 - more than 8 ports of one job, or more than 32 ports of all jobs.
 
 ```text
-job j1 listens on 127.0.0.1:8765; not forwarded: 127.0.0.1:8765 is in use on this machine
+  · job j1 listens on 127.0.0.1:8765; not forwarded: 127.0.0.1:8765 is in use on this machine
 ```
 
 The agent reads each of these results too, in its next step, as a short note from
@@ -163,7 +167,8 @@ clock, so a suspend of the computer counts too.
 
 - In the input row of a turn that you follow, Ctrl+X stops the newest running job of
   the conversation. efr asks first: `? stop job j3 (npm run dev)`, then `y` or `n`.
-- `efr jobs stop j3` stops a job and shows its last 10 lines of output.
+- `efr jobs stop j3` stops a job, then shows the row of its end, as the view shows
+  it, and its last 10 lines of output.
 
 ### Notices and wake turns
 
@@ -171,32 +176,77 @@ When a job ends, efr tells the agent with a job notice. A job notice is never yo
 input, and it never counts as your permission.
 
 When the conversation is idle, a notice starts a short turn of its own, a wake turn.
-The turn is marked `↪ a job notice started this turn (not your input)`. A wake turn runs at most 20 tool
-calls. Outside `auto`, its commands ask you, as in any turn of that mode. At most 6
-wake turns start in a conversation in an hour (`jobs.max_wakes_per_hour`), and at most
-12 in all conversations (`jobs.max_wakes_per_hour_daemon`). `0` means that a notice
-never starts a turn; it waits for your next prompt.
+The turn opens with the row `↪ job j1: a job notice started this turn (not your
+input)`, which names the jobs of its notices. `efr history` adds the title of the
+conversation: `↪ job j1 (CPU monitor): a job notice started this turn (not your
+input)`. A wake turn runs at most 20 tool calls. Outside `auto`, its commands ask you,
+as in any turn of that mode.
+
+Two hourly limits hold the wake turns:
+
+- At most 6 wake turns start in a conversation in an hour
+  (`jobs.max_wakes_per_hour`).
+- At most 12 wake turns start in all conversations together in an hour
+  (`jobs.max_wakes_per_hour_daemon`). This limit is shared: the jobs of other
+  conversations can use it up, so it can also hold a report that you asked for.
+
+When a limit holds a notice, the notice waits for your next prompt, and its row says
+which limit and its number: `· job j7 waits for your next prompt · the hourly limit of
+all conversations (12) is reached`, or `this conversation reached its 6 notice turns
+this hour`. `0` means that a notice never starts a turn; the row then says
+`jobs.max_wakes_per_hour is 0` or `jobs.max_wakes_per_hour_daemon is 0`.
 
 A job that a wake turn starts also starts a wake turn, so the agent can tell you how
 the job ended. A job of that second wake turn starts no turn: its notices wait for
 your next prompt, and the agent knows this. Thus wake turns cannot go on in a chain
 while you are away.
 
-Between turns, your next prompt shows one muted line for each job that ended, with
-how long it ran, its exit code and its command:
+### The rows of a job
+
+Each end of a job, each line of a watch that matched, and each notice that waits is
+one row in the lane, with a mark of how the job ended:
 
 ```text
-efr: job j3 ended after 4m 12s (exit 0) · npm run build
-efr: job j4 ended after 42s (exit 101) · cargo test --workspace · efr jobs
+  ✓ job j3 ended after 4m 12s · npm run build
+  ✗ job j4 ended after 42s  exit 101 · cargo test --workspace · efr jobs
+  ■ job j2 stopped by you · npm run dev
+  ↳ job j5 matched: error: worker 2 exited
+  · job j7 waits for your next prompt · the hourly limit of all conversations (12) is reached
 ```
 
-A failed exit code is in the error colour, and `efr jobs` shows the output. A job that
-something stopped says who, such as `efr: job j3 stopped by you: <title>`.
+- `✓`: the command ended with exit 0. A red `✗` and `exit 101`: it failed, and
+  `efr jobs` shows the output. `■`: something stopped it, such as you, its time limit
+  (`■ job j3 timed out after 1h 00m 00s`) or a restart of efrd. `↳`: a line of a
+  watch. `·`: a notice that waits, or a port of the job.
+- The time reads as `42s`, `4m 12s` or `1h 00m 00s`.
+- The row ends with the first line of the command.
+- A job that the surface guard stopped names what it found:
+  `■ job j3 stopped: it made ~/.config/autostart (quarantined) · ./install.sh`, or
+  `it changed git settings`.
+- When processes of the job may still run after its end, the row ends with
+  `· processes of the job may still run`. `efr history -v` shows the other facts of
+  the end under the row, such as the size of the output and the sends that efr's proxy
+  refused.
+- When the row does not fit, `· efr jobs` goes first, then the end of the command is
+  cut. The reason of a notice that waits goes to a row of its own under it, in short
+  words: `the hourly limit of all conversations is reached`.
 
-When a job notice turn ends, your next prompt shows its jobs and the first line of the
-answer. When it failed, the head `efr: job notice turn failed (job j3)` is in the
-error colour and the rest is muted. With a waiting zsh prompt, these rows show at once,
-above the prompt; see [The turn view](turn-view.md#notices-at-a-waiting-prompt).
+The rows show in these places:
+
+- **In the turn that you follow**, where the event comes. A row never stands inside an
+  answer: while the answer shows, the row waits and stands after it.
+- **At a waiting prompt**, above the prompt, at once. See
+  [The turn view](turn-view.md#notices-at-a-waiting-prompt).
+- **At your next prompt.** A notice that rides in the turn of your next prompt opens
+  that turn with the row of its job, before the work of the turn. A notice of an efrd
+  before 0.0.17 has no facts for a row, and shows `the model also reads a notice of
+  job j3; it is not your input`.
+- **In `efr history`**, where the event stands in the log.
+
+When a job notice turn ends at a waiting prompt, the turn shows above the prompt in the
+form of the turn view: its head row, its work, its answer and its end rows. A long
+answer shows its first rows and `… 5 more rows · ,last shows all`. When it failed, the
+end row is `✗ failed` with the reason and its fix under it.
 
 ## Monitor a log, a build or a deploy
 
@@ -220,18 +270,24 @@ There is no tool of its own for it: a monitor is a background `shell` call with
 - After the last notice, efr no longer checks the lines against the pattern. The job
   runs on until it ends, its time limit passes, or you or the agent stop it. The notice
   of its end always comes.
+- A batch whose lines read the same as the lines of the last notice that woke the
+  agent spends no notice: it wakes nobody, and the watch stays open. efr reads two
+  batches as the same when only their clock times and dates differ, such as `12:04`
+  and `2026-12-14`. efr keeps a hash of the lines, not the lines. The next notice tells
+  the agent how many batches repeated. The lines of a batch at the end of the job are
+  not compared: they go into the notice of the end.
 
-While you follow the turn, a notice shows as one muted row:
+A notice shows as one muted row in the lane:
 
 ```text
-job j3 matched: error: worker 2 exited
-job j3 matched 20 lines (19 not shown): FAIL src/app.test.ts
+  ↳ job j3 matched: error: worker 2 exited
+  ↳ job j3 matched 20 lines (19 not shown): FAIL src/app.test.ts
 ```
 
 The count is all the lines of the notice, and the lines that efr left out. On a
-terminal the row is one row: a long line ends with `…`. The lines that went into the
-notice of the job's end show in the same row, right above the row of the end. `efr
-history` shows the same rows.
+terminal the row is one row: a long line is cut after a whole word, with `…`. The
+lines that went into the notice of the job's end show in the same row, right above the
+row of the end. `efr history` shows the same rows.
 
 The tool text tells the agent how: make the command print one line for each event,
 give a pattern that matches each end state (the failure and the success), and name a
@@ -251,8 +307,10 @@ j2   stopped by you  ended 1h ago      2.0 KB  cargo build --release
 efr jobs stop j3 · efr jobs --all lists every conversation
 ```
 
-A failed exit shows in red and a running job in green; the other states are dim. A
-running job with forwards shows its ports, such as `(ports 8765, 5173)`. `--all`
+A failed exit shows in red and a running job in green; the other states are dim. A job
+that the surface guard stopped shows what it found, in yellow, such as `stopped
+(~/.config/autostart)` or `stopped (git settings)`. A running job with forwards shows
+its ports, such as `(ports 8765, 5173)`. `--all`
 lists the jobs of every conversation. `efr history` shows each start and end of a job,
 and `--verbose` adds the last lines of each output.
 
