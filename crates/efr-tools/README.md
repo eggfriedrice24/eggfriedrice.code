@@ -124,8 +124,11 @@ The tools:
   command needs; the floor (what a command reads and writes, the proxy's hosts, and
   what fails or shows the sandbox: ping, UDP, logins that read as empty, a project
   `.env` that holds one comment line of efr, `ss`, `ip` and `findmnt`, and `df` with
-  the machine's sizes and the sandbox's mounts); name each need on the first call, and
-  only on the call that uses it; after a failure for access or a note of efr, run the
+  the machine's sizes and the sandbox's mounts; in a background job `df` shows the
+  sizes of the job's start, E5); name each need on the first call, and only on the call
+  that uses it; do not run a call in the sandbox first to see whether it fails when it
+  writes outside the write roots, reaches a host off the list or needs a login for
+  sure (E6, 0.0.17); after a failure for access or a note of efr, run the
   part that failed again with the narrowest need; `needs.outside` as the only way out
   and the last resort, for `sudo` (efr refuses `sudo` without it), a service, timer or
   cron change, a write that efr cannot open in the sandbox; the three needs of gh
@@ -136,8 +139,11 @@ The tools:
   user the `sudo` command; and that a password that nobody typed is no refusal, so a
   read that works without `sudo` runs in that form. Each member of `needs` has one text in the schema, and a test holds
   that each member name has one text and that each text names a member that exists.
-  The `view` text says that `ss -p` names no process of the machine, and the `unmask`
-  text that an unmask opens only the hidden path that it names.
+  The `view` text says that `ss -p` names no process of the machine, the `unmask`
+  text that an unmask opens only the hidden path that it names, and the `network` text
+  that it is only for a call that sends to the network: a read of local state (a file,
+  `/proc`, `/sys`, a log in `$SCRATCH`, `iw ... get`) needs none and stays out of the
+  network call (E6, 0.0.17).
   Its job sentences say that `background: true` answers after at most 2 seconds with
   a job id, an output file and what the sandbox refused the job in that time, that the
   job runs until it ends, `max_minutes` passes or `job_stop` stops it, that a notice
@@ -145,7 +151,9 @@ The tools:
   proxy, so the model does not poll, and that the `&`, `nohup` and `setsid` processes
   of a normal call stop when the call ends. From v0.0.12 they also hold the monitor recipe: to monitor a log, a
   build, a test run or a deploy, start it as a job with `watch` and end the turn; print
-  one line for each event; match every end state; name a short `max_minutes`: when
+  one line for each event; match every end state; match a change, such as the first
+  crossing of a mark, not each check (a batch that repeats the reading of the last
+  notice does not wake the model, E2, 0.0.17); name a short `max_minutes`: when
   the user names a time, that time plus at most 1 minute, with no time for setup; when
   the model knows or can read how long the command runs, that time plus at most 1
   minute; the default for work with no end of its own, such as a server, and for work
@@ -153,10 +161,14 @@ The tools:
   the same); lines
   that match within 1 second are one notice of at most 20 lines (the first 10 and the
   last 10); a watch gives 3 notices unless the model names `max_wakes`
-  (`WatchInput::DEFAULT_WAKES`), and at most 10 (`WatchInput::MAX_WAKES`); after the
+  (`WatchInput::DEFAULT_WAKES`), and at most 10 (`WatchInput::MAX_WAKES`); a
+  conversation gets at most 6 notices in one hour, and all conversations together at
+  most 12; after the
   last notice the job runs on; the end notice always comes; in `auto` a command that
   needs a login cannot run as a job. The schema text of `max_wakes` says the same. The
-  recipe is about 1,060 characters, about 260 more tokens per request (v0.0.15). `job_moved_text` (from v0.0.4) is the answer of a call whose running
+  recipe is about 1,060 characters, about 260 more tokens per request (v0.0.15). The
+  texts of E2, E5, E6 and the limit of all conversations add about 700 characters,
+  about 175 tokens per request (0.0.17). `job_moved_text` (from v0.0.4) is the answer of a call whose running
   command the user moved into a job with Ctrl+B: the job id, the output file, the time
   limit from the move, no poll, the new hidden shell without the old variables,
   functions and aliases, and for a contained command that it gets no port forwards and

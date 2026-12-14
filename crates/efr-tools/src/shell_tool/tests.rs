@@ -469,7 +469,8 @@ fn the_description_names_the_numbers_of_a_watch_that_efr_uses() {
     let watch = format!(
         "one notice of at most {} lines, the first {} and the last {}. A watch gives you {} \
          notices unless you name max_wakes, and at most {}; a conversation gets at most 6 \
-         notices in one hour, unless the user changed these limits.",
+         notices in one hour, and all conversations together at most 12 in one hour, unless \
+         the user changed these limits.",
         efr_protocol::BATCH_HEAD + efr_protocol::BATCH_TAIL,
         efr_protocol::BATCH_HEAD,
         efr_protocol::BATCH_TAIL,
@@ -477,6 +478,11 @@ fn the_description_names_the_numbers_of_a_watch_that_efr_uses() {
         super::WatchInput::MAX_WAKES,
     );
     assert!(description.contains(&watch), "{description}");
+    // E2: a watch that matches each check spent every wake on one reading.
+    let change = "make the pattern match a change, such as the first crossing of a mark, not \
+                  each check (a batch that repeats the reading of the last notice does not \
+                  wake you)";
+    assert!(description.contains(change), "{description}");
 }
 
 #[test]

@@ -1072,7 +1072,11 @@ spec; `docs/sandbox.md` for the user's view):
   mount that missed the deadline gets no sizes (`timeout`) and is not measured again
   for 60 s; a snapshot serves every call for 2 s. No sizes for the dummy types, for
   another user's runtime dir and FUSE mounts, and for a mount at or below a mask of
-  the call. A snapshot that fails writes nothing and adds a note. The view needs
+  the call. A snapshot that fails writes nothing and adds a note. A job keeps the
+  snapshot of its start for its whole life, with no refresh: a poll would start a
+  helper and call `statvfs` on every mount for up to 480 minutes, and almost no job
+  reads `df` twice (decision D30 of 0.0.17; the tool text says so;
+  `sandbox::jobs::shell_job_df_shows_host_mounts` checks the view of a job). The view needs
   efrd in the user's mount namespace: at start efrd compares its own with its
   parent's (`ns/mnt`, else the mount ids of `mountinfo`, which every process may read;
   the systemd user manager's link does not read), and with another namespace

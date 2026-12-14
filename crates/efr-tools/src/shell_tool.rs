@@ -293,9 +293,12 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     place of its content, so never report such a file as empty or without values, and git \
     sees a tracked one as changed, so never stage or commit it from the sandbox; there is \
     no socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
-    df gives the right sizes with the sandbox's list of mounts. When a command, a script or \
-    a job needs more, name it in needs on the first call; do not ask the user first. Name a \
-    need only on the call that uses it. The reviewer judges each need \
+    df gives the right sizes with the sandbox's list of mounts. In a background job df shows \
+    the sizes of the job's start. When a command, a script or a job needs more, name it in \
+    needs on the first call; do not ask the user first. Do not run a call in the sandbox \
+    first to see whether it fails: when you know that it writes outside the write roots \
+    (such as a git push to a path outside the project), reaches a host off the list or needs \
+    a login, name the need on that call. Name a need only on the call that uses it. The reviewer judges each need \
     against the user's messages, and the command runs in the sandbox with exactly these \
     grants. When a call fails for access, or a note of efr says that the sandbox refused \
     something, run the part that failed again with the narrowest need that fits. \
@@ -327,15 +330,17 @@ const DESCRIPTION: &str = "Run a command line in this conversation's own hidden 
     poll and do not sleep. watch wakes you when lines of the job's output match a pattern. \
     To monitor a log, a build, a test run or a deploy, start it as a job with watch and end \
     your turn. Make the command print one line for each event, give a pattern that matches \
-    every end state, the failure and the success, and name a max_minutes as short as the \
+    every end state, the failure and the success, make the pattern match a change, such as \
+    the first crossing of a mark, not each check (a batch that repeats the reading of the \
+    last notice does not wake you), and name a max_minutes as short as the \
     wait needs: when the user names a time, that time plus at most 1 minute, with no time \
     for setup; when you know or can read how long the command runs, such as a script that \
     you wrote or read, that time plus at most 1 minute. Keep the default for work with no \
     end of its own, such as a server, and for work whose run time you cannot know or read, \
     such as a build. Lines that match within 1 second reach you as one notice of at most 20 \
     lines, the first 10 and the last 10. A watch gives you 3 notices unless you name \
-    max_wakes, and at most 10; a conversation gets at most 6 notices in one hour, unless the \
-    user changed these limits. After the last notice the job runs on. The notice of the \
+    max_wakes, and at most 10; a conversation gets at most 6 notices in one hour, and all \
+    conversations together at most 12 in one hour, unless the user changed these limits. After the last notice the job runs on. The notice of the \
     job's end always comes; when the live_state block says that it waits for the user's \
     next prompt, it starts no turn. Processes that a normal call starts with &, nohup or \
     setsid stop when the call ends.\n\
@@ -392,7 +397,9 @@ const NEEDS_MEMBERS: &[(&str, &str)] = &[
     (
         "network",
         "The machine's whole network with no proxy: ping, traceroute, a Wi-Fi or DNS check, \
-         UDP, the LAN.",
+         UDP, the LAN. Only for a call that sends to the network. A read of local state (a \
+         file, /proc, /sys, a log in $SCRATCH, iw ... get) needs no network; keep such a \
+         read out of the network call.",
     ),
     (
         "view",

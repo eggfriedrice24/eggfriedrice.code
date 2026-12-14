@@ -12,6 +12,22 @@ use super::tool;
 use crate::testing::{FakeRunner, Fixture};
 use crate::{AccessMode, NoOutput, Tool as _, ToolError};
 
+/// E6: a read of local state needs no network, and the network need is for a call that
+/// sends (the r16 runs asked the whole network for a read of /sys or an `iw ... get`).
+#[test]
+fn the_network_need_is_only_for_a_call_that_sends() {
+    let members = super::super::NEEDS_MEMBERS;
+    let (_, text) = members.iter().find(|(name, _)| *name == "network").unwrap();
+    assert!(text.contains("Only for a call that sends to the network."), "{text}");
+    assert!(
+        text.contains(
+            "A read of local state (a file, /proc, /sys, a log in $SCRATCH, iw ... get) needs \
+             no network; keep such a read out of the network call."
+        ),
+        "{text}"
+    );
+}
+
 #[test]
 fn the_schema_carries_needs_with_the_limits_of_the_spec() {
     let schema = tool().spec().input_schema;
@@ -432,8 +448,15 @@ fn shell_tool_auto_text_says_try_first() {
          tracked one as changed, so never stage or commit it from the sandbox; there is no \
          socket, bus, device or desktop of the user; ss, ip and findmnt show the sandbox, and \
          df gives the right sizes with the sandbox's list of mounts.",
+        // E5: a job keeps the mount sizes of its start (decision D30, no refresh).
+        "In a background job df shows the sizes of the job's start.",
         "When a command, a script or a job needs more, name it in needs on the first call; do \
-         not ask the user first. Name a need only on the call that uses it.",
+         not ask the user first.",
+        // E6: no try in the sandbox first when the call needs more for sure.
+        "Do not run a call in the sandbox first to see whether it fails: when you know that it \
+         writes outside the write roots (such as a git push to a path outside the project), \
+         reaches a host off the list or needs a login, name the need on that call. Name a need \
+         only on the call that uses it.",
         "The reviewer judges each need against the user's messages, and the command runs in the \
          sandbox with exactly these grants.",
         "When a call fails for access, or a note of efr says that the sandbox refused \
