@@ -499,7 +499,11 @@ impl Snapshots {
     }
 
     /// Makes sure that the turn `turn` has its `pre` snapshot of each of `roots`, before
-    /// a file tool writes into one of them.
+    /// a file tool writes into one of them. For a root that the turn has already, it
+    /// takes a snapshot of the changes and notes what changed since the newest compare
+    /// with no call of the turn, as [`before_call`](Self::before_call) does: so a write
+    /// of another program to a file that the tool then writes makes the path mixed, and
+    /// a plain `efr undo` does not take it back.
     pub async fn before_write(
         &self,
         conversation: ConversationId,
@@ -508,11 +512,18 @@ impl Snapshots {
         limits: Limits,
     ) {
         let roots = self.canonical(roots).await;
-        let missing: Vec<Root> =
-            roots.into_iter().filter(|root| !self.in_turn(turn, root.path())).collect();
-        futures::future::join_all(missing.into_iter().map(|root| async move {
-            let snap = self.snap(root.path(), &limits, Taking::First).await;
-            self.start_root(conversation, turn, &root, snap, &limits).await;
+        futures::future::join_all(roots.into_iter().map(|root| async move {
+            if !self.in_turn(turn, root.path()) {
+                let snap = self.snap(root.path(), &limits, Taking::First).await;
+                self.start_root(conversation, turn, &root, snap, &limits).await;
+                return;
+            }
+            match self.snap(root.path(), &limits, Taking::Changes).await {
+                Ok(snap) => {
+                    self.note_between(turn, root.path(), &snap.tree, &BTreeSet::new()).await;
+                }
+                Err(_) => self.mark_failed(turn, root.path()),
+            }
         }))
         .await;
     }

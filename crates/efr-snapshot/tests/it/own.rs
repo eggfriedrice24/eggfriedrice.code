@@ -313,6 +313,35 @@ async fn a_call_with_no_compare_after_it_and_a_file_tool_mix_no_path() {
     }
 }
 
+/// One write of a file tool of turn 1 in `dir`: `name` gets `text`.
+async fn file_tool(world: &World, dir: &std::path::Path, name: &str, text: &str) {
+    world.snapshots.before_write(conversation(1), turn(1), vec![root(dir)], limits()).await;
+    write(&dir.join(name), text);
+    world.snapshots.after_write(turn(1), vec![dir.join(name)], limits()).await;
+}
+
+/// Smoke F4 of r017 slice 2 (LN8-Ends 2 B): in a turn of file tools alone, another
+/// program writes a file and then the tool writes it. The path is mixed, so a plain undo
+/// keeps the line of the other program; the file of the tool alone is the turn's.
+#[tokio::test]
+async fn a_file_that_another_program_writes_before_a_file_tool_needs_force() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "old\n");
+    write(&dir.join("notes.txt"), "old\n");
+    file_tool(&world, &dir, "a.txt", "by the tool\n").await;
+    write(&dir.join("notes.txt"), "old\nby another program\n");
+    file_tool(&world, &dir, "notes.txt", "old\nby another program\nby the tool\n").await;
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+    assert_eq!(row(&world, 1, &end).await, ["a.txt", "notes.txt"]);
+    assert_eq!(forced_row(&end), ["notes.txt"], "the entries that need force");
+    let undo = plan(&world, 1, false, 1).await;
+    assert_eq!(action(&undo, "notes.txt"), PlanAction::Skip(UndoReason::OutsideTurnCalls));
+    assert!(forced(&undo, "notes.txt").is_some(), "force acts on notes.txt");
+    assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "the tool's alone");
+}
+
 #[tokio::test]
 async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
     let world = World::new();
