@@ -30,6 +30,7 @@ use efr_store::conversations::SlotRow;
 use efr_transport::ConnectionContext;
 
 use crate::DaemonError;
+use crate::proc_view::ProcView;
 use crate::state::State;
 
 /// One slot of a terminal: the conversation that it keeps for one scope key.
@@ -45,6 +46,17 @@ pub(crate) struct Slot {
     pub(crate) routed_seq: Seq,
 }
 
+/// True while `tty`'s `slot` still holds its conversation: the shell of the slot runs
+/// (a zombie counts as gone), or, when the slot knows no shell, the terminal `tty` is
+/// still a device. A terminal that is gone, such as the `/dev/pts` of a closed `script`
+/// session, holds nothing (M10). The one rule of a claim and of [`held`].
+pub(crate) fn slot_open(tty: &str, slot: &Slot, procs: &dyn ProcView) -> bool {
+    match slot.shell_pid {
+        Some(pid) => procs.alive(pid),
+        None => procs.device_of(tty).is_some(),
+    }
+}
+
 /// The slots of one terminal.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Terminal {
@@ -54,7 +66,7 @@ pub(crate) struct Terminal {
 /// Where an open terminal holds a conversation.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Held {
-    /// A slot of a terminal whose shell runs, or whose shell is not known.
+    /// A slot of a terminal that is open ([`slot_open`]).
     Slot { tty: String },
     /// A terminal follows it: an open `conversation.subscribe` from a connection whose
     /// hello named a tty (S-21). A phone has no tty, so it never holds one.
@@ -187,9 +199,9 @@ impl Routes {
     }
 
     /// Claims `conversation_id` for `tty`'s slot `route` before its prompt is sent
-    /// (F5): true when the slot still holds `expected` and no other slot whose shell
-    /// runs (`alive`), or whose shell is not known, holds the conversation. Then the
-    /// slot holds it with the shell `shell_pid` until [`attached`](Self::attached) or
+    /// (F5): true when the slot still holds `expected` and no other slot that is open
+    /// ([`slot_open`]) holds the conversation. Then the slot holds it with the shell
+    /// `shell_pid` until [`attached`](Self::attached) or
     /// [`release_claim`](Self::release_claim). Of two terminals that claim the same
     /// conversation, the second fails, because the first one's shell runs.
     pub(crate) fn claim(
@@ -199,14 +211,14 @@ impl Routes {
         conversation_id: ConversationId,
         shell_pid: Option<u32>,
         expected: Option<ConversationId>,
-        alive: &dyn Fn(u32) -> bool,
+        procs: &dyn ProcView,
     ) -> bool {
         let target = self.slot(tty, route);
         if target.map(|slot| slot.conversation_id) != expected {
             return false;
         }
         let held_elsewhere = self.holders(conversation_id).into_iter().any(|(other, key, slot)| {
-            (other != tty || &key != route) && slot.shell_pid.is_none_or(alive)
+            (other != tty || &key != route) && slot_open(&other, &slot, procs)
         });
         !held_elsewhere && self.take(tty, route, conversation_id, shell_pid, expected)
     }
@@ -461,9 +473,9 @@ impl Conversations {
         conversation_id: ConversationId,
         shell_pid: Option<u32>,
         expected: Option<ConversationId>,
-        alive: &dyn Fn(u32) -> bool,
+        procs: &dyn ProcView,
     ) -> bool {
-        self.lock_ttys().claim(tty, route, conversation_id, shell_pid, expected, alive)
+        self.lock_ttys().claim(tty, route, conversation_id, shell_pid, expected, procs)
     }
 
     /// See [`Routes::take`]; one lock section, as a claim.
@@ -556,9 +568,9 @@ pub(crate) async fn load_slots(readers: &Readers) -> Result<Vec<SlotRow>, Daemon
     Ok(readers.with(efr_store::conversations::slots).await?)
 }
 
-/// Where an open terminal other than `asking` holds `conversation_id`: a slot whose
-/// shell runs (a zombie counts as gone) or whose shell is not known, or an open follow
-/// from a connection whose hello named a tty. A phone that follows it never holds it.
+/// Where an open terminal other than `asking` holds `conversation_id`: a slot that is
+/// open ([`slot_open`]), or an open follow from a connection whose hello named a tty. A
+/// phone that follows it never holds it.
 pub(crate) fn held(
     state: &State,
     conversation_id: ConversationId,
@@ -566,7 +578,7 @@ pub(crate) fn held(
 ) -> Option<Held> {
     if let Some((tty, _, _)) =
         state.conversations.holders(conversation_id).into_iter().find(|(tty, _, slot)| {
-            Some(tty.as_str()) != asking && slot.shell_pid.is_none_or(|pid| state.procs.alive(pid))
+            Some(tty.as_str()) != asking && slot_open(tty, slot, &*state.procs)
         })
     {
         return Some(Held::Slot { tty });

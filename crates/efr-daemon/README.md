@@ -439,8 +439,10 @@ after the proof it holds its device's scopes, at most `read`, `operate` and `app
   slot alive. Then, for a project key only, the prompt picks up the project's single
   newest conversation of those that a terminal held (a row with a `routed_seq`; one of
   `efr send` with no tty or of the phone never is) when it is idle, was active within
-  those hours, and no open terminal holds it (a slot whose shell runs or is not known,
-  or an open subscription from a connection with a tty; a phone never holds one). The pick-up needs the
+  those hours, and no open terminal holds it (a slot whose shell runs, or with no known
+  shell a terminal that is still a device, `conversations::slot_open`, the one rule of
+  a claim and of `held`, so also of `conversation.delete` and `open_in`; or an open
+  subscription from a connection with a tty; a phone never holds one). The pick-up needs the
   shell's or `efr`'s connection, never a phone's or a proxy's, whose process runs on
   the claimed terminal: efrd compares field 7 (`tty_nr`) of `/proc/<peer pid>/stat`
   with the device number of the tty (`proc_view.rs`; a test daemon injects a fake).

@@ -4,7 +4,8 @@
 //! Only the shell's or `efr`'s connection on the terminal that the context names may
 //! move a conversation there (S-12, as for a pick-up): a phone or a made-up tty gets
 //! `forbidden`. When another open terminal holds the conversation (a slot whose shell
-//! runs or is not known, or a terminal that follows it), efrd moves nothing and answers
+//! runs, or with no known shell a terminal that is still a device, or a terminal that
+//! follows it), efrd moves nothing and answers
 //! `held`, unless the params say `take`.
 //!
 //! The conversation goes into the terminal's slot of its own scope key (its `route`
@@ -109,11 +110,11 @@ async fn resume(
     let before = state.conversations.slot(&tty, &route);
     let here = before.is_some_and(|slot| slot.conversation_id == conversation_id);
     let expected = before.map(|slot| slot.conversation_id);
-    let alive = |pid: u32| state.procs.alive(pid);
+    let procs = &*state.procs;
     let claimed = if take {
         state.conversations.take(&tty, &route, conversation_id, shell.shell_pid, expected)
     } else {
-        state.conversations.claim(&tty, &route, conversation_id, shell.shell_pid, expected, &alive)
+        state.conversations.claim(&tty, &route, conversation_id, shell.shell_pid, expected, procs)
     };
     if !claimed {
         return match conversations::held(state, conversation_id, Some(&tty)) {

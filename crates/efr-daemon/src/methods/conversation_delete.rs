@@ -5,8 +5,9 @@
 //! model-side peer never holds: a delete removes the record that undo and the reviewer
 //! of `auto` read, and nothing takes it back.
 //!
-//! When another open terminal holds the conversation (a slot whose shell runs or is not
-//! known, or a terminal that follows it), efrd deletes nothing and answers `held` with
+//! When another open terminal holds the conversation (a slot whose shell runs, or with
+//! no known shell a terminal that is still a device, or a terminal that follows it;
+//! `conversations::slot_open`), efrd deletes nothing and answers `held` with
 //! that terminal, unless the params say `force`; the client asks the user and sends a
 //! new command with `force`. A `held` answer keeps no receipt. The terminal that asks
 //! may hold the conversation itself.

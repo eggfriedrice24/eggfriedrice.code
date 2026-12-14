@@ -305,6 +305,26 @@ async fn a_conversation_whose_shell_ended_is_held_by_no_terminal() {
     place.stop().await;
 }
 
+#[tokio::test]
+async fn a_slot_with_no_shell_holds_its_conversation_only_while_its_terminal_is_a_device() {
+    let place = Place::start().await;
+    let mut prompt = Place::prompt(1, &place.app, "pts-9", 900);
+    prompt.context.as_mut().unwrap().shell_pid = None;
+    let theirs = place.send(prompt).await;
+    let client = place.daemon.client_for_tty("pts-2").await.unwrap();
+    place.procs.device("pts-9", 9);
+
+    let held = delete(&client, 1, theirs.conversation_id, false).await.unwrap();
+    assert!(matches!(&held, ConversationDeleteResult::Held { tty, .. } if tty == "pts-9"));
+    // The terminal is gone, as the `/dev/pts` of a `script` session that ended (M10).
+    place.procs.remove_device("pts-9");
+    let answer = delete(&client, 2, theirs.conversation_id, false).await.unwrap();
+
+    assert_eq!(deleted(&answer).0, theirs.conversation_id);
+    drop(client);
+    place.stop().await;
+}
+
 /// A model whose stream never ends, so a turn runs until something stops it.
 #[derive(Debug)]
 struct Endless {

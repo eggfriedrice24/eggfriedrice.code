@@ -10,7 +10,7 @@ use efr_test_support::{TestClock, TestDirs};
 use efr_transport::ConnId;
 use pretty_assertions::assert_eq;
 
-use super::{Routes, Slot, load_slots};
+use super::{Routes, Slot, load_slots, slot_open};
 use crate::connections::{Answers, Connections, HelloInfo};
 use crate::proc_view::ProcView;
 use crate::testing::{self, RawClient};
@@ -43,12 +43,11 @@ fn routes(entries: &[(&str, RouteScope, Slot)]) -> Routes {
 #[test]
 fn claim_twice_gives_one_winner() {
     let mut routes = routes(&[("pts-1", app(), slot(1, Some(10), 5))]);
-    let alive = |_| true;
     // pts-1's shell ended; two new terminals in the project send at the same moment.
-    let dead = |pid| pid != 10;
+    let procs = Procs::with_dead(10);
 
-    assert!(routes.claim("pts-2", &app(), conversation(1), Some(20), None, &dead));
-    assert!(!routes.claim("pts-3", &app(), conversation(1), Some(30), None, &alive));
+    assert!(routes.claim("pts-2", &app(), conversation(1), Some(20), None, &procs));
+    assert!(!routes.claim("pts-3", &app(), conversation(1), Some(30), None, &procs));
     assert_eq!(routes.slot("pts-3", &app()), None, "the loser's slot stays empty");
     assert_eq!(routes.slot("pts-2", &app()).map(|slot| slot.shell_pid), Some(Some(20)));
 }
@@ -56,25 +55,38 @@ fn claim_twice_gives_one_winner() {
 #[test]
 fn a_claim_needs_the_slot_as_it_was_read() {
     let mut routes = routes(&[("pts-2", app(), slot(2, Some(20), 5))]);
-    let alive = |_| true;
+    let procs = Procs::default();
 
-    assert!(!routes.claim("pts-2", &app(), conversation(1), Some(20), None, &alive));
+    assert!(!routes.claim("pts-2", &app(), conversation(1), Some(20), None, &procs));
     assert!(routes.claim(
         "pts-2",
         &app(),
         conversation(1),
         Some(20),
         Some(conversation(2)),
-        &alive
+        &procs
     ));
 }
 
 #[test]
-fn pick_up_counts_an_unknown_pid_as_held() {
+fn pick_up_counts_an_unknown_pid_on_a_live_terminal_as_held() {
     let mut routes = routes(&[("pts-1", app(), slot(1, None, 5))]);
-    let never_called = |_| panic!("an unknown pid needs no look");
 
-    assert!(!routes.claim("pts-2", &app(), conversation(1), Some(20), None, &never_called));
+    assert!(!routes.claim("pts-2", &app(), conversation(1), Some(20), None, &Procs::default()));
+    let gone = Procs::with_gone("pts-1");
+    assert!(routes.claim("pts-2", &app(), conversation(1), Some(20), None, &gone));
+}
+
+#[test]
+fn a_slot_is_open_while_its_shell_runs_or_with_no_shell_while_its_terminal_is_a_device() {
+    let procs = Procs::with_dead(10);
+    // No pid and no device: the terminal is gone (M10).
+    assert!(!slot_open("pts-1", &slot(1, None, 5), &Procs::with_gone("pts-1")));
+    assert!(slot_open("pts-1", &slot(1, None, 5), &procs), "no pid and a live device");
+    // The pid decides when it is known: a new shell may reuse the device of a dead one.
+    assert!(!slot_open("pts-1", &slot(1, Some(10), 5), &procs), "a dead pid on a live device");
+    assert!(slot_open("pts-1", &slot(1, Some(11), 5), &procs), "a live pid");
+    assert!(slot_open("pts-2", &slot(1, Some(11), 5), &Procs::with_gone("pts-2")));
 }
 
 #[test]
@@ -83,8 +95,7 @@ fn claim_removes_the_old_slot() {
         ("pts-1", app(), slot(1, Some(10), 5)),
         ("pts-1", RouteScope::Outside, slot(3, Some(10), 6)),
     ]);
-    let dead = |pid| pid != 10;
-    assert!(routes.claim("pts-2", &app(), conversation(1), Some(20), None, &dead));
+    assert!(routes.claim("pts-2", &app(), conversation(1), Some(20), None, &Procs::with_dead(10)));
     assert_eq!(routes.holders(conversation(1)).len(), 2, "both until the prompt commits");
 
     routes.attached("pts-2", &app(), conversation(1), Seq::new(9), Some("fix it".to_owned()));
@@ -102,7 +113,7 @@ fn claim_removes_the_old_slot() {
 #[test]
 fn a_released_claim_gives_the_slot_back() {
     let mut routes = routes(&[("pts-2", app(), slot(2, Some(20), 5))]);
-    let alive = |_| true;
+    let procs = Procs::default();
     let before = routes.slot("pts-2", &app());
     assert!(routes.claim(
         "pts-2",
@@ -110,14 +121,14 @@ fn a_released_claim_gives_the_slot_back() {
         conversation(1),
         Some(20),
         Some(conversation(2)),
-        &alive
+        &procs
     ));
 
     routes.release_claim("pts-2", &app(), before);
 
     assert_eq!(routes.slot("pts-2", &app()), before);
     let mut fresh = Routes::default();
-    assert!(fresh.claim("pts-4", &app(), conversation(1), Some(40), None, &alive));
+    assert!(fresh.claim("pts-4", &app(), conversation(1), Some(40), None, &procs));
     fresh.release_claim("pts-4", &app(), None);
     assert!(fresh.terminals.is_empty());
 }
@@ -157,11 +168,27 @@ fn pick_up_counts_a_terminal_follow_as_held_and_a_phone_follow_not() {
     drop(phone);
 }
 
-/// Process facts that a test sets: every pid runs until it is killed, and every peer
-/// runs on the device of the terminal it names.
+/// Process facts that a test sets: every pid runs until it is killed, every terminal is
+/// a device until it is gone, and every peer runs on the device of the terminal it
+/// names.
 #[derive(Debug, Default)]
 struct Procs {
     dead: Mutex<HashSet<u32>>,
+    gone: Mutex<HashSet<String>>,
+}
+
+impl Procs {
+    fn with_dead(pid: u32) -> Procs {
+        let procs = Procs::default();
+        procs.dead.lock().unwrap().insert(pid);
+        procs
+    }
+
+    fn with_gone(tty: &str) -> Procs {
+        let procs = Procs::default();
+        procs.gone.lock().unwrap().insert(tty.to_owned());
+        procs
+    }
 }
 
 impl ProcView for Procs {
@@ -173,8 +200,8 @@ impl ProcView for Procs {
         Some(7)
     }
 
-    fn device_of(&self, _tty: &str) -> Option<u64> {
-        Some(7)
+    fn device_of(&self, tty: &str) -> Option<u64> {
+        (!self.gone.lock().unwrap().contains(tty)).then_some(7)
     }
 }
 

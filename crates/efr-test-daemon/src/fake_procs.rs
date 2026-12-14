@@ -41,6 +41,11 @@ impl FakeProcView {
         self.lock().devices.insert(tty.to_owned(), device);
     }
 
+    /// Makes the terminal `tty` no device, as a terminal that closed.
+    pub fn remove_device(&self, tty: &str) {
+        self.lock().devices.remove(tty);
+    }
+
     /// Makes every socket peer run on the terminal with the device number `device`;
     /// `None` on none.
     pub fn peer_on(&self, device: Option<u64>) {

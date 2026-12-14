@@ -640,8 +640,7 @@ async fn pick_up(
         return Ok(None);
     };
     let expected = slot.map(|slot| slot.conversation_id);
-    let alive = |pid: u32| state.procs.alive(pid);
-    if state.conversations.claim(tty, key, conversation_id, shell_pid, expected, &alive) {
+    if state.conversations.claim(tty, key, conversation_id, shell_pid, expected, &*state.procs) {
         Ok(Some((conversation_id, newest)))
     } else {
         tracing::info!(tty, conversation_id = %conversation_id, "another terminal claimed the conversation first");
