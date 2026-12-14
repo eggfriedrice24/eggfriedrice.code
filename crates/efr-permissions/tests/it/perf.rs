@@ -190,18 +190,24 @@ fn bench_perf_git_forms() {
 /// the delete guard (efr's r017 plan, 3.3): a pattern of the dir itself, which the
 /// guard resolves against every dir of the line, and a word with an expansion, which
 /// full mode also reads as the empty string.
-fn reading_lines(n: usize) -> [(&'static str, String); 5] {
+fn reading_lines(n: usize) -> [(&'static str, String); 7] {
     let mut options = String::from("systemctl");
     let mut cds = String::new();
     let mut opaque = String::from("git push $(echo");
+    let mut dir_forms = String::new();
+    let mut wrapped = String::new();
     for at in 1..=n {
         options.push_str(" --zz");
         cds.push_str(&format!("cd /d{at}; "));
         opaque.push_str(&format!(" w{at}"));
+        dir_forms.push_str(&format!("builtin cd /d{at}; env -C /e{at} true; "));
+        wrapped.push_str(&format!("if true; then sudo systemctl status s{at}; fi; "));
     }
     options.push_str(" restart nginx");
     let here = format!("{cds}rm -rf *");
     let empty = format!("{cds}rm -rf $X/*");
+    dir_forms.push_str("rm -rf *");
+    wrapped.push_str("sudo systemctl restart nginx");
     cds.push_str("git push");
     opaque.push(')');
     [
@@ -210,16 +216,18 @@ fn reading_lines(n: usize) -> [(&'static str, String); 5] {
         ("substitution", opaque),
         ("cds here", here),
         ("cds opaque", empty),
+        ("builtin cd and env -C", dir_forms),
+        ("rule behind sudo and if", wrapped),
     ]
 }
 
 /// The effect of the line `at` of [`reading_lines`] in `mode`: a line of the ask rules
-/// asks, and refuses in full mode, which asks no question; a delete of the dir runs
-/// (contained in `auto`); in full mode the empty reading of `$X/*` is `/*`, the hard
-/// refusal.
+/// asks, and refuses in full mode, which asks no question (there a rule also reads the
+/// command behind `sudo` and `if`); a delete of the dir runs (contained in `auto`); in
+/// full mode the empty reading of `$X/*` is `/*`, the hard refusal.
 fn reading_effect(at: usize, mode: Mode) -> Effect {
     match (at, mode) {
-        (0..=2, Mode::Full) | (4, Mode::Full) => Effect::Deny,
+        (0..=2 | 4 | 6, Mode::Full) => Effect::Deny,
         (0..=2, _) => Effect::Ask,
         (_, Mode::Full) => Effect::Allow,
         _ => Effect::Contain,
@@ -238,7 +246,11 @@ fn bench_perf_rule_readings() {
     // slope of 2.2), and the guard of full mode read each list again for each segment,
     // so 2k `cd`s took 41 s there (a slope of 3.0). With `rm -rf *` after the `cd`s
     // the guard finds a target for each dir, and it scanned its list for each one, so
-    // 10k `cd`s took 1.4 s (a slope of 2.0, efr's r017 plan, 3.3).
+    // 10k `cd`s took 1.4 s (a slope of 2.0, efr's r017 plan, 3.3). The guard mapped
+    // each segment's whole list of dirs for an `env -C`, so 10k `builtin cd` and
+    // `env -C` pairs took 2.9 s (a slope of 2.0); and full mode scanned the commands
+    // that the rules judged for each command of the line, so 10k `sudo` commands in
+    // `if` took 0.44 s (a slope of 1.9).
     let rules = vec![
         Rule::new(Action::Execute, Resource::Any, Effect::Allow),
         Rule::new(
@@ -267,6 +279,9 @@ fn bench_perf_rule_readings() {
         (3, Mode::Full, &[1_000, 10_000, 50_000]),
         (4, Mode::Auto, &[1_000, 10_000, 50_000]),
         (4, Mode::Full, &[1_000, 10_000, 50_000]),
+        (5, Mode::Auto, &[1_000, 10_000, 50_000]),
+        (5, Mode::Full, &[1_000, 10_000, 50_000]),
+        (6, Mode::Full, &[1_000, 10_000, 50_000]),
     ];
     for (at, mode, sizes) in ladders {
         let mut points = Vec::new();
