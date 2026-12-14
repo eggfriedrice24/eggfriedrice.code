@@ -418,7 +418,9 @@ pub(crate) struct Bases<'a> {
 /// `path` as `$SCRATCH/<rest>` when it is an absolute path below the conversation's
 /// scratch dir, else relative to `cwd` when it is below that, else with `~` for `home`
 /// when it is below that, else as it is. A scratch dir comes first, so a turn whose
-/// directory is in `$SCRATCH` still names its files there as `$SCRATCH/...`.
+/// directory is in `$SCRATCH` still names its files there as `$SCRATCH/...`. A turn
+/// that runs in the home directory names a path from `~`, as `~/p/app/README`, and not
+/// as `p/app/README` (D13 of plan r017 slice 2).
 pub(crate) fn short_path(path: &str, bases: &Bases<'_>) -> String {
     let whole = Path::new(path);
     if !whole.is_absolute() {
@@ -433,7 +435,7 @@ pub(crate) fn short_path(path: &str, bases: &Bases<'_>) -> String {
             .filter(|rest| !rest.as_os_str().is_empty())
             .and_then(Path::to_str)
     };
-    if let Some(rest) = below(bases.cwd) {
+    if let Some(rest) = below(bases.cwd.filter(|cwd| Some(*cwd) != bases.home)) {
         return rest.to_owned();
     }
     match below(bases.home) {

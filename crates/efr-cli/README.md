@@ -440,7 +440,8 @@ Replies:
   file tool's question): `$SCRATCH/plan.md` in the conversation's scratch dir (the
   scratch root of `hello` and a name that passes `efr_protocol::scratch_name_is_of`,
   with no file read), relative to the turn's directory below it, `~/` below the home
-  directory, else whole. The first column is a scan line of one
+  directory (also for a turn that runs in the home directory: `~/p/app/README`, not
+  `p/app/README`), else whole. The first column is a scan line of one
   glyph (`Glyphs`): `✓` (`success`) went well, `✗` (bold `error`) failed, `!`
   (`warning`) refused before it ran, `·` (`muted`) denied, `→` (`accent`) moved to a
   job or left running in the hidden shell; the spinner while it runs. The name is

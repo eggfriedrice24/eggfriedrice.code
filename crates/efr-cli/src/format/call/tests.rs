@@ -306,6 +306,21 @@ fn a_path_in_the_conversations_scratch_dir_shows_as_scratch() {
     assert_eq!(ScratchDir::new(Path::new(""), conversation()), None);
 }
 
+/// D13 of plan r017 slice 2: a turn that runs in the home directory names a path from
+/// `~`; a turn in a project names a path in it from the project; `$SCRATCH` still wins
+/// in the home directory.
+#[test]
+fn a_turn_in_the_home_directory_names_a_path_from_home() {
+    let readme = "/home/user/p/app/README";
+    assert_eq!(written(readme, None, Some("/home/user")), "~/p/app/README");
+    assert_eq!(written(readme, None, Some("/home/user/")), "~/p/app/README");
+    assert_eq!(written(readme, None, Some("/home/user/p/app")), "README");
+    assert_eq!(written(readme, None, Some("/home/user/p")), "app/README");
+    let own = ScratchDir::new(Path::new(SCRATCH_ROOT), conversation()).unwrap();
+    let plan = format!("{OWN_SCRATCH}/plan.md");
+    assert_eq!(written(&plan, Some(&own), Some("/home/user")), "$SCRATCH/plan.md");
+}
+
 /// The files of an `apply_patch` in the scratch dir show as `$SCRATCH/...` too, also
 /// the new path of a move.
 #[test]

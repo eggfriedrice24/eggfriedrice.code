@@ -269,6 +269,24 @@ fn the_time_of_a_call_starts_at_the_reviewers_allow() {
     }
 }
 
+/// D13: a turn that runs in the home directory names the path of a read from `~`.
+#[test]
+fn a_read_of_a_turn_in_the_home_directory() {
+    let mut start = turn_started();
+    if let Event::TurnStarted { cwd, .. } = &mut start {
+        *cwd = PathBuf::from(HOME);
+    }
+    let script = vec![
+        (0, start),
+        (100, started(1, "read_file", json!({ "path": format!("{HOME}/p/app/README") }))),
+        (200, ended(1, None, None)),
+        completed(None, TurnUndoInfo::default()),
+    ];
+    for rows in same_rows(&script) {
+        assert_eq!(row(&rows, "\u{2713} read"), "  \u{2713} read ~/p/app/README");
+    }
+}
+
 /// D21 (LN7-Calls 5): a delete of more files than efrd lists counts them all on its row.
 #[test]
 fn a_call_that_deleted_more_files_than_efrd_lists() {
