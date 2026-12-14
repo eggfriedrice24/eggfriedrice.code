@@ -596,8 +596,10 @@ pub(crate) fn declared_names(
     (named, needs.view.contains(&NeedView::Mounts))
 }
 
-/// What the model reads for a `needs.bus session` on a machine with no session bus.
-const NO_SESSION_BUS: &str = "needs.bus session: this machine has no session bus";
+/// What the model reads for a `needs.bus session` on a machine with no session bus,
+/// before the review ([`unmet_need`]). The note of a call that ran with no bus filter
+/// is another text (`sandbox::bus::NO_SESSION_BUS`).
+const UNMET_SESSION_BUS: &str = "needs.bus session: this machine has no session bus";
 
 /// Why this machine cannot give a contained call of `conversation` what its `needs`
 /// name, as the model reads it: a desktop with no socket that a call may use, or a
@@ -614,7 +616,7 @@ fn unmet_need(
         }
     }
     (needs.bus == Some(BusKind::Session) && !sandbox.has_session_bus())
-        .then(|| NO_SESSION_BUS.to_owned())
+        .then(|| UNMET_SESSION_BUS.to_owned())
 }
 
 /// True when `call` makes the hidden shell forget sudo's cached credentials before and
