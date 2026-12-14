@@ -36,8 +36,9 @@
 //!
 //! The Lanes build (r016) adds two kinds of fixture. The Lanes boards of rounds 5 and 6
 //! are fixtures like the TM boards (`LN5-<board>.jsonl`, `LN6-<board>.jsonl`, with the
-//! corrections of the build plan), for a check of colours. Each frame that the build
-//! names (`rex-100`, `long-60-note`, ...) is also a plain text file,
+//! corrections of the build plan), for a check of colours, and so are the boards of
+//! rounds 7 and 8 (`LN7-<board>.jsonl`, `LN8-<board>.jsonl`, r017 slice 2). Each frame
+//! that the build names (`rex-100`, `long-60-note`, ...) is also a plain text file,
 //! `fixtures/design/lanes/<name>.txt`, with no look: [`Frame::plain`] reads it,
 //! [`assert_text`] compares the text of a row range with real output, and
 //! [`Frame::row`] finds a row by the start of its text. [`LANES_FRAMES`] names each
@@ -66,8 +67,8 @@ const FIXTURES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/design");
 const LANES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/design/lanes");
 
 /// The prefixes of the boards in the fixtures: the terminal design, and the Lanes boards
-/// of rounds 5 and 6.
-const BOARD_PREFIXES: [&str; 3] = ["TM-", "LN5-", "LN6-"];
+/// of rounds 5 to 8.
+const BOARD_PREFIXES: [&str; 5] = ["TM-", "LN5-", "LN6-", "LN7-", "LN8-"];
 
 /// A plain frame of the Lanes build.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

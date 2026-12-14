@@ -325,6 +325,52 @@ fn the_lanes_boards_have_the_corrections_of_the_plan() {
     assert_eq!(Frame::load("LN6-Depths", 2).unwrap().depth, Depth::NoColor);
 }
 
+#[test]
+fn the_boards_of_rounds_7_and_8_load_with_the_corrections_of_slice_2() {
+    let boards = [
+        ("LN7-Attach", 16),
+        ("LN7-Calls", 19),
+        ("LN7-Copy", 8),
+        ("LN7-Ends", 10),
+        ("LN7-Models", 5),
+        ("LN7-Notices", 13),
+        ("LN7-Status", 12),
+        ("LN7-Wake", 12),
+        ("LN8-Ends", 8),
+        ("LN8-Floor", 17),
+        ("LN8-Pickup", 12),
+        ("LN8-Refusals", 23),
+    ];
+    for (board, count) in boards {
+        let frames = super::board_frames(board).unwrap();
+        assert_eq!(frames.len(), count, "{board}");
+        for frame in &frames {
+            let no_color = frame.caption.as_deref().is_some_and(|c| c.contains("NO_COLOR"));
+            assert_eq!(frame.depth == Depth::NoColor, no_color, "{board} {}", frame.number);
+        }
+    }
+    let texts = |board: &str, number: u32| trimmed(&Frame::load(board, number).unwrap());
+    // G1: the refusal of several commands is one row.
+    assert_eq!(
+        texts("LN7-Calls", 14)[0],
+        "  ! enable rex and check that\u{2026}  refused \u{b7} one command only"
+    );
+    // G2: no SVG row.
+    assert!(texts("LN7-Attach", 3).iter().all(|row| !row.contains("logo.svg")));
+    // G3: one `@` row for each file.
+    assert_eq!(texts("LN7-Attach", 7)[3], "  @ pdf report.pdf 3.4 MB");
+    // G4: a held notice has no row in the turn, and keeps it at a waiting prompt.
+    assert!(texts("LN7-Notices", 5).iter().all(|row| !row.contains("job j7")));
+    assert!(texts("LN7-Notices", 10).iter().any(|row| row.contains("job j7 waits")));
+    // G5 and G7.
+    assert!(texts("LN7-Ends", 11).iter().any(|row| row.contains(" \u{b7} docs/shot.png \u{b7} ")));
+    assert!(texts("LN7-Calls", 25)[0].ends_with("exit 101 \u{b7} 3m 02s"));
+    // Today's look and the options that lost are not there.
+    for (board, number) in [("LN7-Calls", 1), ("LN7-Calls", 22), ("LN8-Refusals", 30)] {
+        assert!(Frame::load(board, number).is_err(), "{board} {number}");
+    }
+}
+
 /// The frames of the long turn and of `,last` are their board frames with the text "The
 /// steer goes into pending ..." as a lane note (the rule of the spec): the board's
 /// answer and the blank rows around it become the rows of the note, 2 columns in, and

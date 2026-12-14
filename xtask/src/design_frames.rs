@@ -40,6 +40,15 @@
 //! file outside the project shows its `~` path in the imv turn (F10, the fix round),
 //! and the hint under the open view of Ctrl+O says `ctrl+o less` (F11, the toggle of
 //! the user decision of 2026-12-08).
+//!
+//! The Lanes boards of rounds 7 and 8 (`LN7-<board>` and `LN8-<board>`, r017 slice 2,
+//! from the same folder) keep the frames of `r017::KEPT`, each by number and caption.
+//! The corrections of the plan of slice 2 (section 6.2) are made in `r017`: a refusal
+//! of a line of several commands is one row with its label cut (G1); an SVG goes as a
+//! path with no reason, so its `@` row goes (G2); several files with a reason get one
+//! `@` row each (G3); a held notice has no row of its own in the turn (G4); the file of
+//! another program is a file in a root (G5); and a time over 1 minute writes its
+//! seconds with two digits (G7).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -97,8 +106,8 @@ impl Depth {
 }
 
 /// The prefixes of the boards that become fixtures: the terminal design, and the Lanes
-/// boards of rounds 5 and 6.
-const BOARDS: &[&str] = &["TM-", "LN5-", "LN6-"];
+/// boards of rounds 5 to 8.
+const BOARDS: &[&str] = &["TM-", "LN5-", "LN6-", "LN7-", "LN8-"];
 
 /// The frames of each Lanes board that stay: the newest round of each subject, with no
 /// light frame. A board that is not named here loses every frame: `LN5-Full`,
@@ -121,6 +130,9 @@ pub(crate) const LANES_KEPT: &[(&str, &[u64])] = &[
 
 /// The frames that the fixture leaves out (spec 2.3), by board and number.
 fn dropped(board: &str, frame: u64) -> bool {
+    if r017::owns(board) {
+        return r017::dropped(board, frame);
+    }
     if board.starts_with("LN") {
         return !LANES_KEPT.iter().any(|(kept, frames)| *kept == board && frames.contains(&frame));
     }
@@ -274,6 +286,9 @@ fn read_tokens(path: &Path) -> anyhow::Result<BTreeMap<String, String>> {
 
 /// The corrections of spec 2.3, on the frame as the board exports it.
 pub(crate) fn correct(board: &str, frame: u64, json: &mut Json) -> anyhow::Result<()> {
+    if r017::owns(board) {
+        r017::correct(board, frame, json)?;
+    }
     let rows = json["rows"].as_array_mut().context("a frame has no rows")?;
     if board.starts_with("LN") {
         correct_lanes(board, frame, rows)?;
@@ -672,5 +687,6 @@ fn resolve(
     }))
 }
 
+mod r017;
 #[cfg(test)]
 mod tests;

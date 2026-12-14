@@ -62,6 +62,10 @@ directories, a store and provider traffic from one place and never from the mach
   `~` path in LN5-Imv) and F11 (the hint under the open view of Ctrl+O says
   `ctrl+o less` in LN6-Full 3, 4, 6 and 7), in truecolor, 16 colours and `NO_COLOR`;
   the light frames and the rounds that lost are not there.
+  `LN7-<board>.jsonl` and `LN8-<board>.jsonl` (r017 slice 2, from the same folder)
+  keep the frames of the kept list of the xtask, each by number and caption, with the
+  corrections G1 to G5 and G7 of the plan of slice 2: today's look and the options
+  that lost are not there. The phone board AP-Floor is not exported.
   `fixtures/design/lanes/<name>.txt` are plain
   frames: text with no look, one file for each name of `LANES_FRAMES`, cut from the
   boards (a row with only U+200B is an empty row). `Frame::plain(name)` reads one, and
