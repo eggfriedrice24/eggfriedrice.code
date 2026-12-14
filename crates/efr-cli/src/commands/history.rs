@@ -39,8 +39,9 @@
 //! forwards or not, with the URL as an OSC 8 link on a terminal. A call that the user
 //! moved to a job with Ctrl+B shows `job j3 · output $SCRATCH/jobs/j3.out · ends in 60
 //! min` and the exits that the answer to the move covered. A turn that a job notice
-//! started shows `↪ a job notice started this turn (not your input)` where a prompt
-//! would stand. `--verbose` adds the text of each notice and the tail of each end, through
+//! started shows one head row in the lane where a prompt would stand, `↪ job j1 (CPU
+//! monitor): a job notice started this turn (not your input)` (LN7-Wake). `--verbose`
+//! adds the text of each notice and the tail of each end, through
 //! `format::lines`, so the output of a job cannot drive the terminal.
 //!
 //! Web search shows as the turn showed it (TM-Web 14, `format::web`): one row for each
@@ -664,8 +665,10 @@ struct Transcript<'a> {
     /// The text of a message that a flush printed before its completion came: a
     /// completion of the same message with the same text prints nothing (C2.8a).
     printed: Option<(TurnId, u32, String)>,
-    /// The turns that a job notice started, whose mark shows once.
+    /// The turns that a job notice started, whose head row shows once.
     woken: HashSet<TurnId>,
+    /// The title of the conversation, which the head row of a job notice turn names.
+    title: Option<&'a str>,
     /// The files outside the roots that the calls of the current group changed, one
     /// entry for each path. A file's line shows at its first change.
     home_changes: Vec<HomeChange>,
@@ -813,6 +816,7 @@ impl<'a> Transcript<'a> {
             partial: None,
             printed: None,
             woken: HashSet::new(),
+            title: shown.head.and_then(|head| head.title.as_deref()),
             home_changes: Vec::new(),
             zone: shown.zone,
             at: None,
@@ -1049,6 +1053,11 @@ impl<'a> Transcript<'a> {
             // NOTE: a steer row stands where the model read the steer, as in the view
             // (`steering_delivered`): a steer typed while a call ran stands after it.
             Event::TurnSteered { text, .. } => self.steers.push((envelope.seq, text.clone())),
+            Event::JobNotice { turn_id, woke: true, .. } if self.woken.insert(*turn_id) => {
+                self.flush();
+                self.wake_head(*turn_id, &envelope.event, after);
+                self.other(&envelope.event);
+            }
             other => {
                 self.flush();
                 self.other(other);
@@ -1197,12 +1206,10 @@ impl<'a> Transcript<'a> {
             Event::TerminalAttached { tty, how, .. } => {
                 self.note(&format::route::attached(tty, *how));
             }
-            Event::JobNotice { turn_id, woke, job_id, text, facts, .. } => {
-                // Each notice of a turn that notices started says so; the mark shows once.
-                if *woke && self.woken.insert(*turn_id) {
-                    self.out.push_str(self.spacing.before(Block::Prompt));
-                    let _ = writeln!(self.out, "{}", jobs::wake_painted(self.options));
-                } else if !*woke {
+            Event::JobNotice { woke, job_id, text, facts, .. } => {
+                // NOTE: the head row of a turn that notices started shows at its first
+                // notice (`take_event`).
+                if !*woke {
                     let rows = jobs::riding_rows(facts.as_deref(), self.home, &self.inner);
                     if rows.is_empty() {
                         self.note(&jobs::notice_rides(job_id));
@@ -2161,6 +2168,29 @@ impl<'a> Transcript<'a> {
     fn note(&mut self, text: &str) {
         self.out.push_str(self.spacing.before(Block::Row));
         self.out.push_str(&format::lane_rows(&render_trace(text, &self.inner), format::LANE));
+    }
+
+    /// The head row of turn `turn`, which the job notice `notice` started, where a prompt
+    /// would stand (`format::jobs::wake_head`, LN7-Wake): it names the jobs of every
+    /// notice that started the turn, from `notice` and the events `after` it, and the
+    /// title of the conversation, in the error colour for a turn that failed.
+    fn wake_head(&mut self, turn: TurnId, notice: &Event, after: &[&EventEnvelope]) {
+        let mut woke: Vec<efr_protocol::JobId> = Vec::new();
+        let mut failed = false;
+        for event in std::iter::once(notice).chain(after.iter().map(|envelope| &envelope.event)) {
+            match event {
+                Event::JobNotice { turn_id, woke: true, job_id, .. }
+                    if *turn_id == turn && !woke.contains(job_id) =>
+                {
+                    woke.push(job_id.clone());
+                }
+                Event::TurnFailed { turn_id, .. } if *turn_id == turn => failed = true,
+                _ => {}
+            }
+        }
+        let head = jobs::wake_head(&woke, self.title, failed, &self.inner);
+        self.out.push_str(self.spacing.before(Block::Prompt));
+        self.out.push_str(&format::lane_rows(&ending::rows(&head, 0, &self.inner), format::LANE));
     }
 
     /// The rows of a job event (`format::jobs::notice_row`), made in the options of the

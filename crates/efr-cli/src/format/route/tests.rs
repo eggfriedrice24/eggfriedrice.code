@@ -8,7 +8,7 @@ use efr_test_support::design::{Depth, Frame, assert_rows};
 use jiff::Timestamp;
 use pretty_assertions::assert_eq;
 
-use super::{Pieces, age, attached, hint_line, model_line, scope_mark, switch_line, wake_line};
+use super::{Pieces, age, attached, hint_line, model_line, scope_mark, switch_line};
 use crate::format::ending::{plain, rows};
 use crate::testing::design_options;
 
@@ -310,17 +310,5 @@ fn a_switch_names_both_sides_as_model_takes_them() {
     assert_eq!(
         plain(&model_line(&subscription, &api, Some((231_000, 24_000)), glyphs)),
         "⇄ openai-api/gpt-5.5  was openai/gpt-5.5 · context compacted 231k → 24k"
-    );
-}
-
-#[test]
-fn a_job_notice_marks_its_turn_without_an_emoji() {
-    assert_eq!(
-        plain(&wake_line(&Glyphs::UNICODE)),
-        "↪ a job notice started this turn (not your input)"
-    );
-    assert_eq!(
-        plain(&wake_line(&Glyphs::ASCII)),
-        "=> a job notice started this turn (not your input)"
     );
 }

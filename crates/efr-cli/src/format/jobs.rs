@@ -3,10 +3,10 @@
 //! end, a line that matched its `watch` pattern, a notice that did not start a turn, a
 //! port that efr forwards or not, with the URL as an OSC 8 link on a terminal), built
 //! by one function ([`notice_row`]) from the facts of the protocol (`JobFacts`) for the
-//! view, `efr history` and `efr jobs stop`, the mark of a turn that a job notice started, the question of
-//! the stop key, the question and the notes of the background key (Ctrl+B) and the
-//! start of a job that the user moved from a running call, and the rows of `efr jobs
-//! list` (with the forwarded ports of a running job, its memory and CPU time from its
+//! view, `efr history` and `efr jobs stop`, the head row of a turn that a job notice
+//! started ([`wake_head`]), the question of the stop key, the question and the notes
+//! of the background key (Ctrl+B) and the start of a job that the user moved from a
+//! running call, and the rows of `efr jobs list` (with the forwarded ports of a running job, its memory and CPU time from its
 //! cgroup or why it has none, and the mark of a moved one).
 //!
 //! A job's command, its output and its tail come from a program, not from efr: every
@@ -28,20 +28,74 @@ use unicode_width::UnicodeWidthStr as _;
 
 use super::status::{separator, short_ago, short_until};
 use super::{
-    Pieces, Tone, cut, cut_pieces, fits, lines, one_line, paint, pieces_width, sandbox, size,
-    words_cut, wrap_dim,
+    Pieces, Tone, cut, cut_pieces, cut_words, fits, lane_fit, lines, one_line, paint, pieces_width,
+    sandbox, size, words_cut, wrap_dim,
 };
 
-/// The words of the line of a turn that a job notice started, not the user, after the
-/// mark of a switch of conversation (`↪`): the view and `efr history` show it where a
+/// The words of the head row of a turn that a job notice started, not the user, after
+/// the jobs and the title: the view, `efr history` and `efr notice` show it where a
 /// prompt would stand.
-pub(crate) const WAKE_WORDS: &str = "a job notice started this turn (not your input)";
+const WAKE_WORDS: &str = "a job notice started this turn (not your input)";
 
-/// The line of a turn that a job notice started, painted: `↪ a job notice started this
-/// turn (not your input)`, the mark in `accent`, the words `muted`.
-pub(crate) fn wake_painted(options: &RenderOptions) -> String {
-    let mark = paint(options.glyphs().conversation, Tone::Accent, options);
-    format!("{mark}{}", paint(&format!(" {WAKE_WORDS}"), Tone::Dim, options))
+/// The words of the head row of a job notice turn when [`WAKE_WORDS`] do not fit
+/// (LN7-Wake at 60 columns).
+const WAKE_SHORT: &str = "a job notice turn (not you)";
+
+/// The fewest columns of a title in the head row of a job notice turn: with less room
+/// the row names no title.
+const WAKE_TITLE_MIN: usize = 6;
+
+/// The head row of a turn that job notices started, in the lane (LN7-Wake, T9 of plan
+/// r017 slice 2): `↪ job j1 (CPU monitor): a job notice started this turn (not your
+/// input)`. It names the jobs of the turn's notices (`jobs j3, j4`) and the title of
+/// the conversation when the caller knows them. When the row does not fit the lane
+/// ([`lane_fit`] of `options`), the words are short (`a job notice turn (not you)`),
+/// then the title is cut after a whole word or left out, then the row is cut. The mark
+/// is in `accent` and the rest muted; for a turn that `failed`, the whole row is in
+/// `error`. The view, `efr history` and `efr notice` all build it here.
+pub(crate) fn wake_head(
+    jobs: &[JobId],
+    title: Option<&str>,
+    failed: bool,
+    options: &RenderOptions,
+) -> Pieces {
+    let glyphs = options.glyphs();
+    let method = options.width_method();
+    let mark = glyphs.conversation;
+    let room = lane_fit(options).saturating_sub(text_width(mark, method) + 1);
+    // NOTE: a job id is `j` and digits (`JobId` refuses any other text), safe to print.
+    let named = match jobs {
+        [] => None,
+        [job] => Some(format!("job {job}")),
+        jobs => {
+            let ids: Vec<&str> = jobs.iter().map(JobId::as_str).collect();
+            Some(format!("jobs {}", ids.join(", ")))
+        }
+    };
+    let title = title.map(one_line).filter(|title| !title.trim().is_empty());
+    let text = |title: Option<&str>, words: &str| match (&named, title) {
+        (Some(named), Some(title)) => format!("{named} ({title}): {words}"),
+        (Some(named), None) => format!("{named}: {words}"),
+        (None, Some(title)) => format!("({title}): {words}"),
+        (None, None) => words.to_owned(),
+    };
+    let head = [WAKE_WORDS, WAKE_SHORT]
+        .into_iter()
+        .map(|words| text(title.as_deref(), words))
+        .find(|head| fits(head, room, method))
+        .unwrap_or_else(|| {
+            // NOTE: the title gets what the short words leave, cut after a whole word.
+            let fixed = text(Some(""), WAKE_SHORT);
+            let left = room.saturating_sub(text_width(&fixed, method));
+            let short = title
+                .as_deref()
+                .filter(|_| left >= WAKE_TITLE_MIN)
+                .map(|title| cut_words(title, left, glyphs.more, method));
+            cut(&text(short.as_deref(), WAKE_SHORT), room, glyphs.more, method)
+        });
+    let (marked, rest) =
+        if failed { (Tone::Failure, Tone::Failure) } else { (Tone::Accent, Tone::Dim) };
+    vec![(mark.to_owned(), marked), (format!(" {head}"), rest)]
 }
 
 /// The note of the stop key when no job of the conversation runs.
@@ -231,7 +285,7 @@ pub(crate) fn notice_row(facts: &JobFacts, home: Option<&Path>, options: &Render
     }
     let glyphs = options.glyphs();
     let method = options.width_method();
-    let (fit, room) = (super::lane_fit(options), super::lane_room(options));
+    let (fit, room) = (lane_fit(options), super::lane_room(options));
     let (mark, tone) = notice_mark(facts, glyphs);
     // NOTE: a muted mark is one muted run with its text, as the boards draw it.
     let gap = if tone == Tone::Dim { Tone::Dim } else { Tone::Plain };
@@ -312,7 +366,7 @@ fn ended_pieces(
 ) -> Pieces {
     let glyphs = options.glyphs();
     let method = options.width_method();
-    let fit = super::lane_fit(options).saturating_sub(taken);
+    let fit = lane_fit(options).saturating_sub(taken);
     let room = super::lane_room(options).saturating_sub(taken);
     let command = words.command.as_deref().map(one_line);
     let pieces = |output: bool, command: Option<&str>, form: GuardForm| -> Pieces {

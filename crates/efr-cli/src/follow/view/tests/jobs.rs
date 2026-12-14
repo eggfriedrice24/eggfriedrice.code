@@ -177,12 +177,26 @@ fn forward_line_outside_turn() {
 
 #[test]
 fn wake_turn_marked_in_view() {
-    // A prompt that waits behind a turn that a job notice started says so, once.
+    // A prompt that waits behind a turn that job notices started says so, once, and
+    // names the jobs of all its notices (LN7-Wake, T9): the row waits for the event
+    // after them.
     let mut view = raw_view();
     view.queue();
-    let (_, err, _) =
-        feed(&mut view, &[notice(other_turn(), true), notice(other_turn(), true)], true);
-    assert_eq!(err, "\u{21aa} a job notice started this turn (not your input)\n");
+    let mut j4 = notice(other_turn(), true);
+    if let Event::JobNotice { job_id, .. } = &mut j4 {
+        *job_id = JobId::nth(4);
+    }
+    let notices = [notice(other_turn(), true), j4, notice(other_turn(), true)];
+    let (_, err, _) = feed(&mut view, &notices, true);
+    assert_eq!(err, "", "the row waits for the last notice");
+    let (_, err, _) = feed(&mut view, &[job_ended(None, &[])], true);
+    assert_eq!(
+        err,
+        "\u{21aa} jobs j3, j4: a job notice started this turn (not your input)\n\
+         \u{2713} job j3 ended after 1h 32m 00s\n"
+    );
+    let (_, err, _) = feed(&mut view, &[notice(other_turn(), true)], true);
+    assert_eq!(err, "", "one head row for the turn");
 
     // A notice that rides in the followed turn is named, and is never the user's.
     let mut view = raw_view();

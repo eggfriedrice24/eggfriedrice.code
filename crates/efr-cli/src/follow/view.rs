@@ -685,8 +685,12 @@ struct Jobs {
     /// The line of each job that a call of this turn started (`job_started`), for the
     /// call's block when it ends.
     lines: HashMap<CallId, String>,
-    /// The turns that a job notice started, whose mark showed.
+    /// The turns that a job notice started, whose head row showed.
     woken: HashSet<TurnId>,
+    /// The turn that job notices start now, with the jobs of its notices so far: its
+    /// head row names them all, so it waits for the first event after the notices,
+    /// which efrd sends in one batch before `turn_started`.
+    waking: Option<(TurnId, Vec<JobId>)>,
     /// The job that the question of the stop key asks about, while it waits for a key.
     stopping: Option<JobId>,
     /// The call that the question of the background key asks about, while it waits for
@@ -1794,6 +1798,15 @@ impl TurnView {
     /// except approvals while this turn waits behind another one. `can_ask` says
     /// whether one-key answers can be read.
     pub(crate) fn event(&mut self, event: &Event, size: Size, can_ask: bool) -> Step {
+        // NOTE: the head row of a job notice turn stands before the first event after
+        // its notices.
+        let head = self.wake_due(event, size);
+        let step = self.take_event(event, size, can_ask);
+        joined(head, step)
+    }
+
+    /// [`event`](Self::event) after the head row of a job notice turn.
+    fn take_event(&mut self, event: &Event, size: Size, can_ask: bool) -> Step {
         self.size = size;
         // NOTE: the presence of the conversation belongs to no turn, and the view
         // follows one conversation.
@@ -2102,7 +2115,9 @@ impl TurnView {
                 }
                 self.whole_note(&line, size)
             }
-            Event::JobNotice { turn_id, woke: true, .. } => self.wake_mark(*turn_id, size),
+            Event::JobNotice { turn_id, woke: true, job_id, .. } => {
+                self.wake_mark(*turn_id, job_id)
+            }
             Event::JobNotice { job_id, facts, .. } => {
                 let options = self.options_of(Block::Row, size);
                 let rows = jobs::riding_rows(facts.as_deref(), self.home.as_deref(), &options);
@@ -2220,7 +2235,9 @@ impl TurnView {
         }
         match event {
             // The turn ahead is one that a job notice started, not the user.
-            Event::JobNotice { turn_id, woke: true, .. } => self.wake_mark(*turn_id, size),
+            Event::JobNotice { turn_id, woke: true, job_id, .. } => {
+                self.wake_mark(*turn_id, job_id)
+            }
             Event::ToolCallStarted { call_id, tool, input, launch, .. } => {
                 self.tools.insert(*call_id, tool.clone());
                 if let Some(command) = format::command_of(input) {

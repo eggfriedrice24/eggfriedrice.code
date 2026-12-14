@@ -1621,15 +1621,17 @@ async fn a_prompt_behind_a_turn_that_a_job_notice_started_says_so() {
             };
             conn.reply(id, &page).await;
             let sub = subscribed(&mut conn, 10).await;
-            shows(&seen, "a job notice started this turn (not your input)").await;
+            // NOTE: the head row names the jobs of all notices of the turn, so it waits
+            // for the event after them.
             conn.item(sub, &item(11, started(turn()))).await;
+            shows(&seen, "a job notice started this turn (not your input)").await;
             conn.item(sub, &item(12, turn_completed())).await;
             conn.until_closed().await;
         }))
         .await;
     result.unwrap();
     assert_eq!(
-        out.matches("\u{21aa} a job notice started this turn (not your input)").count(),
+        out.matches("\u{21aa} job j1: a job notice started this turn (not your input)").count(),
         1,
         "{}",
         readable(&out)

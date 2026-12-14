@@ -10,7 +10,7 @@ use pretty_assertions::assert_eq;
 
 use super::{
     ListRow, end_details, event_rows, link_of, linked, list, minutes, move_exit, move_risk,
-    moved_exits, not_moved, notice_row, output_name, ports, started, tail_lines,
+    moved_exits, not_moved, notice_row, output_name, ports, started, tail_lines, wake_head,
 };
 use crate::format::{LANE, Tone, lane_options, lane_rows, paint};
 use crate::testing::{bare, design_options, job, now};
@@ -904,4 +904,66 @@ fn the_list_names_what_the_guard_found() {
     let both = JobFacts::of(&floor_job(FloorKinds::Both)).unwrap();
     assert!(state(Some(&both)).contains("stopped (git settings and "), "{}", state(Some(&both)));
     assert!(state(None).contains("stopped (a protected change)"), "{}", state(None));
+}
+
+/// The head row of a job notice turn in the lane of `options`, with its newline.
+fn wake_row(jobs: &[JobId], title: Option<&str>, failed: bool, options: &RenderOptions) -> String {
+    let lane = lane_options(options);
+    laned(&crate::format::ending::rows(&wake_head(jobs, title, failed, &lane), 0, &lane))
+}
+
+/// The head row of LN7-Wake, cell by cell in every frame: the long words at 100
+/// columns, the short ones at 60, the error colour for a failed turn.
+#[test]
+fn the_head_row_of_a_job_notice_turn_is_ln7_wake() {
+    let jobs = [JobId::nth(1)];
+    for number in 4..=15 {
+        let frame = Frame::load("LN7-Wake", number).unwrap();
+        let failed = frame.caption.as_deref().is_some_and(|caption| caption.starts_with("Failed"));
+        let options = design_options(frame.depth, frame.cols);
+        let row = wake_row(&jobs, Some("CPU monitor"), failed, &options);
+        assert_rows(&frame, 1..=1, &row, frame.depth);
+    }
+}
+
+/// The head row with no title and with two jobs (T9 of plan r017 slice 2), a long
+/// title cut after a whole word, and the ASCII mark.
+#[test]
+fn the_head_row_names_the_jobs_and_fits_its_lane() {
+    let plain = |jobs: &[JobId], title: Option<&str>, cols: u16, glyphs: &'static Glyphs| {
+        let options = RenderOptions::new(cols).with_colour(ColourMode::None).with_glyphs(glyphs);
+        bare(&wake_row(jobs, title, false, &options)).trim_end().to_owned()
+    };
+    let (j1, two) = ([JobId::nth(1)], [JobId::nth(3), JobId::nth(4)]);
+    let unicode = &Glyphs::UNICODE;
+    assert_eq!(
+        plain(&j1, None, 100, unicode),
+        "  \u{21aa} job j1: a job notice started this turn (not your input)"
+    );
+    assert_eq!(
+        plain(&two, Some("CPU monitor"), 100, unicode),
+        "  \u{21aa} jobs j3, j4 (CPU monitor): a job notice started this turn (not your input)"
+    );
+    assert_eq!(
+        plain(&two, Some("CPU monitor"), 60, unicode),
+        "  \u{21aa} jobs j3, j4 (CPU monitor): a job notice turn (not you)"
+    );
+    assert_eq!(
+        plain(&j1, None, 100, &Glyphs::ASCII),
+        "  => job j1: a job notice started this turn (not your input)"
+    );
+    // NOTE: a title that does not fit with the short words is cut after a whole word,
+    // and one with too little room is left out.
+    let long = Some("watch the CPU temperature while the release build runs");
+    assert_eq!(
+        plain(&j1, long, 60, unicode),
+        "  \u{21aa} job j1 (watch the CPU\u{2026}): a job notice turn (not you)"
+    );
+    assert_eq!(plain(&j1, long, 40, unicode), "  \u{21aa} job j1: a job notice turn (not you)");
+    let row = plain(&two, long, 30, unicode);
+    assert_eq!(row, "  \u{21aa} jobs j3, j4: a job notice\u{2026}");
+    // NOTE: off a terminal the row is never cut.
+    let off = RenderOptions::new(40).with_terminal(false);
+    let row = bare(&wake_row(&j1, long, false, &off));
+    assert!(row.ends_with("runs): a job notice started this turn (not your input)\n"), "{row}");
 }

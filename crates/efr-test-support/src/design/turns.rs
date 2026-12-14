@@ -53,6 +53,10 @@
 //!   LN8-Floor 2, and the turn of the next prompt where its notice rides. 4 s, `ctx 2%`.
 //! - [`background_job`]: the b1 turn of the real run of slice 1 (M3), where a
 //!   background job ends while the short answer streams, or after it.
+//! - [`wake`]: the turn of LN7-Wake that the notice of job j1 starts, on
+//!   `anthropic-api`: a read of the output of j1, then [`WAKE_FINISHED`],
+//!   [`WAKE_LONGER`] or, with no answer, the failed login of [`WAKE_FAILED`]. 9 s,
+//!   `ctx 12%`.
 //!
 //! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`] and
 //! [`stopped_clean`] runs in `auto`, in a project. The scripts hold the events that the build
@@ -1059,6 +1063,99 @@ pub fn background_job(answer: &str, split: usize) -> Vec<(i64, Event)> {
     script.push((4_500, update(first.len(), rest)));
     script.push((5_000, self::answer(0, answer)));
     script.push((7_000, turn_completed(10_000, None, None)));
+    script
+}
+
+/// The title of the conversation of LN7-Wake.
+pub const WAKE_TITLE: &str = "CPU monitor";
+
+/// The answer of LN7-Wake "Finished": 6 rows at 100 columns, 9 at 60.
+pub const WAKE_FINISHED: &str =
+    "The CPU reached **86\u{b0}C** at 14:02, above the 80\u{b0}C mark of the monitor.
+
+- it stayed above 80\u{b0}C for 3 minutes, while `cargo build --release` ran
+- the fan ran at 2400 rpm, and the CPU did not throttle
+
+The monitor goes on until 15:00. I tell you again if it passes 90\u{b0}C.
+";
+
+/// The answer of LN7-Wake "Longer than its room": 14 rows at 100 columns, 17 at 60.
+/// The second list starts with `*`, so it is a list of its own.
+pub const WAKE_LONGER: &str =
+    "The CPU reached **86\u{b0}C** at 14:02, above the 80\u{b0}C mark of the monitor.
+
+- it stayed above 80\u{b0}C for 3 minutes, while `cargo build --release` ran
+- the fan ran at 2400 rpm, and the CPU did not throttle
+
+* the GPU stayed at 61\u{b0}C
+* the room sensor of Home Assistant read 24\u{b0}C
+
+## What I would change
+
+Raise the mark to 85\u{b0}C for the release build, so a long build does not wake me.
+
+- keep 80\u{b0}C for the other builds
+- stop the monitor at 15:00
+";
+
+/// The reason of LN7-Wake "Failed".
+pub const WAKE_FAILED: &str = "the login of anthropic-api expired at 14:02";
+
+/// The scratch root of the conversations of the frames, as `hello` names it.
+pub const SCRATCH_ROOT: &str = "/home/u/.local/share/efr/scratch";
+
+/// The turn of LN7-Wake in the conversation `conversation`, in the project `~/p/app` on
+/// `anthropic-api`: the notice of job j1, a watch of the CPU, starts it; a read of the
+/// output of j1 in the scratch dir of the conversation; then `answer`, or with none a
+/// failure of the login ([`WAKE_FAILED`]). 9 s, `ctx 12%`.
+pub fn wake(conversation: efr_protocol::ConversationId, answer: Option<&str>) -> Vec<(i64, Event)> {
+    let notice = Event::JobNotice {
+        conversation_id: conversation,
+        turn_id: turn(),
+        job_id: JobId::nth(1),
+        notice_kind: NoticeKind::Watch,
+        woke: true,
+        source_seq: efr_protocol::Seq::new(1),
+        not_user_input: true,
+        text: String::new(),
+        facts: None,
+    };
+    let mut start = turn_started("p/app");
+    if let Event::TurnStarted { settings: Some(settings), .. } = &mut start {
+        settings.provider = Some("anthropic-api".to_owned());
+    }
+    // NOTE: the name of a scratch dir ends in the last 8 hex digits of its conversation.
+    let hex = conversation.as_uuid().simple().to_string();
+    let dir = format!("2026-12-14-cpu-monitor-{}", hex.split_at(24).1);
+    let path = format!("{SCRATCH_ROOT}/{dir}/jobs/j1.out");
+    let mut script = vec![
+        (0, notice),
+        (0, start),
+        (1_000, started(1, "read_file", json!({ "path": path }), false)),
+        (1_100, passed(1, "")),
+    ];
+    match answer {
+        Some(text) => {
+            script.push((8_000, self::answer(0, text)));
+            script.push((9_000, turn_completed(24_000, None, None)));
+        }
+        None => script.push((
+            9_000,
+            Event::TurnFailed {
+                turn_id: turn(),
+                error: efr_protocol::ErrorBody {
+                    code: efr_protocol::ErrorCode::Unauthorized,
+                    message: WAKE_FAILED.to_owned(),
+                    data: None,
+                },
+                usage: None,
+                context: None,
+                changes: None,
+                undo: None,
+                account_out: None,
+            },
+        )),
+    }
     script
 }
 

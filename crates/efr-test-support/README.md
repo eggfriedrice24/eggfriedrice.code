@@ -127,7 +127,10 @@ directories, a store and provider traffic from one place and never from the mach
   the job j3 that the surface guard stopped in LN8-Floor 2 (`FloorKinds::Git`,
   `Folder` or `Both`) and the turn where its notice rides, `background_job(answer,
   split)` for the b1 turn of the real run of slice 1 (a background job that ends
-  before the answer or while it streams), and the commands
+  before the answer or while it streams), `wake(conversation, answer)` for the turn of
+  LN7-Wake that the notice of job j1 starts (a read of its output in the scratch dir
+  of `conversation` under `SCRATCH_ROOT`, then `WAKE_FINISHED`, `WAKE_LONGER` or,
+  with no answer, the failed login of `WAKE_FAILED`), and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()`, `clean_home()`, `refused_deletes()`, `rebuild()` and

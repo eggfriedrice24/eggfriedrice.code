@@ -501,3 +501,21 @@ fn the_rows_of_notices_that_ride_in_a_turn() {
         assert!(rows[5].starts_with("  \u{2713} read "), "{rows:#?}");
     }
 }
+
+/// D2 (LN7-Wake): the turn that a job notice started opens with one head row that names
+/// its job in both, then its work and its answer. The transcript shows no model row
+/// for a turn with no settings.
+#[test]
+fn the_turn_of_a_job_notice() {
+    let conversation = "019a9b11-3d00-7a10-8b20-000000000001".parse().unwrap();
+    let mut script = turns::wake(conversation, Some(turns::WAKE_FINISHED));
+    for (_, event) in &mut script {
+        if let Event::TurnStarted { settings, .. } = event {
+            *settings = None;
+        }
+    }
+    for rows in same_rows(&script) {
+        assert!(rows[0].starts_with("  \u{21aa} job j1: a job notice "), "{rows:#?}");
+        assert!(rows[1].starts_with("  \u{2713} read "), "{rows:#?}");
+    }
+}

@@ -79,15 +79,6 @@ fn event_line(mark: &str, sentence: &str, rest: &str) -> Pieces {
     line
 }
 
-/// The `↪` line of a turn that a job notice started, not the user (spec 1.4): the mark
-/// in `accent` and the sentence muted, as a notice.
-pub(crate) fn wake_line(glyphs: &Glyphs) -> Pieces {
-    vec![
-        (glyphs.conversation.to_owned(), Tone::Accent),
-        (format!(" {}", super::jobs::WAKE_WORDS), Tone::Dim),
-    ]
-}
-
 /// `in app`, or `at home`.
 fn in_scope(scope: &RouteLabel) -> String {
     match (&scope.scope, &scope.name) {

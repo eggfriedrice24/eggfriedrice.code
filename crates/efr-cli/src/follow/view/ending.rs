@@ -17,8 +17,8 @@
 //! interrupt, what goes again.
 
 use efr_protocol::{
-    Attachment, AttachmentId, EffectiveSettings, Event, FileChanges, Mode, Scope, SwitchedModel,
-    TurnId, TurnUndoInfo,
+    Attachment, AttachmentId, EffectiveSettings, Event, FileChanges, JobId, Mode, Scope,
+    SwitchedModel, TurnId, TurnUndoInfo,
 };
 use efr_render::RenderOptions;
 use jiff::Timestamp;
@@ -662,14 +662,50 @@ impl TurnView {
             Some(Box::new(Ended { completed, changes: changes.cloned(), undo: undo.cloned() }));
     }
 
-    /// The mark of turn `turn`, which a job notice started: once, however many notices
-    /// it takes (spec 1.4: `↪ a job notice started this turn (not your input)`).
-    pub(super) fn wake_mark(&mut self, turn: TurnId, size: Size) -> Step {
-        if !self.jobs.woken.insert(turn) {
+    /// Takes a notice of `job` that started turn `turn`. The head row of the turn shows
+    /// once, however many notices it takes, and names the jobs of all of them
+    /// ([`wake_due`](Self::wake_due)), so it waits for the event after them.
+    pub(super) fn wake_mark(&mut self, turn: TurnId, job: &JobId) -> Step {
+        if self.jobs.woken.contains(&turn) {
             return Step::default();
         }
-        let line = route::wake_line(self.options.glyphs());
-        self.row(&line, size)
+        match &mut self.jobs.waking {
+            Some((waking, jobs)) if *waking == turn => {
+                if !jobs.contains(job) {
+                    jobs.push(job.clone());
+                }
+            }
+            waking => *waking = Some((turn, vec![job.clone()])),
+        }
+        Step::default()
+    }
+
+    /// The head row of the turn that job notices started (`format::jobs::wake_head`,
+    /// LN7-Wake), once `event` is not one more of its notices: `↪ job j1: a job notice
+    /// started this turn (not your input)`. The view knows no title of the
+    /// conversation.
+    pub(super) fn wake_due(&mut self, event: &Event, size: Size) -> Step {
+        let more = |turn: TurnId| matches!(event, Event::JobNotice { turn_id, woke: true, .. } if *turn_id == turn);
+        match self.jobs.waking.take() {
+            Some((turn, jobs)) if !more(turn) => {
+                self.jobs.woken.insert(turn);
+                self.rendered_as(
+                    Block::Row,
+                    |options| {
+                        end_lines::rows(
+                            &format::jobs::wake_head(&jobs, None, false, options),
+                            0,
+                            options,
+                        )
+                    },
+                    size,
+                )
+            }
+            waking => {
+                self.jobs.waking = waking;
+                Step::default()
+            }
+        }
     }
 }
 

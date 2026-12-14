@@ -2080,9 +2080,21 @@ fn wake_turn_marked_in_history() {
         "{plain}"
     );
     assert_eq!(
-        plain.matches("\u{21aa} a job notice started this turn (not your input)\n").count(),
+        plain
+            .matches("  \u{21aa} job j1: a job notice started this turn (not your input)\n")
+            .count(),
         1,
-        "one mark for the turn, however many notices it took: {plain}"
+        "one head row for the turn, however many notices it took: {plain}"
+    );
+    // NOTE: the head row names the title of the conversation when efrd named it
+    // (LN7-Wake).
+    let head =
+        super::Head { title: Some("CPU monitor".to_owned()), place: "app".to_owned(), turns: 2 };
+    let titled =
+        transcript(conversation(), &page, &Shown { head: Some(&head), ..shown_in(&options) });
+    assert!(
+        titled.contains("  \u{21aa} job j1 (CPU monitor): a job notice started this turn"),
+        "{titled}"
     );
     assert!(!plain.contains("mismatched"), "the tail shows only with --verbose: {plain}");
 
