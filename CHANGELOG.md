@@ -28,8 +28,8 @@ into the GitHub release notes, and it stops when the section is missing.
 - The full form of a call shows how many earlier lines of its output it leaves out,
   such as `… 212 earlier lines`.
 - `efr history --json` prints the daemon's answer for scripts.
-- The status row and the prompt corner say when another terminal runs a turn in the
-  same project or folder.
+- The status row, the row of a running command and the prompt corner say when another
+  terminal runs a turn in the same project or folder.
 - efr waits when Ghostty asks for clipboard access, and Esc gives up.
 - An attachment that goes as a path says why, on its chip and to the model.
 - The row of a new protected path in the quarantine says what the path does, such as
