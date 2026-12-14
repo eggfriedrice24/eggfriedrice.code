@@ -1307,15 +1307,16 @@ type SandboxParts = (
 /// A sandbox service with its dirs in `root` and efr's data root at `data`, whose home
 /// is `home`, with the default engine of that home.
 async fn sandbox_in(root: &Path, data: &Path, home: &Path) -> SandboxParts {
-    sandbox_on(root, data, home, crate::sandbox::HostFacts::default()).await
+    sandbox_on(root, data, home, crate::sandbox::HostFacts::default(), None).await
 }
 
-/// [`sandbox_in`] on the machine facts `host`.
+/// [`sandbox_in`] on the machine facts `host`, with the launcher `source` to copy.
 async fn sandbox_on(
     root: &Path,
     data: &Path,
     home: &Path,
     host: crate::sandbox::HostFacts,
+    source: Option<PathBuf>,
 ) -> SandboxParts {
     let clock = TestClock::new();
     let store = efr_test_support::TestStore::open(clock.shared()).await.unwrap();
@@ -1325,7 +1326,7 @@ async fn sandbox_on(
         dirs: dirs.clone(),
         home: Home::new(home).unwrap(),
         host,
-        source: None,
+        source,
         seams: crate::sandbox::Seams::default(),
         registry: dirs.config().join("projects.toml"),
         writer: store.writer().clone(),
@@ -1353,9 +1354,31 @@ async fn sandboxed_on(
 ) -> DaemonToolbox {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let (sandbox, engine, _clock, _store) = sandbox_on(root, &root.join("d"), &home, host).await;
+    let (sandbox, engine, _clock, _store) =
+        sandbox_on(root, &root.join("d"), &home, host, None).await;
     let (toolbox, _settings) = toolbox_with(&home, settings);
     toolbox.with_sandbox(sandbox, engine.subscribe())
+}
+
+/// A fake `efr-sbx` below `root` whose probe finds the sandbox ready; it runs no call.
+fn ready_launcher(root: &Path) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let report = efr_sandbox::ProbeReport {
+        bwrap: Some(PathBuf::from("/usr/bin/bwrap")),
+        landlock_abi: Some(10),
+        ..efr_sandbox::ProbeReport::default()
+    };
+    let lib = root.join("lib");
+    std::fs::create_dir_all(&lib).unwrap();
+    let answer = lib.join("probe.json");
+    std::fs::write(&answer, report.to_json().unwrap()).unwrap();
+    let launcher = lib.join("efr-sbx");
+    // NOTE: the probe runs the launcher with the PATH of the host facts, which is empty.
+    std::fs::write(&launcher, format!("#!/bin/sh\nexec /bin/cat '{}'\n", answer.display()))
+        .unwrap();
+    std::fs::set_permissions(&launcher, std::fs::Permissions::from_mode(0o755)).unwrap();
+    launcher
 }
 
 /// A temp dir and its path with every link resolved.
@@ -1496,9 +1519,20 @@ pub(super) async fn kept(root: &Path, settings: Settings) -> Kept {
 
 /// [`kept`] with efr's data root at `data`.
 pub(super) async fn kept_in(root: &Path, data: &Path, settings: Settings) -> Kept {
+    kept_with(root, data, settings, None).await
+}
+
+/// [`kept`] whose sandbox service copies the launcher `source` and probes it, when
+/// given.
+async fn kept_with(root: &Path, data: &Path, settings: Settings, source: Option<PathBuf>) -> Kept {
     let home = root.join("home");
     std::fs::create_dir_all(&home).unwrap();
-    let (sandbox, engines, clock, _store) = sandbox_in(root, data, &home).await;
+    let probes = source.is_some();
+    let host = crate::sandbox::HostFacts::default();
+    let (sandbox, engines, clock, _store) = sandbox_on(root, data, &home, host, source).await;
+    if probes {
+        sandbox.probe(&settings).await;
+    }
     let locations =
         Locations::new(&home).unwrap().with_project(KEPT_PROJECT, home.join("work/app"));
     engines.send_replace(Arc::new(Engine::with_defaults(locations.unwrap())));
@@ -1858,6 +1892,48 @@ async fn full_covered_line_stops_when_coverage_changes_before_it_runs() {
     assert!(outcome.is_error, "{outcome:?}");
     assert_eq!(outcome.output, crate::tools::COVERAGE_CHANGED);
     assert!(app.join("build/out.txt").exists());
+}
+
+/// A2 (efr's r017 slice 1 preview): a contained call whose covered ask is no longer
+/// covered under its plan lock does not start, and the target that efrd made for its
+/// `needs.write` goes with its call dir.
+#[tokio::test]
+async fn a_stop_by_the_cover_check_removes_the_target_that_efrd_made() {
+    use efr_permissions::CoverAsk;
+    use efr_protocol::{Grant, Launch};
+
+    let (_temp, root) = canonical_temp();
+    let mut settings = Settings::default();
+    settings.snapshot.max_file_mib = 1;
+    let launcher = ready_launcher(&root);
+    let kept = kept_with(&root, &root.join("d"), settings, Some(launcher)).await;
+    let app = kept_project(&kept);
+    std::fs::create_dir_all(app.join("build")).unwrap();
+    std::fs::write(app.join("build/out.txt"), "out\n").unwrap();
+    let target = kept.home.join("out.txt");
+    let mut need = home_write(&target);
+    need.grants = vec![Grant::Write { path: target.clone() }];
+    need.bind = Some(efr_permissions::WriteBind::MakeFile);
+    need.copies = Vec::new();
+    need.backup_before_write = false;
+    need.covered = None;
+    let input = json!({"command": "rm -r app/build && echo hi > ~/out.txt"});
+    let mut call = kept_call(&kept, 2, 1, "shell", input);
+    let grants = vec![Grant::Write { path: target.clone() }];
+    call.context = call.context.with_launch(Launch::Contained { grants }).with_exits(vec![need]);
+    let ask = CoverAsk::Path(app.join("build"));
+    let answers =
+        kept.toolbox.cover_facts(&call.context, std::slice::from_ref(&ask), Vec::new()).await;
+    assert!(answers[0].1.is_covered(), "{answers:?}");
+    std::fs::write(app.join("build/big.bin"), vec![1_u8; 2 * 1024 * 1024]).unwrap();
+
+    let mut sink = |_: &str, _: u64| {};
+    let outcome = kept.toolbox.invoke(call, &mut sink).await;
+
+    assert!(outcome.is_error, "{outcome:?}");
+    assert_eq!(outcome.output, crate::tools::COVERAGE_CHANGED);
+    assert!(!target.exists(), "the target that efrd made goes with the call");
+    assert!(app.join("build/out.txt").exists(), "the line did not run");
 }
 
 #[tokio::test]
