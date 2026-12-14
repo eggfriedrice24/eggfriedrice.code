@@ -31,6 +31,7 @@ into the GitHub release notes, and it stops when the section is missing.
 - The status row and the prompt corner say when another terminal runs a turn in the
   same project or folder.
 - efr waits when Ghostty asks for clipboard access, and Esc gives up.
+- An attachment that goes as a path says why, on its chip and to the model.
 
 ### Changed
 
@@ -128,6 +129,9 @@ into the GitHub release notes, and it stops when the section is missing.
 - When you click Deny in the clipboard dialog of Ghostty, the paste stays on, and the
   line says how to allow the read for good. Only `clipboard-read = deny` turns the
   paste off for the shell.
+- The `@` row of a prompt is muted. When a file has a reason, each file gets its own
+  row. A row that is too wide breaks only between two files, or before `as a path`,
+  and goes on 2 columns in. A broken image shows the kind `image`, not `file`.
 
 ### Fixed
 
