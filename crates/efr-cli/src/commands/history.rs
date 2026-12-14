@@ -2134,12 +2134,10 @@ impl<'a> Transcript<'a> {
     fn dim_line(&mut self, line: &str) {
         // NOTE: the room of the lane, from the options of the lane: each row stands
         // after `INDENT`.
-        let room = format::lane_fit(&self.inner);
         let text = line.trim_start();
         let indent = &line[..line.len() - text.len()];
         // NOTE: the indent is spaces, so its length is its width.
-        let room = room.saturating_sub(indent.len()).max(1);
-        let rows = format::wrap_hanging(text, room, format::DIM_HANG, self.inner.width_method());
+        let rows = format::wrap_dim(text, indent.len(), &self.inner);
         // NOTE: a blank line stays a blank row.
         let rows = if rows.is_empty() { vec![String::new()] } else { rows };
         for row in rows {

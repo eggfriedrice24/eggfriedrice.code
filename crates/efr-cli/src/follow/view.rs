@@ -2784,8 +2784,7 @@ impl TurnView {
             // 2 columns further in, as a row of the full form.
             let options = self.options_of(Block::Note, self.size);
             let lines: Vec<String> = if options.is_terminal() {
-                let room = format::lane_fit(&options);
-                format::wrap_hanging(&trace, room, format::DIM_HANG, options.width_method())
+                format::wrap_dim(&trace, 0, &options)
             } else {
                 vec![trace]
             };

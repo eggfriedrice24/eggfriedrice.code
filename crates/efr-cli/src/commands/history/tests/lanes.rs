@@ -289,10 +289,11 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     let shown = |script: Vec<(i64, Event)>, verbose: bool| {
         bare(&history(&page_of(script, None), Depth::NoColor, 100, false, verbose))
     };
-    let reason = "(low risk; you asked";
+    let reason = "(low risk; you";
     let verbose = shown(turns::imv_follow_up(), true);
-    // NOTE: at 100 columns the reason wraps at its words, each next row 2 columns in.
-    assert!(verbose.contains("\n    to make imv the default viewer)\n"), "{verbose}");
+    // NOTE: at 100 columns the reason wraps at its words before the last column, each
+    // next row 2 columns in.
+    assert!(verbose.contains("\n    asked to make imv the default viewer)\n"), "{verbose}");
     let allowed = verbose.find("\u{2713} allowed \u{b7} write").expect(&verbose);
     let reasoned = verbose.find(reason).expect(&verbose);
     assert!(allowed < reasoned, "{verbose}");
@@ -304,7 +305,8 @@ fn verbose_adds_the_reasons_of_the_reviewer_and_the_tokens() {
     assert!(!plain.contains(reason) && !plain.contains(" in \u{b7} "), "{plain}");
     assert!(plain.contains("\u{2713} done  19s \u{b7} ctx 7%\n"), "{plain}");
 
-    let verbose = shown(rex_refused(), true);
+    // NOTE: the rationale wraps at its words, so its rows join with one space.
+    let verbose = shown(rex_refused(), true).split_whitespace().collect::<Vec<_>>().join(" ");
     let refused = verbose.find("! enable rex and check that it runs").expect(&verbose);
     let rationale = verbose.find(REX_RATIONALE).expect(&verbose);
     assert!(refused < rationale, "the rationale stands under the refusal: {verbose}");

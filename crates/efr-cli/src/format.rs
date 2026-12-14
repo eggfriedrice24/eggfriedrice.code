@@ -920,16 +920,18 @@ pub(crate) fn wrap_words(
 /// the sandbox or a reason of the reviewer, stands further in than its first row.
 pub(crate) const DIM_HANG: usize = 2;
 
-/// All of `text` wrapped at its words in `room` columns ([`wrap_words`]), each next row
-/// after `hang` spaces, so it stands `hang` columns further in than the first row.
-pub(crate) fn wrap_hanging(
-    text: &str,
-    room: usize,
-    hang: usize,
-    method: WidthMethod,
-) -> Vec<String> {
-    let rows = wrap_words(text, room, hang, usize::MAX, method).rows.into_iter();
-    let spaces = " ".repeat(hang);
+/// All of the dim line `text` in the lane of `options`, after `taken` columns: whole
+/// when it fits as a row that stays whole ([`lane_fit`]), else wrapped at its words in
+/// [`lane_room`] ([`wrap_words`]), so a wrapped row never ends in the last column
+/// (D22). Each next row stands [`DIM_HANG`] columns further in than the first row.
+pub(crate) fn wrap_dim(text: &str, taken: usize, options: &RenderOptions) -> Vec<String> {
+    let method = options.width_method();
+    if fits(text, lane_fit(options).saturating_sub(taken).max(1), method) {
+        return vec![text.to_owned()];
+    }
+    let room = lane_room(options).saturating_sub(taken).max(1);
+    let rows = wrap_words(text, room, DIM_HANG, usize::MAX, method).rows.into_iter();
+    let spaces = " ".repeat(DIM_HANG);
     rows.enumerate().map(|(at, row)| if at == 0 { row } else { format!("{spaces}{row}") }).collect()
 }
 
