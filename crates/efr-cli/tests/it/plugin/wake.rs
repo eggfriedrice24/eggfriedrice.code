@@ -14,7 +14,8 @@ use efr_test_support::Wait;
 use pretty_assertions::assert_eq;
 use rustix::fs::{Mode, OFlags};
 
-use super::{Home, notice, plugin, zsh_tests_enabled};
+use super::{Home, args, notice, plugin, zsh_tests_enabled};
+use crate::fake_daemon::Conn;
 
 /// Sends prompt `n` from the terminal [`TTY`] and follows its turn to the end with
 /// `client`, which has no terminal: so the daemon leaves the terminal a notice.
@@ -337,4 +338,337 @@ fn e2e_a_body_from_the_fifo_cannot_send_an_escape() {
     let clean: String = format!("app: a]0;pwned question waits {long}").chars().take(200).collect();
     assert!(screen.contains(&osc(&clean)), "{screen:?}");
     assert!(!screen.contains("\x1b]0;"), "{screen:?}");
+}
+
+// --- the marked lines of efr notice (D1 of r017 slice 2, ADR 0032) -----------------
+
+/// The conversation of the marked lines.
+const MARKED: &str = "019a9b11-3d00-7a10-8b20-000000000001";
+
+/// The plain text of the end of the job notice turn of LN7-Wake, as efrd writes it.
+const WAKE_TEXT: &str = "efr: job notice turn finished (job j1): CPU monitor; ,last shows it";
+
+/// A marked line of the notice file for the events `first` to `last`, with `text` as its
+/// muted piece.
+fn marked(first: u64, last: u64, text: &str) -> String {
+    format!("view:{MARKED}:{first}-{last}\t\tmuted\t{text}")
+}
+
+/// The notice file of `/dev/pts/77` under the runtime root of `home` with `lines`, then
+/// `_efr_print_notices` with the variables `env`: what it printed, and each `efr` call.
+fn printed(home: &Home, env: &[(&str, &str)], lines: &[&str], script: &str) -> String {
+    let runtime = home.path().join("runtime");
+    notice(&runtime, &lines.join("\n"));
+    let [shown, stderr] =
+        run_at_pts_77(home, &runtime, env, &format!("{script}\n_efr_print_notices"));
+    assert_eq!(stderr, "");
+    shown
+}
+
+#[test]
+fn e2e_marked_lines_that_follow_one_another_run_efr_notice_once() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    home.output("notice", "ROWS\n");
+    let lines = [
+        "efr: turn finished: deploy the app".to_owned(),
+        marked(12, 17, WAKE_TEXT),
+        marked(18, 18, "efr: job j2 ended"),
+        marked(19, 19, "efr: job j3 ended"),
+        "muted\tefr: a later line".to_owned(),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    let shown = printed(&home, &[], &lines, "");
+
+    assert_eq!(shown, "efr: turn finished: deploy the app\nROWS\nefr: a later line\n");
+    let first = format!("{MARKED}:12-17");
+    let (second, third) = (format!("{MARKED}:18-18"), format!("{MARKED}:19-19"));
+    assert_eq!(args(&home.calls()), [vec!["notice", &first, &second, &third]]);
+}
+
+#[test]
+fn e2e_a_failed_efr_notice_prints_the_plain_text_of_each_marked_line() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let lines = [marked(12, 17, WAKE_TEXT), marked(18, 18, "efr: job j2 ended")];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    let shown = printed(&home, &[("FAKE_EXIT", "1")], &lines, "");
+
+    assert_eq!(shown, format!("{WAKE_TEXT}\nefr: job j2 ended\n"));
+    assert_eq!(home.calls().len(), 1);
+}
+
+#[test]
+fn e2e_a_line_with_no_mark_starts_no_program() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let lines = [
+        "efr: turn finished: deploy the app".to_owned(),
+        "warning\tefr: a question waits".to_owned(),
+        // A field that looks like a mark, with a text after it, is no mark.
+        format!("view:{MARKED}:12-17\tmuted\tefr: text after the mark"),
+        // Not an id, and not a range.
+        "view:$(touch x):12-17\t\tmuted\tefr: no id".to_owned(),
+        format!("view:{MARKED}:12-x\t\tmuted\tefr: no range"),
+        format!("view:{MARKED}:12-17"),
+    ];
+    let lines: Vec<&str> = lines.iter().map(String::as_str).collect();
+
+    let shown = printed(&home, &[], &lines, "");
+
+    assert!(home.calls().is_empty(), "{:?}", args(&home.calls()));
+    assert!(shown.starts_with("efr: turn finished: deploy the app\nefr: a question waits\n"));
+    assert!(!home.path().join("x").exists());
+}
+
+/// `_efr_print_notices` and `_efr_print_painted` of the plugin of 0.0.16, which a shell
+/// that runs it has: a line with tabs is pieces `<role><tab><text>`.
+const PRINT_OF_0_0_16: &str = r#"
+_efr_print_painted() {
+  emulate -L zsh
+  local out= REPLY
+  while (( $# >= 2 )); do
+    _efr_term_style $1
+    if [[ -n $REPLY ]]; then
+      out+=$REPLY$2$'\e[0m'
+    else
+      out+=$2
+    fi
+    shift 2
+  done
+  print -r -- "$out"
+}
+_efr_print_notices() {
+  local REPLY
+  _efr_notice_file || return 0
+  local file=$REPLY
+  [[ -s $file ]] || return 0
+  local shown="$file.shown.$$"
+  zf_mv -f -- "$file" "$shown" 2>/dev/null || return 0
+  local -a mtime
+  if (( _efr_shell_start > 0 )) && zstat -A mtime +mtime -- "$shown" 2>/dev/null \
+      && (( mtime[1] < _efr_shell_start )); then
+    zf_rm -f -- "$shown" 2>/dev/null
+    return 0
+  fi
+  local line
+  for line in "${(@f)$(<$shown)}"; do
+    if [[ $line == *$'\t'* ]]; then
+      _efr_print_painted "${(@ps:\t:)line}"
+    else
+      _efr_print_painted muted "$line"
+    fi
+  done
+  zf_rm -f -- "$shown" 2>/dev/null
+}
+"#;
+
+/// A shell with the plugin of 0.0.16 prints a marked line as its plain pieces: the mark
+/// is a role with no text, so no id and no seq shows.
+#[test]
+fn e2e_the_plugin_of_0_0_16_prints_a_marked_line_as_its_plain_text() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let home = Home::new();
+    let line = marked(12, 17, WAKE_TEXT);
+
+    let shown = printed(&home, &[], &[&line], PRINT_OF_0_0_16);
+
+    assert_eq!(shown, format!("{WAKE_TEXT}\n"));
+    assert!(home.calls().is_empty());
+}
+
+/// Drives an interactive zsh on a pseudo-terminal of 24 rows and 60 columns, as
+/// [`DRIVER`] does, with the built `efr` on `PATH`: it types a half command, writes
+/// `$EFR_ROW` to the notice file and an empty line to the FIFO, waits for `$EFR_SEEN`
+/// and the redrawn line, and prints what the terminal showed.
+const NOTICE_DRIVER: &str = r#"
+zmodload zsh/zpty || exit 90
+zpty user "TERM=xterm zsh -f -i"
+zpty -r user screen $'*\e\\[\\?2004h*' || exit 91
+print -rn -- "$screen"
+zpty -w -n user "stty rows 24 columns 60; source $EFR_SETUP"$'\r'
+zpty -r user screen '*P> *' || exit 92
+print -rn -- "$screen"
+zpty -w -n user 'git commit -m half'
+zpty -r user screen '*half*' || exit 93
+print -rn -- "$screen"
+name=$(<$EFR_RUNTIME_DIR/tty)
+print -r -- "$EFR_ROW" >> $EFR_RUNTIME_DIR/notices/$name
+print -r -- > $EFR_RUNTIME_DIR/notices/$name.wake
+zpty -r user screen "*$EFR_SEEN*" || exit 94
+print -rn -- "$screen"
+zpty -r user screen '*half*' || exit 95
+print -rn -- "$screen"
+zpty -w -n user $'\x15exit\r'
+while zpty -r user chunk; do print -rn -- "$chunk"; done
+"#;
+
+/// The events of the turn of LN7-Wake "Finished" from seq 12 on.
+fn wake_events() -> Vec<efr_protocol::EventEnvelope> {
+    let start: jiff::Timestamp = "2026-12-14T14:02:00Z".parse().unwrap();
+    efr_test_support::design::turns::wake(
+        MARKED.parse().unwrap(),
+        Some(efr_test_support::design::turns::WAKE_FINISHED),
+    )
+    .into_iter()
+    .zip(12..)
+    .map(|((millis, event), seq)| efr_protocol::EventEnvelope {
+        seq: efr_protocol::Seq::new(seq),
+        conversation_id: None,
+        at: start + jiff::SignedDuration::from_millis(millis),
+        event,
+    })
+    .collect()
+}
+
+/// The conversations of `conversations.recent`: the one of the marked lines, titled.
+fn recent_rows() -> efr_protocol::ConversationsRecentResult {
+    use efr_protocol::{
+        ConversationStatus, ConversationSummary, ConversationsRecentResult, RecentConversation,
+        RouteScope, Seq,
+    };
+    let at: jiff::Timestamp = "2026-12-14T14:02:00Z".parse().unwrap();
+    let summary = ConversationSummary {
+        id: MARKED.parse().unwrap(),
+        title: Some("watch the CPU temperature while the release builds".to_owned()),
+        status: ConversationStatus::Idle,
+        attention: None,
+        created_at: at,
+        updated_at: at,
+        last_seq: Seq::new(17),
+        cwd: None,
+        scope: None,
+        tty: None,
+    };
+    let row = RecentConversation {
+        summary,
+        route: RouteScope::Outside,
+        project: None,
+        turns: 2,
+        open_in: None,
+        here: false,
+    };
+    ConversationsRecentResult { scope: None, current: None, conversations: vec![row] }
+}
+
+/// What a terminal of 24 rows and 60 columns showed when the marked line of the turn of
+/// LN7-Wake came to its waiting prompt, with the built `efr` and a fake daemon that
+/// runs `serve` after its hello; waits for `seen` above the prompt.
+fn woken_by_efr(seen: &str, serve: impl FnOnce(&mut Conn) + Send + 'static) -> String {
+    let home = Home::new();
+    let efr = home.path().join("bin/efr");
+    std::fs::remove_file(&efr).unwrap();
+    std::os::unix::fs::symlink(env!("CARGO_BIN_EXE_efr"), &efr).unwrap();
+    let root = |name: &str| {
+        let dir = home.path().join(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    };
+    let runtime = root("runtime");
+    std::fs::write(runtime.join("prompt.tsv"), "mode\tauto\nnotify\toff\n").unwrap();
+    let listener = std::os::unix::net::UnixListener::bind(runtime.join("daemon.sock")).unwrap();
+    let daemon = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        let mut conn = Conn::new(stream);
+        conn.hello(&efr_protocol::HelloResult {
+            daemon_id: "019a9b1c-3d00-7a10-8b20-000000000007".parse().unwrap(),
+            protocol: efr_protocol::PROTOCOL_VERSION,
+            version: "0.1.0".to_owned(),
+            capabilities: efr_protocol::Capabilities::default(),
+            paths: efr_protocol::DaemonPaths::default(),
+            challenge: "AAAA".to_owned(),
+            prove: None,
+        });
+        serve(&mut conn);
+    });
+    let setup = home.path().join("setup.zsh");
+    std::fs::write(&setup, SETUP).unwrap();
+    let output = home
+        .zsh()
+        .env("LANG", "C.UTF-8")
+        .env("EFR_TERMINAL_BG", "dark")
+        .env("EFR_RUNTIME_DIR", &runtime)
+        .env("EFR_CONFIG_DIR", root("config"))
+        .env("EFR_DATA_DIR", root("data"))
+        .env("EFR_STATE_DIR", root("state"))
+        .env("EFR_PLUGIN", plugin())
+        .env("EFR_SETUP", &setup)
+        .env("EFR_ROW", marked(12, 17, WAKE_TEXT))
+        .env("EFR_SEEN", seen)
+        .args(["-f", "-c", NOTICE_DRIVER])
+        .output()
+        .unwrap();
+    daemon.join().unwrap();
+    let screen = String::from_utf8_lossy(&output.stdout).into_owned();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(output.status.success(), "the driver failed: {stderr}\n{screen}");
+    screen
+}
+
+/// The rows above a waiting prompt come from `efr notice` on the terminal: the head row
+/// cut to 60 columns, the answer rendered (bold, no `**`) and cut to 6 rows on 24 rows,
+/// then the done row; the typed text stays on the prompt line.
+#[test]
+fn e2e_efr_notice_writes_the_turn_above_the_waiting_prompt() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let screen = woken_by_efr("more rows", |conn| {
+        let (id, method) = conn.request();
+        assert!(
+            matches!(method, efr_protocol::Method::ConversationHistory(_)),
+            "{}",
+            method.name()
+        );
+        let page =
+            efr_protocol::ConversationHistoryResult { events: wake_events(), next_cursor: None };
+        conn.reply(id, &page);
+        let (id, _) = conn.request();
+        conn.reply(id, &recent_rows());
+        conn.drain();
+    });
+
+    let half = screen.find("git commit -m half").unwrap();
+    let head = screen.find("\u{21aa}").unwrap_or_else(|| panic!("no head row: {screen:?}"));
+    let again = screen.rfind("P> git commit -m half").unwrap();
+    assert!(half < head && head < again, "{screen:?}");
+    let rows = &screen[head..again];
+    assert!(rows.contains("job j1 (watch the CPU"), "{rows:?}");
+    assert!(rows.contains("a job notice turn (not you)"), "{rows:?}");
+    assert!(rows.contains("\x1b[1m86\u{b0}C"), "{rows:?}");
+    assert!(!rows.contains("**"), "{rows:?}");
+    assert!(rows.contains("3 more rows"), "{rows:?}");
+    assert!(!rows.contains(WAKE_TEXT), "{rows:?}");
+}
+
+/// A daemon that does not answer: `efr notice` ends at its deadline of 1 s and writes
+/// nothing, so the plugin prints the plain text; the typed text stays.
+#[test]
+fn e2e_a_slow_efr_notice_ends_at_its_deadline_with_the_plain_text() {
+    if !zsh_tests_enabled() {
+        return;
+    }
+    let started = std::time::Instant::now();
+    // NOTE: the end of the plain text: `(job j1)` would be a group in the pattern of
+    // the driver.
+    let screen = woken_by_efr("CPU monitor; ,last shows it", |conn| {
+        let _ = conn.request();
+        conn.drain();
+    });
+
+    assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+    let row = screen.find(WAKE_TEXT).unwrap();
+    let again = screen.rfind("P> git commit -m half").unwrap();
+    assert!(row < again, "{screen:?}");
+    assert!(!screen.contains("\u{21aa}"), "{screen:?}");
 }

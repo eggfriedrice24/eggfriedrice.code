@@ -2006,14 +2006,14 @@ guard found, the
 line of each forward outcome (a snapshot, with an IPv6 address and an unknown outcome)
 and its OSC 8 link only on a terminal. `follow/view/tests/jobs.rs` plays
 a job's end, survivors, held notices, a matched line and a port's forward outside the
-turn, the mark of a
-wake turn once, the block of a background call with its job line, and the question of
+turn, the head row of a
+wake turn once with the jobs of all its notices, the block of a background call with its job line, and the question of
 the stop key; the layout case `view_shows_job_start_and_end` plays a whole turn with a
 job at 40 and 80 columns, with colour, under `NO_COLOR` and in a pipe;
 `follow/tests/row.rs` runs Ctrl+X against a fake daemon (`jobs.list`, the question,
-`jobs.stop` for `y` and nothing for `n`, no `turn.interrupt`, `no job runs`, the wake
-mark of the turn ahead from the newest page of the log); a history test shows a job's
-lines, the wake mark once and, with `--verbose`, the tail and the notice with no escape
+`jobs.stop` for `y` and nothing for `n`, no `turn.interrupt`, `no job runs`, the head
+row of the wake turn ahead from the newest page of the log); a history test shows a
+job's lines, the head row of a wake turn once, with the title of the conversation, and, with `--verbose`, the tail and the notice with no escape
 or format character.
 The background key: `row/tests.rs` checks that Ctrl+B asks for the move with an empty
 line and with text, after Alt too, and that Left still moves the cursor back;
@@ -2264,6 +2264,18 @@ columns and hidden by a long line (TM-Scope 1-10), the marker of sticky mode wit
 without the corner (TM-Scope 17, 18), TM-Legend 1-3, the line of `,model` and the
 corner after `,mode full` (TM-Endings 5, 8), the prompt rows of TM-Endings 1-9, and
 the notices at the next prompt (TM-Endings 11-13).
+
+`tests/it/plugin/wake.rs` drives the wake of a waiting prompt: the FIFO, the rows
+above the prompt with the typed text kept, and the desktop notice. For the marked
+lines of the notice file (ADR 0032) it checks with the fake `efr` that the marked
+lines that follow one another run one `efr notice` with their marks, that a failed
+`efr` leaves the plain text of each line, that a line with no mark, or with a field
+that only looks like one, starts no program, and that the print function of the
+0.0.16 plugin shows a marked line as its plain text with no id and no seq. With the
+built `efr` and a fake daemon on a pseudo-terminal of 24 rows and 60 columns it checks
+the rows of LN7-Wake above the prompt (the head row cut to 60 columns, bold with no
+`**`, `… 3 more rows`), and that a daemon that does not answer ends `efr notice` at
+its deadline of 1 s with the plain text.
 
 `tests/it/smoke.rs` runs the built `efr` against a real daemon, `efr-test-daemon`'s
 `TestDaemon`, in the test's process: the `efr --help` snapshot, `efr status`, and an

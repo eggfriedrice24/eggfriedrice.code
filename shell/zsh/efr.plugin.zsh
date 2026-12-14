@@ -1894,7 +1894,14 @@ _efr_notice_file() {
 # A line is muted. A line with tabs is pieces with roles of their own,
 # `<role><tab><text>` one after the other, such as a failed exit code in the error
 # colour and a waiting question in the warning colour.
+# A marked line, `view:<conversation>:<first seq>-<last seq><tab><tab>` and then its
+# pieces, is the end of a turn that a job notice started or a job row (ADR 0032). The
+# marked lines that follow one another go to one `efr notice`, which writes their rows
+# to the terminal as `efr history` does, or nothing; then each prints its pieces. Only
+# a first field of that form with an empty second field is a mark, so no other text of
+# the file becomes an argument. A plugin before 0.0.17 prints the mark as nothing.
 _efr_print_notices() {
+  emulate -L zsh -o extended_glob
   local REPLY
   _efr_notice_file || return 0
   local file=$REPLY
@@ -1908,14 +1915,44 @@ _efr_print_notices() {
     return 0
   fi
   local line
+  local -a fields marks marked
   for line in "${(@f)$(<$shown)}"; do
+    fields=("${(@ps:\t:)line}")
+    if (( $#fields >= 2 )) && [[ $fields[1] == view:[0-9a-f-]##:<->-<-> && -z $fields[2] ]]; then
+      marks+=(${fields[1]#view:})
+      marked+=("$line")
+      continue
+    fi
+    _efr_notice_rows $#marks $marks $marked
+    marks=() marked=()
     if [[ $line == *$'\t'* ]]; then
       _efr_print_painted "${(@ps:\t:)line}"
     else
       _efr_print_painted muted "$line"
     fi
   done
+  _efr_notice_rows $#marks $marks $marked
   zf_rm -f -- "$shown" 2>/dev/null
+}
+
+# Writes the rows of the marked lines of the notice file that follow one another:
+# $1 marks (`<conversation>:<first>-<last>`), then the lines. It runs `efr notice`
+# once with the marks, with stdin from /dev/null and stdout on the terminal, and reads
+# only its exit code: efr makes one write of all rows, or none within its deadline of
+# 1 s and fails. Then each line prints its pieces after the mark, the plain text that
+# efrd wrote.
+_efr_notice_rows() {
+  emulate -L zsh
+  local -i count=$1
+  (( count )) || return 0
+  shift
+  local -a marks=("${(@)argv[1,count]}")
+  shift $count
+  efr notice $marks </dev/null 2>/dev/null && return 0
+  local line
+  for line in "$@"; do
+    _efr_print_painted "${(@)${(@ps:\t:)line}[3,-1]}"
+  done
 }
 
 # --- the wake of a waiting prompt -------------------------------------------------
@@ -1925,9 +1962,11 @@ _efr_print_notices() {
 # (notices/<tty>.wake): the body of a desktop notice for a row that needs you, such as
 # `app: a question waits`, else an empty line. While the prompt waits, zle watches the
 # FIFO (zle -F), and _efr_notice_wake prints the rows above the prompt at once, keeps
-# the typed text, and sends the desktop notice. A notice that comes while a program
-# runs in this terminal shows at the next prompt, as before, and precmd sends no
-# desktop notice: you are at the terminal then.
+# the typed text, and sends the desktop notice. Only the marked lines of the end of a
+# job notice turn and of a job row start a program, one `efr notice` with a deadline
+# of 1 s (ADR 0032); every other line prints with no program. A notice that comes
+# while a program runs in this terminal shows at the next prompt, as before, and
+# precmd sends no desktop notice: you are at the terminal then.
 #
 # efrd makes the FIFO at a prompt of this terminal, because zsh has no builtin that
 # makes one. The plugin opens it for reading and writing, so it never sees an end,
@@ -2018,8 +2057,9 @@ _efr_terminal_allows() {
 
 # The widget of zle -F for the wake FIFO: prints the notices of this terminal above the
 # waiting prompt, then sends the desktop notice of each body (OSC 777, title efr) when
-# _efr_notify_wanted allows it. It starts no program. On an error of the descriptor it
-# stops reading the FIFO.
+# _efr_notify_wanted allows it. It starts a program only for marked lines: one
+# `efr notice` (see _efr_print_notices). On an error of the descriptor it stops reading
+# the FIFO.
 _efr_notice_wake() {
   emulate -L zsh
   local REPLY body
