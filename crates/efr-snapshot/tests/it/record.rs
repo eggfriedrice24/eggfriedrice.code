@@ -105,7 +105,7 @@ async fn a_job_that_joins_an_ended_turn_of_6000_paths_keeps_them_all() {
     world.snapshots.turn_end(turn(1), limits()).await;
     world.clock.advance(Duration::from_secs(30));
     write(&dir.join("job.txt"), "by the job\n");
-    world.snapshots.after_job(job, since, limits()).await.unwrap();
+    world.snapshots.after_job(job, 1, since, limits()).await.unwrap();
 
     let forced = plan(&world, 1, true, 1).await;
     let (acts, _) = acting(&forced);

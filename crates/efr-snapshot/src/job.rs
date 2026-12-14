@@ -29,7 +29,7 @@ use crate::meta::{Meta, RECORD_REF};
 use crate::runner::Run;
 use crate::snapshots::{CallSnapshot, Snapshots};
 use crate::store::Store;
-use crate::turn::turn_ref;
+use crate::turn::{Gap, turn_ref};
 
 /// The ref kinds of a turn whose `touched` paths a later write may hold.
 const TURN_KINDS: &[&str] = &["last", "post"];
@@ -40,12 +40,13 @@ const UNDO_KINDS: &[&str] = &["before", "after"];
 impl Snapshots {
     /// Compares each root of `call`, the snapshot of a job's roots right after its
     /// start, with the root at the job's end, and adds what the job changed to the turn
-    /// that started it. `since` is the job's start: a path that another turn or an
-    /// undo changed since then stays out. Returns what joined the turn; `None` when the
-    /// job changed nothing of its own.
+    /// that started it. `job` is the number of the job, and `since` its start: a path
+    /// that another turn or an undo changed since then stays out. Returns what joined
+    /// the turn; `None` when the job changed nothing of its own.
     pub async fn after_job(
         &self,
         call: CallSnapshot,
+        job: u32,
         since: Timestamp,
         limits: Limits,
     ) -> Option<FileChanges> {
@@ -69,8 +70,9 @@ impl Snapshots {
                     return None;
                 }
                 if self.lock_turns().contains_key(&turn) {
-                    // NOTE: the turn still runs: the job is a call that ran on.
-                    self.mark_unfinished(turn, &path);
+                    // NOTE: the turn still runs: the job is a call that ran on, and its
+                    // number names it at the end of the turn.
+                    self.mark(turn, &path, Gap::Job(Some(job)));
                     self.touch(turn, &path, &own, &tree, true).await;
                 } else if let Err(error) =
                     self.join_ended(conversation, turn, &path, &own, &tree).await

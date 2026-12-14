@@ -1215,7 +1215,10 @@ A `shell` call with `background: true` starts a job (efr's auto spec, section 3.
   with the roots marked not complete, a second snapshot of the job's roots that the job
   keeps, and `job_started`, recorded before the call answers. The home copies of the
   call get no "after": the end of the turn names them `(a job wrote it)`, and a root of
-  the turn `(job j3 runs)` while the job runs.
+  the turn `(job j3 runs)` while the job runs. A job that wrote in a root and ended
+  while its turn ran names it `(job j3 wrote in it)` (`(jobs j3, j4 wrote in it)`),
+  from `TurnEnd::jobs` with no store read (`tools.rs`, `name_jobs`), unless a call ran
+  on in that root too: then the root keeps `(a call did not finish)`.
 - `SandboxService::prepare` makes `$SCRATCH/jobs` (0700, with the marker
   `.efr-jobs`, below the descriptor of `$SCRATCH`) before every contained call, so no
   command can make it first; an entry of that name without the marker goes aside to

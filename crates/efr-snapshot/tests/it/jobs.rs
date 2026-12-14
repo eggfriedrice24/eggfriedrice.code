@@ -2,10 +2,11 @@
 //! started it at the job's end without the paths of a later turn, and the collector
 //! keeps the turn of a job that still runs.
 
+use std::path::Path;
 use std::time::Duration;
 
 use efr_protocol::UndoReason;
-use efr_snapshot::{CallSnapshot, PlanAction, RootPlan};
+use efr_snapshot::{CallSnapshot, NOT_COVERED_UNFINISHED, PlanAction, RootPlan, TurnEnd};
 use efr_stdx::time::Clock as _;
 use pretty_assertions::assert_eq;
 
@@ -23,8 +24,63 @@ fn actions(root: &RootPlan) -> Vec<(String, PlanAction)> {
 async fn start_job(world: &World, n: u128, dir: &std::path::Path) -> CallSnapshot {
     let call =
         world.snapshots.before_call(conversation(1), turn(n), vec![root(dir)], limits()).await;
-    world.snapshots.after_call(call.runs_on(true), limits()).await;
+    world.snapshots.after_call(call.starts_job(), limits()).await;
     world.snapshots.before_call(conversation(1), turn(n), vec![root(dir)], limits()).await
+}
+
+/// The roots of the end of turn 1 that only jobs left not complete, each with the jobs
+/// that wrote in it.
+fn jobs_of(end: &TurnEnd) -> Vec<(&Path, &[u32])> {
+    end.jobs.iter().map(|(root, jobs)| (root.as_path(), jobs.as_slice())).collect()
+}
+
+/// E4: the end of a turn names the jobs that alone left a root not complete, because
+/// they wrote in it while the turn ran: one job, two jobs, and no job that wrote nothing.
+#[tokio::test]
+async fn the_turn_end_names_the_jobs_that_wrote_in_a_root_while_it_ran() {
+    for (writers, quiet) in [(vec![1], vec![]), (vec![1, 2], vec![]), (vec![], vec![1])] {
+        let world = World::new();
+        let dir = world.dir("p");
+        write(&dir.join("a.txt"), "a\n");
+        let since = world.clock.now();
+        let mut jobs = Vec::new();
+        for job in writers.iter().chain(&quiet) {
+            jobs.push((*job, start_job(&world, 1, &dir).await));
+        }
+        for (job, kept) in jobs {
+            if writers.contains(&job) {
+                write(&dir.join(format!("job{job}.txt")), "by the job\n");
+            }
+            world.snapshots.after_job(kept, job, since, limits()).await;
+        }
+        let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+        let unfinished = (dir.clone(), NOT_COVERED_UNFINISHED.to_owned());
+        assert_eq!(end.not_covered, [unfinished], "writers: {writers:?}");
+        let named: Vec<(&Path, &[u32])> =
+            if writers.is_empty() { Vec::new() } else { vec![(dir.as_path(), &writers[..])] };
+        assert_eq!(jobs_of(&end), named, "writers: {writers:?}");
+    }
+}
+
+/// E4: a call that ran on past its answer in the root of a job that wrote in it keeps
+/// the generic words: the end names no job for that root.
+#[tokio::test]
+async fn a_call_that_ran_on_beside_a_job_leaves_the_job_unnamed() {
+    let world = World::new();
+    let dir = world.dir("p");
+    write(&dir.join("a.txt"), "a\n");
+    let since = world.clock.now();
+    let kept = start_job(&world, 1, &dir).await;
+    let call =
+        world.snapshots.before_call(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    world.snapshots.after_call(call.runs_on(true), limits()).await;
+    write(&dir.join("job.txt"), "by the job\n");
+    world.snapshots.after_job(kept, 1, since, limits()).await.unwrap();
+    let end = world.snapshots.turn_end(turn(1), limits()).await;
+
+    assert_eq!(end.not_covered, [(dir.clone(), NOT_COVERED_UNFINISHED.to_owned())]);
+    assert_eq!(jobs_of(&end), Vec::<(&Path, &[u32])>::new());
 }
 
 #[tokio::test]
@@ -40,7 +96,7 @@ async fn job_writes_join_start_turn_at_end() {
     write(&dir.join("job.txt"), "hi\n");
     write(&dir.join("a.txt"), "changed by the job\n");
 
-    let joined = world.snapshots.after_job(kept, since, limits()).await.unwrap();
+    let joined = world.snapshots.after_job(kept, 1, since, limits()).await.unwrap();
     let paths: Vec<&str> = joined.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["a.txt", "job.txt"]);
     let git_dir = world.only_store();
@@ -92,7 +148,7 @@ async fn job_end_leaves_later_turn_paths_alone() {
     world.clock.advance(Duration::from_secs(30));
     write(&dir.join("job.txt"), "hi\n");
 
-    let joined = world.snapshots.after_job(kept, since, limits()).await.unwrap();
+    let joined = world.snapshots.after_job(kept, 1, since, limits()).await.unwrap();
     let paths: Vec<&str> = joined.files.iter().map(|file| file.path.as_str()).collect();
     assert_eq!(paths, ["job.txt"]);
     let plan = world
@@ -115,7 +171,7 @@ async fn a_job_that_changed_nothing_keeps_the_record_after_its_turn() {
     let since = world.clock.now();
     let kept = start_job(&world, 1, &dir).await;
     world.snapshots.turn_end(turn(1), limits()).await;
-    assert_eq!(world.snapshots.after_job(kept, since, limits()).await, None);
+    assert_eq!(world.snapshots.after_job(kept, 1, since, limits()).await, None);
     let names = refs(&world.only_store(), &world.home()).await;
     assert!(names.contains(&turn_ref(1, "post")), "{names:?}");
 }

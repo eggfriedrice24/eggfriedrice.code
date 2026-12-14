@@ -80,6 +80,17 @@ pub(crate) struct Ended {
     pub(crate) roots: Vec<(String, String, PathBuf)>,
 }
 
+impl Ended {
+    /// The name of the root `root` that a person sees, as the end of the turn names it;
+    /// the path for a root that the turn kept no snapshot of.
+    pub(crate) fn shown(&self, root: &Path) -> String {
+        self.roots
+            .iter()
+            .find(|(_, _, path)| path == root)
+            .map_or_else(|| root.display().to_string(), |(name, _, _)| name.clone())
+    }
+}
+
 impl CallSnapshots {
     pub(crate) fn new(
         snapshots: Snapshots,
@@ -635,17 +646,10 @@ pub(crate) fn undo_info(
         return None;
     }
     let mut not_covered: Vec<String> = Vec::new();
-    let shown_root = |root: &Path| {
-        ended
-            .roots
-            .iter()
-            .find(|(_, _, path)| path == root)
-            .map_or_else(|| root.display().to_string(), |(name, _, _)| name.clone())
-    };
     for (root, reason) in &end.not_covered {
         let text = match reason.strip_prefix(NOT_COVERED_REFS) {
-            Some(why) => format!("refs of {} ({why})", shown_root(root)),
-            None => format!("{} ({reason})", shown_root(root)),
+            Some(why) => format!("refs of {} ({why})", ended.shown(root)),
+            None => format!("{} ({reason})", ended.shown(root)),
         };
         not_covered.push(text);
     }
@@ -764,11 +768,7 @@ pub(crate) fn records(ended: &Ended) -> Vec<SnapshotRecord> {
         .snapshots
         .iter()
         .map(|info| SnapshotRecord {
-            root: ended
-                .roots
-                .iter()
-                .find(|(_, _, path)| *path == info.root)
-                .map_or_else(|| info.root.display().to_string(), |(name, _, _)| name.clone()),
+            root: ended.shown(&info.root),
             phase: match info.phase {
                 Phase::Pre => SnapshotPhase::Pre,
                 _ => SnapshotPhase::Post,

@@ -82,6 +82,11 @@ pub struct TurnEnd {
     /// path that is back at its old content is none. `None` when no entry needs
     /// `--force`.
     pub forced: Option<FileChanges>,
+    /// The roots of [`not_covered`](Self::not_covered) with [`NOT_COVERED_UNFINISHED`]
+    /// where no call ran on, each with the numbers of the jobs of the turn that wrote in
+    /// it while the turn ran, sorted: only jobs left its record not complete, so the end
+    /// of the turn can name them. A root where no job wrote is not in the list.
+    pub jobs: Vec<(PathBuf, Vec<u32>)>,
 }
 
 /// The reason in [`TurnEnd::not_covered`] for a root whose snapshot failed in the turn.
@@ -132,9 +137,15 @@ pub(crate) struct Kept {
     /// after the snapshot of its call.
     pub(crate) failed: bool,
     /// True when every gap of [`failed`](Self::failed) is a command that can write
-    /// after the snapshot of its call, such as one past its timeout: the turn end then
-    /// says [`NOT_COVERED_UNFINISHED`].
+    /// after the snapshot of its call, such as one past its timeout or a job: the turn
+    /// end then says [`NOT_COVERED_UNFINISHED`].
     pub(crate) unfinished: bool,
+    /// True when a call that is not the start of a job ran on past its answer
+    /// ([`Gap::RanOn`]).
+    pub(crate) ran_on: bool,
+    /// The numbers of the jobs of the turn that wrote in the root while the turn ran
+    /// ([`Gap::Job`]).
+    pub(crate) jobs: BTreeSet<u32>,
     /// What the turn's first snapshot took of the project's refs; `None` for a root
     /// that is no git work tree.
     pub(crate) mirror: Option<Mirror>,
@@ -234,6 +245,19 @@ impl Kept {
     }
 }
 
+/// Why the record of a root of a running turn is not complete ([`Snapshots::mark`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gap {
+    /// A snapshot of the root failed.
+    Failed,
+    /// A call ran on past its answer, such as one past its timeout, and can write after
+    /// the snapshot after it.
+    RanOn,
+    /// A job of the turn can write after the snapshot of its call: its start call
+    /// (`None`), or the job, which wrote in the root while the turn ran.
+    Job(Option<u32>),
+}
+
 /// What a running turn has of one root, for a look from outside.
 #[derive(Debug, Clone)]
 pub(crate) enum View {
@@ -319,6 +343,8 @@ impl Snapshots {
                     touched: BTreeSet::new(),
                     failed: false,
                     unfinished: false,
+                    ran_on: false,
+                    jobs: BTreeSet::new(),
                     mirror,
                     handed: Vec::new(),
                     mixed: BTreeSet::new(),
@@ -349,13 +375,7 @@ impl Snapshots {
     /// Marks the kept `pre` of `root` in the turn `turn` as not complete: a later
     /// snapshot failed, so the turn's calls may have changed paths that `touched` lacks.
     pub(crate) fn mark_failed(&self, turn: TurnId, root: &Path) {
-        self.mark(turn, root, false);
-    }
-
-    /// Marks the kept `pre` of `root` in the turn `turn` as not complete because a
-    /// command can write after the snapshot of its call ([`Kept::unfinished`]).
-    pub(crate) fn mark_unfinished(&self, turn: TurnId, root: &Path) {
-        self.mark(turn, root, true);
+        self.mark(turn, root, Gap::Failed);
     }
 
     /// Hands `tree`, the snapshot of `root` before a call of the turn `turn` that ended
@@ -414,15 +434,24 @@ impl Snapshots {
             .map(|kept| f(conversation, kept))
     }
 
-    fn mark(&self, turn: TurnId, root: &Path, unfinished: bool) {
+    /// Marks the kept `pre` of `root` in the turn `turn` as not complete, for `gap`.
+    pub(crate) fn mark(&self, turn: TurnId, root: &Path, gap: Gap) {
         let mut turns = self.lock_turns();
         let Some(record) = turns.get_mut(&turn) else { return };
         for known in &mut record.roots {
             if known.root.path() == root
                 && let State::Kept(kept) = &mut known.state
             {
+                let unfinished = gap != Gap::Failed;
                 kept.unfinished = unfinished && (kept.unfinished || !kept.failed);
                 kept.failed = true;
+                match gap {
+                    Gap::RanOn => kept.ran_on = true,
+                    Gap::Job(Some(job)) => {
+                        kept.jobs.insert(job);
+                    }
+                    Gap::Failed | Gap::Job(None) => {}
+                }
             }
         }
     }
@@ -536,6 +565,7 @@ impl Snapshots {
                 push_once(&mut end.left_out, &mut left_seen, left);
             }
             end.not_covered.extend(root.not_covered);
+            end.jobs.extend(root.jobs);
             end.kept |= root.kept;
             end.refs_moved.extend(root.refs_moved);
             shown.extend(root.changes);
@@ -739,6 +769,9 @@ impl Snapshots {
                     let why =
                         if kept.unfinished { NOT_COVERED_UNFINISHED } else { NOT_COVERED_FAILED };
                     end.not_covered.push((path.clone(), why.to_owned()));
+                    if kept.unfinished && !kept.ran_on && !kept.jobs.is_empty() {
+                        end.jobs = Some((path.clone(), kept.jobs.iter().copied().collect()));
+                    }
                 } else {
                     end.kept = true;
                     // NOTE: a root whose record is not complete names no file of
@@ -904,6 +937,8 @@ struct RootEnd {
     stopped: Option<Shown>,
     /// The entries of `changes` that only a forced undo reverts ([`TurnEnd::forced`]).
     forced: Option<Shown>,
+    /// The jobs that alone left the root not complete ([`TurnEnd::jobs`]).
+    jobs: Option<(PathBuf, Vec<u32>)>,
     snapshots: Vec<SnapshotInfo>,
     left_out: Vec<(PathBuf, LeftOutReason)>,
     /// The entries of `left_out`, so a check for one costs O(1).

@@ -95,7 +95,12 @@ auto spec, section 10).
   it. A call snapshot
   marked `runs_on` (a command that runs past its timeout) marks its roots as not
   complete for the turn. What its command writes after the call is in no record: the
-  turn's changes do not count it, and undo leaves it, also with `--force`.
+  turn's changes do not count it, and undo leaves it, also with `--force`. The start
+  call of a job is marked `starts_job`: its roots are not complete either, but no call
+  ran on. The end of a job that wrote in a root while its turn runs records the job's
+  number in that root (`Kept::jobs`). `TurnEnd::jobs` names, for each root with
+  `a call did not finish` where no call ran on, the jobs that wrote in it, so efrd can
+  name them. This costs no git command and no store read.
 - The mirror (`mirror.rs`): at the turn's first snapshot of a root with trusted git
   dirs (`Root::with_git`), the store fetches the project's `refs/heads/*`,
   `refs/tags/*`, `refs/stash` and a detached `HEAD` into
@@ -165,8 +170,9 @@ auto spec, section 10).
   below it is from an older efr: the lists of a conversation's stores (`turn_diff`,
   the undo planner) leave it out, and `Snapshots::drop_scratch_stores` (at the start
   of efrd) and each pass of the collector delete it whole, whatever its age.
-- `Snapshots::after_job` (`job.rs`): at the end of a background job, the files that
-  the job changed join the turn that started it. The job's start call takes a
+- `Snapshots::after_job` (`job.rs`, with the job's number): at the end of a background
+  job, the files that the job changed join the turn that started it. The job's start
+  call takes a
   `CallSnapshot` of the job's roots right after the start; at the job's end each root
   is compared with it. A path that another turn or an undo changed in the root since
   the job's start stays out: the `touched` paths of each turn's `last` or `post` and

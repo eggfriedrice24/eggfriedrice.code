@@ -17,7 +17,7 @@ use crate::project_git::GitDirs;
 use crate::proof::{CallAfter, CallState, IndexDigests, RootFacts};
 use crate::runner::{Run, Runner};
 use crate::store::Store;
-use crate::turn::TurnRecord;
+use crate::turn::{Gap, TurnRecord};
 
 mod slot;
 
@@ -126,6 +126,8 @@ pub struct CallSnapshot {
     pub(crate) owner: Option<Snapshots>,
     /// True when the call's command may still write after the snapshot after it.
     runs_on: bool,
+    /// True when the call starts a background job: what runs on is the job.
+    starts_job: bool,
     /// The facts of each root of `before` for the proof, by its path.
     facts: HashMap<PathBuf, RootFacts>,
     /// Why a root that the call asked for has no snapshot: the strongest reason.
@@ -165,6 +167,16 @@ impl CallSnapshot {
         self
     }
 
+    /// Says that the call starts a background job, which writes after the call: as
+    /// [`runs_on`](Self::runs_on), but no call ran on, so the end of the turn can name
+    /// the jobs that wrote in the root ([`TurnEnd::jobs`](crate::TurnEnd::jobs)).
+    #[must_use]
+    pub fn starts_job(mut self) -> Self {
+        self.runs_on = true;
+        self.starts_job = true;
+        self
+    }
+
     /// Drops the snapshot of a call that did not run: its roots stay complete.
     pub fn discard(mut self) {
         self.owner = None;
@@ -179,8 +191,9 @@ impl CallSnapshot {
     /// Marks each root of the snapshot as not complete for its turn.
     fn mark_unfinished(&self, owner: &Snapshots) {
         let Some(turn) = self.turn else { return };
+        let gap = if self.starts_job { Gap::Job(None) } else { Gap::RanOn };
         for (root, _, _) in &self.before {
-            owner.mark_unfinished(turn, root.path());
+            owner.mark(turn, root.path(), gap);
         }
     }
 }
@@ -354,6 +367,7 @@ impl Snapshots {
             before: Vec::new(),
             owner: Some(self.clone()),
             runs_on: false,
+            starts_job: false,
             facts: HashMap::new(),
             missed: None,
         };

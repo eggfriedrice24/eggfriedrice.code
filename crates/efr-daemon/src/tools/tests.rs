@@ -1998,6 +1998,54 @@ async fn turn_end_names_a_home_copy_whose_call_did_not_finish() {
     assert_eq!(undo.not_covered, ["~/notes.md (the call did not finish)"]);
 }
 
+/// E4: the end of a turn names the jobs that left a root not complete: the running jobs
+/// of the turn by `runs`, else the jobs that wrote in a root while the turn ran by
+/// `wrote in it`; a root that no job alone left not complete keeps the generic words.
+#[test]
+fn turn_end_names_the_jobs_that_left_a_root_not_complete() {
+    let lines = [
+        "app (a call did not finish)",
+        "lib (a call did not finish)",
+        "web (a call did not finish)",
+        "doc (a snapshot failed)",
+    ];
+    let undo = || efr_protocol::TurnUndoInfo {
+        not_covered: lines.map(str::to_owned).to_vec(),
+        other_files: Some(efr_protocol::OtherFiles { files: 1, first: "x".to_owned() }),
+        ..efr_protocol::TurnUndoInfo::default()
+    };
+    let wrote = [("app".to_owned(), vec![1]), ("lib".to_owned(), vec![2, 3])];
+
+    let mut ended = undo();
+    crate::tools::name_jobs(&mut ended, &[], &wrote);
+    assert_eq!(
+        ended.not_covered,
+        [
+            "app (job j1 wrote in it)",
+            "lib (jobs j2, j3 wrote in it)",
+            "web (a call did not finish)",
+            "doc (a snapshot failed)",
+        ]
+    );
+    assert!(ended.other_files.is_some(), "no job runs");
+
+    let mut running = undo();
+    crate::tools::name_jobs(&mut running, &[4, 5], &wrote);
+    assert_eq!(
+        running.not_covered,
+        [
+            "app (jobs j4, j5 run)",
+            "lib (jobs j4, j5 run)",
+            "web (jobs j4, j5 run)",
+            "doc (a snapshot failed)",
+        ]
+    );
+    assert_eq!(running.other_files, None, "a running job's files join later");
+    let mut one = undo();
+    crate::tools::name_jobs(&mut one, &[4], &[]);
+    assert_eq!(one.not_covered[0], "app (job j4 runs)");
+}
+
 /// D22: a home file of the changes row needs `--force` when the newest copy that holds
 /// it got no "after", as the home plan of an undo decides: a copy of an interrupted call
 /// after the write counts, one before it does not.

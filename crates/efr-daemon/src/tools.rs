@@ -2021,7 +2021,20 @@ impl Toolbox for DaemonToolbox {
         let runs = self.call_runs(conversation_id);
         let mut undo = snapshot::undo_info(&ended, home_files, &tally.not_covered, enabled, runs);
         if let (Some(undo), Some(jobs)) = (&mut undo, &self.jobs) {
-            name_running_jobs(undo, jobs, conversation_id, turn_id);
+            let mut running: Vec<u32> = jobs
+                .running()
+                .into_iter()
+                .filter(|job| job.key.conversation == conversation_id && job.turn == turn_id)
+                .map(|job| job.key.number)
+                .collect();
+            running.sort_unstable();
+            let wrote: Vec<(String, Vec<u32>)> = ended
+                .end
+                .jobs
+                .iter()
+                .map(|(root, jobs)| (ended.shown(root), jobs.clone()))
+                .collect();
+            name_jobs(undo, &running, &wrote);
         }
         let mut records = snapshot::records(&ended);
         records.extend(std::mem::take(&mut tally.records));
@@ -2079,45 +2092,55 @@ impl Toolbox for DaemonToolbox {
 /// What the end of a turn says of a home file that a job of the turn wrote.
 const JOB_WROTE: &str = "a job wrote it";
 
+/// What the end of a turn says of a root that jobs of the turn wrote in while the turn
+/// ran, after `(job j1 ` or `(jobs j1, j2 `.
+const JOB_WROTE_IN: &str = "wrote in it";
+
 /// True for the input of a `shell` call with `background: true`.
 fn is_background(input: &Value) -> bool {
     input.get("background").and_then(Value::as_bool).unwrap_or(false)
 }
 
-/// Says in the end of the turn `turn` which job of it still runs, in place of "a call
-/// did not finish": the job's writes reach the roots after the turn's end. While one
-/// runs, the end names no file of another program.
-fn name_running_jobs(
+/// Says in the end of a turn which jobs left a root not complete, in place of "a call
+/// did not finish". While a job of the turn runs (`running`, the sorted numbers), each
+/// such root names the running jobs, because their writes reach the roots after the
+/// turn's end, and the end names no file of another program. Else a root of `wrote` (the
+/// name that a person sees, with the jobs that wrote in it while the turn ran, from
+/// `TurnEnd::jobs`) names those jobs. A root where a call ran on is not in `wrote`, so
+/// it keeps the generic words. No store is read.
+pub(crate) fn name_jobs(
     undo: &mut efr_protocol::TurnUndoInfo,
-    jobs: &JobTable,
-    conversation: ConversationId,
-    turn: TurnId,
+    running: &[u32],
+    wrote: &[(String, Vec<u32>)],
 ) {
-    let mut running: Vec<u32> = jobs
-        .running()
-        .into_iter()
-        .filter(|job| job.key.conversation == conversation && job.turn == turn)
-        .map(|job| job.key.number)
-        .collect();
-    if running.is_empty() {
-        return;
+    if !running.is_empty() {
+        // NOTE: a job's files join the turn's record only at the job's end, so a file
+        // that changed with no call of the turn can still be the job's.
+        undo.other_files = None;
     }
-    // NOTE: a job's files join the turn's record only at the job's end, so a file that
-    // changed with no call of the turn can still be the job's.
-    undo.other_files = None;
-    running.sort_unstable();
-    let names: Vec<String> =
-        running.iter().map(|number| efr_protocol::JobId::nth(*number).to_string()).collect();
-    let reason = if names.len() == 1 {
-        format!("(job {} runs)", names[0])
-    } else {
-        format!("(jobs {} run)", names.join(", "))
-    };
-    let unfinished = format!("({})", efr_snapshot::NOT_COVERED_UNFINISHED);
+    let unfinished = format!(" ({})", efr_snapshot::NOT_COVERED_UNFINISHED);
     for line in &mut undo.not_covered {
-        if let Some(root) = line.strip_suffix(&unfinished) {
-            *line = format!("{root}{reason}");
-        }
+        let Some(root) = line.strip_suffix(&unfinished) else { continue };
+        let named = if running.is_empty() {
+            let Some((_, wrote)) = wrote.iter().find(|(name, _)| name == root) else {
+                continue;
+            };
+            jobs_clause(wrote, JOB_WROTE_IN, JOB_WROTE_IN)
+        } else {
+            jobs_clause(running, "runs", "run")
+        };
+        *line = format!("{root} {named}");
+    }
+}
+
+/// `(job j1 <one>)` for one of the sorted job numbers `numbers`, `(jobs j1, j2 <many>)`
+/// for more.
+fn jobs_clause(numbers: &[u32], one: &str, many: &str) -> String {
+    let names: Vec<String> =
+        numbers.iter().map(|number| efr_protocol::JobId::nth(*number).to_string()).collect();
+    match names.as_slice() {
+        [name] => format!("(job {name} {one})"),
+        _ => format!("(jobs {} {many})", names.join(", ")),
     }
 }
 

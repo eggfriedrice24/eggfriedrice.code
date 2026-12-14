@@ -924,7 +924,7 @@ impl JobTable {
             }
         };
         if let Some((snapshot, limits)) = late {
-            join_start_turn(snapshot, limits, job.started_at).await;
+            join_start_turn(snapshot, limits, key.number, job.started_at).await;
         }
     }
 
@@ -1837,7 +1837,7 @@ impl JobTask {
             entry.kept.take()
         });
         if let Some((snapshot, limits)) = kept {
-            join_start_turn(snapshot, limits, info.started_at).await;
+            join_start_turn(snapshot, limits, self.key.number, info.started_at).await;
         }
         table.lock().running.remove(&self.key);
         table.inner.full.end_job(self.key, table.inner.clock.now());
@@ -1978,19 +1978,20 @@ fn joined_notes(network: Option<String>, bus: Option<String>) -> Option<String> 
     }
 }
 
-/// Adds the files that a job changed since `snapshot`, the snapshot of its roots right
-/// after its start at `started`, to the turn that started it, without the paths that
-/// other turns changed meanwhile.
+/// Adds the files that the job `job` (its number) changed since `snapshot`, the snapshot
+/// of its roots right after its start at `started`, to the turn that started it,
+/// without the paths that other turns changed meanwhile.
 async fn join_start_turn(
     snapshot: efr_snapshot::CallSnapshot,
     limits: efr_snapshot::Limits,
+    job: u32,
     started: Timestamp,
 ) {
     let Some(store) = snapshot.snapshots() else {
         snapshot.discard();
         return;
     };
-    if let Some(joined) = store.after_job(snapshot, started, limits).await {
+    if let Some(joined) = store.after_job(snapshot, job, started, limits).await {
         tracing::debug!(
             files = joined.files.len(),
             "a job's files joined the turn that started it"

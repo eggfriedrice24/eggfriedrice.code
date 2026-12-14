@@ -327,7 +327,7 @@ async fn a_file_that_only_a_job_of_the_turn_changed_needs_force() {
     call(&world, 1, &dir, false, || write(&dir.join("a.txt"), "by the call\n")).await;
     world.clock.advance(Duration::from_secs(30));
     write(&dir.join("job.txt"), "by the job\n");
-    world.snapshots.after_job(job, since, limits()).await.unwrap();
+    world.snapshots.after_job(job, 1, since, limits()).await.unwrap();
     let end = world.snapshots.turn_end(turn(1), limits()).await;
     assert_eq!(row(&world, 1, &end).await, ["a.txt", "job.txt"]);
     assert_eq!(forced_row(&end), ["job.txt"], "a path that only a job changed needs force");
@@ -361,7 +361,7 @@ async fn a_file_that_a_job_and_a_call_both_changed_needs_force_in_either_order()
         }
         world.clock.advance(Duration::from_secs(30));
         write(&dir.join("a.txt"), "by the job\n");
-        world.snapshots.after_job(job, since, limits()).await.unwrap();
+        world.snapshots.after_job(job, 1, since, limits()).await.unwrap();
         if job_first {
             call(&world, 1, &dir, false, by_call).await;
         }
