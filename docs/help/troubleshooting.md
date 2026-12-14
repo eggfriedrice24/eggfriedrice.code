@@ -224,11 +224,12 @@ cannot set it.
 modes](../use/modes.md) tells more.
 
 **`refused · deletes ~ (your home directory)` in full mode.** Full mode refuses a delete
-of the whole tree of `~`, `/` or a directory above `~`. It also refuses such a delete
-when a variable in the line is empty, such as `rm -rf "$BUILD"/*`, because efr does not
-read the value. The model can name the path that it means, such as `rm -rf ~/p/app/build/*`.
-After 3 such refusals in a row, the turn stops with `full mode stopped this turn: 3
-actions were refused in a row`.
+of the whole tree of `~`, `/` or a directory above `~`. It also refuses a line that is
+such a delete if a variable in it is empty, such as `rm -rf "$BUILD"/*`. efr reads no
+value, so it refuses the line also when the variable has a value. The model can name
+the path that it means, such as `rm -rf ~/p/app/build/*`. After 3 such refusals in a
+row, the turn stops with `full mode stopped this turn: 3 actions were refused in a
+row`.
 
 **`refused · the command: an ask rule` in full mode.** Full mode asks no question, so a
 rule of yours with `effect = "ask"` refuses the call. Change the rule to `allow`, or use
