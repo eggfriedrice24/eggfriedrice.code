@@ -65,6 +65,11 @@ into the GitHub release notes, and it stops when the section is missing.
   needs ,mode full in this terminal`. `,mode default` ends the mode of the
   conversation. `efr send --mode <mode>` is for one prompt, and `--mode default` (or
   `EFR_MODE=default`) runs that prompt in the mode of `config.toml`.
+- The pick-up row names the mode of the turn when the corner shows another one, such
+  as `↪ picked up "fix the proxy test" in app (25 min ago) · runs as cautious · ,new
+  starts fresh`. In a narrow window the row drops the age, then the project, then
+  `starts fresh`, and then cuts the title in its middle.
+- `efr send --conversation` takes the start of an id.
 - Files in the turn's scratch directory are no longer in the changes row, in
   `efr diff` or in `efr undo`.
 - The changes row, `efr diff` and `efr undo` take only the files that a call of the
