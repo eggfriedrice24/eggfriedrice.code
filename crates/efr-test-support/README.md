@@ -125,7 +125,9 @@ directories, a store and provider traffic from one place and never from the mach
   `notices_turn()` for the turn of LN7-Notices "At the next prompt", where the notices
   of those jobs ride with their facts, `floor_job(kinds)` and `floor_turn(kinds)` for
   the job j3 that the surface guard stopped in LN8-Floor 2 (`FloorKinds::Git`,
-  `Folder` or `Both`) and the turn where its notice rides, and the commands
+  `Folder` or `Both`) and the turn where its notice rides, `background_job(answer,
+  split)` for the b1 turn of the real run of slice 1 (a background job that ends
+  before the answer or while it streams), and the commands
   and purposes of their shell calls
   (`REX_FIND`, `IMV_WRITE`, `LONG_TEST`, ...) for a test of one row. Each turn but
   `long_cautious()`, `clean_home()`, `refused_deletes()`, `rebuild()` and

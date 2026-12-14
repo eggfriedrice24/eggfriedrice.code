@@ -75,3 +75,41 @@ fn the_row_of_a_stopped_job_names_what_the_guard_found() {
         assert_rows(&frame, range, &real, frame.depth);
     }
 }
+
+/// The rows of `script` on a screen of 100 columns without colour, from the row of the
+/// call on, each without its spaces at the end.
+fn plain_rows(script: Vec<(i64, efr_protocol::Event)>) -> Vec<String> {
+    let options = design_options(efr_test_support::design::Depth::NoColor, 100);
+    let rows = screen(script, options, 100);
+    let at = row_of(&rows, "\u{2713} $ sleep 4");
+    rows[at..].iter().map(|row| super::bare(row).trim_end().to_owned()).collect()
+}
+
+/// The row of the end of job j1 in `rows` and the rows around it.
+fn around_job(rows: &[String]) -> [&str; 5] {
+    let job = row_of(rows, "\u{2713} job j1");
+    [&rows[job - 2], &rows[job - 1], &rows[job], &rows[job + 1], &rows[job + 2]].map(String::as_str)
+}
+
+/// M3 of the real run of slice 1 (the b1 turn): the row of a job stands before or
+/// after an answer, never inside it, with one blank row between. A job that ends before
+/// any text of the answer stands before it, right under the rows of the call; one that
+/// ends while the answer shows, held or streaming, stands after it.
+#[test]
+fn a_job_row_stands_before_or_after_an_answer_never_inside_it() {
+    let job = "  \u{2713} job j1 ended after 4s";
+    let answer = format!("\u{25cf} {}", turns::BACKGROUND_ANSWER);
+    let rows = plain_rows(turns::background_job(turns::BACKGROUND_ANSWER, 0));
+    let started = "    job j1 started \u{b7} output $SCRATCH/jobs/j1.out \u{b7} ends in 60 min";
+    let call = "  \u{2713} $ sleep 4; echo done > job.txt  2.1s  (background)";
+    assert_eq!(around_job(&rows), [call, started, job, "", &answer], "{rows:#?}");
+
+    let rows = plain_rows(turns::background_job(turns::BACKGROUND_ANSWER, 11));
+    assert_eq!(around_job(&rows), [&answer, "", job, "", "  \u{2713} done  7s \u{b7} ctx 5%"]);
+
+    // NOTE: an answer taller than the room of a held text streams as it comes.
+    let long: String = (1..=14).map(|n| format!("Line {n} of the answer.\n\n")).collect();
+    let rows = plain_rows(turns::background_job(long.trim_end(), long.len() / 2));
+    let [last, blank, row, ..] = around_job(&rows);
+    assert_eq!([last, blank, row], ["Line 14 of the answer.", "", job], "{rows:#?}");
+}

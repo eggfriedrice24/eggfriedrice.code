@@ -512,6 +512,9 @@ struct Kept {
     /// `format::fold::Talk`): they are written after the text got its form, a block of a
     /// known kind with the blank rows that it takes after that form.
     after_held: Vec<(Option<Block>, String)>,
+    /// The rows of the jobs that came while text of the model shows, held or streaming:
+    /// they stand after the whole text, never inside it (M3 of r017 slice 2).
+    after_answer: Vec<String>,
     /// The model writes the input of a work tool while its text is held: the live zone
     /// shows the text in the form of a lane note.
     noting: bool,
@@ -1808,7 +1811,7 @@ impl TurnView {
         let job_rows =
             jobs::event_rows(event, self.home.as_deref(), &self.options_of(Block::Row, size));
         if !job_rows.is_empty() {
-            return self.job_rows(&job_rows, size);
+            return self.job_rows(&job_rows);
         }
         // NOTE: a command left running in the hidden shell belongs to the conversation
         // too, and the shell takes no other call until it ends.
@@ -2106,7 +2109,7 @@ impl TurnView {
                 if rows.is_empty() {
                     self.whole_note(&jobs::notice_rides(job_id), size)
                 } else {
-                    self.job_rows(&rows, size)
+                    self.job_rows(&rows)
                 }
             }
             Event::CacheDeleteApplied { paths, freed_bytes, .. } => {
@@ -2420,9 +2423,31 @@ impl TurnView {
     }
 
     /// The rows of a job event (`format::jobs::notice_row`), made in the options of the
-    /// lane: rows of work in the lane on a terminal, on stderr otherwise.
-    fn job_rows(&mut self, rows: &str, _size: Size) -> Step {
+    /// lane: rows of work in the lane on a terminal, on stderr otherwise. On a terminal
+    /// they stand before the answer when no text of it came yet, else after the whole
+    /// answer ([`after_answer`](Self::after_answer)).
+    fn job_rows(&mut self, rows: &str) -> Step {
+        // NOTE: a job row never stands inside an answer: while text of the model shows,
+        // it waits for the end of that text (M3).
+        let shows = self.message.as_ref().is_some_and(|message| !message.received().is_empty());
+        if shows && self.terminal() {
+            let laned = self.laned(Block::Row, rows);
+            self.kept.after_answer.push(laned);
+            self.dirty = true;
+            return Step::default();
+        }
         self.placed(Block::Row, rows)
+    }
+
+    /// The job rows that waited for the end of the text of the model, each after its
+    /// blank rows.
+    fn after_answer(&mut self) -> String {
+        let mut out = String::new();
+        for rows in std::mem::take(&mut self.kept.after_answer) {
+            out.push_str(self.spacing.before(Block::Row));
+            out.push_str(&rows);
+        }
+        out
     }
 
     /// A note written after `before`, the end of a message: muted and cut to the
@@ -2937,6 +2962,7 @@ impl TurnView {
         }
         self.kept.noting = false;
         rest.push_str(&self.after_held());
+        rest.push_str(&self.after_answer());
         rest
     }
 
@@ -2974,6 +3000,8 @@ impl TurnView {
             self.pending.push_str(&self.laned(Block::Row, &row));
         }
         let after = self.after_held();
+        self.pending.push_str(&after);
+        let after = self.after_answer();
         self.pending.push_str(&after);
         self.dirty = true;
     }

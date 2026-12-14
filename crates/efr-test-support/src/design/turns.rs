@@ -51,6 +51,8 @@
 //!   the notices of those jobs ride. 6 s, `ctx 9%`.
 //! - [`floor_job`] and [`floor_turn`]: the job that the surface guard stopped in
 //!   LN8-Floor 2, and the turn of the next prompt where its notice rides. 4 s, `ctx 2%`.
+//! - [`background_job`]: the b1 turn of the real run of slice 1 (M3), where a
+//!   background job ends while the short answer streams, or after it.
 //!
 //! Each turn but [`long_cautious`], [`clean_home`], [`refused_deletes`], [`rebuild`] and
 //! [`stopped_clean`] runs in `auto`, in a project. The scripts hold the events that the build
@@ -1020,6 +1022,46 @@ pub fn floor_turn(kinds: FloorKinds) -> Vec<(i64, Event)> {
     script
 }
 
+/// The command of the background call of [`background_job`].
+pub const BACKGROUND_JOB: &str = "sleep 4; echo done > job.txt";
+
+/// The answer of [`background_job`].
+pub const BACKGROUND_ANSWER: &str = "Background job j1 started.";
+
+/// The b1 turn of the real run of slice 1 (M3), in the project `~/p/app`: a shell call
+/// starts [`BACKGROUND_JOB`] as job j1 and ends after 2.1 s; the model streams its
+/// `answer` ([`BACKGROUND_ANSWER`] in the real run), and the job ends well 4 s after its
+/// start when the first `split` bytes of the answer are there (0: before any text of
+/// it); then the answer ends and the turn with it. 7 s, `ctx 5%`.
+pub fn background_job(answer: &str, split: usize) -> Vec<(i64, Event)> {
+    let input = json!({ "command": BACKGROUND_JOB, "background": true });
+    let (first, rest) = answer.split_at(split);
+    let update = |offset: usize, delta: &str| Event::AssistantMessageUpdated {
+        turn_id: turn(),
+        index: 0,
+        offset: offset as u64,
+        delta: delta.to_owned(),
+    };
+    let mut end = job_end(1, JobState::Exited, Some(0), None, 4, BACKGROUND_JOB);
+    if let Event::JobEnded { command, .. } = &mut end {
+        *command = None;
+    }
+    let mut script = vec![
+        (0, turn_started("p/app")),
+        (100, started(1, "shell", input, true)),
+        (150, job_started(1, 1, BACKGROUND_JOB, None)),
+        (2_200, completed(1, 0, false)),
+    ];
+    if !first.is_empty() {
+        script.push((3_000, update(0, first)));
+    }
+    script.push((4_200, end));
+    script.push((4_500, update(first.len(), rest)));
+    script.push((5_000, self::answer(0, answer)));
+    script.push((7_000, turn_completed(10_000, None, None)));
+    script
+}
+
 /// The `job_notice` of the job of `source` that rides in the turn of a prompt, with the
 /// facts of `source`.
 fn riding(source: &Event) -> Event {
@@ -1222,6 +1264,19 @@ fn allowed(n: u8) -> Event {
 /// The start of job `job` that the user moved call `n` into with Ctrl+B after
 /// `after_secs`: its output is in `$SCRATCH/jobs`.
 fn moved(n: u8, job: u32, command: &str, after_secs: u64) -> Event {
+    let moved = MovedCall {
+        call_id: call(n),
+        turn_id: turn(),
+        after_secs,
+        exits: Vec::new(),
+        launcher: false,
+    };
+    job_started(n, job, command, Some(moved))
+}
+
+/// The start of job `job` from call `n`, which runs `command` for at most 60 minutes,
+/// `moved` from a running call or not: its output is in `$SCRATCH/jobs`.
+fn job_started(n: u8, job: u32, command: &str, moved: Option<MovedCall>) -> Event {
     let id = JobId::nth(job);
     let at: jiff::Timestamp = parse("2026-11-20T10:00:00Z");
     let job = JobInfo {
@@ -1242,13 +1297,7 @@ fn moved(n: u8, job: u32, command: &str, after_secs: u64) -> Event {
         watch: None,
         wakes: 0,
         forwards: Vec::new(),
-        moved_from: Some(MovedCall {
-            call_id: call(n),
-            turn_id: turn(),
-            after_secs,
-            exits: Vec::new(),
-            launcher: false,
-        }),
+        moved_from: moved,
         waits_input: false,
         cgroup: None,
     };

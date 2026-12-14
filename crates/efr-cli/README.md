@@ -983,7 +983,10 @@ Replies:
   whole word, where a `/` also ends a word (`FAIL src/…`); the reason of a held notice
   goes to a detail row under its text in its short words (`the hourly limit of all
   conversations is reached`); a refused send and a port wrap at their words. Off a
-  terminal a row is whole and goes to stderr. Each `job_port_forwarded`
+  terminal a row is whole and goes to stderr. On a terminal a job row never stands
+  inside an answer: before any text of the answer it stands where it comes, and the
+  answer gets one blank row after it; while text of the answer shows, held or
+  streaming, the row waits and stands after the whole answer (M3). Each `job_port_forwarded`
   (`format::jobs::forward`, the texts of efrd's notices) is a `·` row:
   `job j1 listens on 127.0.0.1:8765 -> http://localhost:8765` (an address of IPv6 in
   brackets, `[::1]:5173`), with the URL as an OSC 8 link when the output is a terminal
