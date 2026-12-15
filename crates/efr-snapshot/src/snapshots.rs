@@ -501,23 +501,39 @@ impl Snapshots {
     }
 
     /// Makes sure that the turn `turn` has its `pre` snapshot of each of `roots`, before
-    /// a file tool writes into one of them. For a root that the turn has already, it
-    /// takes a snapshot of the changes and notes what changed since the newest compare
-    /// with no call of the turn, as [`before_call`](Self::before_call) does: so a write
-    /// of another program to a file that the tool then writes makes the path mixed, and
-    /// a plain `efr undo` does not take it back.
+    /// a file tool writes `target` (an absolute path) into one of them. For a root that
+    /// the turn has already, it notes whether another program changed `target` since
+    /// the newest compare: so a write of another program to a file that the tool then
+    /// writes makes the path mixed, and a plain `efr undo` does not take it back. Every
+    /// other path that changed meanwhile, [`after_write`](Self::after_write) notes. The
+    /// check reads the one path in the newest tree and the one file
+    /// ([`note_target`](Self::note_target)); only when that cannot tell, a snapshot of
+    /// the changes notes what changed, as [`before_call`](Self::before_call) does.
     pub async fn before_write(
         &self,
         conversation: ConversationId,
         turn: TurnId,
         roots: Vec<Root>,
+        target: &Path,
         limits: Limits,
     ) {
         let roots = self.canonical(roots).await;
+        let owned = target.to_path_buf();
+        let resolved = self.runner().blocking(target, move || resolve_parent(&owned)).await.ok();
+        let resolved = resolved.as_deref();
         futures::future::join_all(roots.into_iter().map(|root| async move {
             if !self.in_turn(turn, root.path()) {
                 let snap = self.snap(root.path(), &limits, Taking::First).await;
                 self.start_root(conversation, turn, &root, snap, &limits).await;
+                return;
+            }
+            let relative = resolved
+                .and_then(|target| target.strip_prefix(root.path()).ok())
+                .and_then(Path::to_str)
+                .filter(|relative| !relative.is_empty());
+            if let Some(relative) = relative
+                && self.note_target(turn, root.path(), relative).await
+            {
                 return;
             }
             match self.snap(root.path(), &limits, Taking::Changes).await {

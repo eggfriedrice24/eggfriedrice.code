@@ -298,10 +298,15 @@ async fn a_call_with_no_compare_after_it_and_a_file_tool_mix_no_path() {
     drop(before);
     call(&world, 1, &dir, false, || write(&dir.join("a.txt"), "by the call\n")).await;
     // NOTE: a file tool writes a tracked file and a new ignored one.
-    world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    let written = vec![dir.join("tool.txt"), dir.join(".env")];
+    for target in &written {
+        world
+            .snapshots
+            .before_write(conversation(1), turn(1), vec![root(&dir)], target, limits())
+            .await;
+    }
     write(&dir.join("tool.txt"), "by the tool\n");
     write(&dir.join(".env"), "KEY=1\n");
-    let written = vec![dir.join("tool.txt"), dir.join(".env")];
     world.snapshots.after_write(turn(1), written, limits()).await;
     call(&world, 1, &dir, false, || {}).await;
     world.snapshots.turn_end(turn(1), limits()).await;
@@ -315,8 +320,12 @@ async fn a_call_with_no_compare_after_it_and_a_file_tool_mix_no_path() {
 
 /// One write of a file tool of turn 1 in `dir`: `name` gets `text`.
 async fn file_tool(world: &World, dir: &std::path::Path, name: &str, text: &str) {
-    world.snapshots.before_write(conversation(1), turn(1), vec![root(dir)], limits()).await;
-    write(&dir.join(name), text);
+    let target = dir.join(name);
+    world
+        .snapshots
+        .before_write(conversation(1), turn(1), vec![root(dir)], &target, limits())
+        .await;
+    write(&target, text);
     world.snapshots.after_write(turn(1), vec![dir.join(name)], limits()).await;
 }
 
@@ -332,13 +341,21 @@ async fn a_file_that_another_program_writes_before_a_file_tool_needs_force() {
     file_tool(&world, &dir, "a.txt", "by the tool\n").await;
     write(&dir.join("notes.txt"), "old\nby another program\n");
     file_tool(&world, &dir, "notes.txt", "old\nby another program\nby the tool\n").await;
+    // NOTE: a file that is in no tree of the turn yet: the check of the one path cannot
+    // tell, so a snapshot of the changes does.
+    write(&dir.join("new.txt"), "by another program\n");
+    file_tool(&world, &dir, "new.txt", "by the tool\n").await;
+    // NOTE: a file that the tool wrote before and writes again, with no other write.
+    file_tool(&world, &dir, "a.txt", "by the tool again\n").await;
     let end = world.snapshots.turn_end(turn(1), limits()).await;
 
-    assert_eq!(row(&world, 1, &end).await, ["a.txt", "notes.txt"]);
-    assert_eq!(forced_row(&end), ["notes.txt"], "the entries that need force");
+    assert_eq!(row(&world, 1, &end).await, ["a.txt", "new.txt", "notes.txt"]);
+    assert_eq!(forced_row(&end), ["new.txt", "notes.txt"], "the entries that need force");
     let undo = plan(&world, 1, false, 1).await;
-    assert_eq!(action(&undo, "notes.txt"), PlanAction::Skip(UndoReason::OutsideTurnCalls));
-    assert!(forced(&undo, "notes.txt").is_some(), "force acts on notes.txt");
+    for path in ["notes.txt", "new.txt"] {
+        assert_eq!(action(&undo, path), PlanAction::Skip(UndoReason::OutsideTurnCalls), "{path}");
+        assert!(forced(&undo, path).is_some(), "force acts on {path}");
+    }
     assert!(matches!(action(&undo, "a.txt"), PlanAction::Write { .. }), "the tool's alone");
 }
 

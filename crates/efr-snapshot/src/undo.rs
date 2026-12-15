@@ -43,7 +43,7 @@ use crate::snapshots::{Root, Snapshots, Taking};
 use crate::store::Store;
 use crate::turn::{MIRROR_TAKEN, turn_ref};
 
-mod current;
+pub(crate) mod current;
 mod decide;
 mod held;
 mod refs;

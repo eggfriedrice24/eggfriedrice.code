@@ -22,7 +22,11 @@ async fn a_turn_compares_its_first_snapshot_with_its_last_across_calls_and_write
     write(&dir.join("a.txt"), "1\ntwo\n3\n");
     world.snapshots.after_call(first, limits()).await.unwrap();
     // A file tool's write: the turn already has its first snapshot of this root.
-    world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    let target = dir.join("b.txt");
+    world
+        .snapshots
+        .before_write(conversation(1), turn(1), vec![root(&dir)], &target, limits())
+        .await;
     write(&dir.join("b.txt"), "new\n");
     world.snapshots.after_write(turn(1), vec![dir.join("b.txt")], limits()).await;
 
@@ -262,7 +266,11 @@ async fn snapshot_pre_ref_written_at_first_capture() {
     assert_eq!(meta["dev_ino"], serde_json::json!([metadata.dev(), metadata.ino()]));
 
     // A file tool's write in the same turn finds the turn's pre and writes no second.
-    world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    let target = dir.join("a.txt");
+    world
+        .snapshots
+        .before_write(conversation(1), turn(1), vec![root(&dir)], &target, limits())
+        .await;
     assert_eq!(refs(&store, &home).await, [turn_ref(1, "pre")]);
 }
 

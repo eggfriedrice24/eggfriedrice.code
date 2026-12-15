@@ -320,7 +320,9 @@ impl CallSnapshots {
             return;
         }
         let roots = self.roots(call, holders).await;
-        self.snapshots.before_write(call.conversation_id, call.turn_id, roots, limits).await;
+        self.snapshots
+            .before_write(call.conversation_id, call.turn_id, roots, target, limits)
+            .await;
     }
 
     /// After a file tool of `call` wrote `written` (absolute paths): they join the

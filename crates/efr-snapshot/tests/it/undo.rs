@@ -528,7 +528,11 @@ async fn file_tool_write_survives_a_stop() {
     let world = World::new();
     let dir = world.dir("p");
     write(&dir.join("a.txt"), "old\n");
-    world.snapshots.before_write(conversation(1), turn(1), vec![root(&dir)], limits()).await;
+    let target = dir.join("a.txt");
+    world
+        .snapshots
+        .before_write(conversation(1), turn(1), vec![root(&dir)], &target, limits())
+        .await;
     write(&dir.join("a.txt"), "by the tool\n");
     world.snapshots.after_write(turn(1), vec![dir.join("a.txt")], limits()).await;
     // efrd stops before the turn's end.

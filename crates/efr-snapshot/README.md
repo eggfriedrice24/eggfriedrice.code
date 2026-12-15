@@ -82,11 +82,14 @@ auto spec, section 10).
   older efr with `touched_more` and no blob gives the paths of its line as a cut
   record.
 - `Snapshots::before_write`: the turn's first snapshot of a root before a file tool
-  writes into it. For a root that the turn has already, a snapshot of the changes
-  notes what another program changed since the newest compare, as before a call, so
-  a file that another program wrote and the tool then writes is mixed (one more
-  snapshot of the changes for each write of a file tool). The tool's own diff lists
-  its change; `Snapshots::after_write` adds
+  writes into it. For a root that the turn has already, `Snapshots::note_target`
+  compares the one target with its entry in the newest compare (one `ls-tree` of that
+  path and one read of the file, not a scan of the root), so a file that another
+  program wrote and the tool then writes is mixed. Every other path that another
+  program changed, `after_write` notes. Only when the newest compare has no entry of
+  the target and the target is there now (an ignored file, a file over the size
+  limit, a new file of another program), a snapshot of the changes notes what changed,
+  as before a call. The tool's own diff lists its change; `Snapshots::after_write` adds
   the files it wrote to `touched` and moves `last` to a snapshot taken then, so a
   stop of efrd keeps the write. A call snapshot that drops before
   `Snapshots::after_call` (an interrupted call), and a call whose compare after it

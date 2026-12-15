@@ -15,10 +15,12 @@ use crate::capture::{LeftOut, LeftOutReason, Limits};
 use crate::changes::{self, Others, RootChange, Shown};
 use crate::meta::{GitMeta, MAX_TOUCHED, Meta, RECORD_REF, Record};
 use crate::mirror::{MIRROR_FETCH_FAILED, Mirror};
+use crate::object::{ObjectId, link_id};
 use crate::project_git::{GitDirs, Pins, ProjectGit, ProjectRefs};
 use crate::runner::Run;
 use crate::snapshots::{Missed, Pin, Root, Snap, Snapshots, Taking};
 use crate::store::{self, Store};
+use crate::undo::current::{self, Current};
 
 /// Which snapshot of a turn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -264,6 +266,33 @@ pub(crate) enum Gap {
     JobWrote(u32),
 }
 
+/// The entry of one path in a tree ([`Snapshots::note_target`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Entry {
+    /// The tree has no entry of the path.
+    Missing,
+    /// A blob: true for a symbolic link, and its id.
+    Blob(bool, ObjectId),
+    /// A directory, a submodule or a line that did not parse.
+    Other,
+}
+
+/// The entry of `path` in `listed`, the output of `ls-tree -z <tree> -- <path>`.
+fn tree_entry(listed: &[u8], path: &str) -> Entry {
+    let mut records = listed.split(|byte| *byte == 0).filter(|record| !record.is_empty());
+    let Some(record) = records.next() else { return Entry::Missing };
+    let Some((meta, name)) =
+        std::str::from_utf8(record).ok().and_then(|text| text.split_once('\t'))
+    else {
+        return Entry::Other;
+    };
+    let mut parts = meta.split(' ');
+    match (parts.next(), parts.next(), parts.next().and_then(ObjectId::parse)) {
+        (Some(mode), Some("blob"), Some(id)) if name == path => Entry::Blob(mode == "120000", id),
+        _ => Entry::Other,
+    }
+}
+
 /// What a running turn has of one root, for a look from outside.
 #[derive(Debug, Clone)]
 pub(crate) enum View {
@@ -418,6 +447,48 @@ impl Snapshots {
         self.with_kept(turn, root, |_, kept| {
             kept.changed_between(changed.into_iter().filter(|path| !own.contains(path)));
         });
+    }
+
+    /// Notes in the record of `root` in the running turn `turn` whether another program
+    /// changed `relative`, a path that a file tool of the turn writes next, since the
+    /// newest compare: so the write makes the path mixed, as [`note_between`] does for
+    /// a path that a call did not write. It costs one `ls-tree` of the one path and one
+    /// read of the one file, not a snapshot of the root. False when only a snapshot of
+    /// the changes can tell: the newest compare has no entry of the path but the path
+    /// is there now (an ignored file, a file over the size limit, or a new file of
+    /// another program), or the tree or the file could not be read.
+    ///
+    /// [`note_between`]: Self::note_between
+    pub(crate) async fn note_target(&self, turn: TurnId, root: &Path, relative: &str) -> bool {
+        // NOTE: with no newest compare, the write after the tool notes nothing either.
+        let Some(Some(seen)) = self.with_kept(turn, root, |_, kept| kept.seen.clone()) else {
+            return true;
+        };
+        let store = Store::new(self.dir(), root);
+        let args = ["ls-tree", "-z", "--full-tree", seen.as_str(), "--", relative];
+        let run = Run { literal: true, ..Run::default() };
+        let Ok(listed) = self.runner().checked(&store, "ls-tree", &args, run).await else {
+            return false;
+        };
+        let entry = tree_entry(&listed, relative);
+        let (base, path) = (root.to_path_buf(), relative.to_owned());
+        let read = self.runner().blocking(root, move || current::read(&base, &path)).await;
+        let Ok(now) = read else { return false };
+        let now = match now {
+            Current::Missing => None,
+            Current::File { id, .. } => Some((false, id)),
+            Current::Link { target } => Some((true, link_id(&target))),
+            Current::Unknown => return false,
+        };
+        let changed = match (entry, now) {
+            (Entry::Missing, None) => false,
+            (Entry::Missing, Some(_)) | (Entry::Other, _) => return false,
+            (Entry::Blob(link, id), now) => now != Some((link, id)),
+        };
+        if changed {
+            self.with_kept(turn, root, |_, kept| kept.changed_between([relative.to_owned()]));
+        }
+        true
     }
 
     /// Runs `f` on the kept `pre` of `root` in the running turn `turn`, with the
