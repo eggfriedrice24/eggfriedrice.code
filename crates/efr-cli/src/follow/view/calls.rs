@@ -209,11 +209,7 @@ impl TurnView {
     ) -> Step {
         let Some(held) = self.stopped.take() else { return Step::default() };
         let (mut end, at) = *held;
-        if let Event::ToolCallCompleted { call_id, changes, .. } = &mut end
-            && let Some(stopped) = facts.filter(|stopped| stopped.call_id == *call_id)
-        {
-            changes.clone_from(&stopped.changes);
-        }
+        call::stopped_changes(&mut end, facts);
         let now = std::mem::replace(&mut self.event_at, at);
         let step = self.tool_call_completed(&end, size, can_ask);
         self.event_at = now;

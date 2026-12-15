@@ -18,8 +18,8 @@ use std::fmt::Write as _;
 use std::path::Path;
 
 use efr_protocol::{
-    Event, ExitInfo, ForwardOutcome, GuardForm, JobCgroup, JobFacts, JobId, JobInfo, JobPart,
-    JobState, JobStopBy, JobWords, command_line, refused_tries,
+    CallId, Event, ExitInfo, ForwardOutcome, GuardForm, JobCgroup, JobFacts, JobId, JobInfo,
+    JobPart, JobState, JobStopBy, JobWords, command_line, refused_tries,
 };
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 use efr_stdx::text::{byte_size, elapsed};
@@ -613,6 +613,19 @@ pub(crate) fn row_event_job(event: &Event) -> Option<&JobId> {
         | Event::JobPortForwarded { job_id, .. } => Some(job_id),
         _ => None,
     }
+}
+
+/// The call that started the job of `event`, from `starts` (each call of the turn that
+/// started a job and has not ended, with the job): the rows of the event wait for the
+/// end of that call. `None` for an event that [`event_rows`] writes no rows for, and for
+/// a job whose start call ended or is not in the turn. The one rule of the live view and
+/// of `efr history`.
+pub(crate) fn start_call_of<'a>(
+    event: &Event,
+    starts: impl IntoIterator<Item = (&'a CallId, &'a JobId)>,
+) -> Option<CallId> {
+    let job = row_event_job(event)?;
+    starts.into_iter().find(|(_, started)| *started == job).map(|(call_id, _)| *call_id)
 }
 
 /// True for an event that [`event_rows`] writes rows for.

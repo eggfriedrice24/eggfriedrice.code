@@ -81,7 +81,7 @@ use crate::error::CliError;
 use crate::follow::call_files::{self, CallFiles};
 use crate::follow::{
     Approval, Call, CallEdit, LastLines, Outcome, Refusal, answered_rows, approval_card, call_diff,
-    decision_words, expired_words, output_lines, plain_marks,
+    decision_words, expired_words, output_lines, plain_marks, stopped_changes,
 };
 use crate::format::Pieces;
 use crate::format::changes::{HomeChange, TurnFiles};
@@ -1184,9 +1184,8 @@ impl<'a> Transcript<'a> {
             self.stopped = Some(Box::new(envelope.clone()));
             return;
         }
-        let job = jobs::row_event_job(&envelope.event);
-        let start = self.jobs.iter().find(|(_, started)| Some(&started.job) == job);
-        if let Some((&call_id, _)) = start {
+        let starts = self.jobs.iter().map(|(call_id, started)| (call_id, &started.job));
+        if let Some(call_id) = jobs::start_call_of(&envelope.event, starts) {
             self.held_jobs.entry(call_id).or_default().push(envelope.clone());
             return;
         }
@@ -1216,11 +1215,7 @@ impl<'a> Transcript<'a> {
     /// (`stopped_call` of `turn_interrupted`), at its own time.
     fn release_stopped(&mut self, facts: Option<&StoppedCall>) {
         let Some(mut held) = self.stopped.take() else { return };
-        if let Event::ToolCallCompleted { call_id, changes, .. } = &mut held.event
-            && let Some(stopped) = facts.filter(|stopped| stopped.call_id == *call_id)
-        {
-            changes.clone_from(&stopped.changes);
-        }
+        stopped_changes(&mut held.event, facts);
         let at = self.at;
         self.proof.event(&held.event);
         self.take_event(&held, &[]);

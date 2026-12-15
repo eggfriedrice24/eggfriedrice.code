@@ -82,7 +82,7 @@ use std::time::Duration;
 
 use efr_protocol::{
     Attachment, AttachmentKind, Blocked, CallId, ChangeKind, ContextUse, DeleteForm, Event,
-    FileChanges, JobId, JudgeKind, ONE_COMMAND_SHORT, RefusalKind, Verdict,
+    FileChanges, JobId, JudgeKind, ONE_COMMAND_SHORT, RefusalKind, StoppedCall, Verdict,
 };
 use efr_render::{RenderOptions, text_width};
 use jiff::Timestamp;
@@ -257,6 +257,18 @@ impl<'a> Refusal<'a> {
     /// A refusal with `text` and no parts.
     pub(crate) fn of(text: &'a str) -> Refusal<'a> {
         Refusal { text, kind: None }
+    }
+}
+
+/// Gives `end`, the held `tool_call_completed` of the call that an interrupt stopped,
+/// what the call changed from `facts` (`stopped_call` of `turn_interrupted`), when the
+/// facts are of that call: its row then says `interrupted · deleted 212 files`
+/// (LN8-Refusals 3). The one rule of the live view and of `efr history`.
+pub(crate) fn stopped_changes(end: &mut Event, facts: Option<&StoppedCall>) {
+    if let Event::ToolCallCompleted { call_id, changes, .. } = end
+        && let Some(stopped) = facts.filter(|stopped| stopped.call_id == *call_id)
+    {
+        changes.clone_from(&stopped.changes);
     }
 }
 

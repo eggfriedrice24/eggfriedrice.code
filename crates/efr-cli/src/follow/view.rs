@@ -211,7 +211,7 @@ use waits::{HIDDEN_INPUT_SANDBOXED, echo_prefix, program, silence_hint};
 pub(crate) use asking::{Approval, answered_rows, approval_card, decision_words, expired_words};
 pub(crate) use call::{
     Call, Edit as CallEdit, LastLines, Outcome, Refusal, deleted as call_deleted,
-    diff as call_diff, output_lines,
+    diff as call_diff, output_lines, stopped_changes,
 };
 pub(crate) use status::{TICK, spinner};
 
@@ -1872,9 +1872,8 @@ impl TurnView {
         let job_rows =
             jobs::event_rows(event, self.home.as_deref(), &self.options_of(Block::Row, size));
         if !job_rows.is_empty() {
-            let job = jobs::row_event_job(event);
-            let start = self.jobs.lines.iter().find(|(_, (id, _))| Some(id) == job);
-            if let Some((&call_id, _)) = start {
+            let starts = self.jobs.lines.iter().map(|(call_id, (job, _))| (call_id, job));
+            if let Some(call_id) = jobs::start_call_of(event, starts) {
                 self.jobs.held.entry(call_id).or_default().push(job_rows);
                 return Step::default();
             }

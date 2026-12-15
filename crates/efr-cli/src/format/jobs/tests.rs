@@ -10,7 +10,8 @@ use pretty_assertions::assert_eq;
 
 use super::{
     ListRow, end_details, event_rows, link_of, linked, list, minutes, move_exit, move_risk,
-    moved_exits, not_moved, notice_row, output_name, ports, started, tail_lines, wake_head,
+    moved_exits, not_moved, notice_row, output_name, ports, start_call_of, started, tail_lines,
+    wake_head,
 };
 use crate::format::{LANE, Tone, lane_options, lane_rows, paint};
 use crate::testing::{bare, design_options, job, now};
@@ -975,4 +976,25 @@ fn the_head_row_names_the_jobs_and_fits_its_lane() {
     let off = RenderOptions::new(40).with_terminal(false);
     let row = bare(&wake_row(&j1, long, false, &off));
     assert!(row.ends_with("runs): a job notice started this turn (not your input)\n"), "{row}");
+}
+
+/// The rows of a job event wait for the end of the call that started the job; an event
+/// of another job, or one with no job row, waits for no call.
+#[test]
+fn a_job_event_waits_for_the_call_that_started_its_job() {
+    let call = crate::testing::call();
+    let j4 = JobId::nth(4);
+    let starts = [(&call, &j4)];
+    let ended = job_ended(JobState::Exited, Some(0), None);
+    assert_eq!(start_call_of(&ended, starts), None);
+    let starts = [(&call, &j4), (&call, &j3())];
+    assert_eq!(start_call_of(&ended, starts), Some(call));
+    let start = Event::JobStarted {
+        turn_id: crate::testing::turn(),
+        call_id: call,
+        job: job(3, "npm run build"),
+        launcher_pid: 1,
+        launcher_start: 1,
+    };
+    assert_eq!(start_call_of(&start, starts), None);
 }

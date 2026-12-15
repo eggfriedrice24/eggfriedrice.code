@@ -151,7 +151,7 @@ use view::{AnswerKind, Preview, UserWait};
 pub(crate) use view::{
     Approval, Ask, Call, CallEdit, LastLines, Look, Outcome, Refusal, Step, TICK, TurnEnd,
     TurnView, answered_rows, approval_card, call_deleted, call_diff, decision_words, expired_words,
-    output_lines, plain_marks, spinner,
+    output_lines, plain_marks, spinner, stopped_changes,
 };
 
 /// What the input row sends with: the shell context, the last command line, the recent
