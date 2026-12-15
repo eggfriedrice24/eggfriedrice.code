@@ -418,6 +418,12 @@ async fn reload_prints_the_daemons_outcome_and_a_refused_file_exits_1() {
             restart_needed: vec![],
             warnings: Vec::new(),
         },
+        AdminConfigReloadResult {
+            applied: true,
+            error: None,
+            restart_needed: Vec::new(),
+            warnings: Vec::new(),
+        },
     ];
     let script = async {
         for answer in &answers {
@@ -431,14 +437,20 @@ async fn reload_prints_the_daemons_outcome_and_a_refused_file_exits_1() {
     let run = async {
         let first = efr(&ctx, &["config", "reload"]).await;
         let second = efr(&ctx, &["config", "reload"]).await;
-        (first, second)
+        let third = efr(&ctx, &["config", "reload"]).await;
+        (first, second, third)
     };
-    let (((first, applied, _), (second, refused, _)), ()) = tokio::join!(run, script);
+    let (((first, applied, _), (second, refused, _), (third, plain, _)), ()) =
+        tokio::join!(run, script);
+    // NOTE: smoke N5 of r017 slice 2: a reload applies a held change of projects.toml
+    // too, so the line names both files.
+    assert_eq!(third, Exit::Success);
+    assert_eq!(plain, "config.toml and projects.toml reloaded; new turns use them\n");
 
     assert_eq!(first, Exit::Success);
     assert_eq!(
         applied,
-        "config.toml reloaded; new turns use it, except a change of screen, which needs a restart: systemctl --user restart efrd\n"
+        "config.toml and projects.toml reloaded; new turns use them, except a change of screen, which needs a restart: systemctl --user restart efrd\n"
     );
     assert_eq!(second, Exit::Invalid);
     assert_eq!(

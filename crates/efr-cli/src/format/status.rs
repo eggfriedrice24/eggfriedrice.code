@@ -571,6 +571,9 @@ pub(crate) fn config_error_place(error: &ConfigFileError) -> String {
     parts.join(", ")
 }
 
+/// The start of the line of a reload that applied.
+const RELOADED: &str = "config.toml and projects.toml reloaded; new turns use them";
+
 /// The outcome of a reload, for `efr config reload` and the commands that change the
 /// file. `held` is true when efrd did not apply a valid file because it loosens
 /// permissions while or after full mode ran: the error then says why, and the file has
@@ -585,11 +588,13 @@ pub(crate) fn reloaded(
     let mut out = match (&result.error, result.applied) {
         // NOTE: the exception goes in the same line: a first line that says new turns
         // use the file reads as done, and the change of provider looked lost.
+        // NOTE: a reload reads `projects.toml` too, and applies a change of it that the
+        // config hold kept back, so the line names both files (smoke N5 of r017 slice 2).
         (_, true) if !result.restart_needed.is_empty() => format!(
-            "config.toml reloaded; new turns use it, except a change of {restart}, which \
-             needs a restart: systemctl --user restart efrd\n"
+            "{RELOADED}, except a change of {restart}, which needs a restart: systemctl \
+             --user restart efrd\n"
         ),
-        (_, true) => "config.toml reloaded; new turns use it\n".to_owned(),
+        (_, true) => format!("{RELOADED}\n"),
         (Some(error), false) if held => {
             // NOTE: the hold can keep `projects.toml` too, so the line names no file;
             // `efr status` names it.

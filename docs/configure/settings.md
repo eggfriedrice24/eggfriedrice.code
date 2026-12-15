@@ -48,8 +48,11 @@ efr config unset model.name           # remove one key; its default applies agai
 After each change, efr asks the daemon to read the file again and prints the result:
 
 ```text
-config.toml reloaded; new turns use it
+config.toml and projects.toml reloaded; new turns use them
 ```
+
+A reload reads `projects.toml` too, so it also applies a change of the projects that
+the config hold kept back.
 
 When the daemon does not run, efr says `the daemon is not running; it reads the file
 when it starts`.
@@ -90,8 +93,8 @@ A running turn keeps its settings. The next turn uses the new ones. The
 
 The keys that need a restart are `screen`, the base URLs, and a few
 keys of `[openai]` and `[anthropic]`, such as `openai.originator`. For such a key,
-`efr config reload` says `config.toml reloaded; new turns use it, except a change of
-<keys>, which needs a restart: systemctl --user restart efrd`. `efr status` shows the
+`efr config reload` says `config.toml and projects.toml reloaded; new turns use them,
+except a change of <keys>, which needs a restart: systemctl --user restart efrd`. `efr status` shows the
 keys in the `restart needed` line.
 
 A file with an error changes nothing. The old settings stay. `efr status` shows the
