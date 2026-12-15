@@ -218,6 +218,7 @@ mode alone.
 | [`,away`](../use/conversations.md#when-you-are-away) | Tells efr that you are away from this terminal's conversation. |
 | `,shell` | Answers or stops a command that still runs in the hidden shell. |
 | [`,last`](../use/conversations.md#the-last-turn) | Shows the last turn with each call in full. Ctrl+O on an empty line runs it too. |
+| [`,copy`](../use/conversations.md#copy-the-last-answer) | Copies the last answer to the clipboard as plain text. |
 | `,! <text>` | Steers the running turn from another terminal. |
 
 A prompt of one command word alone runs that command. So `, resume` runs `,resume`.
