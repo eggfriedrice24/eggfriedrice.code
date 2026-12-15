@@ -158,20 +158,23 @@ where
 {
     let (first, last) = (mark.first.get(), mark.last.get());
     let limit = |events: u64| u32::try_from(events.clamp(1, MOST)).unwrap_or(u32::MAX);
-    let mut events: Vec<EventEnvelope> = Vec::new();
-    let mut ask = (None, limit(last - first + 1 + MARGIN));
-    for _ in 0..READS {
-        let page = read(ask.0, ask.1).await?;
-        let mut older = page.events;
-        older.append(&mut events);
-        events = older;
-        match (events.first().map(|envelope| envelope.seq.get()), page.next_cursor) {
-            (Some(oldest), Some(cursor)) if oldest > first => {
-                ask = (Some(cursor), limit(oldest - first));
-            }
-            _ => break,
+    let read = |cursor, limit| {
+        let page = read(cursor, limit);
+        async move {
+            let page = page.await?;
+            Ok((page.events, page.next_cursor))
         }
-    }
+    };
+    let mut events = super::pages_back(
+        READS,
+        limit(last - first + 1 + MARGIN),
+        read,
+        |page: &[EventEnvelope]| {
+            let oldest = page.first()?.seq.get();
+            (oldest > first).then(|| limit(oldest - first))
+        },
+    )
+    .await?;
     events.retain(|envelope| (mark.first..=mark.last).contains(&envelope.seq));
     let Some(start) = events.first().filter(|envelope| envelope.seq == mark.first) else {
         return Err(CliError::NoticeNotShown);

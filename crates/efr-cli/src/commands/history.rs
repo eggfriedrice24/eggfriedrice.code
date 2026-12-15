@@ -171,8 +171,48 @@ fn list_method(args: &HistoryArgs) -> Method {
 
 /// The `conversation.history` request of the page that `args` name.
 fn page_method(conversation_id: ConversationId, args: &HistoryArgs) -> Method {
-    let cursor = args.cursor.as_deref().map(PageCursor::new);
-    Method::ConversationHistory(ConversationHistory { conversation_id, cursor, limit: args.limit })
+    history_method(conversation_id, args.cursor.as_deref().map(PageCursor::new), args.limit)
+}
+
+/// The `conversation.history` request of the page of `conversation_id` before `cursor`
+/// (the newest page with no cursor), of at most `limit` events.
+fn history_method(
+    conversation_id: ConversationId,
+    cursor: Option<PageCursor>,
+    limit: Option<u32>,
+) -> Method {
+    Method::ConversationHistory(ConversationHistory { conversation_id, cursor, limit })
+}
+
+/// Reads the pages of a conversation's history from the newest back, at most `reads`
+/// pages. `read(cursor, ask)` reads one page, the newest with no cursor, and gives what
+/// the caller keeps of its events, oldest first, with the cursor of the page before
+/// it; `first` is the `ask` of the first read. After each read, `more(page)` sees what
+/// that read kept and gives the `ask` of the next read, or `None` when the reads can
+/// stop. Gives what all the reads kept, oldest first. Each page is kept once and joined
+/// once at the end, so the cost is linear in the events read.
+async fn pages_back<E, A, F, R>(
+    reads: usize,
+    first: A,
+    mut read: F,
+    mut more: impl FnMut(&[E]) -> Option<A>,
+) -> Result<Vec<E>, CliError>
+where
+    F: FnMut(Option<PageCursor>, A) -> R,
+    R: Future<Output = Result<(Vec<E>, Option<PageCursor>), CliError>>,
+{
+    let mut pages: Vec<Vec<E>> = Vec::new();
+    let (mut cursor, mut ask) = (None, first);
+    for _ in 0..reads {
+        let (page, next) = read(cursor, ask).await?;
+        let wanted = more(&page);
+        pages.push(page);
+        match (next, wanted) {
+            (Some(next), Some(wanted)) => (cursor, ask) = (Some(next), wanted),
+            _ => break,
+        }
+    }
+    Ok(pages.into_iter().rev().flatten().collect())
 }
 
 /// A page of `conversation.history` whose events have the form `E`: typed for the
@@ -239,34 +279,32 @@ async fn last_turn<E: Logged>(
     conversation: ConversationId,
     limit: Option<u32>,
 ) -> Result<(Vec<E>, bool), CliError> {
-    let mut events: Vec<(E, Marks)> = Vec::new();
-    let mut cursor = None;
-    let mut turn = None;
-    for _ in 0..LAST_PAGES {
-        let method = Method::ConversationHistory(ConversationHistory {
-            conversation_id: conversation,
-            cursor: cursor.take(),
-            limit,
-        });
-        let page: Page<E> = client.call(method).await?;
-        let mut older: Vec<(E, Marks)> = page
-            .events
-            .into_iter()
-            .map(|event| {
-                let marks = event.marks();
-                (event, marks)
-            })
-            .collect();
-        older.append(&mut events);
-        events = older;
-        turn = turn.or_else(|| events.iter().rev().find_map(|(_, marks)| marks.started));
-        let begun =
-            turn.is_some_and(|turn| events.iter().any(|(_, marks)| marks.begins == Some(turn)));
-        match page.next_cursor {
-            Some(next) if !begun => cursor = Some(next),
-            _ => break,
+    let read = |cursor, ()| {
+        let method = history_method(conversation, cursor, limit);
+        async move {
+            let page: Page<E> = client.call(method).await?;
+            let events: Vec<(E, Marks)> = page
+                .events
+                .into_iter()
+                .map(|event| {
+                    let marks = event.marks();
+                    (event, marks)
+                })
+                .collect();
+            Ok((events, page.next_cursor))
         }
-    }
+    };
+    // NOTE: the newest start is in the newest page that holds one, and a turn whose
+    // first event a newer page holds is seen once its start is found, so each read
+    // looks only at its own page.
+    let mut turn = None;
+    let mut begun: HashSet<TurnId> = HashSet::new();
+    let events = pages_back(LAST_PAGES, (), read, |page: &[(E, Marks)]| {
+        turn = turn.or_else(|| page.iter().rev().find_map(|(_, marks)| marks.started));
+        begun.extend(page.iter().filter_map(|(_, marks)| marks.begins));
+        (!turn.is_some_and(|turn| begun.contains(&turn))).then_some(())
+    })
+    .await?;
     let Some(turn) = turn else {
         return Ok((Vec::new(), false));
     };
@@ -289,27 +327,27 @@ pub(crate) async fn last_answer(
     client: &Client,
     conversation: ConversationId,
 ) -> Result<Option<String>, CliError> {
-    let mut cursor = None;
-    for _ in 0..LAST_PAGES {
-        let method = Method::ConversationHistory(ConversationHistory {
-            conversation_id: conversation,
-            cursor: cursor.take(),
-            limit: None,
-        });
-        let page: Page<EventEnvelope> = client.call(method).await?;
-        let answer = page.events.into_iter().rev().find_map(|envelope| match envelope.event {
-            Event::AssistantMessageCompleted { text, .. } => Some(text),
-            _ => None,
-        });
-        if answer.is_some() {
-            return Ok(answer);
+    // NOTE: a read keeps only the answers of its page, so the pages before the answer
+    // cost no memory.
+    let read = |cursor, ()| {
+        let method = history_method(conversation, cursor, None);
+        async move {
+            let page: ConversationHistoryResult = client.call(method).await?;
+            let answers: Vec<String> = page
+                .events
+                .into_iter()
+                .filter_map(|envelope| match envelope.event {
+                    Event::AssistantMessageCompleted { text, .. } => Some(text),
+                    _ => None,
+                })
+                .collect();
+            Ok((answers, page.next_cursor))
         }
-        match page.next_cursor {
-            Some(next) => cursor = Some(next),
-            None => break,
-        }
-    }
-    Ok(None)
+    };
+    let mut answers =
+        pages_back(LAST_PAGES, (), read, |answers: &[String]| answers.is_empty().then_some(()))
+            .await?;
+    Ok(answers.pop())
 }
 
 /// The turns of `events` that `efr undo` took back ([`undone`]).

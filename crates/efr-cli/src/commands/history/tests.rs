@@ -2955,6 +2955,43 @@ fn history_verbose_names_the_declared_needs_and_the_refusal_of_invalid_ones() {
     assert!(!verbose.contains("the user asked for the ports"), "no reason: {verbose}");
 }
 
+/// The pages come back newest first and join oldest first; each read gets the cursor of
+/// the page before and the ask that `more` gave, and the reads stop when `more` says so,
+/// when no page is before, or at the most reads.
+#[test]
+fn the_pages_read_back_join_oldest_first_and_stop_as_asked() {
+    // NOTE: page `n` holds the numbers 10n to 10n + 2, and page 0 is the oldest.
+    let pages_of = |reads: usize, stop_at: u32| {
+        let mut asked = Vec::new();
+        let read = |cursor: Option<PageCursor>, ask: u32| {
+            asked.push((cursor.as_ref().map(|cursor| cursor.as_str().to_owned()), ask));
+            let n = 4 - u32::try_from(asked.len()).unwrap();
+            let page: Vec<u32> = (0..3).map(|i| 10 * n + i).collect();
+            let next = (n > 0).then(|| PageCursor::new(format!("c{}", n - 1)));
+            std::future::ready(Ok((page, next)))
+        };
+        let more = |page: &[u32]| (page[0] > stop_at).then(|| page[0]);
+        let events = futures::executor::block_on(super::pages_back(reads, 7, read, more));
+        (events.unwrap(), asked)
+    };
+    let (events, asked) = pages_of(10, 0);
+    assert_eq!(events, [0, 1, 2, 10, 11, 12, 20, 21, 22, 30, 31, 32]);
+    assert_eq!(
+        asked,
+        [
+            (None, 7),
+            (Some("c2".to_owned()), 30),
+            (Some("c1".to_owned()), 20),
+            (Some("c0".to_owned()), 10)
+        ]
+    );
+    let (events, asked) = pages_of(10, 20);
+    assert_eq!(events, [20, 21, 22, 30, 31, 32]);
+    assert_eq!(asked.len(), 2);
+    let (events, _) = pages_of(1, 0);
+    assert_eq!(events, [30, 31, 32]);
+}
+
 mod attach;
 mod fold;
 mod lanes;
