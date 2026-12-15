@@ -316,7 +316,8 @@ pub(crate) fn report(
     }
     let skipped = count(&[UndoAction::Skip, UndoAction::NotCovered]);
     if skipped > 0 {
-        parts.push(format!("{skipped} left as they are"));
+        let words = if skipped == 1 { "left as it is" } else { "left as they are" };
+        parts.push(format!("{skipped} {words}"));
     }
     let verb = match (redo, result.stopped) {
         (false, false) => "undone",

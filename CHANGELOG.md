@@ -166,6 +166,8 @@ into the GitHub release notes, and it stops when the section is missing.
 
 ### Fixed
 
+- `efr undo` says `1 left as it is` for one path that it skipped, not `1 left as they
+  are`.
 - ssh to a host that your allow list has on port 22 works when the call declares the
   host. Before, the proxy cut it. The call still gets the strict review. A host that
   the list has with `private = true` gets the whole network for that call.

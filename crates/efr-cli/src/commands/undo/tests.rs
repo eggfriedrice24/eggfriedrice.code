@@ -119,6 +119,11 @@ fn the_report_counts_what_the_undo_did_and_names_the_trash() {
     );
     let nothing = TurnUndoResult { applied: false, notes: Vec::new(), ..applied() };
     assert_eq!(report(&nothing, true, Some(home), &plain()), "redone: nothing changed\n");
+    // NOTE: one file that the undo skipped is `it`, not `they`.
+    let mut one = applied();
+    one.entries.retain(|entry| entry.action != UndoAction::NotCovered);
+    let report = report(&one, false, Some(home), &plain());
+    assert!(report.contains(", 1 left as it is\n"), "{report}");
 }
 
 /// Runs `efr undo <args>` against a daemon that lists the one conversation and answers
