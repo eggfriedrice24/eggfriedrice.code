@@ -252,14 +252,6 @@ pub(crate) struct Refusal<'a> {
     pub(crate) kind: Option<&'a RefusalKind>,
 }
 
-#[cfg(test)]
-impl<'a> Refusal<'a> {
-    /// A refusal with `text` and no parts.
-    pub(crate) fn of(text: &'a str) -> Refusal<'a> {
-        Refusal { text, kind: None }
-    }
-}
-
 /// Gives `end`, the held `tool_call_completed` of the call that an interrupt stopped,
 /// what the call changed from `facts` (`stopped_call` of `turn_interrupted`), when the
 /// facts are of that call: its row then says `interrupted · deleted 212 files`
