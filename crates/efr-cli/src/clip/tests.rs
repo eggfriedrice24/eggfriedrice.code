@@ -316,6 +316,30 @@ fn the_wait_text_is_the_board_row_with_the_separator_of_the_locale() {
     assert_eq!(gave_up.bytes(), b"none\0\0k");
 }
 
+/// LN7-Attach frames 9 to 16: the wait row and the denied row under the prompt, at 100
+/// and 60 columns, with colour and with NO_COLOR. zle shows the text as one line that
+/// the terminal breaks at its width, so each row but the last fills the width, and the
+/// rows joined are the text. The board draws the rows muted; zle shows them in the text
+/// colour (R1-9), so the test compares the text only.
+#[test]
+fn the_wait_row_and_the_denied_row_are_ln7_attach() {
+    let waiting = waiting(&Glyphs::UNICODE);
+    for number in 9..=16 {
+        let frame = efr_test_support::design::Frame::load("LN7-Attach", number).unwrap();
+        let text = if number <= 12 { waiting.as_str() } else { DENIED_IN_DIALOG };
+        let texts = frame.texts();
+        let first = frame.row("efr: ").unwrap();
+        let rows: Vec<&str> =
+            texts[first..].iter().copied().take_while(|row| !row.is_empty()).collect();
+        let (last, full) = rows.split_last().unwrap();
+        for row in full {
+            assert_eq!(row.chars().count(), usize::from(frame.cols), "frame {number}: {row}");
+        }
+        assert!(last.chars().count() <= usize::from(frame.cols), "frame {number}: {last}");
+        assert_eq!(rows.concat(), text, "frame {number}");
+    }
+}
+
 #[test]
 fn the_plugin_shows_the_same_text_when_efr_clip_gives_no_answer() {
     let plugin = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../shell/zsh/efr.plugin.zsh");
