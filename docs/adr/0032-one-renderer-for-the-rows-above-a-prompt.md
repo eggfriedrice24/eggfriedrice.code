@@ -26,12 +26,17 @@ line must also print correctly in a plugin of 0.0.16.
 
 1. **One renderer.** The rows of a job and of a wake turn above a waiting prompt come
    from the same code as the rows of a followed turn and of `efr history`. efrd marks
-   the notice line of each job row (its end, a notice that waits, a port that efr
-   forwards) and of the end of a wake turn. The plugin collects the marked lines that
-   follow one another and runs the hidden command `efr notice` once for them, with
-   each mark as an argument. `efr notice` reads the events of each mark with
-   `conversation.history` and writes their rows: a job row, or the head row of the
-   wake turn, its work, its answer cut to the room of a held text
+   the notice line of each job row (its end, a batch of lines of a watch that matched,
+   a notice that waits, a port that efr forwards) and of the end of a wake turn. The
+   range of a wake turn starts at its first `job_notice`, so the rows of the jobs that
+   started it stand on lines of their own before it. `efr jobs stop` shows the rows of
+   the end that it waited for, so its terminal gets no line of that end; efrd holds
+   the notices of the conversation for that terminal until the stop answers. A view
+   that stops a job (Ctrl+X) shows the end from its subscription. The plugin collects
+   the marked lines that follow one another and runs the hidden command `efr notice`
+   once for them, with each mark as an argument. `efr notice` reads the events of each
+   mark with `conversation.history` and writes their rows: a job row, or the head row
+   of the wake turn, its work, its answer cut to the room of a held text
    (`… 5 more rows · ,last shows all`) and its end rows.
 2. **Stdout is the terminal.** The plugin runs `efr notice` with stdin from
    `/dev/null` and stdout on the terminal, and does not capture the output. So `efr`

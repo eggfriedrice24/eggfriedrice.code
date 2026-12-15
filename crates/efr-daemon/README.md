@@ -1910,7 +1910,9 @@ ended after 4m 12s · npm run build`, the parts of `JobWords::parts` with the co
 from `job_ended` (no store read) cut to 60 characters, a failed exit code (`exit 101`)
 in the error role and `· efr jobs` at the end; `job j3 stopped by you · npm run dev`
 for a job that something stopped; `· processes of the job may still run` when some
-may), or a job's notice waits for the next prompt (`job j7 waits for your next prompt ·
+may), a batch of lines of a watch matches (`job j5 matched: error: worker 2 exited`,
+the line that the job wrote with each control character as a space), or a job's
+notice waits for the next prompt (`job j7 waits for your next prompt ·
 the hourly limit of all conversations (12) is reached`, in the words of
 `HeldReason::words`), or efr forwards a port of a job or says why not (`efr: <title>: job j1 listens on
 127.0.0.1:8765 -> http://localhost:8765`; the title comes first, so a cut never takes
@@ -1929,11 +1931,17 @@ exits as soon as it has shown the end, often before that task reads the commit. 
 `connections.rs` keeps, behind one lock, the highest sequence number handed to each
 subscription, open or ended, per terminal and conversation, and holds a notice while a
 client in the terminal may still show its event: a subscription to the conversation
-that is open, or a connection that sent it a prompt (counted from the moment
-`prompt.send` arrives) and is still open. When the last of them ends, a held notice
-whose event no subscription from the terminal was handed goes back to the notices task
-and is written; any other is dropped. A terminal whose subscription received a turn's
-last event never hears about that turn.
+that is open, a connection that sent it a prompt (counted from the moment
+`prompt.send` arrives) and is still open, or a `jobs.stop` of a connection from the
+terminal until it answers. When the last of them ends, a held notice whose event no
+subscription from the terminal was handed goes back to the notices task and is
+written; any other is dropped. A terminal whose subscription received a turn's last
+event never hears about that turn. `efr jobs stop` shows the rows of the end that
+its answer waited for, so `connections.rs` keeps that one event as shown for its
+terminal (at most 8 per terminal and conversation), and the terminal gets one row of
+the end, not two. A connection that subscribed to the conversation, the live view
+that stops a job with Ctrl+X, prints nothing for the answer: for it the end counts as
+shown only when its subscription was handed it.
 
 The end of a turn that job notices started has no prompt to name. Its line names the
 jobs and the title, then `; ,last shows it`, and holds no text of the answer (v0.0.17):
@@ -1945,10 +1953,12 @@ Control and format characters go, as in every notice. From v0.0.12 a question of
 model (`user_question_requested`) gets the same warning row as an approval.
 
 **The mark of a row that `efr notice` renders (v0.0.17, ADR 0032).** The line of a job
-row (a job's end, a notice that waits, a port that efr forwards) and the line of the
-end of a job notice turn start with a mark: the piece `view:<conversation id>:<first
-seq>-<last seq>` with an empty text, then the plain pieces. A job row marks its one
-event; a wake turn marks its events from its first `job_notice` to its end. The plugin
+row (a job's end, a batch of lines of a watch that matched, a notice that waits, a
+port that efr forwards) and the line of the end of a job notice turn start with a
+mark: the piece `view:<conversation id>:<first seq>-<last seq>` with an empty text,
+then the plain pieces. A job row marks its one event; a wake turn marks its events
+from its first `job_notice` to its end, so the rows of the jobs that started it
+stand on lines of their own before it. The plugin
 of 0.0.17 hands the marks to `efr notice`, which writes the rows in the form of a turn,
 and prints the plain pieces when `efr` fails. A plugin of 0.0.16 paints a piece of an
 unknown role as its empty text, so it prints only the plain text. The mark is not a
