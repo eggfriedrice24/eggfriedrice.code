@@ -202,9 +202,9 @@ impl JobFacts {
             } => {
                 let ran = elapsed(Duration::from_secs(*ran_secs));
                 let failed = failed(*state, *exit_code, *stopped_by);
-                let stopped = *stopped_by == Some(JobStopBy::Guard);
-                let guard = (stopped || !surface_changes.is_empty())
-                    .then(|| GuardFound::of(surface_changes, *quarantined, stopped, home));
+                let by_guard = *stopped_by == Some(JobStopBy::Guard);
+                let guard = (by_guard || !surface_changes.is_empty())
+                    .then(|| GuardFound::of(surface_changes, *quarantined, by_guard, home));
                 JobWords {
                     head: format!("job {job_id} {}", end_words(*state, *stopped_by, &ran)),
                     exit: exit_code
@@ -375,7 +375,9 @@ pub struct GuardFound {
     pub made: Vec<String>,
     /// At least one of the changes went to quarantine.
     pub quarantined: bool,
-    /// The guard stopped the job: its words follow `stopped:`.
+    /// The surface guard stopped the job: its words follow `stopped:`. False for a job
+    /// that ended by itself or that someone or another limit stopped
+    /// ([`JobFacts::stopped`] is true for each stop).
     pub stopped: bool,
 }
 
@@ -393,13 +395,13 @@ pub enum GuardForm {
 }
 
 impl GuardFound {
-    /// What `changes` hold, with each path below `home` as `~/...`; `stopped` when the
-    /// guard stopped the job. With no change it names git settings, the guard's first
-    /// kind.
+    /// What `changes` hold, with each path below `home` as `~/...`; `by_guard` when the
+    /// surface guard stopped the job. With no change it names git settings, the guard's
+    /// first kind.
     fn of(
         changes: &[SurfaceChange],
         quarantined: bool,
-        stopped: bool,
+        by_guard: bool,
         home: Option<&Path>,
     ) -> GuardFound {
         let made: Vec<String> = changes
@@ -408,7 +410,7 @@ impl GuardFound {
             .map(|change| tilde(&change.path, home))
             .collect();
         let git = made.len() < changes.len() || changes.is_empty();
-        GuardFound { git, made, quarantined, stopped }
+        GuardFound { git, made, quarantined, stopped: by_guard }
     }
 
     /// The words in `form`, as LN8-Floor 2 draws them: `it made ~/.config/autostart
