@@ -338,8 +338,10 @@ call stays, with `■` and the word `interrupted`, its time, and what it changed
 ```
 
 The changes row and the end row `■ interrupted` follow. efr knows what the call
-changed only at the end of the turn, so the row waits for that end. When the row does
-not fit, the time goes first. Then efr cuts the command in its middle. In ASCII the
+changed only at the end of the turn, so the row waits for that end. The fact shows
+only for files in a project root, because efr counts only there. Outside every
+project, the row has no fact, and no changes row follows. When the row does not fit,
+the time goes first. Then efr cuts the command in its middle. In ASCII the
 mark is `#`. `efr history` shows the same row.
 
 After Ctrl+C, efr waits at most 3 seconds from the key for the end of the turn. When

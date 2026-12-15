@@ -97,7 +97,9 @@ the command waits for an answer, type it and press Enter.
   them (a setting of your machine, such as Yama `ptrace_scope`), or when a process
   waits on more than one input at a time, efr counts the row as a wait only after 10
   seconds. A command that prints part of a line and then works or sleeps does not wait
-  for input.
+  for input. A read with no text before the cursor, such as `read x` with nothing
+  printed before it, shows no wait row: nothing on the screen asks. `,shell` shows the
+  call that runs.
 - **No prompt.** If a command prints nothing for 10 seconds and efr sees no prompt, a
   dim line offers `Ctrl+\`. Press it to type an input for the command. efr does not
   show this input as you type it. Before you press `Ctrl+\`, what you type goes to the
