@@ -449,6 +449,15 @@ fn ascii_glyphs_cut_the_rows_of_a_job_with_three_dots() {
     assert_eq!(super::command("npm run dev\nnpm test", 30, &ascii), "npm run dev ...");
     let title = super::stop_title(&job(3, &long), &ascii);
     assert!(title.is_ascii() && title.ends_with("...)"), "{title}");
+    // NOTE: R3-3: the wire cuts a long command with no mark; the row writes its own.
+    let mut ended = job_ended(JobState::Exited, Some(0), None);
+    if let Event::JobEnded { command, .. } = &mut ended {
+        *command = Some(efr_protocol::command_line(&"ab ".repeat(100)));
+    }
+    let rows = lane_text(&ended, 300, &Glyphs::ASCII);
+    assert!(rows[0].is_ascii() && rows[0].ends_with(" ab..."), "{rows:?}");
+    let rows = lane_text(&ended, 300, &Glyphs::UNICODE);
+    assert!(rows[0].ends_with(" ab\u{2026}"), "{rows:?}");
 }
 
 /// The `job_notice_held` of job 7 for `reason`, with `limit` and `limit_of`.

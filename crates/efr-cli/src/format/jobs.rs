@@ -368,7 +368,11 @@ fn ended_pieces(
     let method = options.width_method();
     let fit = lane_fit(options).saturating_sub(taken);
     let room = super::lane_room(options).saturating_sub(taken);
-    let command = words.command.as_deref().map(one_line);
+    // NOTE: the wire carries a cut command with no mark; the row writes its own.
+    let command = words.command.as_deref().map(|command| {
+        let line = one_line(command);
+        if efr_protocol::command_cut(command) { format!("{line}{}", glyphs.more) } else { line }
+    });
     let pieces = |output: bool, command: Option<&str>, form: GuardForm| -> Pieces {
         let mut pieces = Pieces::new();
         for (part, gap, text) in words.parts(form) {
