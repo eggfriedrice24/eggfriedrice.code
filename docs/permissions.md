@@ -560,9 +560,9 @@ The reviewer is the reviewer model of your provider, then the turn's model:
 [`docs/providers.md`](providers.md) tells which models and what they cost. A missing
 model, an error, a timeout or an answer that does not fit goes to the next step, and
 never allows. An answer that does not fit first gets one more ask of the same model
-(see [the reviewer](providers.md#the-reviewer)). When no step answers, the action does not run, and after 3 such reviews
-in a row the turn stops. The `[classifier]` keys turn the reviewer off, choose the model, the
-effort and the timeout. While it works, the status row shows `reviewer checks` and the
+(see [the reviewer](providers.md#the-reviewer)). When no step answers, the action
+does not run, and after 3 such reviews in a row the turn stops. The `[classifier]`
+keys turn the reviewer off, choose the model, the effort and the timeout. While it works, the status row shows `reviewer checks` and the
 command, and its answer shows as one row: `✓ reviewer allowed · <what the call gets>`,
 or the row of the call with `refused · <what it asked for>`. `efr history -v` shows the
 risk and the reason.

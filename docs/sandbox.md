@@ -335,9 +335,10 @@ is a directory:
 A missing floor of the git surface or an agent or editor config has its own rule
 there. A job's check while it runs and at its end does the same, and the row of the
 job's end names the path: `■ job j3 stopped: it made ~/.config/autostart
-(quarantined) · ./install.sh`. The check while it runs comes every 5 minutes. A job that
-ended before it gets the path from the check at its end, on the row of its end: `✓ job j1 ended after 0s ·
-it made ~/.config/autostart (quarantined) · mkdir ~/.config/autostart`.
+(quarantined) · ./install.sh`. The check while it runs comes every 5 minutes. A job
+that ended before it gets the path from the check at its end, on the row of its end:
+`✓ job j1 ended after 0s · it made ~/.config/autostart (quarantined) · mkdir
+~/.config/autostart`.
 
 A change of a unit link, a crontab or linger has no named route and no undo since
 0.0.15. `systemctl --user enable`, `crontab`, `at` and `loginctl enable-linger` run
@@ -1987,10 +1988,10 @@ format characters. A notice never enters a running turn. It waits until the turn
   telemetry host would start a billed turn: a job that polls such a host with no watch
   learns of it at its end.
 - When the conversation is idle, the notice starts a short turn of its own, a wake
-  turn, marked `↪ job j3: a job notice started this turn (not your input)`. This occurs in
-  every mode. The wake turn runs in the mode of your newest prompt, or in the mode of
-  the job's turn when you sent no prompt since. Outside `auto`, its commands ask you
-  as in any turn of that mode.
+  turn, marked `↪ job j3: a job notice started this turn (not your input)`. This
+  occurs in every mode. The wake turn runs in the mode of your newest prompt, or in
+  the mode of the job's turn when you sent no prompt since. Outside `auto`, its
+  commands ask you as in any turn of that mode.
 - At most `jobs.max_wakes_per_hour` (6) wake turns start in a conversation in an hour,
   and `jobs.max_wakes_per_hour_daemon` (12) in all. efr counts them over restarts. 0
   means that notices never start a turn. The limit of all conversations is shared, so

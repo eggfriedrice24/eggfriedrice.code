@@ -316,8 +316,8 @@ and the command, then what the line deletes:
 
 - In full mode, efr also reads each word with a variable or a substitution a second
   time, with each value that it cannot know as empty. When that reading deletes such
-  a tree, the row names the variables, and `$HOME` reads as `~`: `rm -rf "$HOME/$SUB"` gives `deletes ~ if $SUB
-  is empty`. A substitution shows with its first words, such as `$(git rev-parse …)`.
+  a tree, the row names the variables, and `$HOME` reads as `~`:
+  `rm -rf "$HOME/$SUB"` gives `deletes ~ if $SUB is empty`. A substitution shows with its first words, such as `$(git rev-parse …)`.
 - When the line needs all names of a group empty, the row says so, such as `if $A and
   $B are empty`. When one of several names is enough, it says `if $A, $B or $C is
   empty`.
@@ -541,13 +541,13 @@ Each kind (`changed`, `new`, `deleted`, `renamed a → b`) names at most 2 files
 it counts them. When all files have one kind and they are more than 2, the row counts
 every file of the call and names none, such as
 `✓ $ rm -rf ~/.cache/yay  deleted 1 812 files`. A count of files groups its
-thousands with a space. A file of the project shows its base name. A file outside the project
-shows its path: `~` for your home directory, such as `~/.config/imv/config`, else the
-full path. A file in your home directory that efr copied before the call counts too.
-A binary file, and a file that efr could not count, show with no line counts. When the
-row does not fit, efr removes whole files from its end. When the first file does not
-fit, efr cuts its path in the middle and keeps the file name, such as
-`new ~/…/imv.desktop +6`.
+thousands with a space. A file of the project shows its base name. A file outside the
+project shows its path: `~` for your home directory, such as `~/.config/imv/config`,
+else the full path. A file in your home directory that efr copied before the call
+counts too. A binary file, and a file that efr could not count, show with no line
+counts. When the row does not fit, efr removes whole files from its end. When the
+first file does not fit, efr cuts its path in the middle and keeps the file name, such
+as `new ~/…/imv.desktop +6`.
 [Undo and diff](undo-and-diff.md) tells more.
 
 ### Web search

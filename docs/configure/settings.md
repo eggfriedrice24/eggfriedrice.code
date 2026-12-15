@@ -91,11 +91,11 @@ A running turn keeps its settings. The next turn uses the new ones. The
 | `restart` | Only after `systemctl --user restart efrd`. |
 | `client` | Only `efr` reads the key, each time it runs. |
 
-The keys that need a restart are `screen`, the base URLs, and a few
-keys of `[openai]` and `[anthropic]`, such as `openai.originator`. For such a key,
+The keys that need a restart are `screen`, the base URLs, and a few keys of
+`[openai]` and `[anthropic]`, such as `openai.originator`. For such a key,
 `efr config reload` says `config.toml and projects.toml reloaded; new turns use them,
-except a change of <keys>, which needs a restart: systemctl --user restart efrd`. `efr status` shows the
-keys in the `restart needed` line.
+except a change of <keys>, which needs a restart: systemctl --user restart efrd`.
+`efr status` shows the keys in the `restart needed` line.
 
 A file with an error changes nothing. The old settings stay. `efr status` shows the
 error in the `config error` line, and the next prompt in each terminal with a recent
