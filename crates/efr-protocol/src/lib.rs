@@ -91,7 +91,7 @@ pub use jobs::facts::{
 pub use jobs::{
     BATCH_HEAD, BATCH_TAIL, ForwardOutcome, HeldReason, JOB_COMMAND_CHARS, JobCgroup, JobId,
     JobInfo, JobState, JobStopBy, MovedCall, NoticeKind, PortForward, WAKE_QUESTION, WakeLimitOf,
-    Watch, command_line,
+    Watch, command_cut, command_line,
 };
 pub use method::Method;
 pub use methods::admin_config_reload::{AdminConfigReload, AdminConfigReloadResult};

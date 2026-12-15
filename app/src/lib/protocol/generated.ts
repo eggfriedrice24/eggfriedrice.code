@@ -1852,9 +1852,11 @@ export type Event =
       bus_refused_more?: number;
       /**
        * The first line of the job's command, at most
-       * [`JOB_COMMAND_CHARS`](crate::JOB_COMMAND_CHARS) characters
-       * ([`command_line`](crate::command_line)), for the row of its end. From v0.0.17;
-       * absent from an older efrd.
+       * [`JOB_COMMAND_CHARS`](crate::JOB_COMMAND_CHARS) characters with no cut mark
+       * ([`command_line`](crate::command_line)), for the row of its end. A client
+       * writes its own cut mark after a line of that length
+       * ([`command_cut`](crate::command_cut)). From v0.0.17; absent from an older
+       * efrd.
        */
       command?: string | null;
       /**

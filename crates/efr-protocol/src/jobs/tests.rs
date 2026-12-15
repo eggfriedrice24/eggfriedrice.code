@@ -3,7 +3,7 @@ use serde_json::json;
 
 use super::{
     ForwardOutcome, HeldReason, JOB_COMMAND_CHARS, JobId, JobInfo, JobState, JobStopBy, MovedCall,
-    NoticeKind, PortForward, WakeLimitOf, command_line,
+    NoticeKind, PortForward, WakeLimitOf, command_cut, command_line,
 };
 
 #[test]
@@ -200,10 +200,15 @@ fn a_limit_that_this_build_does_not_know_reads_as_unknown() {
 fn the_command_of_a_job_is_its_first_line_cut_to_its_limit() {
     assert_eq!(command_line("npm run build"), "npm run build");
     assert_eq!(command_line("\n  make -j8 \\\n  all"), "make -j8 \\");
+    // NOTE: the wire text has no cut mark: each client writes its own (R3-3).
     let long = "x".repeat(JOB_COMMAND_CHARS + 5);
     let cut = command_line(&long);
-    assert_eq!(cut.chars().count(), JOB_COMMAND_CHARS);
-    assert!(cut.ends_with('…'));
+    assert_eq!(cut, "x".repeat(JOB_COMMAND_CHARS));
+    assert!(command_cut(&cut));
     let exact = "y".repeat(JOB_COMMAND_CHARS);
     assert_eq!(command_line(&exact), exact);
+    let short = "y".repeat(JOB_COMMAND_CHARS - 1);
+    assert!(!command_cut(&command_line(&short)));
+    let wide = "é".repeat(JOB_COMMAND_CHARS + 1);
+    assert_eq!(command_line(&wide).chars().count(), JOB_COMMAND_CHARS);
 }

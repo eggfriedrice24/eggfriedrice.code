@@ -272,7 +272,9 @@ impl WakeLimitOf {
 pub const JOB_COMMAND_CHARS: usize = 200;
 
 /// The command of a job as `job_ended` carries it: its first line with no space at its
-/// ends, at most [`JOB_COMMAND_CHARS`] characters, with `…` at the end of a cut line.
+/// ends, cut to at most [`JOB_COMMAND_CHARS`] characters with no mark. The wire text
+/// has no cut mark, so each client writes its own (`…`, or `...` with ASCII glyphs);
+/// [`command_cut`] says when.
 ///
 /// ```
 /// use efr_protocol::command_line;
@@ -281,12 +283,14 @@ pub const JOB_COMMAND_CHARS: usize = 200;
 /// ```
 pub fn command_line(command: &str) -> String {
     let first = command.trim().lines().next().unwrap_or_default().trim();
-    if first.chars().count() <= JOB_COMMAND_CHARS {
-        return first.to_owned();
-    }
-    let mut cut: String = first.chars().take(JOB_COMMAND_CHARS - 1).collect();
-    cut.push('…');
-    cut
+    first.chars().take(JOB_COMMAND_CHARS).collect()
+}
+
+/// True when `command`, a line of [`command_line`], may be cut: it has
+/// [`JOB_COMMAND_CHARS`] characters, so a client writes its cut mark after it. A line of
+/// exactly that length gets the mark too.
+pub fn command_cut(command: &str) -> bool {
+    command.chars().count() >= JOB_COMMAND_CHARS
 }
 
 /// A pattern that wakes the model when a line of the job's output matches it.

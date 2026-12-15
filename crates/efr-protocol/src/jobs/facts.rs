@@ -269,7 +269,10 @@ pub struct JobWords {
     /// Why a held notice waits, such as `the hourly limit of all conversations (12) is
     /// reached` ([`HeldReason::words`]).
     pub reason: Option<String>,
-    /// The first line of the job's command.
+    /// The first line of the job's command, as the wire carries it: with no cut mark.
+    /// [`parts`](Self::parts) writes `…` after a line that may be cut
+    /// ([`command_cut`](crate::command_cut)); a client with its own glyphs writes its
+    /// own mark.
     pub command: Option<String>,
     /// Processes of the job may still run: the part [`STILL_RUNS`].
     pub still_runs: bool,
@@ -345,15 +348,24 @@ impl JobWords {
             let gap = if guard.stopped { JobGap::Space } else { JobGap::Separator };
             parts.push((JobPart::Guard, gap, guard.words(form)));
         }
+        let command = self.command.as_deref().map(|command| {
+            if crate::command_cut(command) {
+                format!("{command}\u{2026}")
+            } else {
+                command.to_owned()
+            }
+        });
         let texts = [
-            (JobPart::Reason, self.reason.as_deref()),
-            (JobPart::Command, self.command.as_deref()),
-            (JobPart::StillRuns, self.still_runs.then_some(STILL_RUNS)),
-            (JobPart::Output, self.output.then_some(OUTPUT_HINT)),
+            (JobPart::Reason, self.reason.clone()),
+            (JobPart::Command, command),
+            (JobPart::StillRuns, self.still_runs.then(|| STILL_RUNS.to_owned())),
+            (JobPart::Output, self.output.then(|| OUTPUT_HINT.to_owned())),
         ];
-        parts.extend(texts.into_iter().filter_map(|(part, text)| {
-            text.map(|text| (part, JobGap::Separator, text.to_owned()))
-        }));
+        parts.extend(
+            texts
+                .into_iter()
+                .filter_map(|(part, text)| text.map(|text| (part, JobGap::Separator, text))),
+        );
         parts
     }
 

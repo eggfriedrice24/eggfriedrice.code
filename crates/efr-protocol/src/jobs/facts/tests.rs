@@ -94,6 +94,27 @@ fn an_end_with_no_command_has_no_command_part() {
     assert_eq!(plain(&facts), "job j1 ended after 42s \u{b7} processes of the job may still run");
 }
 
+/// R3-3: the wire carries a cut command with no mark; the plain row writes `…` after
+/// it, and the words keep it as the wire has it.
+#[test]
+fn a_cut_command_gets_its_mark_in_the_row_and_not_in_the_words() {
+    let cut = "x".repeat(crate::JOB_COMMAND_CHARS);
+    let facts = JobFacts::Ended {
+        job_id: JobId::nth(1),
+        state: JobState::Exited,
+        exit_code: Some(0),
+        stopped_by: None,
+        ran_secs: 42,
+        command: Some(cut.clone()),
+        surface_changes: Vec::new(),
+        quarantined: false,
+        still_runs: false,
+    };
+    assert_eq!(plain(&facts), format!("job j1 ended after 42s \u{b7} {cut}\u{2026}"));
+    let words = facts.words(|_| String::new(), None);
+    assert_eq!(words.command.as_deref(), Some(cut.as_str()));
+}
+
 fn change(path: &str, rule: &str) -> SurfaceChange {
     SurfaceChange {
         path: path.into(),

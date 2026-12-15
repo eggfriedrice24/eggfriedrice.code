@@ -1504,6 +1504,7 @@ No protocol version has shipped yet.
   `jobs.max_wakes_per_hour_daemon`; an unknown value reads as `unknown`), so a client
   says which limit held it. The `reason` stays `wake_limit` or `wakes_off`.
   `job_ended` gains an optional `command`, the first line of the job's command, at most
+  200 characters, cut with no mark. A client writes its own cut mark after a line of
   200 characters. `job_notice` gains an optional `facts`: the facts of the row of its
   source event, an object with a `kind` member (`ended`, `matched`, `refused`, `held`;
   an unknown kind reads as `unknown` and has no row), because a view that follows the
