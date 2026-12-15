@@ -346,7 +346,7 @@ mark is `#`. `efr history` shows the same row.
 
 After Ctrl+C, efr waits at most 3 seconds from the key for the end of the turn. When
 the end does not come in that time, or when you press Ctrl+C again, efr shows the row
-with no fact, then the note `interrupted after 9s`, and ends. `efr history` then
+with no fact, then the note `interrupted after 2.3s`, and ends. `efr history` then
 shows the fact that the live row does not have.
 
 ### Calls that fold

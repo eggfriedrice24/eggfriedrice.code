@@ -1643,7 +1643,7 @@ fit, then the command is cut in its middle (`format::cut_command`). `efr history
 writes the same row. The answer and the end share one wait of 3 s from the key
 (`INTERRUPT_TIMEOUT`). Without the end in time, or at a second Ctrl+C, the view
 closes with the row of the stopped call without its fact, then the note
-(`interrupted after 9s`), as before. With the input row, it
+(`interrupted after 2.3s`), as before. With the input row, it
 first clears the row's text, and it takes back the prompts that the row queued and a
 followed prompt that still waits (see above). Without the row, a followed prompt that
 still waits behind another turn is not interrupted, and the CLI says so. During a login, Ctrl+C
