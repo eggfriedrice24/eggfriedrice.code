@@ -23,6 +23,10 @@ pub const MAX_UNDO_ENTRIES: usize = 500;
 /// `not_covered_more`.
 pub const MAX_NOT_COVERED: usize = 20;
 
+/// The `root` of an [`Event::SnapshotTaken`](crate::Event::SnapshotTaken) for the copy
+/// of files outside the roots, which efrd takes before a call: `home`.
+pub const HOME_ROOT: &str = "home";
+
 /// Which snapshot of a turn a [`Event::SnapshotTaken`](crate::Event::SnapshotTaken)
 /// reports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, JsonSchema)]

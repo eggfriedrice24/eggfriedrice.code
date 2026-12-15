@@ -58,9 +58,9 @@ use efr_conversation::{
 };
 use efr_permissions::{CoverAsk, Coverage, Engine, Requirements};
 use efr_protocol::{
-    BusKind, CallId, CallProof, ConversationId, FileChange, FileChanges, InputWait, Launch,
-    NeedView, Needs, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange, TurnId,
-    TurnUndoResult, UndoRefused,
+    BusKind, CallId, CallProof, ConversationId, FileChange, FileChanges, HOME_ROOT, InputWait,
+    Launch, NeedView, Needs, ReportedFile, SandboxSummary, Scope, SnapshotPhase, SurfaceChange,
+    TurnId, TurnUndoResult, UndoRefused,
 };
 use efr_provider::{ToolDefinition, ToolGrammar as ProviderGrammar};
 use efr_scope::Home;
@@ -1500,7 +1500,7 @@ impl DaemonToolbox {
                 )
             })?;
         let record = SnapshotRecord {
-            root: "home".to_owned(),
+            root: HOME_ROOT.to_owned(),
             phase: SnapshotPhase::Pre,
             commit: copy.before.as_str().to_owned(),
             files: u32::try_from(prepared.entries.len()).unwrap_or(u32::MAX),

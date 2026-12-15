@@ -28,8 +28,8 @@ use std::path::PathBuf;
 
 use efr_config::DiffGroups;
 use efr_protocol::{
-    ChangeKind, Event, FileChange, FileChanges, ForcedFiles, OtherFiles, RefChange, RootFiles,
-    SnapshotPhase, TurnId, TurnUndoInfo,
+    ChangeKind, Event, FileChange, FileChanges, ForcedFiles, HOME_ROOT, OtherFiles, RefChange,
+    RootFiles, SnapshotPhase, TurnId, TurnUndoInfo,
 };
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
 
@@ -894,10 +894,6 @@ pub(crate) struct UndoCounts {
     /// True when the undo stopped at a write that failed.
     pub(crate) stopped: bool,
 }
-
-/// The root of the copy of files in the home directory that efrd takes before a call
-/// (`efr-daemon`, `tools.rs`).
-const HOME_ROOT: &str = "home";
 
 /// The line of a snapshot in `efr history --verbose`, such as `snapshot before the
 /// turn of app: 120 files, 3 left out, 45 ms (1a2b3c4)`. The copy of files in the home

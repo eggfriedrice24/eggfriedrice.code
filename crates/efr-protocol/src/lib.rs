@@ -221,7 +221,7 @@ pub use settings::{
 pub use shell_context::{DesktopEnv, ShellContext};
 pub use turns_file::{TURNS_FILE, TURNS_NO_TTY, TurnsLine};
 pub use undo::{
-    ForcedFiles, MAX_NOT_COVERED, MAX_UNDO_ENTRIES, OtherFiles, RefChange, RootFiles,
+    ForcedFiles, HOME_ROOT, MAX_NOT_COVERED, MAX_UNDO_ENTRIES, OtherFiles, RefChange, RootFiles,
     SnapshotPhase, TurnUndoInfo, UndoAction, UndoEntry, UndoReason, UndoRefused, UndoableTurn,
 };
 pub use version::PROTOCOL_VERSION;
