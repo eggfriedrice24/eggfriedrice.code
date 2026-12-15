@@ -160,12 +160,12 @@ function aboutOf({ kept, floors, noun }: Kinds): QuarantineAbout {
     };
   }
   if (floors.length > 1) {
-    const status = counted(floors.length, `new protected ${noun}`);
+    const title = `New protected ${noun}s`;
     return {
-      status,
-      label: status,
+      status: counted(floors.length, `new protected ${noun}`),
+      label: title,
       subject: `new protected ${noun}s`,
-      title: status,
+      title,
       openHint: `Opens the new protected ${noun}s.`,
       leaveHint: `The new ${noun}s stay in quarantine.`,
       quiet: `New protected ${noun}s, moved to quarantine, where nothing reads them.`,

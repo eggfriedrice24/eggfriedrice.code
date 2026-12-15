@@ -276,7 +276,12 @@ describe("the quarantine question of a new protected folder (AP-Floor)", () => {
   it("counts many folders, and names a file or a path of an older efrd", () => {
     const many = questionOf(stateOf(asked([AUTOSTART, BIN])));
     expect(quarantineLine(many, CWD_REPO)).toBe("keep 2 new protected folders?");
-    expect(quarantineStrip(many, CWD_REPO, "desktop")?.path).toBeUndefined();
+    // The label starts with the kind, so VoiceOver does not say the count twice.
+    expect(quarantineStrip(many, CWD_REPO, "desktop")).toMatchObject({
+      path: undefined,
+      label: "New protected folders: keep 2 new protected folders?",
+    });
+    expect(quarantineSheet(many, CWD_REPO, "desktop", false).title).toBe("New protected folders");
     expect(quarantineAbout(many.changes)).toMatchObject({
       status: "2 new protected folders",
       quiet: "New protected folders, moved to quarantine, where nothing reads them.",
