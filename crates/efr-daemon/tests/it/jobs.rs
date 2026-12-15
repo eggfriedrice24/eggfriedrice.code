@@ -962,6 +962,40 @@ async fn jobs_stop_ends_a_job_for_the_user() {
     daemon.stop().await.unwrap();
 }
 
+/// `efr jobs stop` shows the row of the job's end, so the notice file of its terminal
+/// gets no line of that end; the end of the job notice turn that the stop started still
+/// gets its line.
+#[tokio::test]
+async fn jobs_stop_leaves_no_notice_of_the_end_that_it_shows() {
+    let setup = Setup::new();
+    let fifo = setup.fifo("go");
+    let line = format!("echo stopping; read answer < {}", fifo.display());
+    let daemon = setup.start(JobModel::shell(vec![background(&line)])).await;
+    let (sent, _) = auto_turn(&daemon, "start it").await;
+    let client = daemon.client_for_tty(TTY).await.unwrap();
+    let stop = Method::JobsStop(JobsStop {
+        command_id: command_id(60),
+        conversation_id: None,
+        job_id: JobId::nth(1),
+    });
+    let stopped: JobsStopResult = client.call(stop).await.unwrap();
+    assert_eq!(stopped.job.stopped_by, Some(JobStopBy::User));
+
+    let notices = setup.dirs.dirs().runtime().join("notices").join("pts-efr-test");
+    Wait::new("the line of the job notice turn's end")
+        .until(|| {
+            std::fs::read_to_string(&notices)
+                .is_ok_and(|text| text.contains("job notice turn finished"))
+        })
+        .await
+        .unwrap();
+    let text = std::fs::read_to_string(&notices).unwrap();
+    assert!(!text.contains("stopped by you"), "one row of the end, not two: {text:?}");
+    let _ = sent;
+    drop(client);
+    daemon.stop().await.unwrap();
+}
+
 #[tokio::test]
 async fn delete_stops_a_running_job_first() {
     let setup = Setup::new();

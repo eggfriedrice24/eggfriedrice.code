@@ -173,7 +173,7 @@ impl JobTable {
             Some(counter) => read(counter).await.unwrap_or(0),
             None => 0,
         };
-        let finished = ended.borrow().clone();
+        let finished = ended.borrow().as_ref().map(|(info, _)| info.clone());
         let mut blocked = Vec::new();
         {
             let mut table = self.lock();

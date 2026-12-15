@@ -324,13 +324,17 @@ impl Drop for Slot {
     }
 }
 
+/// The end of a job, as the watch of a running job hands it over: the job as it ended,
+/// and the sequence number of its `job_ended` when the record worked.
+type End = (JobInfo, Option<Seq>);
+
 /// A running job.
 struct Entry {
     info: JobInfo,
     meta: RunningJob,
     output: output::Output,
     stop: watch::Sender<Option<JobStopBy>>,
-    ended: watch::Receiver<Option<JobInfo>>,
+    ended: watch::Receiver<Option<End>>,
     /// The lifeline's write end; it closes when the job ends or efrd goes.
     lifeline: Option<std::io::PipeWriter>,
     /// The snapshot of the job's write roots right after its start. A moved call's
@@ -1133,7 +1137,7 @@ impl JobTable {
 
     /// Asks the running job `key` to stop with the cause `by`, unless a stop was asked
     /// before; returns the watch of its end, or `None` when it does not run.
-    fn request_stop(&self, key: JobKey, by: JobStopBy) -> Option<watch::Receiver<Option<JobInfo>>> {
+    fn request_stop(&self, key: JobKey, by: JobStopBy) -> Option<watch::Receiver<Option<End>>> {
         let table = self.lock();
         table.running.get(&key).map(|entry| {
             ask_stop(entry, by);
@@ -1164,15 +1168,21 @@ impl JobTable {
     /// Stops the job `key` with the cause `by` and waits for its end. A job that ended
     /// already keeps its final state; an unknown job is `JobNotFound`.
     pub(crate) async fn stop(&self, key: JobKey, by: JobStopBy) -> Result<JobInfo, DaemonError> {
+        self.stop_end(key, by).await.map(|(info, _)| info)
+    }
+
+    /// [`stop`](Self::stop), with the sequence number of the `job_ended` that this stop
+    /// waited for; `None` for a job that ended before, or whose end was not recorded.
+    pub(crate) async fn stop_end(&self, key: JobKey, by: JobStopBy) -> Result<End, DaemonError> {
         let ended = self.request_stop(key, by);
         if let Some(mut ended) = ended
             && let Ok(done) = ended.wait_for(Option::is_some).await
-            && let Some(info) = done.clone()
+            && let Some(end) = done.clone()
         {
-            return Ok(info);
+            return Ok(end);
         }
         match self.find(key).await? {
-            Some(info) => Ok(info),
+            Some(info) => Ok((info, None)),
             None => Err(DaemonError::JobNotFound {
                 conversation_id: key.conversation,
                 job_id: JobId::nth(key.number),
@@ -1485,7 +1495,7 @@ struct JobTask {
     pid: u32,
     output: output::Output,
     stop: watch::Receiver<Option<JobStopBy>>,
-    ended: watch::Sender<Option<JobInfo>>,
+    ended: watch::Sender<Option<End>>,
     ends_by: Timestamp,
     /// The dir of the launcher's `result.json`; `None` for a line that a moved call
     /// typed into the hidden shell, which has no launcher.
@@ -1880,6 +1890,7 @@ impl JobTask {
         table.lock().running.remove(&self.key);
         table.inner.full.end_job(self.key, table.inner.clock.now());
         remove_dirs(std::mem::take(&mut self.dirs)).await;
+        let recorded = committed.as_ref().ok().map(last_seq);
         match committed {
             Ok(committed) => {
                 let seq = last_seq(&committed);
@@ -1910,7 +1921,7 @@ impl JobTask {
             }
         }
         tracing::info!(conversation = %self.key.conversation, job = %info.id, state = ended.state.as_str(), "a job ended");
-        let _ = self.ended.send(Some(final_info));
+        let _ = self.ended.send(Some((final_info, recorded)));
     }
 }
 

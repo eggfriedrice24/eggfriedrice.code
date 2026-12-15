@@ -215,6 +215,51 @@ fn a_prompt_from_a_connection_without_a_hello_or_a_tty_holds_nothing() {
     assert_eq!(connections.decide(notice.clone(), at(0)), Decision::Write(notice));
 }
 
+/// `efr jobs stop` shows the row of the job's end, and its terminal gets no notice
+/// line of that end: one row, not two. A notice of another event of the conversation
+/// waits for the answer and then goes out.
+#[test]
+fn a_request_that_shows_an_event_holds_its_notices_and_drops_the_one_it_showed() {
+    let connections = connections_with(&[(1, Some(TTY))]);
+    let mut showing = connections.showing(ConnId::new(1), conversation(1));
+    assert_eq!(connections.decide(notice(conversation(1), 5), at(0)), Decision::Held);
+    assert_eq!(connections.decide(notice(conversation(1), 6), at(0)), Decision::Held);
+    let other = notice(conversation(2), 7);
+    assert_eq!(connections.decide(other.clone(), at(0)), Decision::Write(other));
+
+    showing.shows(Seq::new(5));
+    drop(showing);
+
+    assert_eq!(connections.take_ready(), vec![notice(conversation(1), 6)]);
+    // NOTE: the notice task may decide the end after the answer.
+    assert_eq!(connections.decide(notice(conversation(1), 5), at(0)), Decision::Shown);
+    let later = notice(conversation(1), 8);
+    assert_eq!(connections.decide(later.clone(), at(0)), Decision::Write(later));
+}
+
+/// A stop from another terminal, or from a connection that closed before its answer,
+/// shows nothing in the conversation's terminal: its notice goes out.
+#[test]
+fn a_request_shows_nothing_in_another_terminal_or_after_its_connection_closed() {
+    let connections = connections_with(&[(1, Some("/dev/pts/4")), (2, Some(TTY))]);
+    let mut elsewhere = connections.showing(ConnId::new(1), conversation(1));
+    let held = connections.decide(notice(conversation(1), 5), at(0));
+    assert_eq!(held, Decision::Write(notice(conversation(1), 5)));
+    elsewhere.shows(Seq::new(5));
+    drop(elsewhere);
+    assert!(connections.take_ready().is_empty());
+
+    let mut closed = connections.showing(ConnId::new(2), conversation(1));
+    assert_eq!(connections.decide(notice(conversation(1), 6), at(0)), Decision::Held);
+    connections.closed(ConnId::new(2));
+    assert_eq!(connections.take_ready(), vec![notice(conversation(1), 6)]);
+    closed.shows(Seq::new(6));
+    drop(closed);
+
+    let again = notice(conversation(1), 6);
+    assert_eq!(connections.decide(again.clone(), at(0)), Decision::Write(again));
+}
+
 #[tokio::test]
 async fn a_notice_that_becomes_ready_wakes_the_waiter() {
     let connections = connections_with(&[(1, Some(TTY))]);

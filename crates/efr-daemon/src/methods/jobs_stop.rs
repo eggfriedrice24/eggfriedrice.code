@@ -6,9 +6,11 @@
 //! a process of a job can never stop a job through the socket. The stop counts as the
 //! user's (`stopped_by: user`) and the answer waits for the job's end. A job that ended
 //! already answers with its final state, so a retry gets the same job; an unknown job
-//! is `not_found`, which a retried command id gets again from its receipt.
+//! is `not_found`, which a retried command id gets again from its receipt. `efr jobs
+//! stop` shows the row of the end that the answer waited for, so the terminal of the
+//! request gets no notice line of that end (`Connections::showing`).
 
-use efr_protocol::{JobStopBy, JobsStop, JobsStopResult};
+use efr_protocol::{ConversationId, JobStopBy, JobsStop, JobsStopResult, Seq};
 use efr_transport::{ConnectionContext, Responder};
 
 use crate::jobs::JobKey;
@@ -28,35 +30,57 @@ pub(crate) async fn handle(
     if receipts::answer_again(state, command_id, METHOD, responder).await? {
         return Ok(());
     }
-    match stop(state, context, params).await {
-        Ok(result) => {
+    let conversation_id = match conversation_of(state, context, &params) {
+        Ok(conversation_id) => conversation_id,
+        Err(error) => return Err(receipts::refuse(state, command_id, METHOD, error).await),
+    };
+    // NOTE: `efr jobs stop` shows the row of the job's end, so its terminal gets no
+    // notice of that end; a stop from another terminal leaves the notice to the
+    // conversation's terminal.
+    let mut showing = state.connections.showing(context.conn_id(), conversation_id);
+    match stop(state, conversation_id, params).await {
+        Ok((result, ended)) => {
             responder.item(&result).await?;
+            if let Some(seq) = ended {
+                showing.shows(seq);
+            }
             Ok(())
         }
         Err(error) => Err(receipts::refuse(state, command_id, METHOD, error).await),
     }
 }
 
-async fn stop(
+/// The conversation that `params` names, else the active conversation of the
+/// connection's terminal.
+fn conversation_of(
     state: &State,
     context: &ConnectionContext,
-    params: JobsStop,
-) -> Result<JobsStopResult, DaemonError> {
-    let conversation_id = match params.conversation_id {
-        Some(conversation_id) => conversation_id,
+    params: &JobsStop,
+) -> Result<ConversationId, DaemonError> {
+    match params.conversation_id {
+        Some(conversation_id) => Ok(conversation_id),
         None => state
             .connections
             .tty(context.conn_id())
             .and_then(|tty| state.conversations.current(&tty))
             .map(|(_, slot)| slot.conversation_id)
-            .ok_or(DaemonError::NoActiveConversation)?,
-    };
+            .ok_or(DaemonError::NoActiveConversation),
+    }
+}
+
+/// Stops the job of `params` in `conversation_id`; the answer, and the sequence number
+/// of the `job_ended` that the stop waited for.
+async fn stop(
+    state: &State,
+    conversation_id: ConversationId,
+    params: JobsStop,
+) -> Result<(JobsStopResult, Option<Seq>), DaemonError> {
     ensure_exists(state, conversation_id).await?;
     let not_found = || DaemonError::JobNotFound { conversation_id, job_id: params.job_id.clone() };
     let key = JobKey::of(conversation_id, &params.job_id).ok_or_else(not_found)?;
-    let job = state.jobs.stop(key, JobStopBy::User).await?;
+    let (job, ended) = state.jobs.stop_end(key, JobStopBy::User).await?;
     tracing::info!(conversation = %conversation_id, job = %job.id, state = job.state.as_str(), "jobs.stop answered");
-    Ok(JobsStopResult { job })
+    Ok((JobsStopResult { job }, ended))
 }
 
 #[cfg(test)]

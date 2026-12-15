@@ -14,8 +14,10 @@
 //! subscriptions was handed the event, and the decision waits while a client in the
 //! terminal may still show it: a subscription to the conversation that is open, or a
 //! connection that sent the conversation a prompt (or is sending one) and is still
-//! open. A held notice is decided again when the last of those ends, and goes to
-//! [`Connections::take_ready`] if nobody was handed its event. Every count and every
+//! open, or a request whose answer shows an event of it (`jobs.stop` shows the row of
+//! the job's end, so the terminal gets that row once). A held notice is decided again
+//! when the last of those ends, and goes to [`Connections::take_ready`] if nobody was
+//! handed its event. Every count and every
 //! high-water mark sits behind one lock, so no decision falls between a subscription's
 //! end and the record of how far it got.
 
@@ -46,6 +48,10 @@ const MAX_FOLLOWED: usize = 1024;
 /// Notices are held only while a client in the terminal is about to show the event, so
 /// the limit matters only for a view that stays open over many turns.
 const MAX_HELD: usize = 64;
+
+/// The most events that requests showed one by one that are kept for one terminal and
+/// conversation; the oldest goes first. Its notice is decided soon after the event.
+const MAX_SHOWN: usize = 8;
 
 /// What a hello declared.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -120,6 +126,9 @@ struct Conn {
     /// The conversations this connection sent a prompt to; `efr` follows the turn on
     /// the same connection right after.
     prompted: HashSet<ConversationId>,
+    /// Requests of this connection whose answer shows an event of a conversation, such
+    /// as `jobs.stop`, per conversation, until they answer.
+    showing: HashMap<ConversationId, usize>,
 }
 
 /// How far one terminal followed one conversation.
@@ -130,20 +139,33 @@ struct Follow {
     open: Vec<Arc<AtomicU64>>,
     /// The highest sequence number that an ended subscription was handed.
     reached: Seq,
+    /// The events that the answer of a request showed one by one ([`ShowGuard`]),
+    /// newest last.
+    shown: Vec<Seq>,
     /// Notices waiting for the open clients of the terminal to end, oldest first.
     held: Vec<Notice>,
 }
 
 impl Follow {
-    /// True when a subscription, open or ended, was handed `seq` or a later event.
+    /// True when a subscription, open or ended, was handed `seq` or a later event, or
+    /// the answer of a request showed `seq`.
     fn handed(&self, seq: Seq) -> bool {
         self.reached >= seq
+            || self.shown.contains(&seq)
             || self.open.iter().any(|open| open.load(Ordering::Acquire) >= seq.get())
+    }
+
+    /// The newest event that the pair was handed or shown, for the order of the trim.
+    fn furthest(&self) -> Seq {
+        self.shown.iter().copied().fold(self.reached, Seq::max)
     }
 
     /// True when nothing about the pair needs keeping.
     fn is_empty(&self) -> bool {
-        self.open.is_empty() && self.held.is_empty() && self.reached == Seq::ZERO
+        self.open.is_empty()
+            && self.held.is_empty()
+            && self.shown.is_empty()
+            && self.reached == Seq::ZERO
     }
 }
 
@@ -158,13 +180,16 @@ struct Inner {
 
 impl Inner {
     /// True while a client in `tty` may still show an event of `conversation`: an open
-    /// subscription, or an open connection that sent it a prompt or is sending one.
+    /// subscription, an open connection that sent it a prompt or is sending one, or a
+    /// request whose answer shows an event of it.
     fn may_show(&self, tty: &str, conversation: ConversationId) -> bool {
         let key = (tty.to_owned(), conversation);
         self.follows.get(&key).is_some_and(|follow| !follow.open.is_empty())
             || self.conns.values().any(|conn| {
                 conn.hello.tty.as_deref() == Some(tty)
-                    && (conn.prompting > 0 || conn.prompted.contains(&conversation))
+                    && (conn.prompting > 0
+                        || conn.prompted.contains(&conversation)
+                        || conn.showing.contains_key(&conversation))
             })
     }
 
@@ -185,9 +210,8 @@ impl Inner {
             let Some(follow) = self.follows.get_mut(&key) else {
                 continue;
             };
-            let reached = follow.reached;
             for notice in std::mem::take(&mut follow.held) {
-                if notice.seq > reached {
+                if !follow.handed(notice.seq) {
                     self.ready.push(notice);
                     readied = true;
                 }
@@ -204,7 +228,7 @@ impl Inner {
                 .follows
                 .iter()
                 .filter(|(_, follow)| follow.open.is_empty() && follow.held.is_empty())
-                .min_by_key(|(_, follow)| follow.reached)
+                .min_by_key(|(_, follow)| follow.furthest())
                 .map(|(key, _)| key.clone());
             match oldest {
                 Some(key) => self.follows.remove(&key),
@@ -233,6 +257,7 @@ impl Connections {
             lease: None,
             prompting: 0,
             prompted: HashSet::new(),
+            showing: HashMap::new(),
         };
         self.lock().conns.insert(conn_id, conn);
     }
@@ -327,6 +352,55 @@ impl Connections {
             None => false,
         };
         PromptGuard { connections: Arc::clone(self), conn_id, counted, sent_to: None }
+    }
+
+    /// Counts a request of `conn_id` whose answer shows an event of `conversation` from
+    /// now until the guard drops, such as `jobs.stop`, which shows the row of the job's
+    /// end. Until then a notice of the conversation for the hello's terminal waits.
+    /// [`ShowGuard::shows`] names the event that the answer shows: the terminal then
+    /// gets no notice of it.
+    pub(crate) fn showing(
+        self: &Arc<Self>,
+        conn_id: ConnId,
+        conversation: ConversationId,
+    ) -> ShowGuard {
+        let counted = match self.lock().conns.get_mut(&conn_id) {
+            Some(conn) => {
+                *conn.showing.entry(conversation).or_default() += 1;
+                true
+            }
+            None => false,
+        };
+        ShowGuard { connections: Arc::clone(self), conn_id, conversation, counted, shows: None }
+    }
+
+    /// Ends one request of `conn_id` that [`showing`](Self::showing) counted; its
+    /// answer showed the event `shows` of `conversation`, if any.
+    fn shown(&self, conn_id: ConnId, conversation: ConversationId, shows: Option<Seq>) {
+        let readied = {
+            let mut inner = self.lock();
+            // NOTE: a connection that closed first got no answer, so it showed nothing;
+            // its close decided the held notices already.
+            let Some(conn) = inner.conns.get_mut(&conn_id) else {
+                return;
+            };
+            release(&mut conn.showing, conversation);
+            let Some(tty) = conn.hello.tty.clone() else {
+                return;
+            };
+            if let Some(seq) = shows {
+                let follow = inner.follows.entry((tty.clone(), conversation)).or_default();
+                if follow.shown.len() >= MAX_SHOWN {
+                    follow.shown.remove(0);
+                }
+                follow.shown.push(seq);
+                inner.trim();
+            }
+            inner.settle(&tty)
+        };
+        if readied {
+            self.wake.notify_one();
+        }
     }
 
     /// How many live subscriptions of `conversation` can type answers for a command
@@ -565,6 +639,34 @@ impl Drop for PromptGuard {
     fn drop(&mut self) {
         if self.counted {
             self.connections.prompted(self.conn_id, self.sent_to);
+        }
+    }
+}
+
+/// A request of one connection whose answer shows an event of a conversation, counted
+/// until it is dropped ([`Connections::showing`]).
+#[derive(Debug)]
+pub(crate) struct ShowGuard {
+    connections: Arc<Connections>,
+    conn_id: ConnId,
+    conversation: ConversationId,
+    /// False when the connection had no hello, so nothing was counted.
+    counted: bool,
+    shows: Option<Seq>,
+}
+
+impl ShowGuard {
+    /// Records that the answer showed the event `seq`; call it once the answer went
+    /// out.
+    pub(crate) fn shows(&mut self, seq: Seq) {
+        self.shows = Some(seq);
+    }
+}
+
+impl Drop for ShowGuard {
+    fn drop(&mut self) {
+        if self.counted {
+            self.connections.shown(self.conn_id, self.conversation, self.shows);
         }
     }
 }
