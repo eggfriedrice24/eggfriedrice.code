@@ -150,7 +150,9 @@ async fn titles(client: &Client) -> Result<HashMap<ConversationId, String>, CliE
 }
 
 async fn stop(ctx: &Context, out: &mut Output, args: &JobsStopArgs) -> Result<(), CliError> {
-    let client = ctx.connect(Origin::Cli, None).await?;
+    // NOTE: the hello names the terminal, so efrd writes it no notice line of the end
+    // that this command shows (`Connections::showing`).
+    let client = ctx.connect(Origin::Cli, ctx.tty.as_deref()).await?;
     let chosen = choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
     let Some((conversation_id, picked)) = chosen else {
         return Err(CliError::NoConversationForJobs);

@@ -679,6 +679,91 @@ async fn efr_jobs_stop_works() {
     daemon.stop().await.unwrap();
 }
 
+/// `efr jobs stop` at a prompt of the conversation's terminal shows the row of the
+/// job's end, and that terminal gets no notice line of the end: the user sees the row
+/// once. The built `efr` runs with stdin on a pty, as at a prompt, so its hello names
+/// that terminal. The stop wakes the model, and the line of that turn's end shows that
+/// efrd decided the notice of the job's end before it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn efr_jobs_stop_at_a_prompt_leaves_no_notice_of_the_end() {
+    let (_master, slave) = crate::picker::pty_of(24, 100);
+    let tty = rustix::termios::ttyname(&slave, Vec::new()).unwrap();
+    let tty = tty.to_str().unwrap().to_owned();
+    let server = ResponsesServer::start().await;
+    let input = serde_json::json!({ "command": "echo job-out; sleep 20", "background": true });
+    server.push(ResponsesAnswer::tool_call("call_job_1", "shell", &input));
+    server.push(ResponsesAnswer::text("Started."));
+    server.push(ResponsesAnswer::text("The job stopped."));
+    let dirs = std::sync::Arc::new(efr_test_support::TestDirs::new().unwrap());
+    let fake = efr_test_daemon::FakeLauncher::write(&dirs.root().join("fake")).unwrap();
+    let env = std::collections::BTreeMap::from([
+        ("PATH".to_owned(), "/usr/local/bin:/usr/bin:/bin".to_owned()),
+        ("HOME".to_owned(), dirs.home().display().to_string()),
+    ]);
+    let daemon = TestDaemon::builder()
+        .dirs(std::sync::Arc::clone(&dirs))
+        .responses(&server)
+        .sandbox_launcher(fake.path())
+        .probe_override(ready())
+        .job_env(env)
+        .start()
+        .await
+        .unwrap();
+    let client = daemon.client_for_tty(&tty).await.unwrap();
+    let Method::PromptSend(mut params) = daemon.prompt(1, "start the job", &tty) else {
+        unreachable!()
+    };
+    params.settings = TurnSettings { mode: Some(Mode::Auto), ..TurnSettings::default() };
+    let sent: PromptSendResult = client.call(Method::PromptSend(params)).await.unwrap();
+    let mut follow = daemon.follow(&client, sent.conversation_id).await.unwrap();
+    let events = events_until(&mut follow, |event| matches!(event, Event::TurnCompleted { .. }))
+        .await
+        .unwrap();
+    let output = events
+        .iter()
+        .find_map(|envelope| match &envelope.event {
+            Event::JobStarted { job, .. } => Some(job.output.clone()),
+            _ => None,
+        })
+        .expect("the call started a job");
+    efr_test_support::Wait::new("the job wrote its first line")
+        .until(|| std::fs::read_to_string(&output).is_ok_and(|text| text.contains("job-out")))
+        .await
+        .unwrap();
+    // NOTE: the view of the prompt has ended, as at a waiting prompt.
+    drop((follow, client));
+
+    // NOTE: assert_cmd takes no fd for stdin, so this is `efr` of [`efr`] as a std
+    // command.
+    let roots = dirs.dirs();
+    let mut stop = std::process::Command::new(env!("CARGO_BIN_EXE_efr"));
+    stop.env_clear()
+        .current_dir(daemon.cwd())
+        .env("HOME", dirs.home())
+        .env("EFR_CONFIG_DIR", roots.config())
+        .env("EFR_DATA_DIR", roots.data())
+        .env("EFR_STATE_DIR", roots.state())
+        .env("EFR_RUNTIME_DIR", roots.runtime())
+        .args(["jobs", "stop", "j1"])
+        .stdin(slave);
+    let stopped = tokio::task::spawn_blocking(move || stop.output().unwrap()).await.unwrap();
+    assert!(stopped.status.success(), "{}", text(&stopped.stderr));
+    assert!(text(&stopped.stdout).contains(" job j1 stopped by you "), "{}", text(&stopped.stdout));
+
+    let name = tty.trim_start_matches("/dev/").replace('/', "-");
+    let notices = dirs.dirs().runtime().join("notices").join(name);
+    efr_test_support::Wait::new("the line of the end of the job notice turn")
+        .until(|| {
+            std::fs::read_to_string(&notices)
+                .is_ok_and(|text| text.contains("job notice turn finished"))
+        })
+        .await
+        .unwrap();
+    let lines = std::fs::read_to_string(&notices).unwrap();
+    assert!(!lines.contains("stopped by you"), "one row of the end, not two: {lines:?}");
+    daemon.stop().await.unwrap();
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn send_in_full_mode_then_undo_takes_back_a_write_outside_the_project() {
     let dirs = std::sync::Arc::new(efr_test_support::TestDirs::new().unwrap());
