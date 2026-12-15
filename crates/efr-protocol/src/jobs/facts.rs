@@ -218,13 +218,12 @@ impl JobFacts {
             }
             JobFacts::Matched { job_id, line, lines } => {
                 let head = match lines {
-                    0 | 1 => format!("job {job_id} matched: {line}"),
-                    lines => format!(
-                        "job {job_id} matched {lines} lines ({} not shown): {line}",
-                        lines - 1
-                    ),
+                    0 | 1 => format!("job {job_id} matched"),
+                    lines => {
+                        format!("job {job_id} matched {lines} lines ({} not shown)", lines - 1)
+                    }
                 };
-                JobWords { head, ..JobWords::default() }
+                JobWords { head, line: Some(line.clone()), ..JobWords::default() }
             }
             JobFacts::Refused { job_id, after_secs, no_route } => {
                 let refused = refused_tries(*no_route);
@@ -250,10 +249,12 @@ impl JobFacts {
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct JobWords {
     /// What happened, such as `job j3 ended after 4m 12s`, `job j2 stopped by you`,
-    /// `job j3 stopped:`, `job j6 matched 20 lines (19 not shown): FAIL src/app.test.ts`
-    /// or `job j7 waits for your next prompt`. Empty for a kind that this build does
-    /// not know.
+    /// `job j3 stopped:`, `job j6 matched 20 lines (19 not shown)` or `job j7 waits for
+    /// your next prompt`. Empty for a kind that this build does not know.
     pub head: String,
+    /// The first line of a batch of matched lines, as the job wrote it, written after
+    /// the head and `: `, such as `FAIL src/app.test.ts`.
+    pub line: Option<String>,
     /// The exit status of a command that failed, written `exit 101` after the head and
     /// two spaces.
     pub exit: Option<i32>,
@@ -285,6 +286,8 @@ pub const OUTPUT_HINT: &str = "efr jobs";
 pub enum JobPart {
     /// [`JobWords::head`].
     Head,
+    /// [`JobWords::line`].
+    Line,
     /// `exit 101`, which a row paints in the error role.
     Exit,
     /// [`JobWords::guard`].
@@ -304,6 +307,8 @@ pub enum JobPart {
 pub enum JobGap {
     /// Nothing: the head.
     None,
+    /// A colon and a space: the matched line after the head.
+    Colon,
     /// Two spaces: the exit status after the head.
     Two,
     /// One space: the words of the guard after `stopped:`.
@@ -318,6 +323,7 @@ impl JobGap {
     pub fn text(self, separator: &str) -> &str {
         match self {
             JobGap::None => "",
+            JobGap::Colon => ": ",
             JobGap::Two => "  ",
             JobGap::Space => " ",
             JobGap::Separator => separator,
@@ -327,13 +333,16 @@ impl JobGap {
 
 impl JobWords {
     /// The parts of the row in their order, each with its gap and its words, the guard
-    /// in `form`: the head, two spaces and the exit status, the guard (after a space
-    /// when it stopped the job, else after the separator), then after the separator
-    /// the reason, the command (as the wire has it), [`STILL_RUNS`] and
-    /// [`OUTPUT_HINT`]. The one order of efrd's painted notice and of each row that a
-    /// client fits to its width.
+    /// in `form`: the head, `: ` and the matched line, two spaces and the exit status,
+    /// the guard (after a space when it stopped the job, else after the separator),
+    /// then after the separator the reason, the command (as the wire has it),
+    /// [`STILL_RUNS`] and [`OUTPUT_HINT`]. The one order of efrd's painted notice and of
+    /// each row that a client fits to its width.
     pub fn parts(&self, form: GuardForm) -> Vec<(JobPart, JobGap, String)> {
         let mut parts = vec![(JobPart::Head, JobGap::None, self.head.clone())];
+        if let Some(line) = &self.line {
+            parts.push((JobPart::Line, JobGap::Colon, line.clone()));
+        }
         if let Some(code) = self.exit {
             parts.push((JobPart::Exit, JobGap::Two, format!("exit {code}")));
         }

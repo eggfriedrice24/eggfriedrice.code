@@ -311,18 +311,17 @@ pub(crate) fn notice_row(facts: &JobFacts, home: Option<&Path>, options: &Render
             out
         }
         JobFacts::Matched { .. } => {
-            let shown = match head.split_once(": ") {
-                // NOTE: the count before the line stays; only the line is cut, after a
-                // whole word, else where the room ends.
-                Some((count, line)) if !fits(&head, fit.saturating_sub(taken), method) => {
-                    let left = room.saturating_sub(taken + text_width(count, method) + 2);
-                    let line = words_cut(line, left, glyphs.more, method, true)
-                        .unwrap_or_else(|| cut(line, left, glyphs.more, method));
-                    format!("{count}: {line}")
-                }
-                _ => head,
-            };
-            row(vec![(shown, Tone::Dim)])
+            let line = one_line(words.line.as_deref().unwrap_or_default());
+            let whole = format!("{head}: {line}");
+            if fits(&whole, fit.saturating_sub(taken), method) {
+                return row(vec![(whole, Tone::Dim)]);
+            }
+            // NOTE: the count before the line stays; only the line is cut, after a whole
+            // word, else where the room ends.
+            let left = room.saturating_sub(taken + text_width(&head, method) + 2);
+            let line = words_cut(&line, left, glyphs.more, method, true)
+                .unwrap_or_else(|| cut(&line, left, glyphs.more, method));
+            row(vec![(format!("{head}: {line}"), Tone::Dim)])
         }
         _ => wrapped(&lead, &head, options),
     }

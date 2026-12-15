@@ -244,6 +244,20 @@ fn a_match_counts_the_lines_that_it_does_not_show(#[case] lines: u32, #[case] wa
     assert_eq!(plain(&facts), want);
 }
 
+/// The matched line is a part of its own after the count, so a client cuts only the
+/// line, also when the job id or the line holds `: `.
+#[test]
+fn the_matched_line_is_a_part_after_the_count() {
+    let facts = JobFacts::Matched { job_id: JobId::nth(5), line: "a: b".into(), lines: 3 };
+    assert_eq!(
+        facts.words(elapsed, None).parts(GuardForm::Whole),
+        [
+            (JobPart::Head, JobGap::None, "job j5 matched 3 lines (2 not shown)".to_owned()),
+            (JobPart::Line, JobGap::Colon, "a: b".to_owned()),
+        ]
+    );
+}
+
 #[test]
 fn a_refused_send_keeps_the_words_of_its_row() {
     let facts = JobFacts::Refused { job_id: JobId::nth(3), after_secs: 40, no_route: 5 };
