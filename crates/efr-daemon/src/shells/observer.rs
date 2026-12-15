@@ -21,7 +21,7 @@ use std::sync::Arc;
 use efr_holder::ChildStatus;
 use efr_protocol::{ConversationId, Event};
 use efr_shell::{ShellNotice, ShellObserver};
-use efr_store::{Batch, WriterHandle};
+use efr_store::{Batch, StoreError, WriterHandle};
 use tokio::sync::mpsc;
 
 use crate::ptys::Ptys;
@@ -74,8 +74,16 @@ pub(crate) async fn follow_notices(
         let Some((conversation, event)) = event_of(notice, &recording) else {
             continue;
         };
-        if let Err(error) = writer.append(Batch::new().event(conversation, event)).await {
-            tracing::warn!(error = %error, %conversation, "a shell event could not be recorded");
+        match writer.append(Batch::new().event(conversation, event)).await {
+            Ok(_) => {}
+            // NOTE: a delete closes the hidden shell before its tombstone commits, but
+            // the shell's last notices can come after it; the store refuses them.
+            Err(StoreError::UnknownConversation { .. }) => {
+                tracing::debug!(%conversation, "a shell event of a deleted conversation is dropped");
+            }
+            Err(error) => {
+                tracing::warn!(error = %error, %conversation, "a shell event could not be recorded");
+            }
         }
     }
 }
