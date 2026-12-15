@@ -243,8 +243,8 @@ fn a_request_that_shows_an_event_holds_its_notices_and_drops_the_one_it_showed()
 fn a_request_shows_nothing_in_another_terminal_or_after_its_connection_closed() {
     let connections = connections_with(&[(1, Some("/dev/pts/4")), (2, Some(TTY))]);
     let mut elsewhere = connections.showing(ConnId::new(1), conversation(1));
-    let held = connections.decide(notice(conversation(1), 5), at(0));
-    assert_eq!(held, Decision::Write(notice(conversation(1), 5)));
+    let written = connections.decide(notice(conversation(1), 5), at(0));
+    assert_eq!(written, Decision::Write(notice(conversation(1), 5)));
     elsewhere.shows(Seq::new(5));
     drop(elsewhere);
     assert!(connections.take_ready().is_empty());
@@ -258,6 +258,47 @@ fn a_request_shows_nothing_in_another_terminal_or_after_its_connection_closed() 
 
     let again = notice(conversation(1), 6);
     assert_eq!(connections.decide(again.clone(), at(0)), Decision::Write(again));
+}
+
+/// The live view stops a job with Ctrl+X on the connection of its subscription and
+/// prints nothing for the answer: it shows the end only if its subscription was handed
+/// it. A subscription that ended before the job did (the turn ended, or Ctrl+C) leaves
+/// the end to the notice at the close.
+#[test]
+fn a_stop_of_a_view_whose_subscription_ended_first_leaves_the_notice() {
+    let connections = connections_with(&[(1, Some(TTY))]);
+    let guard = connections.subscribe(ConnId::new(1), conversation(1), Answers::NONE);
+    guard.reached().store(4, Ordering::Release);
+    drop(guard);
+    let mut prompting = connections.prompting(ConnId::new(1));
+    prompting.sent_to(conversation(1));
+    drop(prompting);
+    let mut showing = connections.showing(ConnId::new(1), conversation(1));
+    assert_eq!(connections.decide(notice(conversation(1), 5), at(0)), Decision::Held);
+    showing.shows(Seq::new(5));
+    drop(showing);
+    connections.closed(ConnId::new(1));
+
+    assert_eq!(connections.take_ready(), vec![notice(conversation(1), 5)]);
+}
+
+/// At most `MAX_SHOWN` shown events are kept per terminal and conversation: the next
+/// one drops the oldest, whose late notice then goes out.
+#[test]
+fn the_shown_events_keep_only_the_newest() {
+    let connections = connections_with(&[(1, Some(TTY))]);
+    let last = u64::try_from(super::MAX_SHOWN).unwrap() + 1;
+    for seq in 1..=last {
+        let mut showing = connections.showing(ConnId::new(1), conversation(1));
+        showing.shows(Seq::new(seq));
+        drop(showing);
+    }
+
+    let first = notice(conversation(1), 1);
+    assert_eq!(connections.decide(first.clone(), at(0)), Decision::Write(first));
+    for seq in [2, last] {
+        assert_eq!(connections.decide(notice(conversation(1), seq), at(0)), Decision::Shown);
+    }
 }
 
 #[tokio::test]

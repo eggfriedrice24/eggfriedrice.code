@@ -8,7 +8,8 @@
 //! already answers with its final state, so a retry gets the same job; an unknown job
 //! is `not_found`, which a retried command id gets again from its receipt. `efr jobs
 //! stop` shows the row of the end that the answer waited for, so the terminal of the
-//! request gets no notice line of that end (`Connections::showing`).
+//! request gets no notice line of that end (`Connections::showing`). The view shows
+//! the end from its subscription, not from the answer.
 
 use efr_protocol::{ConversationId, JobStopBy, JobsStop, JobsStopResult, Seq};
 use efr_transport::{ConnectionContext, Responder};
@@ -35,8 +36,8 @@ pub(crate) async fn handle(
         Err(error) => return Err(receipts::refuse(state, command_id, METHOD, error).await),
     };
     // NOTE: `efr jobs stop` shows the row of the job's end, so its terminal gets no
-    // notice of that end; a stop from another terminal leaves the notice to the
-    // conversation's terminal.
+    // notice of that end. A stop from another terminal, or from a view that subscribed
+    // to the conversation, leaves the notice rule as it is.
     let mut showing = state.connections.showing(context.conn_id(), conversation_id);
     match stop(state, conversation_id, params).await {
         Ok((result, ended)) => {

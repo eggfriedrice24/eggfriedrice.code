@@ -14,12 +14,11 @@
 //! subscriptions was handed the event, and the decision waits while a client in the
 //! terminal may still show it: a subscription to the conversation that is open, or a
 //! connection that sent the conversation a prompt (or is sending one) and is still
-//! open, or a request whose answer shows an event of it (`jobs.stop` shows the row of
-//! the job's end, so the terminal gets that row once). A held notice is decided again
-//! when the last of those ends, and goes to [`Connections::take_ready`] if nobody was
-//! handed its event. Every count and every
-//! high-water mark sits behind one lock, so no decision falls between a subscription's
-//! end and the record of how far it got.
+//! open, or a request whose answer shows an event of it (`efr jobs stop` shows the row
+//! of the job's end, so the terminal gets that row once). A held notice is decided
+//! again when the last of those ends, and goes to [`Connections::take_ready`] if nobody
+//! was handed its event. Every count and every high-water mark sits behind one lock,
+//! so no decision falls between a subscription's end and the record of how far it got.
 
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
@@ -129,6 +128,9 @@ struct Conn {
     /// Requests of this connection whose answer shows an event of a conversation, such
     /// as `jobs.stop`, per conversation, until they answer.
     showing: HashMap<ConversationId, usize>,
+    /// The conversations this connection subscribed to. Such a client shows the events
+    /// of its subscription, not the answer of a request ([`Connections::showing`]).
+    followed: HashSet<ConversationId>,
 }
 
 /// How far one terminal followed one conversation.
@@ -258,6 +260,7 @@ impl Connections {
             prompting: 0,
             prompted: HashSet::new(),
             showing: HashMap::new(),
+            followed: HashSet::new(),
         };
         self.lock().conns.insert(conn_id, conn);
     }
@@ -319,6 +322,7 @@ impl Connections {
                 if answers.questions {
                     *conn.questioning.entry(conversation).or_default() += 1;
                 }
+                conn.followed.insert(conversation);
                 (conn.hello.tty.clone(), answers)
             }
             None => (None, Answers::NONE),
@@ -355,10 +359,12 @@ impl Connections {
     }
 
     /// Counts a request of `conn_id` whose answer shows an event of `conversation` from
-    /// now until the guard drops, such as `jobs.stop`, which shows the row of the job's
-    /// end. Until then a notice of the conversation for the hello's terminal waits.
-    /// [`ShowGuard::shows`] names the event that the answer shows: the terminal then
-    /// gets no notice of it.
+    /// now until the guard drops, such as `jobs.stop`: `efr jobs stop` shows the row of
+    /// the job's end. Until then a notice of the conversation for the hello's terminal
+    /// waits. [`ShowGuard::shows`] names the event that the answer shows: the terminal
+    /// then gets no notice of it, unless the connection subscribed to the conversation.
+    /// Such a client, the live view that stops a job with Ctrl+X, prints nothing for
+    /// the answer and shows the event only if its subscription was handed it.
     pub(crate) fn showing(
         self: &Arc<Self>,
         conn_id: ConnId,
@@ -388,6 +394,9 @@ impl Connections {
             let Some(tty) = conn.hello.tty.clone() else {
                 return;
             };
+            // NOTE: a view's subscription can end before the stop answers, with the
+            // turn's end or Ctrl+C; then only the notice shows the end.
+            let shows = shows.filter(|_| !conn.followed.contains(&conversation));
             if let Some(seq) = shows {
                 let follow = inner.follows.entry((tty.clone(), conversation)).or_default();
                 if follow.shown.len() >= MAX_SHOWN {
@@ -657,7 +666,8 @@ pub(crate) struct ShowGuard {
 
 impl ShowGuard {
     /// Records that the answer showed the event `seq`; call it once the answer went
-    /// out.
+    /// out. It counts only for a connection that never subscribed to the conversation
+    /// ([`Connections::showing`]).
     pub(crate) fn shows(&mut self, seq: Seq) {
         self.shows = Some(seq);
     }
