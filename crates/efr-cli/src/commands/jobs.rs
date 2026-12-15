@@ -176,17 +176,21 @@ fn ended_job(event: &Event) -> Option<&JobId> {
     }
 }
 
-/// What `efr jobs stop` prints: the row of the job's end, as a job row of a turn shows
-/// it (`format::jobs::notice_row`), then the last lines of its output, each after `  │ `,
-/// from its `job_ended` when the log holds it.
+/// What `efr jobs stop` prints: the rows of the job's end, as a turn and `efr notice`
+/// show them (`format::jobs::event_rows`: a batch of matched lines that waited, then the
+/// end), then the last lines of its output, each after `  │ `, from its `job_ended` when
+/// the log holds it. efrd writes no notice line of that end to the terminal of the stop,
+/// so these are the only rows of it there.
 pub(crate) fn stop_report(
     stopped: &JobsStopResult,
     ended: Option<&Event>,
     home: Option<&Path>,
     options: &RenderOptions,
 ) -> String {
-    let facts = ended.and_then(JobFacts::of).unwrap_or_else(|| job_lines::info_facts(&stopped.job));
-    let mut out = job_lines::notice_row(&facts, home, options);
+    let mut out = match ended {
+        Some(event) => job_lines::event_rows(event, home, options),
+        None => job_lines::notice_row(&job_lines::info_facts(&stopped.job), home, options),
+    };
     for row in ended_tail(ended) {
         out.push_str("  \u{2502} ");
         out.push_str(&row);

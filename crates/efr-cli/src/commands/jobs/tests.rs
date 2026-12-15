@@ -199,6 +199,35 @@ async fn efr_jobs_stop_shows_the_end_and_the_last_lines() {
     );
 }
 
+/// The lines of a watch that matched just before the stop went into the `job_ended`.
+/// efrd writes no notice line of that end to the terminal of the stop, so `efr jobs
+/// stop` shows their row above the row of the end, as `efr notice` does.
+#[tokio::test]
+async fn efr_jobs_stop_shows_the_matched_lines_that_went_into_the_end() {
+    let mut stopped = job(3, "npm run dev");
+    stopped.state = JobState::Stopped;
+    stopped.stopped_by = Some(JobStopBy::User);
+    stopped.ended_at = Some(now());
+    let mut ended = stopped_by_you(3, "", &[]);
+    if let Event::JobEnded { matched, matched_dropped, .. } = &mut ended {
+        *matched = vec!["error: worker 2 exited".to_owned(), "error: worker 3 exited".to_owned()];
+        *matched_dropped = 1;
+    }
+    let daemon = Daemon {
+        jobs: JobsListResult { jobs: Vec::new() },
+        stop: Ok(JobsStopResult { job: stopped }),
+        log: vec![ended],
+    };
+    let ran = Box::pin(jobs_with(&["stop", "j3"], daemon)).await;
+    assert_eq!(ran.exit, Exit::Success, "{}", ran.stderr);
+    // NOTE: the test's locale is not UTF-8, so the marks are the ASCII ones.
+    assert_eq!(
+        ran.stdout,
+        "| job j3 matched 3 lines (2 not shown): error: worker 2 exited\n\
+         # job j3 stopped by you\n"
+    );
+}
+
 #[tokio::test]
 async fn efr_jobs_stop_unknown_job_fails() {
     let daemon = Daemon {

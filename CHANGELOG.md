@@ -128,7 +128,8 @@ into the GitHub release notes, and it stops when the section is missing.
   Ctrl+C, efr shows the row without what it changed and ends as before.
 - Job notices are rows in the lane with a mark of how the job ended. The time reads
   `4m 12s`. `efr jobs stop` at a prompt shows the row of the end once. Before, the
-  next prompt showed it again.
+  next prompt showed it again. Above it stands the row of the lines of a watch that
+  went into the end.
 - In the live view the row of a job stands before or after an answer, never inside
   it.
 - The turn of a job notice shows above a waiting prompt in the form of a turn, with
