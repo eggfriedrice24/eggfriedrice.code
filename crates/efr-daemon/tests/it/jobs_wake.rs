@@ -28,7 +28,7 @@ use efr_provider::{
 };
 use efr_stdx::time::Clock as _;
 use efr_test_daemon::{FakeLauncher, TTY, TestDaemon, TestDaemonBuilder, command_id, events_until};
-use efr_test_support::TestDirs;
+use efr_test_support::{TestDirs, Wait};
 use pretty_assertions::assert_eq;
 use serde_json::{Value, json};
 
@@ -476,6 +476,18 @@ async fn watch_match_wakes_model() {
     assert_eq!((line.as_str(), lines), ("listening on port 3000", 1));
     let firsts = model.firsts();
     assert_eq!(firsts[1][1..], [text], "the wake turn's first message holds the match");
+    // LN7-Notices: at a waiting prompt the row of the match stands above the wake turn.
+    let notices = setup.dirs.dirs().runtime().join("notices").join("pts-efr-test");
+    let read = || std::fs::read_to_string(&notices).unwrap_or_default();
+    Wait::new("the line of the wake turn's end")
+        .until(|| read().contains("job notice turn finished"))
+        .await
+        .unwrap();
+    let lines = read();
+    let rows: Vec<&str> = lines.lines().filter_map(|line| line.split('\t').nth(3)).collect();
+    let matched = rows.iter().position(|row| *row == "job j1 matched: listening on port 3000");
+    let finished = rows.iter().position(|row| row.contains("job notice turn finished"));
+    assert!(matched.is_some() && matched < finished, "{lines:?}");
     // NOTE: the job still runs; it ends at efrd's stop, which wakes nobody.
     let client = daemon.client().await.unwrap();
     let list: efr_protocol::JobsListResult = client

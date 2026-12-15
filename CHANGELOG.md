@@ -134,7 +134,8 @@ into the GitHub release notes, and it stops when the section is missing.
   rendered Markdown, not as one cut line. Its first row names the jobs and the title
   of the conversation: `↪ job j1 (CPU monitor): a job notice started this turn (not
   your input)`. A long answer shows its first rows and `… 5 more rows · ,last shows
-  all`.
+  all`. Above it stand the rows of the lines of a watch that started it, such as
+  `↳ job j5 matched: error: worker 2 exited`.
 - The question, the job row and the phone strip for a new protected folder name the
   folder, not "git settings".
 - When you click Deny in the clipboard dialog of Ghostty, the paste stays on, and the

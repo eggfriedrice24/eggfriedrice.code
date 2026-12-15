@@ -16,12 +16,13 @@
 //! 0600 below the runtime root, and a wake turn needs a live conversation, so its
 //! terminal is the one that the conversation uses now.
 //!
-//! The line of a job row (a job's end, a notice that waits, a port that efr forwards)
-//! and the line of the end of a wake turn are marked for `efr notice` (v0.0.17, ADR
-//! 0032): the first piece is the role word `view:<conversation id>:<first>-<last>` with
-//! an empty text, where `<first>` and `<last>` are the sequence numbers of the events
-//! that the rows show. A job row shows its one event; a wake turn shows its events from
-//! its first `job_notice` to its end. The plugin of 0.0.17 runs `efr notice` with the
+//! The line of a job row (a job's end, a batch of lines of a watch that matched, a
+//! notice that waits, a port that efr forwards) and the line of the end of a wake turn
+//! are marked for `efr notice` (v0.0.17, ADR 0032): the first piece is the role word
+//! `view:<conversation id>:<first>-<last>` with an empty text, where `<first>` and
+//! `<last>` are the sequence numbers of the events that the rows show. A job row shows
+//! its one event; a wake turn shows its events from its first `job_notice` to its end,
+//! so the job rows that started it come before it on lines of their own. The plugin of 0.0.17 runs `efr notice` with the
 //! marks, and `efr` writes the rows in the form of a turn. The pieces after the mark are
 //! the plain text, which the plugin prints when `efr` fails. A plugin of 0.0.16 paints a
 //! piece of an unknown role as its text, which is empty, so it prints only the plain
@@ -170,9 +171,10 @@ pub(crate) fn line_with(
     };
     let first = match event {
         Event::TurnCompleted { .. } | Event::TurnFailed { .. } => wake.map(|wake| wake.first),
-        Event::JobEnded { .. } | Event::JobNoticeHeld { .. } | Event::JobPortForwarded { .. } => {
-            Some(last)
-        }
+        Event::JobEnded { .. }
+        | Event::JobWatchMatched { .. }
+        | Event::JobNoticeHeld { .. }
+        | Event::JobPortForwarded { .. } => Some(last),
         _ => None,
     };
     Some(match first {
@@ -226,7 +228,9 @@ fn plain_line(
         Event::ApprovalRequested { .. } | Event::UserQuestionRequested { .. } => {
             Some(question_line(named, known))
         }
-        Event::JobEnded { .. } | Event::JobNoticeHeld { .. } => {
+        // NOTE: the range of a job notice turn starts at its first `job_notice`, so the
+        // matched lines that started it are a row of their own (LN7-Notices).
+        Event::JobEnded { .. } | Event::JobWatchMatched { .. } | Event::JobNoticeHeld { .. } => {
             JobFacts::of(event).map(|facts| job_line(&facts, known.home))
         }
         Event::JobPortForwarded { job_id, listen, port, outcome, by_job, reason } => {
@@ -259,6 +263,10 @@ fn job_line(facts: &JobFacts, home: Option<&Path>) -> String {
     let mut words = facts.words(elapsed, home);
     if let Some(command) = &mut words.command {
         *command = one_line(command.trim(), COMMAND_CHARS);
+    }
+    // NOTE: the job wrote the matched line; the cut of all pieces comes after.
+    if let Some(line) = &mut words.line {
+        *line = one_line(line.trim(), MAX_CHARS);
     }
     let mut pieces: Vec<(&str, String)> = Vec::new();
     let mut add = |role: &'static str, text: &str| match pieces.last_mut() {

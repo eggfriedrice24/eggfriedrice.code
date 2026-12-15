@@ -811,6 +811,40 @@ fn the_rows_that_efr_notice_renders_are_marked_with_their_events() {
     }
 }
 
+/// LN7-Notices: a batch of a watch is a row of its own above a waiting prompt
+/// (`↳ job j5 matched: error: worker 2 exited`). The range of the
+/// job notice turn that it starts begins at the turn's first `job_notice`, after it.
+/// The job wrote the line, so a tab or a control character in it becomes a space.
+#[test]
+fn a_matched_line_of_a_watch_is_a_marked_row() {
+    let id = marked_conversation();
+    let matched = |line: &str, more: Vec<String>, dropped| Event::JobWatchMatched {
+        job_id: JobId::nth(5),
+        line: line.to_owned(),
+        more,
+        dropped,
+        wakes_left: 2,
+        no_route: 0,
+    };
+    assert_eq!(
+        line_with(&matched("error: worker 2 exited", Vec::new(), 0), Some("t"), None, at(7))
+            .unwrap(),
+        format!("view:{id}:7-7\t\tmuted\tjob j5 matched: error: worker 2 exited")
+    );
+    let batch = matched("FAIL src/app.test.ts", vec!["FAIL b".to_owned()], 18);
+    assert_eq!(
+        line(&batch, None, None).as_deref(),
+        Some("muted\tjob j5 matched 20 lines (19 not shown): FAIL src/app.test.ts")
+    );
+    let text = line(&matched("a\tb\u{1b}[31m", Vec::new(), 0), None, None).unwrap();
+    assert_eq!(text, "muted\tjob j5 matched: a b [31m");
+    let long = line(&matched(&"x".repeat(5000), Vec::new(), 0), None, None).unwrap();
+    let pieces: Vec<&str> = long.split('\t').collect();
+    assert_eq!(pieces.len(), 2, "{long:?}");
+    assert_eq!(pieces[1].chars().count(), 200);
+    assert!(pieces[1].ends_with("..."), "{long:?}");
+}
+
 /// A line that `efr notice` does not render keeps its form, also when the notice task
 /// knows its conversation and its event; and with neither, no row is marked.
 #[test]
