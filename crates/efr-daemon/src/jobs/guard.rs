@@ -47,8 +47,9 @@ pub(crate) enum Checked {
     Clean,
     /// Changes broke a rule; the check moved what it could to the quarantine.
     Broken(GuardReport),
-    /// The check could not run or failed; the job's own end guard still runs.
-    Failed,
+    /// The check could not run or failed, for the reason in the text; the job's own end
+    /// guard still runs. The caller logs it.
+    Failed(String),
 }
 
 /// Runs `launcher guard-check` for the job of `call_dir` and `state_dir` with `env`, for
@@ -79,14 +80,8 @@ pub(crate) async fn check(
         .kill_on_drop(true);
     let output = match clock.timeout(CHECK_LIMIT, command.output()).await {
         Ok(Ok(output)) => output,
-        Ok(Err(error)) => {
-            tracing::warn!(%error, state = %state_dir.display(), "the guard check of a job could not start");
-            return Checked::Failed;
-        }
-        Err(_) => {
-            tracing::warn!(state = %state_dir.display(), "the guard check of a job did not end in time");
-            return Checked::Failed;
-        }
+        Ok(Err(error)) => return Checked::Failed(format!("it could not start: {error}")),
+        Err(_) => return Checked::Failed("it did not end in time".to_owned()),
     };
     match output.status.code() {
         Some(0) => Checked::Clean,
@@ -96,18 +91,16 @@ pub(crate) async fn check(
                 tokio::task::spawn_blocking(move || read_report(&dir)).await.ok().flatten();
             match report {
                 Some(report) if !report.changes.is_empty() => Checked::Broken(report),
-                _ => {
-                    tracing::warn!(state = %state_dir.display(), "a job's guard check found a change but wrote no report");
-                    Checked::Failed
-                }
+                _ => Checked::Failed("it found a change but wrote no report".to_owned()),
             }
         }
-        _ => {
-            let stderr = String::from_utf8_lossy(&output.stderr);
-            tracing::warn!(state = %state_dir.display(), error = %stderr.trim(), "the guard check of a job failed");
-            Checked::Failed
-        }
+        _ => Checked::Failed(String::from_utf8_lossy(&output.stderr).trim().to_owned()),
     }
+}
+
+/// Logs a guard check of the job in `state_dir` that failed for `error`.
+fn warn_failed(state_dir: &Path, error: &str) {
+    tracing::warn!(state = %state_dir.display(), %error, "the guard check of a job failed");
 }
 
 /// The `guard.json` in `state_dir`, if it reads.
@@ -145,8 +138,16 @@ impl JobTable {
                 &inner.clock,
             )
             .await;
-            if let Checked::Broken(report) = checked {
-                self.guard_broke(job.key, report).await;
+            match checked {
+                Checked::Clean => {}
+                Checked::Broken(report) => self.guard_broke(job.key, report).await,
+                // NOTE: a job that ends during its check leaves the table, then removes
+                // its dirs, so the check fails; its own end guard ran, so this is no
+                // fault.
+                Checked::Failed(error) if !self.lock().running.contains_key(&job.key) => {
+                    tracing::debug!(job = job.key.number, %error, "a job ended during its guard check");
+                }
+                Checked::Failed(error) => warn_failed(&job.state_dir, &error),
             }
         }
     }
@@ -196,7 +197,11 @@ impl JobTable {
             check(&inner.launcher, &call_dir, &state_dir, &inner.spawn_env, &inner.clock).await;
         match checked {
             Checked::Broken(report) => report,
-            Checked::Clean | Checked::Failed => GuardReport::default(),
+            Checked::Clean => GuardReport::default(),
+            Checked::Failed(error) => {
+                warn_failed(&state_dir, &error);
+                GuardReport::default()
+            }
         }
     }
 }
