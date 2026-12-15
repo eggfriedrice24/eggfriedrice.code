@@ -507,7 +507,7 @@ impl Snapshots {
     /// writes makes the path mixed, and a plain `efr undo` does not take it back. Every
     /// other path that changed meanwhile, [`after_write`](Self::after_write) notes. The
     /// check reads the one path in the newest tree and the one file
-    /// ([`note_target`](Self::note_target)); only when that cannot tell, a snapshot of
+    /// (`note_target`); only when that cannot tell, a snapshot of
     /// the changes notes what changed, as [`before_call`](Self::before_call) does.
     pub async fn before_write(
         &self,
