@@ -728,9 +728,9 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-daemon/src/loosens.rs`, the hold of `projects.toml` in
   `crates/efr-daemon/src/registry.rs` (the one reader of the registry file in efrd),
   and the kept settings and projects in `crates/efr-daemon/src/reload/kept.rs`; the
-  forget key of sudo before a call in `crates/efr-shell/src/session.rs`; the marker in `crates/efr-cli/src/follow/` and
-  `crates/efr-cli/src/format/sandbox.rs`, and the plugin's tag in
-  `shell/zsh/efr.plugin.zsh`. The tests over the socket are in
+  forget key of sudo before a call in `crates/efr-shell/src/session.rs`; the marker in
+  `crates/efr-cli/src/follow/` and `crates/efr-cli/src/format/sandbox.rs`, and the
+  plugin's tag in `shell/zsh/efr.plugin.zsh`. The tests over the socket are in
   `crates/efr-daemon/tests/it/full.rs` and, on the real launcher,
   `crates/efr-daemon/tests/it/sandbox/full.rs`.
 - Attachments (ADR 0026): the wire types in `crates/efr-protocol/src/attachment.rs`;
