@@ -473,8 +473,8 @@ copied the last answer (1.2 KB)
   rows of work. A list item keeps its `- `. A citation mark stays as ` [1]`.
 - efr writes the text to the terminal (OSC 52), and the terminal puts it on the
   clipboard. efr reads no key and never reads the clipboard.
-- In tmux the write needs `set -g set-clipboard on`. When it is off, in GNU screen and
-  on the Linux console, efr says
+- In tmux the write needs `set -g set-clipboard on`. When the option has another value
+  (the default of tmux is `external`), in GNU screen and on the Linux console, efr says
   `efr: this terminal does not take clipboard writes (OSC 52); in tmux: set -g
   set-clipboard on` and copies nothing.
 - When the last turn has no answer, such as a turn that you stopped, efr copies the
