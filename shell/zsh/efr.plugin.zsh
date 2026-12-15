@@ -1989,9 +1989,10 @@ _efr_notice_file() {
 # A marked line, `view:<conversation>:<first seq>-<last seq><tab><tab>` and then its
 # pieces, is the end of a turn that a job notice started or a job row (ADR 0032). The
 # marked lines that follow one another go to one `efr notice`, which writes their rows
-# to the terminal as `efr history` does, or nothing; then each prints its pieces. Only
-# a first field of that form with an empty second field is a mark, so no other text of
-# the file becomes an argument. A plugin before 0.0.17 prints the mark as nothing.
+# to the terminal as `efr history` does, or writes nothing and fails; only then each
+# line prints its pieces. Only a first field of that form with an empty second field
+# is a mark, so no other text of the file becomes an argument. A plugin before 0.0.17
+# prints the mark as nothing.
 _efr_print_notices() {
   emulate -L zsh -o extended_glob
   local REPLY
@@ -2031,8 +2032,8 @@ _efr_print_notices() {
 # $1 marks (`<conversation>:<first>-<last>`), then the lines. It runs `efr notice`
 # once with the marks, with stdin from /dev/null and stdout on the terminal, and reads
 # only its exit code: efr makes one write of all rows, or none within its deadline of
-# 1 s and fails. Then each line prints its pieces after the mark, the plain text that
-# efrd wrote.
+# 1 s and fails. When efr fails, each line prints its pieces after the mark, the plain
+# text that efrd wrote.
 _efr_notice_rows() {
   emulate -L zsh
   local -i count=$1
