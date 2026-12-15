@@ -5,7 +5,7 @@
 
 use efr_protocol::{CallId, Event, FileChanges, StoppedCall, looks_secret};
 
-use super::call::{Call, LastLines, Outcome, Refusal};
+use super::call::{Call, EndFlags, LastLines, Outcome, Refusal};
 use super::input;
 use super::left::Left;
 use super::status::State;
@@ -78,6 +78,8 @@ impl TurnView {
             left_running,
             attachments,
             refusal_kind,
+            quiet,
+            interrupted,
             ..
         } = event
         else {
@@ -164,7 +166,14 @@ impl TurnView {
                 call.changed(changes.as_ref());
                 call.traced(trace);
                 let refusal = refusal.as_deref().map(|text| Refusal { text, kind });
-                let outcome = Outcome::of_end(refusal, setup, moved.as_ref(), event);
+                let end = EndFlags {
+                    exit_code: *exit_code,
+                    left_running: *left_running,
+                    is_error: *is_error,
+                    quiet: *quiet,
+                    interrupted: *interrupted,
+                };
+                let outcome = Outcome::of_end(refusal, setup, moved.as_ref(), end);
                 let changed = Changed { changes: changes.as_ref(), diff: diff.as_deref() };
                 let ended = Ended { outcome, verdict };
                 self.call_block(&call, ended, &lines, &notes, changed, size)

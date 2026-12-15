@@ -80,8 +80,8 @@ use crate::context::Context;
 use crate::error::CliError;
 use crate::follow::call_files::{self, CallFiles};
 use crate::follow::{
-    Approval, Call, CallEdit, LastLines, Outcome, Refusal, answered_rows, approval_card, call_diff,
-    decision_words, expired_words, output_lines, plain_marks, stopped_changes,
+    Approval, Call, CallEdit, EndFlags, LastLines, Outcome, Refusal, answered_rows, approval_card,
+    call_diff, decision_words, expired_words, output_lines, plain_marks, stopped_changes,
 };
 use crate::format::Pieces;
 use crate::format::changes::{HomeChange, TurnFiles};
@@ -1509,6 +1509,9 @@ impl<'a> Transcript<'a> {
                 diff,
                 attachments,
                 refusal_kind,
+                left_running,
+                quiet,
+                interrupted,
                 ..
             } => {
                 self.known.add(attachments);
@@ -1545,7 +1548,14 @@ impl<'a> Transcript<'a> {
                         Outcome::Denied
                     } else {
                         let refusal = refusal.map(|text| Refusal { text, kind });
-                        Outcome::of_end(refusal, setup, moved.as_ref(), event)
+                        let end = EndFlags {
+                            exit_code: *exit_code,
+                            left_running: *left_running,
+                            is_error: *is_error,
+                            quiet: *quiet,
+                            interrupted: *interrupted,
+                        };
+                        Outcome::of_end(refusal, setup, moved.as_ref(), end)
                     };
                     // NOTE: the same proof as the view's decides the fold; the lines of a
                     // job and the needs of `--verbose` are notes under the call.

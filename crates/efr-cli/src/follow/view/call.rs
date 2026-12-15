@@ -272,23 +272,34 @@ pub(crate) fn stopped_changes(end: &mut Event, facts: Option<&StoppedCall>) {
     }
 }
 
+/// The members of a call's `tool_call_completed` that say how its command ended, which
+/// the caller copies from its own match of the event ([`Outcome::of_end`]).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct EndFlags {
+    /// `exit_code`.
+    pub(crate) exit_code: Option<i32>,
+    /// `left_running`.
+    pub(crate) left_running: bool,
+    /// `is_error`.
+    pub(crate) is_error: bool,
+    /// `quiet`.
+    pub(crate) quiet: bool,
+    /// `interrupted`.
+    pub(crate) interrupted: bool,
+}
+
 impl<'a> Outcome<'a> {
-    /// How a call that ran ended, from its `tool_call_completed` (`end`): a refusal
-    /// first, then a sandbox that could not start (`setup`), a stop by an interrupt, a
-    /// command left running, a move to a job, an exit code that is not 0 (of a quiet
-    /// probe when efrd says `quiet`, D8) and a failure without one.
+    /// How a call that ran ended, from the members of its `tool_call_completed`
+    /// (`end`): a refusal first, then a sandbox that could not start (`setup`), a stop
+    /// by an interrupt, a command left running, a move to a job, an exit code that is
+    /// not 0 (of a quiet probe when efrd says `quiet`, D8) and a failure without one.
     pub(crate) fn of_end(
         refusal: Option<Refusal<'a>>,
         setup: Option<&'a str>,
         moved: Option<&'a JobId>,
-        end: &Event,
+        end: EndFlags,
     ) -> Outcome<'a> {
-        let Event::ToolCallCompleted {
-            exit_code, left_running, is_error, quiet, interrupted, ..
-        } = *end
-        else {
-            return Outcome::Ran;
-        };
+        let EndFlags { exit_code, left_running, is_error, quiet, interrupted } = end;
         match (refusal, setup, exit_code, moved) {
             (Some(reason), ..) => Outcome::Refused(reason),
             (None, Some(reason), ..) => Outcome::NotStarted(reason),
