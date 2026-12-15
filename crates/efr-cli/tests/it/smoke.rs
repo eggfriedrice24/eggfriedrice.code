@@ -736,9 +736,8 @@ async fn efr_jobs_stop_at_a_prompt_leaves_no_notice_of_the_end() {
     // NOTE: assert_cmd takes no fd for stdin, so this is `efr` of [`efr`] as a std
     // command.
     let roots = dirs.dirs();
-    let mut stop = std::process::Command::new(env!("CARGO_BIN_EXE_efr"));
+    let mut stop = efr_stdx::process::command(env!("CARGO_BIN_EXE_efr"), daemon.cwd()).into_std();
     stop.env_clear()
-        .current_dir(daemon.cwd())
         .env("HOME", dirs.home())
         .env("EFR_CONFIG_DIR", roots.config())
         .env("EFR_DATA_DIR", roots.data())
