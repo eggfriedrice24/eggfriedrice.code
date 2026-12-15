@@ -79,9 +79,10 @@ async fn stop(
     ensure_exists(state, conversation_id).await?;
     let not_found = || DaemonError::JobNotFound { conversation_id, job_id: params.job_id.clone() };
     let key = JobKey::of(conversation_id, &params.job_id).ok_or_else(not_found)?;
-    let (job, ended) = state.jobs.stop_end(key, JobStopBy::User).await?;
+    let end = state.jobs.stop_end(key, JobStopBy::User).await?;
+    let job = end.info;
     tracing::info!(conversation = %conversation_id, job = %job.id, state = job.state.as_str(), "jobs.stop answered");
-    Ok((JobsStopResult { job }, ended))
+    Ok((JobsStopResult { job }, end.seq))
 }
 
 #[cfg(test)]

@@ -838,10 +838,12 @@ fn a_matched_line_of_a_watch_is_a_marked_row() {
     );
     let text = line(&matched("a\tb\u{1b}[31m", Vec::new(), 0), None, None).unwrap();
     assert_eq!(text, "muted\tjob j5 matched: a b [31m");
-    let long = line(&matched(&"x".repeat(5000), Vec::new(), 0), None, None).unwrap();
+    // NOTE: the cut counts characters, not bytes, and never splits one.
+    let long = line(&matched(&"\u{e9}\u{65e5}".repeat(2500), Vec::new(), 0), None, None).unwrap();
     let pieces: Vec<&str> = long.split('\t').collect();
     assert_eq!(pieces.len(), 2, "{long:?}");
     assert_eq!(pieces[1].chars().count(), 200);
+    assert!(pieces[1].starts_with("job j5 matched: \u{e9}\u{65e5}"), "{long:?}");
     assert!(pieces[1].ends_with("..."), "{long:?}");
 }
 

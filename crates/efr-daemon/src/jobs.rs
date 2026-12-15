@@ -324,9 +324,14 @@ impl Drop for Slot {
     }
 }
 
-/// The end of a job, as the watch of a running job hands it over: the job as it ended,
-/// and the sequence number of its `job_ended` when the record worked.
-type End = (JobInfo, Option<Seq>);
+/// The end of a job, as the watch of a running job hands it over.
+#[derive(Debug, Clone)]
+pub(crate) struct End {
+    /// The job as it ended.
+    pub(crate) info: JobInfo,
+    /// The sequence number of its `job_ended`, when the record worked.
+    pub(crate) seq: Option<Seq>,
+}
 
 /// A running job.
 struct Entry {
@@ -1168,7 +1173,7 @@ impl JobTable {
     /// Stops the job `key` with the cause `by` and waits for its end. A job that ended
     /// already keeps its final state; an unknown job is `JobNotFound`.
     pub(crate) async fn stop(&self, key: JobKey, by: JobStopBy) -> Result<JobInfo, DaemonError> {
-        self.stop_end(key, by).await.map(|(info, _)| info)
+        self.stop_end(key, by).await.map(|end| end.info)
     }
 
     /// [`stop`](Self::stop), with the sequence number of the `job_ended` that this stop
@@ -1182,7 +1187,7 @@ impl JobTable {
             return Ok(end);
         }
         match self.find(key).await? {
-            Some(info) => Ok((info, None)),
+            Some(info) => Ok(End { info, seq: None }),
             None => Err(DaemonError::JobNotFound {
                 conversation_id: key.conversation,
                 job_id: JobId::nth(key.number),
@@ -1890,8 +1895,7 @@ impl JobTask {
         table.lock().running.remove(&self.key);
         table.inner.full.end_job(self.key, table.inner.clock.now());
         remove_dirs(std::mem::take(&mut self.dirs)).await;
-        let recorded = committed.as_ref().ok().map(last_seq);
-        match committed {
+        let recorded = match committed {
             Ok(committed) => {
                 let seq = last_seq(&committed);
                 let body = NoticeBody::Ended {
@@ -1915,13 +1919,15 @@ impl JobTask {
                 let input =
                     JobNoticeInput::new(final_info.clone(), NoticeKind::Exited, seq, text, wakes);
                 table.notify(self.key.conversation, input.with_facts(facts));
+                Some(seq)
             }
             Err(error) => {
                 tracing::warn!(%error, job = %info.id, "the end of a job could not be recorded");
+                None
             }
-        }
+        };
         tracing::info!(conversation = %self.key.conversation, job = %info.id, state = ended.state.as_str(), "a job ended");
-        let _ = self.ended.send(Some((final_info, recorded)));
+        let _ = self.ended.send(Some(End { info: final_info, seq: recorded }));
     }
 }
 

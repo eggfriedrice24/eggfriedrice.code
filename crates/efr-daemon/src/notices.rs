@@ -1,11 +1,11 @@
 //! Notices for terminals that do not show their conversation right now.
 //!
-//! When a turn finishes or fails, an approval waits, a background job ends, efr forwards
-//! a port of a job or says why not (`efr: <title>: job j1 listens on 127.0.0.1:8765 ->
-//! http://localhost:8765`, DL15), or a job's notice waits for the next prompt because
-//! it could start no turn, and no subscription
-//! from the conversation's terminal was handed the event (nor a live lease from it names
-//! the conversation), the daemon appends one line to
+//! When a turn finishes or fails, an approval waits, a background job ends, a batch of
+//! lines of a watch matches, efr forwards a port of a job or says why not (`efr:
+//! <title>: job j1 listens on 127.0.0.1:8765 -> http://localhost:8765`, DL15), or a
+//! job's notice waits for the next prompt because it could start no turn, and no
+//! subscription from the conversation's terminal was handed the event (nor a live
+//! lease from it names the conversation), the daemon appends one line to
 //! `$XDG_RUNTIME_DIR/efr/notices/<tty>` (`docs/storage.md`). The zsh plugin prints and
 //! removes the file at its next prompt. `<tty>` is `$TTY` without `/dev/`, with `/` as
 //! `-`, so `/dev/pts/3` is `pts-3`.
@@ -22,13 +22,14 @@
 //! `view:<conversation id>:<first>-<last>` with an empty text, where `<first>` and
 //! `<last>` are the sequence numbers of the events that the rows show. A job row shows
 //! its one event; a wake turn shows its events from its first `job_notice` to its end,
-//! so the job rows that started it come before it on lines of their own. The plugin of 0.0.17 runs `efr notice` with the
-//! marks, and `efr` writes the rows in the form of a turn. The pieces after the mark are
-//! the plain text, which the plugin prints when `efr` fails. A plugin of 0.0.16 paints a
-//! piece of an unknown role as its text, which is empty, so it prints only the plain
-//! text. The plain text of a job row is the protocol's own words, in the parts of
-//! `efr_protocol::JobWords::parts` (`job j3 ended after 4m 12s · npm run build`). The
-//! mark is not a part of the text that the line's cut counts.
+//! so the job rows that started it come before it on lines of their own. The plugin of
+//! 0.0.17 runs `efr notice` with the marks, and `efr` writes the rows in the form of a
+//! turn. The pieces after the mark are the plain text, which the plugin prints when
+//! `efr` fails. A plugin of 0.0.16 paints a piece of an unknown role as its text, which
+//! is empty, so it prints only the plain text. The plain text of a job row is the
+//! protocol's own words, in the parts of `efr_protocol::JobWords::parts` (`job j3 ended
+//! after 4m 12s · npm run build`). The mark is not a part of the text that the line's
+//! cut counts.
 //!
 //! A command that a call left running in the hidden shell gets a line too
 //! ([`shell_line`]): when it stays there (`efr: <title>: the hidden shell still runs
@@ -264,9 +265,10 @@ fn job_line(facts: &JobFacts, home: Option<&Path>) -> String {
     if let Some(command) = &mut words.command {
         *command = one_line(command.trim(), COMMAND_CHARS);
     }
-    // NOTE: the job wrote the matched line; the cut of all pieces comes after.
+    // NOTE: the job wrote the matched line; `painted` makes each piece safe after the
+    // cut of all pieces, so only its blanks at the ends go here.
     if let Some(line) = &mut words.line {
-        *line = one_line(line.trim(), MAX_CHARS);
+        *line = line.trim().to_owned();
     }
     let mut pieces: Vec<(&str, String)> = Vec::new();
     let mut add = |role: &'static str, text: &str| match pieces.last_mut() {
