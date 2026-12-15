@@ -36,8 +36,16 @@ fn ended(
     }
 }
 
+/// The whole row of `facts`: the parts of its words in the whole form, with ` · `
+/// between them, as efrd's notice line writes them with no cut.
 fn plain(facts: &JobFacts) -> String {
-    facts.plain(elapsed, Some(Path::new("/home/u")))
+    let words = facts.words(elapsed, Some(Path::new("/home/u")));
+    let mut text = String::new();
+    for (_, gap, part) in words.parts(GuardForm::Whole) {
+        text.push_str(gap.text(" \u{b7} "));
+        text.push_str(&part);
+    }
+    text
 }
 
 #[rstest]
@@ -94,10 +102,10 @@ fn an_end_with_no_command_has_no_command_part() {
     assert_eq!(plain(&facts), "job j1 ended after 42s \u{b7} processes of the job may still run");
 }
 
-/// R3-3: the wire carries a cut command with no mark; the plain row writes `…` after
-/// it, and the words keep it as the wire has it.
+/// R3-3: the wire carries a cut command with no mark, and the words and their parts
+/// keep it as the wire has it: each client writes its own mark.
 #[test]
-fn a_cut_command_gets_its_mark_in_the_row_and_not_in_the_words() {
+fn a_cut_command_has_no_mark_in_the_words() {
     let cut = "x".repeat(crate::JOB_COMMAND_CHARS);
     let facts = JobFacts::Ended {
         job_id: JobId::nth(1),
@@ -110,9 +118,10 @@ fn a_cut_command_gets_its_mark_in_the_row_and_not_in_the_words() {
         quarantined: false,
         still_runs: false,
     };
-    assert_eq!(plain(&facts), format!("job j1 ended after 42s \u{b7} {cut}\u{2026}"));
+    assert_eq!(plain(&facts), format!("job j1 ended after 42s \u{b7} {cut}"));
     let words = facts.words(|_| String::new(), None);
     assert_eq!(words.command.as_deref(), Some(cut.as_str()));
+    assert!(crate::command_cut(&cut));
 }
 
 fn change(path: &str, rule: &str) -> SurfaceChange {
@@ -211,7 +220,6 @@ fn an_end_that_changed_git_settings_names_them_in_a_part_of_its_own() {
     assert_eq!(words.exit, Some(2));
     assert_eq!(words.command.as_deref(), Some("./setup.sh"));
     assert!(words.output && !words.still_runs);
-    assert_eq!(words.joined("-"), plain(&facts).replace('\u{b7}', "-"));
     let parts: Vec<(JobPart, JobGap)> =
         words.parts(GuardForm::Short).into_iter().map(|(part, gap, _)| (part, gap)).collect();
     assert_eq!(

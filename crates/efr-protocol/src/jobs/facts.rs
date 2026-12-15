@@ -1,9 +1,8 @@
 //! The facts of a job row (v0.0.17): what a client needs to write the row of a job
-//! event, and the plain text of that row.
+//! event, and the words of that row.
 //!
-//! efrd writes the plain text of a notice line with [`JobFacts::plain`], and each
-//! client builds its painted row from the same facts, so the words of a job row have
-//! one source. A `job_notice` carries the facts of its source event, because a view
+//! efrd writes its notice line and each client builds its painted row from the parts
+//! of [`JobWords::parts`], so the words of a job row have one source. A `job_notice` carries the facts of its source event, because a view
 //! that follows the turn of the notice never sees that older event.
 
 use std::path::Path;
@@ -178,21 +177,16 @@ impl JobFacts {
             if stopped_by.is_some() || matches!(state, JobState::Stopped | JobState::TimedOut))
     }
 
-    /// The plain text of the row, with no mark, such as `job j3 ended after 4m 12s ·
+    /// The words of the row in their parts, such as `job j3 ended after 4m 12s ·
     /// npm run build`, `job j4 ended after 42s  exit 101 · cargo test --workspace · efr
     /// jobs` or `job j7 waits for your next prompt · the hourly limit of all
-    /// conversations (12) is reached`: the parts of [`words`](Self::words), whole.
-    /// `elapsed` writes a running time, as `efr_stdx::text::elapsed` does: this crate
-    /// reaches no other crate. A path below `home` reads `~/...`. Empty for a kind that
-    /// this build does not know.
-    pub fn plain(&self, elapsed: impl Fn(Duration) -> String, home: Option<&Path>) -> String {
-        self.words(elapsed, home).joined("\u{b7}")
-    }
-
-    /// The words of the row in their parts, for a client that fits the row to its width
-    /// part by part (LN7-Notices, LN8-Floor 2). `elapsed` and `home` as for
-    /// [`plain`](Self::plain). A part that comes from a program, the line of a match or
-    /// the command, is as the job wrote it: a client makes it safe to print.
+    /// conversations (12) is reached` when written whole, for efrd's notice line and
+    /// for a client that fits the row to its width part by part (LN7-Notices, LN8-Floor
+    /// 2). `elapsed` writes a running time, as `efr_stdx::text::elapsed` does: this
+    /// crate reaches no other crate. A path below `home` reads `~/...`. A part that
+    /// comes from a program, the line of a match or the command, is as the job wrote
+    /// it: a client makes it safe to print. Empty for a kind that this build does not
+    /// know.
     pub fn words(&self, elapsed: impl Fn(Duration) -> String, home: Option<&Path>) -> JobWords {
         match self {
             JobFacts::Ended {
@@ -250,9 +244,9 @@ impl JobFacts {
 }
 
 /// The words of the row of a job event in their parts, in the order of the row
-/// ([`JobFacts::words`]). [`joined`](Self::joined) writes them whole; a client that fits
-/// a row to its width drops or cuts a part by its own rule, such as the end of the
-/// command at a narrow width.
+/// ([`JobFacts::words`]). [`parts`](Self::parts) gives them in the order of the row; a
+/// client that fits a row to its width drops or cuts a part by its own rule, such as
+/// the end of the command at a narrow width.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct JobWords {
     /// What happened, such as `job j3 ended after 4m 12s`, `job j2 stopped by you`,
@@ -270,9 +264,8 @@ pub struct JobWords {
     /// reached` ([`HeldReason::words`]).
     pub reason: Option<String>,
     /// The first line of the job's command, as the wire carries it: with no cut mark.
-    /// [`parts`](Self::parts) writes `…` after a line that may be cut
-    /// ([`command_cut`](crate::command_cut)); a client with its own glyphs writes its
-    /// own mark.
+    /// A client writes its own mark after a line that may be cut
+    /// ([`command_cut`](crate::command_cut)).
     pub command: Option<String>,
     /// Processes of the job may still run: the part [`STILL_RUNS`].
     pub still_runs: bool,
@@ -336,9 +329,9 @@ impl JobWords {
     /// The parts of the row in their order, each with its gap and its words, the guard
     /// in `form`: the head, two spaces and the exit status, the guard (after a space
     /// when it stopped the job, else after the separator), then after the separator
-    /// the reason, the command, [`STILL_RUNS`] and [`OUTPUT_HINT`]. The one order of
-    /// [`joined`](Self::joined), of efrd's painted notice and of each row that a client
-    /// fits to its width.
+    /// the reason, the command (as the wire has it), [`STILL_RUNS`] and
+    /// [`OUTPUT_HINT`]. The one order of efrd's painted notice and of each row that a
+    /// client fits to its width.
     pub fn parts(&self, form: GuardForm) -> Vec<(JobPart, JobGap, String)> {
         let mut parts = vec![(JobPart::Head, JobGap::None, self.head.clone())];
         if let Some(code) = self.exit {
@@ -348,16 +341,9 @@ impl JobWords {
             let gap = if guard.stopped { JobGap::Space } else { JobGap::Separator };
             parts.push((JobPart::Guard, gap, guard.words(form)));
         }
-        let command = self.command.as_deref().map(|command| {
-            if crate::command_cut(command) {
-                format!("{command}\u{2026}")
-            } else {
-                command.to_owned()
-            }
-        });
         let texts = [
             (JobPart::Reason, self.reason.clone()),
-            (JobPart::Command, command),
+            (JobPart::Command, self.command.clone()),
             (JobPart::StillRuns, self.still_runs.then(|| STILL_RUNS.to_owned())),
             (JobPart::Output, self.output.then(|| OUTPUT_HINT.to_owned())),
         ];
@@ -367,18 +353,6 @@ impl JobWords {
                 .filter_map(|(part, text)| text.map(|text| (part, JobGap::Separator, text))),
         );
         parts
-    }
-
-    /// The whole row, with `separator` (such as `·`) between the parts and a space at
-    /// each side of it ([`parts`](Self::parts)).
-    pub fn joined(&self, separator: &str) -> String {
-        let sep = format!(" {separator} ");
-        let mut text = String::new();
-        for (_, gap, words) in self.parts(GuardForm::Whole) {
-            text.push_str(gap.text(&sep));
-            text.push_str(&words);
-        }
-        text
     }
 }
 

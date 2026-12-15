@@ -1906,7 +1906,7 @@ A model-side peer holds no `approve` scope at all.
 
 When a turn finishes or fails, an approval waits (`efr: a question waits in "<title>"
 (/dev/pts/4) · ,resume 019a7c02`, in the warning role), a background job ends (`job j3
-ended after 4m 12s · npm run build`, the words of `JobFacts::plain` with the command
+ended after 4m 12s · npm run build`, the parts of `JobWords::parts` with the command
 from `job_ended` (no store read) cut to 60 characters, a failed exit code (`exit 101`)
 in the error role and `· efr jobs` at the end; `job j3 stopped by you · npm run dev`
 for a job that something stopped; `· processes of the job may still run` when some

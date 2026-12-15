@@ -25,8 +25,8 @@
 //! marks, and `efr` writes the rows in the form of a turn. The pieces after the mark are
 //! the plain text, which the plugin prints when `efr` fails. A plugin of 0.0.16 paints a
 //! piece of an unknown role as its text, which is empty, so it prints only the plain
-//! text. The plain text of a job row is the protocol's own words
-//! (`efr_protocol::JobFacts::plain`, `job j3 ended after 4m 12s · npm run build`). The
+//! text. The plain text of a job row is the protocol's own words, in the parts of
+//! `efr_protocol::JobWords::parts` (`job j3 ended after 4m 12s · npm run build`). The
 //! mark is not a part of the text that the line's cut counts.
 //!
 //! A command that a call left running in the hidden shell gets a line too
