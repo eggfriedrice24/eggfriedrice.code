@@ -292,8 +292,15 @@ impl Spacing {
     /// What to write before a block of `kind`.
     pub(crate) fn before(&mut self, kind: Block) -> &'static str {
         let separator = self.peek(kind);
-        self.last = Some(kind);
+        self.set_last(kind);
         separator
+    }
+
+    /// Takes a block of `kind` as the last one, with nothing written before it: for
+    /// blocks that went out with their own spacing, so the next block is spaced after
+    /// them.
+    pub(crate) fn set_last(&mut self, kind: Block) {
+        self.last = Some(kind);
     }
 
     /// True when the last block is a row of the design (a call row with what stands

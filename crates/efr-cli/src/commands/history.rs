@@ -2119,7 +2119,7 @@ impl<'a> Transcript<'a> {
         self.out.push_str(self.spacing.before(Block::End));
         // NOTE: the end rows go out as rows of the design, with no blank row between
         // them.
-        let _ = self.spacing.before(Block::Row);
+        self.spacing.set_last(Block::Row);
     }
 
     /// The end rows of a turn that `completed` or not, as the view shows them
