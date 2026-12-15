@@ -477,7 +477,9 @@ copied the last answer (1.2 KB)
   on the Linux console, efr says
   `efr: this terminal does not take clipboard writes (OSC 52); in tmux: set -g
   set-clipboard on` and copies nothing.
-- When the last turn has no answer, efr says `efr: no answer to copy yet`.
+- When the last turn has no answer, such as a turn that you stopped, efr copies the
+  answer of the last turn that has one. When no turn has an answer, efr says
+  `efr: no answer to copy yet`.
 - In a pipe, `efr copy` prints the text, so `efr copy | wl-copy` works too.
 
 ### Each call in full

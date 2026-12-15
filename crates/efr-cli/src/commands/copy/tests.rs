@@ -1,6 +1,6 @@
 use efr_protocol::{
-    Base64Bytes, CommandId, ConversationHistoryResult, Event, EventEnvelope, Method, Origin, Scope,
-    TurnSettings,
+    Base64Bytes, CommandId, ConversationHistoryResult, Event, EventEnvelope, Method, Origin,
+    PageCursor, Scope, TurnSettings,
 };
 use efr_test_support::design::{Depth, Frame, assert_rows, soft_wrap};
 use pretty_assertions::assert_eq;
@@ -97,16 +97,27 @@ fn turn_with(answers: &[&str]) -> Vec<EventEnvelope> {
 /// `efr copy <id>` with `term` against a daemon whose conversation has the events
 /// `events`: the exit, stdout and stderr.
 async fn copy(term: TermFacts, events: Vec<EventEnvelope>) -> (Exit, String, String) {
+    copy_pages(term, vec![events]).await
+}
+
+/// [`copy`] against a daemon that answers with `pages`, the newest first: each page but
+/// the last names a cursor for the next.
+async fn copy_pages(term: TermFacts, pages: Vec<Vec<EventEnvelope>>) -> (Exit, String, String) {
     let env = TestEnv::new();
     let daemon = env.listen();
     let ctx = Context { term, ..env.context() };
     let (mut out, captured) = capture();
     let script = async {
         let mut conn = daemon.accept().await;
-        let (id, method) = conn.request().await;
-        let Method::ConversationHistory(params) = method else { panic!("expected history") };
-        assert_eq!(params.conversation_id, conversation());
-        conn.reply(id, &ConversationHistoryResult { events, next_cursor: None }).await;
+        let count = pages.len();
+        for (at, events) in pages.into_iter().enumerate() {
+            let (id, method) = conn.request().await;
+            let Method::ConversationHistory(params) = method else { panic!("expected history") };
+            assert_eq!(params.conversation_id, conversation());
+            assert_eq!(params.cursor.is_some(), at > 0, "page {at}");
+            let next_cursor = (at + 1 < count).then(|| PageCursor::new(format!("c{}", at + 1)));
+            conn.reply(id, &ConversationHistoryResult { events, next_cursor }).await;
+        }
         conn.until_closed().await;
     };
     let line = command(&["copy", CONVERSATION]);
@@ -142,6 +153,34 @@ async fn a_last_turn_with_no_answer_copies_nothing_and_says_so() {
     // Off a terminal the row is plain, and stdout stays empty for a script.
     let (exit, stdout, stderr) = copy(TermFacts::default(), turn_with(&[])).await;
     assert_eq!((exit, stdout, stderr), (Exit::Invalid, String::new(), format!("{NO_ANSWER}\n")));
+}
+
+/// D17: after a turn that ended before its answer, such as one that Ctrl+C or a restart
+/// stopped, `efr copy` copies the answer of the last turn that has one, also when it is
+/// on an older page.
+#[tokio::test]
+async fn a_last_turn_with_no_answer_copies_the_answer_before_it() {
+    let newer: efr_protocol::TurnId = "019a9b1c-3d00-7a10-8b20-000000000003".parse().unwrap();
+    let stopped = vec![
+        envelope(
+            10,
+            Event::TurnStarted {
+                turn_id: newer,
+                cwd: "/home/user/project".into(),
+                scope: Scope::Machine,
+                settings: None,
+                unread_attachments: Vec::new(),
+            },
+        ),
+        envelope(11, Event::TurnCancelled { turn_id: newer }),
+    ];
+    let mut one_page = turn_with(&[ANSWER]);
+    one_page.extend(stopped.clone());
+    let (exit, stdout, stderr) = copy(TermFacts::default(), one_page).await;
+    assert_eq!((exit, stdout), (Exit::Success, format!("{PLAIN}\n")), "{stderr}");
+    let pages = vec![stopped, turn_with(&[ANSWER])];
+    let (exit, stdout, stderr) = copy_pages(TermFacts::default(), pages).await;
+    assert_eq!((exit, stdout), (Exit::Success, format!("{PLAIN}\n")), "{stderr}");
 }
 
 #[tokio::test]

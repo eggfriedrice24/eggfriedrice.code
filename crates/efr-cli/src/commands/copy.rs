@@ -3,7 +3,8 @@
 //!
 //! The conversation is the one that `efr history` shows: the one named, else the newest
 //! of this terminal, else the newest of all. The answer is the last
-//! `assistant_message_completed` of its last turn (`history::last_turn_events`), as
+//! `assistant_message_completed` of the last turn that has one (`history::last_answer`),
+//! also after a turn that was interrupted or failed before its answer, as
 //! `efr_render::plain_text` gives it after the citation marks read ` [n]`, by the rule
 //! of the view (`plain_marks`): no `●`, no `**`, no backticks and no rows of work.
 //!
@@ -17,7 +18,7 @@
 use std::process::Stdio;
 use std::time::Duration;
 
-use efr_protocol::{Base64Bytes, Event, EventEnvelope, Origin};
+use efr_protocol::{Base64Bytes, Origin};
 use efr_render::RenderOptions;
 use efr_stdx::time::Clock;
 
@@ -31,7 +32,7 @@ use crate::live::effective_width;
 use crate::output::Output;
 use crate::terminal::ClipboardWrites;
 
-/// The row when the last turn has no answer (T4).
+/// The row when the conversation has no answer (T4).
 pub(crate) const NO_ANSWER: &str = "efr: no answer to copy yet";
 
 /// The row when the terminal takes no clipboard write (LN7-Copy, "Not supported").
@@ -44,11 +45,11 @@ const TMUX_WAIT: Duration = Duration::from_secs(1);
 pub(crate) async fn run(ctx: &Context, out: &mut Output, args: &CopyArgs) -> Result<(), CliError> {
     let client = ctx.connect(Origin::Cli, None).await?;
     let chosen = history::choose(&client, args.conversation.as_deref(), ctx.tty.as_deref()).await?;
-    let turn = match chosen {
-        Some((conversation, _)) => history::last_turn_events(&client, conversation, None).await?,
-        None => Vec::new(),
+    let answer = match chosen {
+        Some((conversation, _)) => history::last_answer(&client, conversation).await?,
+        None => None,
     };
-    let text = last_answer(&turn).map(answer_text).unwrap_or_default();
+    let text = answer.as_deref().map(answer_text).unwrap_or_default();
     if text.is_empty() {
         return nothing(ctx, out, NO_ANSWER);
     }
@@ -75,14 +76,6 @@ pub(crate) fn copied(text: &str) -> String {
 /// The muted row of `text`, with no prefix of its own (LN7-Copy, choice A).
 pub(crate) fn row(text: &str, options: &RenderOptions) -> String {
     format!("{}\n", paint(text, Tone::Dim, options))
-}
-
-/// The text of the last answer of `events`, the events of one turn.
-fn last_answer(events: &[EventEnvelope]) -> Option<&str> {
-    events.iter().rev().find_map(|envelope| match &envelope.event {
-        Event::AssistantMessageCompleted { text, .. } => Some(text.as_str()),
-        _ => None,
-    })
 }
 
 /// `answer`, the Markdown of an answer, as the clipboard gets it.

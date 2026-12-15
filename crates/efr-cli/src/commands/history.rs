@@ -280,14 +280,36 @@ async fn last_turn<E: Logged>(
     Ok((events, undone))
 }
 
-/// The events of the last turn of `conversation` that started, as [`last_turn`] finds
-/// them; empty when no turn started. `efr copy` reads the last answer from them.
-pub(crate) async fn last_turn_events(
+/// The text of the newest `assistant_message_completed` of `conversation`: the answer of
+/// the last turn that has one, also when a newer turn was interrupted or failed before
+/// its answer (D17). It reads the newest page, and the pages before it until one holds
+/// an answer, at most [`LAST_PAGES`] pages. `None` when no page holds one. `efr copy`
+/// copies it.
+pub(crate) async fn last_answer(
     client: &Client,
     conversation: ConversationId,
-    limit: Option<u32>,
-) -> Result<Vec<EventEnvelope>, CliError> {
-    Ok(last_turn::<EventEnvelope>(client, conversation, limit).await?.0)
+) -> Result<Option<String>, CliError> {
+    let mut cursor = None;
+    for _ in 0..LAST_PAGES {
+        let method = Method::ConversationHistory(ConversationHistory {
+            conversation_id: conversation,
+            cursor: cursor.take(),
+            limit: None,
+        });
+        let page: Page<EventEnvelope> = client.call(method).await?;
+        let answer = page.events.into_iter().rev().find_map(|envelope| match envelope.event {
+            Event::AssistantMessageCompleted { text, .. } => Some(text),
+            _ => None,
+        });
+        if answer.is_some() {
+            return Ok(answer);
+        }
+        match page.next_cursor {
+            Some(next) => cursor = Some(next),
+            None => break,
+        }
+    }
+    Ok(None)
 }
 
 /// The turns of `events` that `efr undo` took back ([`undone`]).
