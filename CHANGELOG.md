@@ -39,7 +39,8 @@ into the GitHub release notes, and it stops when the section is missing.
   projects, and `efr status` names `projects.toml`.
 - `,copy` and `efr copy` copy the last answer to the clipboard as plain text, with no
   Markdown marks and no rows of work. efr writes it to the terminal (OSC 52). In tmux
-  this needs `set -g set-clipboard on`, and efr says so when it is off.
+  this needs `set -g set-clipboard on`, and efr says so when the option has another
+  value.
 - `efr models` marks the model that `,model` picked for this terminal with `+`.
 
 ### Changed
