@@ -1,9 +1,9 @@
 //! Notices for terminals that do not show their conversation right now.
 //!
 //! When a turn finishes or fails, an approval waits, a background job ends, a batch of
-//! lines of a watch matches, efr forwards a port of a job or says why not (`efr:
-//! <title>: job j1 listens on 127.0.0.1:8765 -> http://localhost:8765`, DL15), or a
-//! job's notice waits for the next prompt because it could start no turn, and no
+//! lines of a watch matches, efr forwards a port of a job or says why not
+//! (`efr: <title>: job j1 listens on 127.0.0.1:8765 -> http://localhost:8765`, DL15),
+//! or a job's notice waits for the next prompt because it could start no turn, and no
 //! subscription from the conversation's terminal was handed the event (nor a live
 //! lease from it names the conversation), the daemon appends one line to
 //! `$XDG_RUNTIME_DIR/efr/notices/<tty>` (`docs/storage.md`). The zsh plugin prints and
