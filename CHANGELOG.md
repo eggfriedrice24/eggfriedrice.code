@@ -157,6 +157,9 @@ into the GitHub release notes, and it stops when the section is missing.
   members` or `too long`, not `parse error`.
 - In `efr models` the marks are bold, and the window and the efforts are muted, except
   the default effort.
+- `efr config reload` and the commands that change the config say
+  `config.toml and projects.toml reloaded; new turns use them`. A reload applies both
+  files, also a held change of `projects.toml`.
 
 ### Fixed
 
