@@ -461,8 +461,8 @@ cut, each text of the model is whole, and the rows have no colour and no mark.
 ### Copy the last answer
 
 `,copy` copies the last answer of this terminal's conversation to the clipboard.
-`,copy <id>` copies the last answer of another one, and `efr copy` does the same by
-hand:
+`,copy <id>` copies the last answer of another one. `efr copy` is the command that
+`,copy` runs:
 
 ```text
 ~/p/app main ❯ ,copy

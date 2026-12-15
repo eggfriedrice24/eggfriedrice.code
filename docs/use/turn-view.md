@@ -162,9 +162,9 @@ is cut with `…` and keeps the `+2`, then it goes.
 
 ### Another terminal runs a turn here
 
-Two turns in the same project can change the same files. So efr tells you when a
-terminal runs a turn in the same project, or outside projects in the same folder, as
-another terminal:
+Two turns in the same project can change the same files. So efr tells you when
+another terminal runs a turn in the same project, or outside projects in the same
+folder:
 
 ```text
   ⠼ thinking   4s   ctx 43%   work/claude-opus-5-5 high   another terminal runs a turn here

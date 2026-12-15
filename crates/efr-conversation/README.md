@@ -478,8 +478,8 @@ turns.
   sandbox="refused"`); it holds no word of the job. From v0.0.17 `Watch` and `Ended`
   carry `repeats`, the batches since the last notice that repeated its lines (with
   other clock times) and woke nobody; with one or more, the row `[efr: the same matched
-  lines came N more times; they did not wake you]` follows the line that no person
-  wrote the notice.
+  lines came N more times; they did not wake you]` follows the line that says that no
+  person wrote the notice.
 - efr's own notes (v0.0.4 L2, `Toolbox::take_notes`), such as the outcome of a port
   forward of a background job. Unlike a job notice, a note does not wait for a turn:
   before each model call, also in the middle of a turn, the turn takes the notes that
