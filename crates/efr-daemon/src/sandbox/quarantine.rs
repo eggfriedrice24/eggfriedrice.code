@@ -11,7 +11,7 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use efr_protocol::{FLOOR_CREATED, SurfaceChange};
+use efr_protocol::SurfaceChange;
 use efr_sandbox::{MAX_SPEC_BYTES, SPEC_FILE, SandboxSpec};
 use rustix::fs::{OFlags, RenameFlags};
 use serde::Deserialize;
@@ -76,7 +76,7 @@ pub(crate) fn restore(dir: &Path, changes: &[SurfaceChange]) -> Result<(), Strin
 /// the spec, so a call that made no protected path reads nothing. A spec that cannot be
 /// read leaves `does` absent, and the row says `a new protected path`.
 pub(crate) async fn mark_floors(call_dir: &Path, changes: &mut [SurfaceChange]) {
-    let unmarked = |change: &SurfaceChange| change.rule == FLOOR_CREATED && change.does.is_none();
+    let unmarked = |change: &SurfaceChange| change.is_created() && change.does.is_none();
     let paths: Vec<PathBuf> = changes
         .iter()
         .filter(|change| unmarked(change))

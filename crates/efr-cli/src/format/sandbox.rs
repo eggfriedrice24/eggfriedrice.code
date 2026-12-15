@@ -12,10 +12,10 @@ use std::path::Path;
 
 use efr_protocol::{
     AdminSandboxCheckResult, BlockReason, Blocked, BusKind, BusProxyOff, BusRefusal, ChainStep,
-    CheckOutcome, DesktopKind, ExitInfo, ExitKind, ExitRecord, ExitSource, FLOOR_CREATED, Grant,
-    JudgeKind, Launch, Mode, ModeFallback, PathClassName, PauseReason, Presence, PresenceSource,
-    ProgramFact, ReportedFile, Risk, SandboxExplainResult, SandboxStatus, Scope, SurfaceChange,
-    TargetFact, Verdict,
+    CheckOutcome, DesktopKind, ExitInfo, ExitKind, ExitRecord, ExitSource, Grant, JudgeKind,
+    Launch, Mode, ModeFallback, PathClassName, PauseReason, Presence, PresenceSource, ProgramFact,
+    ReportedFile, Risk, SandboxExplainResult, SandboxStatus, Scope, SurfaceChange, TargetFact,
+    Verdict,
 };
 
 use efr_render::{Glyphs, RenderOptions, WidthMethod, text_width};
@@ -220,7 +220,8 @@ pub(crate) struct SurfaceSubject {
 }
 
 impl SurfaceSubject {
-    /// The subject of the question about `changes`. A [`FLOOR_CREATED`] change is a new
+    /// The subject of the question about `changes`. A made path
+    /// ([`SurfaceChange::is_created`]) is a new
     /// folder when it is a directory, a new file when it is none but says what it does,
     /// and else a new protected path, because an older efrd sets neither member (T5).
     /// Every other change is a git setting.
@@ -228,7 +229,7 @@ impl SurfaceSubject {
         let mut git = changes.is_empty();
         let mut floors = [0_usize; FLOOR_NOUNS.len()];
         for change in changes {
-            if change.rule == FLOOR_CREATED {
+            if change.is_created() {
                 floors[floor_noun(change)] += 1;
             } else {
                 git = true;

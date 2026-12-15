@@ -21,8 +21,8 @@ use std::time::Duration;
 
 use async_trait::async_trait;
 use efr_protocol::{
-    BlockReason, Blocked, BusKind, BusRefusal, FLOOR_CREATED, InputWait, JobInfo, Needs,
-    SandboxSummary, SurfaceChange,
+    BlockReason, Blocked, BusKind, BusRefusal, InputWait, JobInfo, Needs, SandboxSummary,
+    SurfaceChange,
 };
 use efr_shell::{
     CommandResult, CommandRunner, Completion, OutputUpdate, RunMode, RunProgress, RunRequest,
@@ -1061,7 +1061,7 @@ fn sandbox_notes(summary: &SandboxSummary, failed: bool, launch: &Launched<'_>) 
         .surface_changes
         .iter()
         .filter(|change| change.quarantined)
-        .partition(|change| change.rule == FLOOR_CREATED);
+        .partition(|change| change.is_created());
     if !quarantined.is_empty() {
         notes.push(format!(
             "[efr: the command changed git settings that run code; efr moved them out of \

@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{HeldReason, JobId, JobState, JobStopBy, WakeLimitOf};
-use crate::{Event, FLOOR_CREATED, SurfaceChange, tilde};
+use crate::{Event, SurfaceChange, tilde};
 
 /// The facts of the row of one job event: its end, a batch of matched lines, a send that
 /// the sandbox refused, or a notice that waits.
@@ -406,7 +406,7 @@ impl GuardFound {
     ) -> GuardFound {
         let made: Vec<String> = changes
             .iter()
-            .filter(|change| change.rule == FLOOR_CREATED)
+            .filter(|change| change.is_created())
             .map(|change| tilde(&change.path, home))
             .collect();
         let git = made.len() < changes.len() || changes.is_empty();

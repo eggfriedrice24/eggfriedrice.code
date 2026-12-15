@@ -265,6 +265,12 @@ impl PathDoes {
 }
 
 impl SurfaceChange {
+    /// True for a protected path that the call made below a write grant (the rule
+    /// [`FLOOR_CREATED`]); false for a git setting.
+    pub fn is_created(&self) -> bool {
+        self.rule == FLOOR_CREATED
+    }
+
     /// What the change does, for a person: the code key it sets, else its rule in
     /// words, such as `a new config.worktree`. A new protected path gives the words of
     /// its [`PathDoes`], and `a new protected path` with none. A rule that this build
@@ -273,7 +279,7 @@ impl SurfaceChange {
         if let Some(key) = &self.key {
             return key.clone();
         }
-        if self.rule == FLOOR_CREATED {
+        if self.is_created() {
             return self.does.unwrap_or(PathDoes::Unknown).words().to_owned();
         }
         let words = match self.rule.as_str() {
