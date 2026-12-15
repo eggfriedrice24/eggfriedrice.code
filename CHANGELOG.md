@@ -97,11 +97,11 @@ into the GitHub release notes, and it stops when the section is missing.
 - `efr undo` takes back each file of a turn that changed more than 5000 files. Before,
   the files after the first 5000 needed `--force`.
 - `efr undo` skips a file that a call and another program both changed during the
-  turn, and a file that only a background job of the turn changed. This is also true
-  for a file that another program saved right before a file tool of the turn edits it. Its row says
-  `changed by a job or another program; --force reverts it`, and `efr undo` without
-  `--force` counts it as a path that only `--force` acts on. `--force` reverts it, and
-  the undo trash keeps its bytes.
+  turn, and a file that only a background job of the turn changed. The row of each
+  such file says `changed by a job or another program; --force reverts it`, and
+  `efr undo` without `--force` counts it as a path that only `--force` acts on.
+  `--force` reverts it, and the undo trash keeps its bytes. This is also true for a
+  file that another program saved right before a file tool of the turn edits it.
 - The end row of a turn that only moved git refs names them, in the form of the
   changes row: `2 refs moved  main, tag v0.0.17 · efr undo reverts them`.
 - `__pycache__`, `.pytest_cache` and `node_modules/.cache` are left out of the
