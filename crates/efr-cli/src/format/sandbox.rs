@@ -288,14 +288,10 @@ pub(crate) fn surface_title(changes: &[SurfaceChange]) -> String {
     SurfaceSubject::of(changes).title()
 }
 
-/// `path` with the home directory written as `~`, safe to print.
+/// `path` with the home directory written as `~` ([`efr_protocol::tilde`]), safe to
+/// print.
 pub(crate) fn tilde(path: &Path, home: Option<&Path>) -> String {
-    let shown = match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
-    };
-    one_line(&shown)
+    one_line(&efr_protocol::tilde(path, home))
 }
 
 /// The start of efrd's warning when `network.mode = "proxy"` but the probe's proxy

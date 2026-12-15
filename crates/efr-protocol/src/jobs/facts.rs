@@ -12,7 +12,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use super::{HeldReason, JobId, JobState, JobStopBy, WakeLimitOf};
-use crate::{Event, FLOOR_CREATED, SurfaceChange};
+use crate::{Event, FLOOR_CREATED, SurfaceChange, tilde};
 
 /// The facts of the row of one job event: its end, a batch of matched lines, a send that
 /// the sandbox refused, or a notice that waits.
@@ -451,15 +451,6 @@ fn end_words(state: JobState, stopped_by: Option<JobStopBy>, ran: &str) -> Strin
         (_, Some(_)) | (JobState::Stopped, None) => "stopped".to_owned(),
         (JobState::Failed, None) => "failed to start or run".to_owned(),
         (_, None) => format!("ended after {ran}"),
-    }
-}
-
-/// `path` with `home` as `~`: `~/.config/autostart`, `~` for the home directory itself.
-fn tilde(path: &Path, home: Option<&Path>) -> String {
-    match home.and_then(|home| path.strip_prefix(home).ok()) {
-        Some(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Some(rest) => format!("~/{}", rest.display()),
-        None => path.display().to_string(),
     }
 }
 

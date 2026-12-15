@@ -36,6 +36,7 @@ mod event;
 mod fixtures_check;
 mod frame;
 pub mod framing;
+mod home;
 mod ids;
 mod jobs;
 mod method;
@@ -80,6 +81,7 @@ pub use event::{
     ShellCommandEnd, StopReason, TurnStop, Usage,
 };
 pub use frame::{ClientFrame, ServerFrame};
+pub use home::tilde;
 pub use ids::{
     CallId, CommandId, CompactionId, ConversationId, DaemonId, DeviceId, PairingId, PtyId,
     QuestionId, RequestId, Seq, TurnId, UndoId,

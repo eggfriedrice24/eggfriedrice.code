@@ -1024,13 +1024,10 @@ pub(crate) fn normalize(path: &Path) -> Option<PathBuf> {
     Some(normal)
 }
 
-/// `path` with the home directory `home` as `~`, as the texts for the user show it.
+/// `path` with the home directory `home` as `~`, as the texts for the user show it
+/// ([`efr_protocol::tilde`]).
 pub fn tilde(path: &Path, home: &Path) -> String {
-    match path.strip_prefix(home) {
-        Ok(rest) if rest.as_os_str().is_empty() => "~".to_owned(),
-        Ok(rest) => format!("~/{}", rest.display()),
-        Err(_) => path.display().to_string(),
-    }
+    efr_protocol::tilde(path, Some(home))
 }
 
 fn absolute(path: PathBuf) -> Result<PathBuf, PermissionsError> {
