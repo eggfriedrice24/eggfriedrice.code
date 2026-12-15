@@ -234,7 +234,10 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   the exhaustive scope match in `methods.rs`.
 - The permission check point: `crates/efr-conversation/src/turn.rs`. The permission
   modes, the built-in read-only commands, the `auto` sandbox and its exits, config
-  protection and how a command line is read: `docs/permissions.md`.
+  protection and how a command line is read: `docs/permissions.md`. The kind of a
+  refusal and the call that an interrupt stopped, on the wire (`RefusalKind`,
+  `StoppedCall`), in `crates/efr-protocol/src/refusal.rs`; the row of the call that
+  fits them to its width in `crates/efr-cli/src/follow/view/call.rs`.
 - The settings tool, the model's only way to change `config.toml`, after an approval
   with the diff: `crates/efr-daemon/src/tools/settings_tool.rs`.
 - What a call or a turn changed in files: the snapshot store in `crates/efr-snapshot/`,
@@ -304,9 +307,11 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   question in `crates/efr-conversation/src/turn/cache.rs`; efrd's check and delete in
   `crates/efr-daemon/src/tools/cache_deletes.rs`, through `DaemonFs::remove_beneath` in
   `crates/efr-daemon/src/sandbox/fs.rs`.
-- Background jobs (ADR 0010): the wire types in `crates/efr-protocol/src/jobs.rs`;
-  `[jobs]` in `crates/efr-config/src/tables/jobs.rs`; the `jobs` projection, the
-  notices that no turn took and the wake turns of the last hour in
+- Background jobs (ADR 0010): the wire types in `crates/efr-protocol/src/jobs.rs`,
+  and the facts and the words of a job row (`JobFacts`, `JobWords`) in
+  `crates/efr-protocol/src/jobs/facts.rs`; `[jobs]` in
+  `crates/efr-config/src/tables/jobs.rs`; the `jobs` projection, the notices that no
+  turn took and the wake turns of the last hour in
   `crates/efr-store/src/jobs.rs`; the kinds that cannot run as a job (`job_refusal`) in
   `crates/efr-permissions/src/jobs.rs`; the launcher's job mode in
   `crates/efr-sbx/src/job.rs` and `guard-check` in `crates/efr-sbx/src/guard_check.rs`;
@@ -357,7 +362,21 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `shell/zsh/efr.plugin.zsh`, section "the wake of a waiting prompt"
   (`_efr_open_wake`, `_efr_notice_wake`, `_efr_notify_wanted`); `efr`'s notices of a
   wait and of the end of a turn in `crates/efr-cli/src/notify.rs`; `[notify]` in
-  `crates/efr-config/src/tables/notify.rs`.
+  `crates/efr-config/src/tables/notify.rs`. The rows of a job and of a wake turn above
+  a waiting prompt (ADR 0032): the hidden command `efr notice` in
+  `crates/efr-cli/src/commands/history/notice.rs`, which builds the rows with
+  `history::notice_rows`, and the plugin's `_efr_print_notices` and
+  `_efr_notice_rows`.
+- The note of another terminal (`another terminal runs a turn here`): the contract
+  `TurnsLine` of `turns.tsv` in `crates/efr-protocol/src/turns_file.rs`; efrd's writer
+  in `crates/efr-daemon/src/turns_file.rs`; the reader of `efr` for the status row in
+  `crates/efr-cli/src/follow/turns_file.rs`; the plugin's reader for the prompt corner
+  in `shell/zsh/efr.plugin.zsh`, section "another terminal runs a turn here"
+  (`_efr_read_turns_file`, `_efr_update_busy`).
+- `efr copy` and `,copy`: the command in `crates/efr-cli/src/commands/copy.rs`, the
+  plain text of an answer (`plain_text`) in `crates/efr-render/src/plain.rs`, the test
+  of the terminal (`TermFacts::clipboard_writes`) in `crates/efr-cli/src/terminal.rs`,
+  and `,copy` in `shell/zsh/efr.plugin.zsh`.
 - Job port forwards (ADR 0016). Trust: efrd decodes bytes that come from the sandbox,
   so the frames have a fixed size and a hand decoder with property tests, and every
   other byte is copied opaque. The pure rules (the parse of the TCP tables, the
@@ -415,8 +434,10 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   stop of a wait for a secret (`look_for_input`) in
   `crates/efr-shell/src/sessions.rs`, the command left running, its watch, its limit
   and `Followers` in `crates/efr-shell/src/orphan.rs`, the answers and their refusals
-  in `crates/efr-shell/src/session.rs`, and `looks_secret` in
-  `crates/efr-shell/src/input.rs`. The events in `crates/efr-protocol/src/event.rs`,
+  in `crates/efr-shell/src/session.rs`, `looks_secret` in
+  `crates/efr-shell/src/input.rs`, and the read of the foreground job that waits in a
+  read of the terminal (`ReadsTerminal`, `ProcReads`) in
+  `crates/efr-shell/src/reads.rs`. The events in `crates/efr-protocol/src/event.rs`,
   and `shell.status` and `shell.interrupt` in `crates/efr-protocol/src/methods/`. In
   efrd: the events from the shell's notices in `crates/efr-daemon/src/shells/observer.rs`,
   `Followers` over the connections in `crates/efr-daemon/src/shells.rs`, the notices
@@ -704,8 +725,10 @@ and adds `efr-daemon -> efr-pty` to the forbidden edges.
   `crates/efr-conversation/src/preamble.rs`; efrd's refusals (root, undo off, no zsh)
   and the count of full work in `crates/efr-daemon/src/full.rs`; the config hold in
   `crates/efr-daemon/src/reload.rs` with the keys that loosen in
-  `crates/efr-daemon/src/loosens.rs`; the forget key of sudo before a call in
-  `crates/efr-shell/src/session.rs`; the marker in `crates/efr-cli/src/follow/` and
+  `crates/efr-daemon/src/loosens.rs`, the hold of `projects.toml` in
+  `crates/efr-daemon/src/registry.rs` (the one reader of the registry file in efrd),
+  and the kept settings and projects in `crates/efr-daemon/src/reload/kept.rs`; the
+  forget key of sudo before a call in `crates/efr-shell/src/session.rs`; the marker in `crates/efr-cli/src/follow/` and
   `crates/efr-cli/src/format/sandbox.rs`, and the plugin's tag in
   `shell/zsh/efr.plugin.zsh`. The tests over the socket are in
   `crates/efr-daemon/tests/it/full.rs` and, on the real launcher,
